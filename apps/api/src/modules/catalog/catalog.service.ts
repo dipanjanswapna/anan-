@@ -81,6 +81,12 @@ export class CatalogService {
         category: { select: { nameEn: true, nameBn: true, slug: true } },
         seller: { select: { storeName: true, storeSlug: true } },
         images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, select: { storageKey: true, altText: true, isPrimary: true } },
+        socialPosts: {
+          where: { post: { status: "PUBLISHED", creator: { user: { isActive: true } } } },
+          orderBy: { createdAt: "desc" }, take: 6,
+          select: { post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
+            creator: { select: { handle: true, displayName: true, avatarUrl: true } } } } },
+        },
       },
     });
     if (!product) throw new NotFoundException("Product not found");
@@ -89,6 +95,7 @@ export class CatalogService {
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
+      creatorPosts: product.socialPosts.map((entry) => entry.post),
     };
   }
 
