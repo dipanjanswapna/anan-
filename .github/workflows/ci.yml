@@ -69,6 +69,13 @@ jobs:
       - name: Verify migrated database matches Prisma schema
         working-directory: apps/api
         run: pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - name: Verify database integrity constraints
+        env:
+          PGPASSWORD: anan_local_dev
+        run: |
+          constraint_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM pg_constraint WHERE contype = 'c' AND convalidated AND conname IN ('Product_pricePaisa_nonnegative_check','Product_compareAtPricePaisa_nonnegative_check','Product_stockOnHand_nonnegative_check','CartItem_quantity_positive_check','Order_amounts_nonnegative_check','SellerOrder_amounts_nonnegative_check','OrderItem_amounts_and_quantity_check','ProductImage_sizeBytes_positive_check','OtpChallenge_attempts_nonnegative_check','SocialRateLimitBucket_count_nonnegative_check')")"
+          test "$constraint_count" = "10"
+          echo "Verified all 10 validated PostgreSQL data-integrity constraints."
       - name: Verify migration status
         run: pnpm --filter @anan/api exec prisma migrate status
       - name: Build API
