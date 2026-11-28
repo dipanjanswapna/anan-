@@ -35,6 +35,8 @@ import { SocialStudioModule } from "./modules/social-studio/social-studio.module
         AWS_SECRET_ACCESS_KEY: Joi.string().allow("").optional(),
         AWS_SESSION_TOKEN: Joi.string().allow("").optional(),
         MEDIA_PUBLIC_BASE_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        SOCIAL_MEDIA_WORKER_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        SOCIAL_MEDIA_WORKER_TOKEN: Joi.string().allow("").optional(),
       }),
     }),
     PrismaModule,
