@@ -142,3 +142,40 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Removed the unused `publicUrl` field from the upload-preparation response; the Creator UI uploads to `uploadUrl` and does not consume this field.
 - This fixes request-signing correctness and reduces header tampering, but it does **not** validate file magic bytes, decode media, scan malware, strip EXIF, inspect video codecs/duration, or make quarantine storage private. Keep quarantine objects inaccessible from public bucket/CDN policies and do not treat MIME metadata as content verification.
 - Validation still required against a real private S3 bucket (PUT + HEAD, with and without temporary session credentials), plus automated tests. No AWS credentials or live bucket are available in this repository review, so live S3 verification is not claimed.
+
+
+## Creator Commerce integration — 2026-11-29 (feature branch; pending CI/review)
+
+- Added a relational `SocialPostProduct` join model so a creator post can reference up to five real ANAN products. Product IDs are validated against currently approved products, approved sellers and active categories when the uploaded media is completed.
+- Creator Studio now searches the public approved catalogue and lets creators tag products when saving a media draft. The tag relationship is committed in the same database transaction as the draft post.
+- Product details now expose only published creator posts linked to that exact product. A new “See this product in action” section links back to each creator storefront.
+- Shop landing catalogue now features organic creator posts that have tagged products; each tag links to the canonical product details route. Social feed and creator storefront posts also link back to tagged product pages.
+- Product tagging is descriptive/discovery metadata only: it does not claim a paid placement, affiliate attribution, seller commission or endorsement verification. Creator posts remain subject to the existing moderation gate; quarantined media cannot be published.
+- Migration: `20261129120000_social_product_tagging`. It has not been applied to any live database. CI replay and schema-diff validation are required before merge.
+- Remaining work: product-tag edit/unlink after draft creation, creator-owned product eligibility rules, media scanning/sanitization/promotion/private delivery, view/impression analytics, moderation appeals/operations, and end-to-end tests across creator → Shop → Product Details.
+
+
+### Social Studio UI completion increment — 2026-11-29
+
+- Public feed now renders persisted like/save state and counts, approved comments, comment submission (pending moderation), reporting, creator links and product tags.
+- Creator storefront now displays live follower/post/like counts and a follow/unfollow control.
+- Creator Studio now displays the available 30-day engagement summary from the analytics API. It explicitly does not label likes/comments as reach or impressions.
+- Added saved-post and notifications pages; notification read state is updated through the authenticated server proxy.
+- Expanded the Next.js catch-all proxy for analytics, engagement, saved posts, notifications and Admin comment moderation. The proxy uses the existing HttpOnly session cookie and does not expose session tokens to browser code.
+- This UI/API integration still requires full browser E2E and a real configured storage environment; the branch must not be treated as production-ready based on compile/migration CI alone.
+
+
+### Upload content-signature check — 2026-11-29
+
+- Creator upload completion now verifies the first 16 bytes using a signed S3 byte-range GET after the existing signed HEAD metadata check.
+- JPEG, PNG, WebP, MP4 and WebM magic-byte signatures must match the declared media type. Unit tests cover valid, mismatched, truncated and unsupported signatures.
+- This blocks common extension/MIME spoofing but is **not** image decoding/re-encoding, EXIF stripping, malware scanning, video codec/duration validation, content moderation or safe transcoding. The quarantine prefix must remain private and the media promotion/delivery pipeline remains a launch blocker.
+- Live S3 range GET behavior has not yet been tested against a configured bucket.
+
+
+### Feed and moderation UX follow-up — 2026-11-29
+
+- Social feed now has Discover and Following tabs, cursor-based “Load more” behavior, and consistent like/save/comment counts and viewer state in both feeds.
+- Shop has a dedicated backend query for product-tagged creator highlights, so newer untagged posts cannot hide older eligible creator discoveries.
+- Admin Social moderation now includes pending comment approval/hide/remove alongside post review and report disposition. The UI explains why posts still in quarantine cannot be approved.
+- Creator product search now queries the approved catalogue as the creator types rather than searching only the first local page.

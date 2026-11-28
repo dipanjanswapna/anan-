@@ -243,6 +243,7 @@ model Product {
   wishlistItems         WishlistItem[]
   orderItems            OrderItem[]
   images                ProductImage[]
+  socialPosts           SocialPostProduct[]
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
@@ -552,6 +553,7 @@ model SocialPost {
   comments          SocialPostComment[]
   saves             SocialPostSave[]
   notifications     SocialNotification[]
+  products          SocialPostProduct[]
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
@@ -686,4 +688,18 @@ model SocialRateLimitBucket {
 
   @@unique([userId, action, windowStart])
   @@index([windowStart])
+}
+
+
+model SocialPostProduct {
+  id        String     @id @default(cuid())
+  postId    String
+  productId String
+  createdAt DateTime   @default(now())
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  product   Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, productId])
+  @@index([productId, postId])
+  @@index([postId, createdAt])
 }

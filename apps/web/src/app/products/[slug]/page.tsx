@@ -25,6 +25,8 @@ type Product = {
   category: { nameEn: string; nameBn: string | null; slug: string };
   seller: { storeName: string; storeSlug: string };
   images: { url: string | null; altText: string; isPrimary?: boolean }[];
+  creatorPosts?: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; createdAt: string;
+    creator: { handle: string; displayName: string; avatarUrl: string | null } }[];
 };
 
 type CatalogPage = { items: CatalogProduct[] };
@@ -313,6 +315,32 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
             </p>
           </div>
         </section>
+
+        {product.creatorPosts?.length ? (
+          <section aria-labelledby="creator-content-heading" className="mt-8 rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-brand-600">Real creator discoveries</p>
+                <h2 id="creator-content-heading" className="mt-1 text-[17px] font-extrabold tracking-[-.3px] text-[#24143f]">See this product in action</h2>
+                <p className="mt-1 text-[11.5px] leading-5 text-[#93889f]">Creator posts linked to this exact product and approved by ANAN moderation.</p>
+              </div>
+              <Link href="/social" className="text-xs font-bold text-brand-700 hover:underline">Explore Social Studio</Link>
+            </div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {product.creatorPosts.map((post) => (
+                <article key={post.id} className="overflow-hidden rounded-xl border border-[#eeeaf3] bg-[#fcfbfe]">
+                  <div className="aspect-[4/3] bg-[#f4edff]">
+                    {post.mediaType === "IMAGE" ? <img src={post.mediaUrl} alt={post.caption || "Creator product demonstration"} className="h-full w-full object-cover" loading="lazy" /> : <video src={post.mediaUrl} controls playsInline preload="metadata" className="h-full w-full object-cover" />}
+                  </div>
+                  <div className="p-3">
+                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-extrabold text-brand-700 hover:underline">{post.creator.displayName} · @{post.creator.handle}</Link>
+                    {post.caption ? <p className="mt-1 line-clamp-3 text-xs leading-5 text-[#6f6280]">{post.caption}</p> : null}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        ) : null}
 
         <section aria-labelledby="reviews-heading" className="mt-4 rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-3">

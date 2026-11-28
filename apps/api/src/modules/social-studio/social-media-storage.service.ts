@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, ServiceUnavailableE
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { hasValidMediaSignature } from "./social-media-validation";
 
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
@@ -86,13 +87,13 @@ export class SocialMediaStorageService {
     };
   }
 
-  async complete(authorization: string | undefined, input: { storageKey: string; mediaType: "IMAGE" | "VIDEO"; contentType: string; sizeBytes: number; caption?: string }) {
+  async complete(authorization: string | undefined, input: { storageKey: string; mediaType: "IMAGE" | "VIDEO"; contentType: string; sizeBytes: number; caption?: string; productIds?: string[] }) {
     const creator = await this.creator(authorization);
     const allowed = input.mediaType === "IMAGE" ? IMAGE_TYPES : VIDEO_TYPES;
     const limit = input.mediaType === "IMAGE" ? IMAGE_LIMIT : VIDEO_LIMIT;
     const prefix = `social/quarantine/${creator.id}/`;
     if (!input.storageKey?.startsWith(prefix) || !/^[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/.test(input.storageKey.slice(prefix.length)) ||
-      !allowed[input.contentType] || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit ||
+      !allowed[input.contentType] || !input.storageKey.endsWith("." + allowed[input.contentType]) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit ||
       (input.caption?.length ?? 0) > 2000) throw new BadRequestException("Invalid uploaded media metadata.");
     const cfg = this.storage();
     const now = new Date();
@@ -119,10 +120,51 @@ export class SocialMediaStorageService {
     const actualType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     const actualSize = Number(response.headers.get("content-length"));
     if (actualType !== input.contentType || actualSize !== input.sizeBytes || actualSize > limit) throw new ConflictException("Uploaded media type or size does not match.");
+
+    // HEAD metadata is not file validation. Fetch only the first 16 bytes and reject MIME/signature mismatches.
+    const range = "bytes=0-15";
+    const getCanonicalRequest = ["GET", `/${encodeKey(input.storageKey)}`, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const getStringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(getCanonicalRequest)].join("\n");
+    const getSignature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(getStringToSign).digest("hex");
+    let signatureResponse: Response;
+    try {
+      signatureResponse = await fetch(`https://${cfg.host}/${encodeKey(input.storageKey)}`, {
+        method: "GET",
+        headers: { Authorization: `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${getSignature}`,
+          "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash, Range: range,
+          ...(cfg.sessionToken ? { "x-amz-security-token": cfg.sessionToken } : {}) },
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch { throw new ServiceUnavailableException("Could not inspect uploaded media content."); }
+    if (signatureResponse.status !== 206 || !signatureResponse.headers.get("content-range")?.startsWith("bytes 0-")) {
+      throw new ConflictException("Storage did not return the requested media signature range.");
+    }
+    const signatureBytes = new Uint8Array(await signatureResponse.arrayBuffer());
+    if (!hasValidMediaSignature(input.mediaType, input.contentType, signatureBytes)) {
+      throw new ConflictException("Uploaded file content does not match its declared media type.");
+    }
+
+    const productIds = [...new Set(input.productIds ?? [])];
+    if (productIds.length > 5) throw new BadRequestException("A post can tag up to five products.");
+    if (productIds.length) {
+      const approved = await this.prisma.product.findMany({
+        where: { id: { in: productIds }, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
+        select: { id: true },
+      });
+      if (approved.length !== productIds.length) throw new BadRequestException("Only currently approved ANAN products can be tagged.");
+    }
     const mediaUrl = `${cfg.publicBaseUrl}/${encodeKey(input.storageKey)}`;
-    return this.prisma.socialPost.create({
-      data: { creatorProfileId: creator.id, mediaType: input.mediaType, mediaUrl, caption: input.caption?.trim() || null, status: "DRAFT" },
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, createdAt: true },
+    return this.prisma.$transaction(async (tx) => {
+      const post = await tx.socialPost.create({
+        data: {
+          creatorProfileId: creator.id, mediaType: input.mediaType, mediaUrl,
+          caption: input.caption?.trim() || null, status: "DRAFT",
+          ...(productIds.length ? { products: { create: productIds.map((productId) => ({ productId })) } } : {}),
+        },
+        select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, createdAt: true,
+          products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+      });
+      return post;
     });
   }
 }

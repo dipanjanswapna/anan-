@@ -7,6 +7,8 @@ import { takaToPaisa } from "@/lib/format";
 
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; productCount: number };
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+type CreatorPick = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; creator: { handle: string; displayName: string }; products: { product: { id: string; nameEn: string; slug: string } }[] };
+type CreatorFeed = { items: CreatorPick[] };
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -23,6 +25,17 @@ async function getCategories(): Promise<Category[]> {
     const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
     if (!response.ok) return [];
     return (await response.json()) as Category[];
+  } catch {
+    return [];
+  }
+}
+
+async function getCreatorPicks(): Promise<CreatorPick[]> {
+  try {
+    const response = await fetch(`${apiUrl}/social/shop/highlights?limit=6`, { next: { revalidate: 30 } });
+    if (!response.ok) return [];
+    const data = await response.json() as CreatorFeed;
+    return (data.items ?? []).filter((post) => post.products?.length);
   } catch {
     return [];
   }
@@ -59,7 +72,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   if (inStock) query.set("inStock", "true");
   if (onSale) query.set("onSale", "true");
 
-  const [data, categories] = await Promise.all([getCatalog(query), getCategories()]);
+  const [data, categories, creatorPicks] = await Promise.all([getCatalog(query), getCategories(), page === 1 && !q && !category ? getCreatorPicks() : Promise.resolve([])]);
   const activeCategory = categories.find((item) => item.slug === category);
   const resultCount = data?.pagination.total ?? 0;
   const totalPages = data?.pagination.totalPages ?? 1;
@@ -116,6 +129,23 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           </div>
         </div>
       </section>
+
+      {creatorPicks.length ? (
+        <section className="container-shell pt-7 sm:pt-9">
+          <div className="rounded-3xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div><p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-brand-600">Creator commerce</p><h2 className="mt-1 text-xl font-extrabold text-[#26183c]">Discover products through creators</h2><p className="mt-1 text-xs leading-5 text-[#8f849e]">Real creator posts connected to approved ANAN products. Organic recommendations, not paid placements.</p></div>
+              <Link href="/social" className="text-xs font-bold text-brand-700 hover:underline">Open Social Studio →</Link>
+            </div>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {creatorPicks.slice(0,6).map((post) => <article key={post.id} className="overflow-hidden rounded-2xl border border-[#eeeaf3] bg-[#fcfbfe]">
+                <div className="aspect-[16/10] bg-[#f4edff]">{post.mediaType === "IMAGE" ? <img src={post.mediaUrl} alt={post.caption || "Creator product discovery"} className="h-full w-full object-cover" loading="lazy"/> : <video src={post.mediaUrl} controls playsInline preload="metadata" className="h-full w-full object-cover"/>}</div>
+                <div className="p-4"><Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-extrabold text-brand-700">{post.creator.displayName} · @{post.creator.handle}</Link>{post.caption ? <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#756987]">{post.caption}</p> : null}<div className="mt-3 flex flex-wrap gap-2">{post.products.slice(0,3).map(({product})=><Link key={product.id} href={`/products/${product.slug}`} className="rounded-full bg-[#f1eaff] px-3 py-1.5 text-[10px] font-bold text-[#6532b5]">Shop: {product.nameEn}</Link>)}</div></div>
+              </article>)}
+            </div>
+          </div>
+        </section>
+      ) : null}
 
       <section className="container-shell py-7 sm:py-9">
         <div className="grid gap-6 lg:grid-cols-[240px_1fr] lg:gap-8">

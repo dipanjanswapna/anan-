@@ -2,39 +2,69 @@ import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+const safeSegment = (value: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(value);
 
 async function forward(request: NextRequest, context: Context, method: "GET" | "POST" | "PATCH") {
   const { path } = await context.params;
   const key = path.join("/");
-  const safeId = (value: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(value);
   let upstreamPath: string | null = null;
   let protectedRoute = false;
-  if (key === "posts" && method === "GET") upstreamPath = "/social/posts";
-  if (path.length === 2 && path[0] === "posts" && safeId(path[1]) && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "POST") { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "GET") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "PATCH") { upstreamPath = "/creators/" + path[1] + "/unblock"; protectedRoute = true; }
-  if (key === "me/blocks" && method === "GET") { upstreamPath = "/creators/me/blocks"; protectedRoute = true; }
-  if (key === "me/profile" && ["GET", "POST"].includes(method)) { upstreamPath = "/creators/me/profile"; protectedRoute = true; }
-  if (key === "me/posts" && ["GET", "POST"].includes(method)) { upstreamPath = "/creators/me/posts"; protectedRoute = true; }
-  if (path.length === 3 && path[0] === "me" && path[1] === "posts" && ["upload", "complete"].includes(path[2]) && method === "POST") { upstreamPath = "/creators/me/posts/" + path[2]; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "GET" && !protectedRoute) upstreamPath = "/creators/" + path[1];
-  if (path.length === 3 && path[0] === "me" && path[1] === "posts" && safeId(path[2]) && method === "POST") { upstreamPath = "/creators/me/posts/" + path[2] + "/submit"; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "admin" && path[1] === "posts" && method === "GET") { upstreamPath = "/admin/social/posts"; protectedRoute = true; }
-  if (path.length === 2 && path[0] === "admin" && path[1] === "reports" && method === "GET") { upstreamPath = "/admin/social/reports"; protectedRoute = true; }
-  if (path.length === 3 && path[0] === "admin" && path[1] === "reports" && safeId(path[2]) && method === "PATCH") { upstreamPath = "/admin/social/reports/" + path[2] + "/review"; protectedRoute = true; }
-  if (path.length === 3 && path[0] === "admin" && path[1] === "posts" && safeId(path[2]) && method === "PATCH") { upstreamPath = "/admin/social/posts/" + path[2] + "/review"; protectedRoute = true; }
+  let hasBody = false;
+
+  if (method === "GET") {
+    if (key === "posts") upstreamPath = "/social/posts";
+    else if (key === "following") { upstreamPath = "/social/feed/following"; protectedRoute = true; }
+    else if (key === "shop/highlights") upstreamPath = "/social/shop/highlights";
+    else if (key === "products") upstreamPath = "/catalog/products";
+    else if (key === "me/profile") { upstreamPath = "/creators/me/profile"; protectedRoute = true; }
+    else if (key === "me/posts") { upstreamPath = "/creators/me/posts"; protectedRoute = true; }
+    else if (key === "me/analytics") { upstreamPath = "/creators/me/analytics"; protectedRoute = true; }
+    else if (key === "me/blocks") { upstreamPath = "/creators/me/blocks"; protectedRoute = true; }
+    else if (key === "saved") { upstreamPath = "/social/saved"; protectedRoute = true; }
+    else if (key === "notifications") { upstreamPath = "/social/notifications"; protectedRoute = true; }
+    else if (key === "admin/posts") { upstreamPath = "/admin/social/posts"; protectedRoute = true; }
+    else if (key === "admin/reports") { upstreamPath = "/admin/social/reports"; protectedRoute = true; }
+    else if (key === "admin/comments") { upstreamPath = "/admin/social/comments"; protectedRoute = true; }
+    else if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) upstreamPath = "/creators/" + path[1] + "/stats";
+    else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "block-status") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "comments") upstreamPath = "/social/posts/" + path[1] + "/comments";
+  }
+
+  if (method === "POST") {
+    if (key === "me/profile") { upstreamPath = "/creators/me/profile"; protectedRoute = true; hasBody = true; }
+    else if (key === "me/posts") { upstreamPath = "/creators/me/posts"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && ["upload", "complete"].includes(path[2])) { upstreamPath = "/creators/me/posts/" + path[2]; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/creators/me/posts/" + path[2] + "/submit"; protectedRoute = true; }
+    else if (path.length === 2 && path[0] === "posts" && safeSegment(path[1])) { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "like") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "save") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "comments") { upstreamPath = "/social/posts/" + path[1] + "/comments"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "follow") { upstreamPath = "/creators/" + path[1] + "/follow"; protectedRoute = true; }
+  }
+
+  if (method === "PATCH") {
+    if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) { upstreamPath = "/creators/" + path[1] + "/unblock"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "unfollow") { upstreamPath = "/creators/" + path[1] + "/unfollow"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "notifications" && safeSegment(path[1]) && path[2] === "read") { upstreamPath = "/social/notifications/" + path[1] + "/read"; protectedRoute = true; }
+    else if (path.length === 3 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/admin/social/posts/" + path[2] + "/review"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "admin" && path[1] === "reports" && safeSegment(path[2])) { upstreamPath = "/admin/social/reports/" + path[2] + "/review"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "admin" && path[1] === "comments" && safeSegment(path[2])) { upstreamPath = "/admin/social/comments/" + path[2] + "/review"; protectedRoute = true; hasBody = true; }
+  }
+
   if (!upstreamPath) return NextResponse.json({ message: "Not found." }, { status: 404 });
   const token = request.cookies.get("anan_session")?.value;
   if (protectedRoute && !token) return NextResponse.json({ message: "Please sign in to continue." }, { status: 401 });
+
   try {
-    const hasBody = (method === "PATCH" && !(path[0] === "creators" && path[1] !== "me")) || (method === "POST" && (key === "me/profile" || key === "me/posts" || (path[0] === "me" && path[1] === "posts" && path.length === 3 && ["upload", "complete"].includes(path[2])) || (path[0] === "admin" && path[1] === "posts" && path.length === 3) || (path[0] === "posts" && path.length === 2)));
     const body = hasBody ? await request.json() : undefined;
     const url = new URL(apiBase() + upstreamPath);
     if (method === "GET") request.nextUrl.searchParams.forEach((value, name) => url.searchParams.set(name, value));
     const upstream = await fetch(url, {
-      method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}), cache: "no-store",
+      method,
+      headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
@@ -44,6 +74,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     return NextResponse.json({ message: "Social Studio is temporarily unavailable." }, { status: 503 });
   }
 }
+
 export const GET = (request: NextRequest, context: Context) => forward(request, context, "GET");
 export const POST = (request: NextRequest, context: Context) => forward(request, context, "POST");
 export const PATCH = (request: NextRequest, context: Context) => forward(request, context, "PATCH");
