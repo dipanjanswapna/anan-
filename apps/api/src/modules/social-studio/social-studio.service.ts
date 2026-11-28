@@ -104,7 +104,7 @@ export class SocialStudioService {
     const userId = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
     if (!creator) return [];
-    return this.prisma.socialPost.findMany({ where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" }, take: 50 });
+    return this.prisma.socialPost.findMany({ where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" }, take: 50, include: { products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } } });
   }
 
   async createPost(authorization: string | undefined, input: CreateSocialPostDto) {
@@ -176,7 +176,7 @@ export class SocialStudioService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } } },
+        creator: { select: { handle: true, displayName: true, avatarUrl: true } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
     });
     return { items: items.slice(0, take), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
   }
