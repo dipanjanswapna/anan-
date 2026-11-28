@@ -27,7 +27,7 @@ class ProcessRequest(BaseModel):
     storageKey: str = Field(min_length=1, max_length=512)
     mediaType: Literal["IMAGE", "VIDEO"]
     contentType: Literal["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"]
-    sizeBytes: int = Field(gt=0, le=MAX_VIDEO_BYTES)
+    sizeBytes: int | None = Field(default=None, gt=0, le=MAX_VIDEO_BYTES)
 
 def authorized(value: str | None) -> bool:
     return bool(TOKEN) and bool(value) and hmac.compare_digest(value, TOKEN)
@@ -66,7 +66,7 @@ def process_media(body: ProcessRequest, x_worker_token: str | None = Header(defa
             s3.download_file(BUCKET, body.storageKey, str(source))
         except Exception as exc:
             raise HTTPException(status_code=503, detail="Could not retrieve quarantined media.") from exc
-        if source.stat().st_size != body.sizeBytes or source.stat().st_size > limit:
+        if (body.sizeBytes is not None and source.stat().st_size != body.sizeBytes) or source.stat().st_size > limit:
             raise HTTPException(status_code=422, detail="Stored media size does not match upload metadata.")
 
         # Malware scanner must be installed and have signatures; scanner errors block publishing.
