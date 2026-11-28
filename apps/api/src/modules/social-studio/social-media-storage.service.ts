@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, ServiceUnavailableE
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { hasValidMediaSignature } from "./social-media-validation";
 
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const VIDEO_TYPES: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
@@ -119,6 +120,30 @@ export class SocialMediaStorageService {
     const actualType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     const actualSize = Number(response.headers.get("content-length"));
     if (actualType !== input.contentType || actualSize !== input.sizeBytes || actualSize > limit) throw new ConflictException("Uploaded media type or size does not match.");
+
+    // HEAD metadata is not file validation. Fetch only the first 16 bytes and reject MIME/signature mismatches.
+    const range = "bytes=0-15";
+    const getCanonicalRequest = ["GET", `/${encodeKey(input.storageKey)}`, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const getStringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(getCanonicalRequest)].join("\n");
+    const getSignature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(getStringToSign).digest("hex");
+    let signatureResponse: Response;
+    try {
+      signatureResponse = await fetch(`https://${cfg.host}/${encodeKey(input.storageKey)}`, {
+        method: "GET",
+        headers: { Authorization: `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${getSignature}`,
+          "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash, Range: range,
+          ...(cfg.sessionToken ? { "x-amz-security-token": cfg.sessionToken } : {}) },
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch { throw new ServiceUnavailableException("Could not inspect uploaded media content."); }
+    if (signatureResponse.status !== 206 || !signatureResponse.headers.get("content-range")?.startsWith("bytes 0-")) {
+      throw new ConflictException("Storage did not return the requested media signature range.");
+    }
+    const signatureBytes = new Uint8Array(await signatureResponse.arrayBuffer());
+    if (!hasValidMediaSignature(input.mediaType, input.contentType, signatureBytes)) {
+      throw new ConflictException("Uploaded file content does not match its declared media type.");
+    }
+
     const productIds = [...new Set(input.productIds ?? [])];
     if (productIds.length > 5) throw new BadRequestException("A post can tag up to five products.");
     if (productIds.length) {
