@@ -77,3 +77,21 @@ Before production:
 ## Current implementation boundary
 
 The repository includes a local PostgreSQL Compose service and a CI-only disposable PostgreSQL migration test. This does **not** provision managed production PostgreSQL, PITR, HA, pooler, monitoring, backup retention or a restore drill. Those require infrastructure configuration and credentials in the deployment environment; never claim them as enabled until verified there.
+
+
+## 1A. Database-enforced marketplace invariants
+
+Migration `20261129110000_data_integrity_checks` adds and validates PostgreSQL CHECK constraints for:
+
+- non-negative product price, optional compare-at price and stock;
+- positive cart quantity;
+- non-negative order and seller-order amounts;
+- positive order-item quantity and non-negative unit price/line total, with line total equal to quantity × unit price;
+- product image size greater than zero and no more than 10 MiB;
+- non-negative OTP attempt count and social rate-limit count.
+
+Each constraint is added as `NOT VALID` and then explicitly validated. This makes PostgreSQL enforce it for new writes immediately while checking existing rows before the migration completes. On a populated environment, a violation intentionally fails the migration rather than silently accepting inconsistent records. Investigate and reconcile invalid records through a reviewed data repair before retrying; do not drop the constraint or bypass migration history.
+
+CI now asserts that all ten named constraints exist and are validated after a fresh PostgreSQL migration replay. Prisma's schema language does not express these PostgreSQL CHECK constraints; the SQL migration is the authoritative source for them. Keep the names and the CI assertion synchronized when changing this set.
+
+These checks complement, not replace, API validation and transactional business logic. In particular, they do not prove that order totals match the sum of all order items or that stock changes are correct across concurrent transactions; those require transaction-level tests and reconciliation jobs.
