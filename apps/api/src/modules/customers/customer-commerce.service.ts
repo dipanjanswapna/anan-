@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CheckoutDto } from "./dto/checkout.dto";
 
@@ -58,7 +59,7 @@ export class CustomerCommerceService {
 
   async addCartItem(authorization: string | undefined, productId: string, input: CartItemDto) {
     const userId = await this.customerId(authorization);
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
         select: { stockOnHand: true },
@@ -72,13 +73,13 @@ export class CustomerCommerceService {
         create: { userId, productId, quantity: input.quantity },
         update: { quantity },
       });
-    }, { isolationLevel: "Serializable" });
+    });
     return { item: result, message: "Added to your cart." };
   }
 
   async updateCartItem(authorization: string | undefined, productId: string, input: CartItemDto) {
     const userId = await this.customerId(authorization);
-    const item = await this.prisma.$transaction(async (tx) => {
+    const item = await withSerializableRetry(this.prisma, async (tx) => {
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
         select: { stockOnHand: true },
@@ -88,7 +89,7 @@ export class CustomerCommerceService {
       const existing = await tx.cartItem.findUnique({ where: { userId_productId: { userId, productId } } });
       if (!existing) throw new NotFoundException("Cart item not found.");
       return tx.cartItem.update({ where: { id: existing.id }, data: { quantity: input.quantity } });
-    }, { isolationLevel: "Serializable" });
+    });
     return { item, message: "Cart quantity updated." };
   }
 
@@ -133,7 +134,7 @@ export class CustomerCommerceService {
     if (existing) return { order: this.serializeOrder(existing), replayed: true };
 
     try {
-      const order = await this.prisma.$transaction(async (tx) => {
+      const order = await withSerializableRetry(this.prisma, async (tx) => {
         const replay = await tx.order.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
           include: { sellerOrders: { include: { items: true } } },
@@ -227,7 +228,7 @@ export class CustomerCommerceService {
           where: { id: created.id },
           include: { sellerOrders: { include: { items: true } } },
         });
-      }, { isolationLevel: "Serializable" });
+      });
 
       return { order: this.serializeOrder(order), replayed: false, deliveryFeeNotice: "Delivery pricing is not configured yet; this release applies ৳0 delivery fee. Confirm delivery charges before production launch." };
     } catch (error) {
@@ -260,7 +261,7 @@ export class CustomerCommerceService {
 
   async cancelOrder(authorization: string | undefined, id: string) {
     const userId = await this.customerId(authorization);
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const order = await tx.order.findFirst({
         where: { id, userId },
         include: { sellerOrders: { include: { items: true } } },
@@ -298,7 +299,7 @@ export class CustomerCommerceService {
         },
       });
       return { cancelled: true, replayed: false, message: "Order cancelled and reserved stock restored." };
-    }, { isolationLevel: "Serializable" });
+    });
   }
 
   async requestReturn(authorization: string | undefined, sellerOrderId: string, input: { reason: string; details?: string }) {
@@ -308,7 +309,7 @@ export class CustomerCommerceService {
     const allowedReasons = ["DAMAGED", "WRONG_ITEM", "MISSING_PARTS", "NOT_AS_DESCRIBED", "OTHER"];
     if (!allowedReasons.includes(reason)) throw new BadRequestException("Choose a valid return reason.");
     if (details.length > 1500) throw new BadRequestException("Return details must be 1,500 characters or fewer.");
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const sellerOrder = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, order: { userId } },
         include: { order: { select: { id: true } }, returnRequest: true },
@@ -328,7 +329,7 @@ export class CustomerCommerceService {
           metadata: { sellerOrderId, returnRequestId: request.id, reason } },
       });
       return { returnRequest: request, replayed: false, message: "Return request submitted for seller review." };
-    }, { isolationLevel: "Serializable" });
+    });
   }
 
   async listOrders(authorization?: string) {
