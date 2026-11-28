@@ -13,6 +13,20 @@ jobs:
     runs-on: ubuntu-latest
     env:
       DATABASE_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anan_dev
+          POSTGRES_USER: anan
+          POSTGRES_PASSWORD: anan_local_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anan -d anan_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +42,45 @@ jobs:
         run: pnpm --filter @anan/api prisma:validate
       - name: Generate Prisma Client
         run: pnpm --filter @anan/api prisma:generate
+      - name: Verify committed foundation baseline matches historical schema
+        working-directory: apps/api
+        run: |
+          pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/baseline.schema.prisma --script > /tmp/anan-foundation-baseline.sql
+          python3 - <<'PY'
+          from pathlib import Path
+          import difflib, sys
+          committed = Path("prisma/migrations/20261127000000_foundation_baseline/migration.sql").read_text().rstrip()
+          generated = Path("/tmp/anan-foundation-baseline.sql").read_text().rstrip()
+          if committed != generated:
+              print("Committed baseline differs from SQL generated from the historical schema:")
+              print("".join(difflib.unified_diff(committed.splitlines(True), generated.splitlines(True), fromfile="committed", tofile="generated")))
+              sys.exit(1)
+          print("Committed foundation baseline matches the historical schema (ignoring trailing whitespace only).")
+          PY
+      - name: Archive generated foundation baseline SQL for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: anan-foundation-baseline-sql
+          path: apps/api/prisma/migrations/20261127000000_foundation_baseline/migration.sql
+          if-no-files-found: error
+          retention-days: 7
+      - name: Replay Prisma migrations on empty PostgreSQL
+        run: pnpm --filter @anan/api exec prisma migrate deploy
+      - name: Verify migrated database matches Prisma schema
+        working-directory: apps/api
+        run: pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - name: Verify database integrity constraints
+        env:
+          PGPASSWORD: anan_local_dev
+        run: |
+          constraint_count="$(psql "host=localhost port=5432 dbname=anan_dev user=anan" -Atc "SELECT count(*) FROM pg_constraint WHERE contype = 'c' AND convalidated AND conname IN ('Product_pricePaisa_nonnegative_check','Product_compareAtPricePaisa_nonnegative_check','Product_stockOnHand_nonnegative_check','CartItem_quantity_positive_check','Order_amounts_nonnegative_check','SellerOrder_amounts_nonnegative_check','OrderItem_amounts_and_quantity_check','ProductImage_sizeBytes_positive_check','OtpChallenge_attempts_nonnegative_check','SocialRateLimitBucket_count_nonnegative_check')")"
+          test "$constraint_count" = "10"
+          echo "Verified all 10 validated PostgreSQL data-integrity constraints."
+          index_count="$(psql "host=localhost port=5432 dbname=anan_dev user=anan" -Atc "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indisvalid AND c.relname IN ('Product_sellerId_updatedAt_id_idx','Product_sellerId_status_updatedAt_id_idx','SocialPost_status_createdAt_id_idx','SocialPost_creatorProfileId_status_createdAt_id_idx')")"
+          test "$index_count" = "4"
+          echo "Verified all 4 query-performance indexes are valid."
+      - name: Verify migration status
+        run: pnpm --filter @anan/api exec prisma migrate status
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Typecheck storefront

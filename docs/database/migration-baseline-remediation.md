@@ -63,3 +63,23 @@ Add a dedicated CI job using a disposable PostgreSQL service. It must run the ac
 ## Current safe conclusion
 
 The first migration references foundational tables that are not created by that migration, and no earlier baseline is present in the checked-in directory. A fresh-database `migrate deploy` must be treated as blocked until the above replay test proves otherwise. No live database has been modified as part of this audit.
+
+
+## Update: reconstructed baseline is now present on the remediation branch
+
+The remediation branch now contains:
+
+- `apps/api/prisma/baseline.schema.prisma`: historical pre-orders schema snapshot recovered from Git history.
+- `apps/api/prisma/migrations/20261127000000_foundation_baseline/migration.sql`: proposed foundational migration placed before the existing orders migration.
+- A CI PostgreSQL 16 service that runs the migration chain against an empty ephemeral database.
+- A CI comparison that regenerates SQL from the historical schema snapshot and compares it byte-for-byte with the committed baseline.
+
+This is a proposed history repair, not proof that the migration is safe to apply to an existing environment. The generated SQL comparison and full fresh-database replay must pass on the committed baseline before this PR can be considered ready. Existing environment adoption remains blocked pending migration-history/schema inventory and a rehearsed backup restore.
+
+### Existing-environment decision tree
+
+1. **No non-disposable environment has applied any migration:** coordinate a version-controlled migration-history correction, validate it on fresh databases, and obtain review before deploying.
+2. **An environment has applied any existing migration:** do not replace or edit its applied history. Preserve recorded migration names/checksums and prepare a separately reviewed additive adoption procedure based on a schema-only comparison and restored backup rehearsal.
+3. **Environment status is unknown:** treat it as potentially applied. Do not deploy the baseline or run `migrate resolve`; first obtain a read-only migration inventory and schema-only dump through the environment owner.
+
+No database credentials, database records, or production connection details belong in this repository or CI logs.

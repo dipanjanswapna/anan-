@@ -246,6 +246,9 @@ model Product {
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
+  // Supports seller dashboard ordering with and without a status filter.
+  @@index([sellerId, updatedAt, id])
+  @@index([sellerId, status, updatedAt, id])
 }
 
 
@@ -554,6 +557,9 @@ model SocialPost {
 
   @@index([status, createdAt])
   @@index([creatorProfileId, status, createdAt])
+  // Stable cursor feed ordering: createdAt DESC, id DESC.
+  @@index([status, createdAt, id])
+  @@index([creatorProfileId, status, createdAt, id])
 }
 
 
