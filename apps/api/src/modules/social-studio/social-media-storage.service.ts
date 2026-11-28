@@ -86,7 +86,7 @@ export class SocialMediaStorageService {
     };
   }
 
-  async complete(authorization: string | undefined, input: { storageKey: string; mediaType: "IMAGE" | "VIDEO"; contentType: string; sizeBytes: number; caption?: string }) {
+  async complete(authorization: string | undefined, input: { storageKey: string; mediaType: "IMAGE" | "VIDEO"; contentType: string; sizeBytes: number; caption?: string; productIds?: string[] }) {
     const creator = await this.creator(authorization);
     const allowed = input.mediaType === "IMAGE" ? IMAGE_TYPES : VIDEO_TYPES;
     const limit = input.mediaType === "IMAGE" ? IMAGE_LIMIT : VIDEO_LIMIT;
@@ -119,10 +119,27 @@ export class SocialMediaStorageService {
     const actualType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     const actualSize = Number(response.headers.get("content-length"));
     if (actualType !== input.contentType || actualSize !== input.sizeBytes || actualSize > limit) throw new ConflictException("Uploaded media type or size does not match.");
+    const productIds = [...new Set(input.productIds ?? [])];
+    if (productIds.length > 5) throw new BadRequestException("A post can tag up to five products.");
+    if (productIds.length) {
+      const approved = await this.prisma.product.findMany({
+        where: { id: { in: productIds }, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
+        select: { id: true },
+      });
+      if (approved.length !== productIds.length) throw new BadRequestException("Only currently approved ANAN products can be tagged.");
+    }
     const mediaUrl = `${cfg.publicBaseUrl}/${encodeKey(input.storageKey)}`;
-    return this.prisma.socialPost.create({
-      data: { creatorProfileId: creator.id, mediaType: input.mediaType, mediaUrl, caption: input.caption?.trim() || null, status: "DRAFT" },
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, createdAt: true },
+    return this.prisma.$transaction(async (tx) => {
+      const post = await tx.socialPost.create({
+        data: {
+          creatorProfileId: creator.id, mediaType: input.mediaType, mediaUrl,
+          caption: input.caption?.trim() || null, status: "DRAFT",
+          ...(productIds.length ? { products: { create: productIds.map((productId) => ({ productId })) } } : {}),
+        },
+        select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, createdAt: true,
+          products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+      });
+      return post;
     });
   }
 }
