@@ -91,7 +91,7 @@ export class SocialStudioService {
         user: { select: { isActive: true } },
         posts: {
           where: { status: "PUBLISHED" }, orderBy: { createdAt: "desc" }, take: 30,
-          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
         },
       },
     });
