@@ -93,3 +93,5 @@ jobs:
         run: docker compose config --quiet
       - name: Build development container image
         run: docker build -f Dockerfile.dev -t anan-dev:ci .
+      - name: Build isolated social media safety worker image
+        run: docker build -f services/social-media-worker/Dockerfile -t anan-social-media-worker:ci services/social-media-worker
