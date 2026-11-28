@@ -42,6 +42,8 @@ jobs:
         run: pnpm --filter @anan/api prisma:validate
       - name: Generate Prisma Client
         run: pnpm --filter @anan/api prisma:generate
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
       - name: Reconstruct and apply historical foundation baseline (temporary verification)
         working-directory: apps/api
         run: |
