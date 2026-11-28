@@ -66,6 +66,9 @@ jobs:
           retention-days: 7
       - name: Replay Prisma migrations on empty PostgreSQL
         run: pnpm --filter @anan/api exec prisma migrate deploy
+      - name: Verify migrated database matches Prisma schema
+        working-directory: apps/api
+        run: pnpm exec prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
       - name: Verify migration status
         run: pnpm --filter @anan/api exec prisma migrate status
       - name: Build API
