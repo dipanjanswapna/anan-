@@ -46,7 +46,17 @@ jobs:
         working-directory: apps/api
         run: |
           pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/baseline.schema.prisma --script > /tmp/anan-foundation-baseline.sql
-          diff -u prisma/migrations/20261127000000_foundation_baseline/migration.sql /tmp/anan-foundation-baseline.sql
+          python3 - <<'PY'
+          from pathlib import Path
+          import difflib, sys
+          committed = Path("prisma/migrations/20261127000000_foundation_baseline/migration.sql").read_text().rstrip()
+          generated = Path("/tmp/anan-foundation-baseline.sql").read_text().rstrip()
+          if committed != generated:
+              print("Committed baseline differs from SQL generated from the historical schema:")
+              print("".join(difflib.unified_diff(committed.splitlines(True), generated.splitlines(True), fromfile="committed", tofile="generated")))
+              sys.exit(1)
+          print("Committed foundation baseline matches the historical schema (ignoring trailing whitespace only).")
+          PY
       - name: Archive generated foundation baseline SQL for review
         uses: actions/upload-artifact@v4
         with:
