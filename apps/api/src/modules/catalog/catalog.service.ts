@@ -90,12 +90,13 @@ export class CatalogService {
       },
     });
     if (!product) throw new NotFoundException("Product not found");
+    const { socialPosts, ...productData } = product;
     return {
-      ...product,
+      ...productData,
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
-      creatorPosts: product.socialPosts.map((entry) => entry.post),
+      creatorPosts: socialPosts.map((entry) => entry.post),
     };
   }
 
