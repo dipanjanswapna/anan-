@@ -153,3 +153,13 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Product tagging is descriptive/discovery metadata only: it does not claim a paid placement, affiliate attribution, seller commission or endorsement verification. Creator posts remain subject to the existing moderation gate; quarantined media cannot be published.
 - Migration: `20261129120000_social_product_tagging`. It has not been applied to any live database. CI replay and schema-diff validation are required before merge.
 - Remaining work: product-tag edit/unlink after draft creation, creator-owned product eligibility rules, media scanning/sanitization/promotion/private delivery, view/impression analytics, moderation appeals/operations, and end-to-end tests across creator → Shop → Product Details.
+
+
+### Social Studio UI completion increment — 2026-11-29
+
+- Public feed now renders persisted like/save state and counts, approved comments, comment submission (pending moderation), reporting, creator links and product tags.
+- Creator storefront now displays live follower/post/like counts and a follow/unfollow control.
+- Creator Studio now displays the available 30-day engagement summary from the analytics API. It explicitly does not label likes/comments as reach or impressions.
+- Added saved-post and notifications pages; notification read state is updated through the authenticated server proxy.
+- Expanded the Next.js catch-all proxy for analytics, engagement, saved posts, notifications and Admin comment moderation. The proxy uses the existing HttpOnly session cookie and does not expose session tokens to browser code.
+- This UI/API integration still requires full browser E2E and a real configured storage environment; the branch must not be treated as production-ready based on compile/migration CI alone.
