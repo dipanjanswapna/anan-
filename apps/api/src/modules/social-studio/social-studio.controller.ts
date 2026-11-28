@@ -60,6 +60,9 @@ export class SocialStudioController {
     return this.social.submitPost(auth, id);
   }
 
+  @Get("social/shop/highlights")
+  shopHighlights(@Query("limit") limit?: string, @Headers("authorization") auth?: string) { return this.social.shopHighlights(limit, auth); }
+
   @Get("social/posts")
   publicFeed(@Query("limit") limit?: string, @Headers("authorization") auth?: string, @Query("cursor") cursor?: string) { return this.social.publicFeed(limit, auth, cursor); }
 
