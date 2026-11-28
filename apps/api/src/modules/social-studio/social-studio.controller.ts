@@ -134,6 +134,11 @@ export class SocialStudioController {
     return this.social.reviewReport(auth, id, input);
   }
 
+  @Post("admin/social/posts/:id/process-media")
+  processPostMedia(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.processPostMedia(auth, id);
+  }
+
   @Patch("admin/social/posts/:id/review")
   reviewPost(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialPostDto) {
     return this.social.reviewPost(auth, id, input);
