@@ -32,7 +32,7 @@ async function getCategories(): Promise<Category[]> {
 
 async function getCreatorPicks(): Promise<CreatorPick[]> {
   try {
-    const response = await fetch(`${apiUrl}/social/posts?limit=6`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/social/shop/highlights?limit=6`, { next: { revalidate: 30 } });
     if (!response.ok) return [];
     const data = await response.json() as CreatorFeed;
     return (data.items ?? []).filter((post) => post.products?.length);
