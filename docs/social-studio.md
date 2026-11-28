@@ -171,3 +171,11 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - JPEG, PNG, WebP, MP4 and WebM magic-byte signatures must match the declared media type. Unit tests cover valid, mismatched, truncated and unsupported signatures.
 - This blocks common extension/MIME spoofing but is **not** image decoding/re-encoding, EXIF stripping, malware scanning, video codec/duration validation, content moderation or safe transcoding. The quarantine prefix must remain private and the media promotion/delivery pipeline remains a launch blocker.
 - Live S3 range GET behavior has not yet been tested against a configured bucket.
+
+
+### Feed and moderation UX follow-up — 2026-11-29
+
+- Social feed now has Discover and Following tabs, cursor-based “Load more” behavior, and consistent like/save/comment counts and viewer state in both feeds.
+- Shop has a dedicated backend query for product-tagged creator highlights, so newer untagged posts cannot hide older eligible creator discoveries.
+- Admin Social moderation now includes pending comment approval/hide/remove alongside post review and report disposition. The UI explains why posts still in quarantine cannot be approved.
+- Creator product search now queries the approved catalogue as the creator types rather than searching only the first local page.
