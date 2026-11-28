@@ -241,7 +241,7 @@ export class SocialStudioService {
   }
 
   async processPostMedia(authorization: string | undefined, id: string) {
-    await this.adminContext(authorization);
+    const adminUserId = await this.adminContext(authorization);
     const post = await this.prisma.socialPost.findUnique({
       where: { id }, select: { id: true, status: true, mediaType: true, mediaUrl: true },
     });
@@ -258,6 +258,10 @@ export class SocialStudioService {
       data: { mediaUrl: processed.mediaUrl },
     });
     if (!updated.count) throw new ConflictException("Post changed while media was processing; review the post again.");
+    await this.prisma.adminAuditLog.create({ data: {
+      actorUserId: adminUserId, action: "SOCIAL_POST_MEDIA_PROCESSED", targetType: "SocialPost", targetId: id,
+      metadata: { pipelineVersion: processed.receipt.pipelineVersion, outputContentType: processed.receipt.contentType, outputSizeBytes: processed.receipt.sizeBytes, sha256: processed.receipt.sha256 },
+    } });
     return { id, status: post.status, mediaProcessed: true, mediaUrl: processed.mediaUrl, pipelineVersion: processed.receipt.pipelineVersion };
   }
 
