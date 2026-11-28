@@ -108,3 +108,6 @@ These checks complement, not replace, API validation and transactional business 
 - Test both an empty-database replay and an upgrade from a restored copy of the previous release. Fresh replay alone does not prove safe upgrade of a populated database.
 - Before release, compare the migration directory with `_prisma_migrations` from every target environment. Investigate failed, rolled-back, missing or checksum-mismatched records; never resolve them by guesswork.
 - Keep schema backups, restore logs and migration output as release evidence, but exclude personal data and secrets.
+
+
+CI also verifies that all four query-pattern indexes are present and marked valid in PostgreSQL's catalog after migration replay. This checks that the indexes were actually created by the migration, not merely declared in the Prisma model.
