@@ -54,7 +54,7 @@ export class SocialMediaStorageService {
     const creator = await this.creator(authorization);
     const allowed = input.mediaType === "IMAGE" ? IMAGE_TYPES : VIDEO_TYPES;
     const limit = input.mediaType === "IMAGE" ? IMAGE_LIMIT : VIDEO_LIMIT;
-    if (!allowed[input.contentType] || !input.storageKey.endsWith("." + allowed[input.contentType]) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit) {
+    if (!allowed[input.contentType] || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit) {
       throw new BadRequestException(input.mediaType === "IMAGE" ? "Use JPEG, PNG or WebP up to 10 MB." : "Use MP4 or WebM up to 100 MB.");
     }
     const cfg = this.storage();
@@ -93,7 +93,7 @@ export class SocialMediaStorageService {
     const limit = input.mediaType === "IMAGE" ? IMAGE_LIMIT : VIDEO_LIMIT;
     const prefix = `social/quarantine/${creator.id}/`;
     if (!input.storageKey?.startsWith(prefix) || !/^[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/.test(input.storageKey.slice(prefix.length)) ||
-      !allowed[input.contentType] || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit ||
+      !allowed[input.contentType] || !input.storageKey.endsWith("." + allowed[input.contentType]) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit ||
       (input.caption?.length ?? 0) > 2000) throw new BadRequestException("Invalid uploaded media metadata.");
     const cfg = this.storage();
     const now = new Date();
