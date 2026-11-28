@@ -286,12 +286,17 @@ export class SocialStudioService {
     catch { throw new ConflictException("Post media URL is invalid."); }
     if (!storageKey.startsWith("social/quarantine/")) throw new ConflictException("Post media is not in quarantine.");
     const processed = await this.mediaStorage.processQuarantinedMedia(storageKey, post.mediaType);
-    const updated = await this.prisma.socialPost.updateMany({ where: { id, status: "PENDING_REVIEW", mediaUrl: post.mediaUrl }, data: { mediaUrl: processed.mediaUrl } });
-    if (!updated.count) throw new ConflictException("Post changed while media was processing; review the post again.");
-    await this.prisma.adminAuditLog.create({ data: {
-      actorUserId: adminUserId, action: "SOCIAL_POST_MEDIA_PROCESSED", targetType: "SocialPost", targetId: id,
-      metadata: { pipelineVersion: processed.receipt.pipelineVersion, outputContentType: processed.receipt.contentType, outputSizeBytes: processed.receipt.sizeBytes, sha256: processed.receipt.sha256 },
-    } });
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.socialPost.updateMany({
+        where: { id, status: "PENDING_REVIEW", mediaUrl: post.mediaUrl },
+        data: { mediaUrl: processed.mediaUrl },
+      });
+      if (!updated.count) throw new ConflictException("Post changed while media was processing; review the post again.");
+      await tx.adminAuditLog.create({ data: {
+        actorUserId: adminUserId, action: "SOCIAL_POST_MEDIA_PROCESSED", targetType: "SocialPost", targetId: id,
+        metadata: { pipelineVersion: processed.receipt.pipelineVersion, outputContentType: processed.receipt.contentType, outputSizeBytes: processed.receipt.sizeBytes, sha256: processed.receipt.sha256 },
+      } });
+    });
     return { id, status: post.status, mediaProcessed: true, mediaUrl: processed.mediaUrl, pipelineVersion: processed.receipt.pipelineVersion };
   }
 
