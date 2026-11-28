@@ -151,16 +151,25 @@ export class SocialStudioService {
   async publicFeed(limit?: string, authorization?: string, cursor?: string) {
     const parsed = Number(limit ?? 20);
     const take = Number.isInteger(parsed) ? Math.min(50, Math.max(1, parsed)) : 20;
-    const blockedCreatorIds = await this.feedBlockFilter(await this.feedViewer(authorization));
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const items = await this.prisma.socialPost.findMany({
       where: { status: "PUBLISHED", creator: { user: { isActive: true } },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true } } } },
+        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
+        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        saves: { where: { userId: viewerId ?? "" }, select: { id: true } } },
     });
-    return { items: items.slice(0, take), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
+    return { items: items.slice(0, take).map((item) => ({
+      id: item.id, mediaType: item.mediaType, mediaUrl: item.mediaUrl, caption: item.caption, createdAt: item.createdAt,
+      creator: item.creator, products: item.products, likeCount: item._count.likes, commentCount: item._count.comments,
+      likedByMe: item.likes.length > 0, savedByMe: item.saves.length > 0,
+    })), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
   }
 
   async followingFeed(authorization: string | undefined, limit?: string, cursor?: string) {
