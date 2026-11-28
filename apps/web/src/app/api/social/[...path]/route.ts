@@ -35,6 +35,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (key === "me/posts") { upstreamPath = "/creators/me/posts"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && ["upload", "complete"].includes(path[2])) { upstreamPath = "/creators/me/posts/" + path[2]; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/creators/me/posts/" + path[2] + "/submit"; protectedRoute = true; }
+    else if (path.length === 4 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "process-media") { upstreamPath = "/admin/social/posts/" + path[2] + "/process-media"; protectedRoute = true; }
     else if (path.length === 2 && path[0] === "posts" && safeSegment(path[1])) { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "like") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "save") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }
