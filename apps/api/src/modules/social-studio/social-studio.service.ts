@@ -107,6 +107,42 @@ export class SocialStudioService {
     return this.prisma.socialPost.findMany({ where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" }, take: 50, include: { products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } } });
   }
 
+  async updatePostProducts(authorization: string | undefined, postId: string, productIds: string[]) {
+    const userId = await this.userContext(authorization);
+    if (!Array.isArray(productIds) || productIds.length > 5 || new Set(productIds).size !== productIds.length) {
+      throw new BadRequestException("Choose up to five different products.");
+    }
+    const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
+    if (!creator) throw new NotFoundException("Creator profile not found.");
+    if (productIds.length) {
+      const approved = await this.prisma.product.findMany({
+        where: { id: { in: productIds }, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
+        select: { id: true },
+      });
+      if (approved.length !== productIds.length) throw new BadRequestException("Only currently approved ANAN products can be tagged.");
+    }
+    return this.prisma.$transaction(async (tx) => {
+      // Claim the editable state before changing tags. A concurrent submit/review wins or loses atomically.
+      const claimed = await tx.socialPost.updateMany({
+        where: { id: postId, creatorProfileId: creator.id, status: { in: ["DRAFT", "REJECTED"] } },
+        data: { updatedAt: new Date() },
+      });
+      if (!claimed.count) {
+        const exists = await tx.socialPost.findFirst({ where: { id: postId, creatorProfileId: creator.id }, select: { status: true } });
+        if (!exists) throw new NotFoundException("Post not found.");
+        throw new ConflictException("Only draft or rejected posts can have their product tags edited.");
+      }
+      await tx.socialPostProduct.deleteMany({ where: { postId } });
+      if (productIds.length) {
+        await tx.socialPostProduct.createMany({ data: productIds.map((productId) => ({ postId, productId })) });
+      }
+      return tx.socialPost.findUniqueOrThrow({
+        where: { id: postId },
+        select: { id: true, status: true, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+      });
+    });
+  }
+
   async createPost(authorization: string | undefined, input: CreateSocialPostDto) {
     void authorization; void input;
     throw new BadRequestException("External media URLs are disabled. Upload media through the controlled Creator Studio upload flow.");
