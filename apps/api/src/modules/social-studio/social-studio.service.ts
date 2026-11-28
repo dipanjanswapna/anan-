@@ -190,6 +190,29 @@ export class SocialStudioService {
     return { items: items.slice(0, take), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
   }
 
+
+  async shopHighlights(limit?: string, authorization?: string) {
+    const parsed = Number(limit ?? 6);
+    const take = Number.isInteger(parsed) ? Math.min(12, Math.max(1, parsed)) : 6;
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const items = await this.prisma.socialPost.findMany({
+      where: {
+        status: "PUBLISHED", creator: { user: { isActive: true } },
+        products: { some: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } } },
+        ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
+      select: {
+        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
+        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true } } } },
+      },
+    });
+    return { items };
+  }
+
   async moderationQueue(authorization: string | undefined, status?: string) {
     await this.adminContext(authorization);
     if (status && !["PENDING_REVIEW", "PUBLISHED", "REJECTED", "HIDDEN"].includes(status)) throw new BadRequestException("Invalid moderation status.");
