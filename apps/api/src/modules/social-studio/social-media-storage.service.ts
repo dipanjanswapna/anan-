@@ -50,6 +50,36 @@ export class SocialMediaStorageService {
     return hmac(hmac(hmac(hmac("AWS4" + secret, date), region), "s3"), "aws4_request");
   }
 
+
+  async processQuarantinedMedia(storageKey: string, mediaType: "IMAGE" | "VIDEO") {
+    const workerUrl = this.config.get<string>("SOCIAL_MEDIA_WORKER_URL");
+    const workerToken = this.config.get<string>("SOCIAL_MEDIA_WORKER_TOKEN");
+    const publicBaseUrl = this.config.get<string>("MEDIA_PUBLIC_BASE_URL");
+    if (!workerUrl || !workerToken || !publicBaseUrl) throw new ServiceUnavailableException("Social media safety worker or approved media delivery is not configured.");
+    if (!storageKey.startsWith("social/quarantine/") || storageKey.includes("..")) throw new BadRequestException("Invalid quarantine media key.");
+    const contentTypeByExtension: Record<string, string> = { ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".mp4": "video/mp4", ".webm": "video/webm" };
+    const extension = storageKey.slice(storageKey.lastIndexOf(".")).toLowerCase();
+    const contentType = contentTypeByExtension[extension];
+    if (!contentType || (mediaType === "IMAGE") !== contentType.startsWith("image/")) throw new BadRequestException("Media type and quarantine key do not match.");
+    let response: Response;
+    try {
+      response = await fetch(workerUrl.replace(/\/$/, "") + "/process", {
+        method: "POST", headers: { "content-type": "application/json", "x-worker-token": workerToken },
+        body: JSON.stringify({ storageKey, mediaType, contentType }), signal: AbortSignal.timeout(300_000),
+      });
+    } catch { throw new ServiceUnavailableException("Social media processing worker is unavailable."); }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new ConflictException(detail.slice(0, 300) || "Media failed safety processing.");
+    }
+    const result = await response.json() as { storageKey?: string; contentType?: string; sizeBytes?: number; sha256?: string; pipelineVersion?: string };
+    if (!result.storageKey?.startsWith("social/approved/") || !["image/jpeg", "video/mp4"].includes(result.contentType ?? "") ||
+      !Number.isInteger(result.sizeBytes) || (result.sizeBytes ?? 0) < 1 || !/^[a-f0-9]{64}$/.test(result.sha256 ?? "") ||
+      result.pipelineVersion !== "anan-social-v1") throw new ServiceUnavailableException("Media worker returned an invalid processing receipt.");
+    const base = publicBaseUrl.replace(/\/$/, "");
+    return { mediaUrl: base + "/" + result.storageKey.split("/").map(encodeURIComponent).join("/"), receipt: result };
+  }
+
   async prepare(authorization: string | undefined, input: { mediaType: "IMAGE" | "VIDEO"; contentType: string; sizeBytes: number }) {
     const creator = await this.creator(authorization);
     const allowed = input.mediaType === "IMAGE" ? IMAGE_TYPES : VIDEO_TYPES;
