@@ -11,6 +11,20 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   let protectedRoute = false;
   if (key === "posts" && method === "GET") upstreamPath = "/social/posts";
   if (key === "products" && method === "GET") upstreamPath = "/catalog/products";
+  if (key === "me/analytics" && method === "GET") { upstreamPath = "/creators/me/analytics"; protectedRoute = true; }
+  if (key === "saved" && method === "GET") { upstreamPath = "/social/saved"; protectedRoute = true; }
+  if (key === "notifications" && method === "GET") { upstreamPath = "/social/notifications"; protectedRoute = true; }
+  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "POST") { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
+  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "GET") { upstreamPath = "/creators/" + path[1] + "/stats"; }
+  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "POST") { upstreamPath = "/creators/" + path[1] + "/follow"; protectedRoute = true; }
+  if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "PATCH") { upstreamPath = "/creators/" + path[1] + "/unfollow"; protectedRoute = true; }
+  if (path.length === 3 && path[0] === "posts" && safeId(path[1]) && path[2] === "like" && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
+  if (path.length === 3 && path[0] === "posts" && safeId(path[1]) && path[2] === "save" && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }
+  if (path.length === 3 && path[0] === "posts" && safeId(path[1]) && path[2] === "comments" && method === "GET") upstreamPath = "/social/posts/" + path[1] + "/comments";
+  if (path.length === 3 && path[0] === "posts" && safeId(path[1]) && path[2] === "comments" && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/comments"; protectedRoute = true; }
+  if (path.length === 3 && path[0] === "notifications" && safeId(path[1]) && path[2] === "read" && method === "PATCH") { upstreamPath = "/social/notifications/" + path[1] + "/read"; protectedRoute = true; }
+  if (key === "admin/comments" && method === "GET") { upstreamPath = "/admin/social/comments"; protectedRoute = true; }
+  if (path.length === 3 && path[0] === "admin" && path[1] === "comments" && safeId(path[2]) && method === "PATCH") { upstreamPath = "/admin/social/comments/" + path[2] + "/review"; protectedRoute = true; }
   if (path.length === 2 && path[0] === "posts" && safeId(path[1]) && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; }
   if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "POST") { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
   if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "GET") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
@@ -29,7 +43,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   const token = request.cookies.get("anan_session")?.value;
   if (protectedRoute && !token) return NextResponse.json({ message: "Please sign in to continue." }, { status: 401 });
   try {
-    const hasBody = (method === "PATCH" && !(path[0] === "creators" && path[1] !== "me")) || (method === "POST" && (key === "me/profile" || key === "me/posts" || (path[0] === "me" && path[1] === "posts" && path.length === 3 && ["upload", "complete"].includes(path[2])) || (path[0] === "admin" && path[1] === "posts" && path.length === 3) || (path[0] === "posts" && path.length === 2)));
+    const hasBody = (method === "PATCH" && (path[0] === "admin" || (path[0] === "notifications" && path[2] === "read"))) || (method === "POST" && (key === "me/profile" || key === "me/posts" || (path[0] === "me" && path[1] === "posts" && path.length === 3 && ["upload", "complete"].includes(path[2])) || (path[0] === "admin" && path.length === 3) || (path[0] === "posts" && path.length === 2) || (path[0] === "posts" && path[2] === "comments")));
     const body = hasBody ? await request.json() : undefined;
     const url = new URL(apiBase() + upstreamPath);
     if (method === "GET") request.nextUrl.searchParams.forEach((value, name) => url.searchParams.set(name, value));
