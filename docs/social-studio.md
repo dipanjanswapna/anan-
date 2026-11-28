@@ -163,3 +163,11 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Added saved-post and notifications pages; notification read state is updated through the authenticated server proxy.
 - Expanded the Next.js catch-all proxy for analytics, engagement, saved posts, notifications and Admin comment moderation. The proxy uses the existing HttpOnly session cookie and does not expose session tokens to browser code.
 - This UI/API integration still requires full browser E2E and a real configured storage environment; the branch must not be treated as production-ready based on compile/migration CI alone.
+
+
+### Upload content-signature check — 2026-11-29
+
+- Creator upload completion now verifies the first 16 bytes using a signed S3 byte-range GET after the existing signed HEAD metadata check.
+- JPEG, PNG, WebP, MP4 and WebM magic-byte signatures must match the declared media type. Unit tests cover valid, mismatched, truncated and unsupported signatures.
+- This blocks common extension/MIME spoofing but is **not** image decoding/re-encoding, EXIF stripping, malware scanning, video codec/duration validation, content moderation or safe transcoding. The quarantine prefix must remain private and the media promotion/delivery pipeline remains a launch blocker.
+- Live S3 range GET behavior has not yet been tested against a configured bucket.
