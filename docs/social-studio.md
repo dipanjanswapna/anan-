@@ -142,3 +142,14 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Removed the unused `publicUrl` field from the upload-preparation response; the Creator UI uploads to `uploadUrl` and does not consume this field.
 - This fixes request-signing correctness and reduces header tampering, but it does **not** validate file magic bytes, decode media, scan malware, strip EXIF, inspect video codecs/duration, or make quarantine storage private. Keep quarantine objects inaccessible from public bucket/CDN policies and do not treat MIME metadata as content verification.
 - Validation still required against a real private S3 bucket (PUT + HEAD, with and without temporary session credentials), plus automated tests. No AWS credentials or live bucket are available in this repository review, so live S3 verification is not claimed.
+
+
+## Creator Commerce integration — 2026-11-29 (feature branch; pending CI/review)
+
+- Added a relational `SocialPostProduct` join model so a creator post can reference up to five real ANAN products. Product IDs are validated against currently approved products, approved sellers and active categories when the uploaded media is completed.
+- Creator Studio now searches the public approved catalogue and lets creators tag products when saving a media draft. The tag relationship is committed in the same database transaction as the draft post.
+- Product details now expose only published creator posts linked to that exact product. A new “See this product in action” section links back to each creator storefront.
+- Shop landing catalogue now features organic creator posts that have tagged products; each tag links to the canonical product details route. Social feed and creator storefront posts also link back to tagged product pages.
+- Product tagging is descriptive/discovery metadata only: it does not claim a paid placement, affiliate attribution, seller commission or endorsement verification. Creator posts remain subject to the existing moderation gate; quarantined media cannot be published.
+- Migration: `20261129120000_social_product_tagging`. It has not been applied to any live database. CI replay and schema-diff validation are required before merge.
+- Remaining work: product-tag edit/unlink after draft creation, creator-owned product eligibility rules, media scanning/sanitization/promotion/private delivery, view/impression analytics, moderation appeals/operations, and end-to-end tests across creator → Shop → Product Details.
