@@ -226,11 +226,18 @@ export class SocialStudioService {
   async moderationQueue(authorization: string | undefined, status?: string) {
     await this.adminContext(authorization);
     if (status && !["PENDING_REVIEW", "PUBLISHED", "REJECTED", "HIDDEN"].includes(status)) throw new BadRequestException("Invalid moderation status.");
-    return this.prisma.socialPost.findMany({
+    const posts = await this.prisma.socialPost.findMany({
       where: status ? { status: status as "PENDING_REVIEW" | "PUBLISHED" | "REJECTED" | "HIDDEN" } : { status: "PENDING_REVIEW" },
       orderBy: { createdAt: "asc" }, take: 100,
       include: { creator: { select: { handle: true, displayName: true } } },
     });
+    return Promise.all(posts.map(async (post) => {
+      if (!post.mediaUrl.includes("/social/quarantine/")) return post;
+      let key: string;
+      try { key = new URL(post.mediaUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/"); }
+      catch { throw new ConflictException("Quarantined media URL is invalid."); }
+      return { ...post, mediaUrl: this.mediaStorage.createQuarantinePreviewUrl(key) };
+    }));
   }
 
   async processPostMedia(authorization: string | undefined, id: string) {
