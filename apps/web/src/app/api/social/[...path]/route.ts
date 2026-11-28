@@ -10,6 +10,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   let upstreamPath: string | null = null;
   let protectedRoute = false;
   if (key === "posts" && method === "GET") upstreamPath = "/social/posts";
+  if (key === "products" && method === "GET") upstreamPath = "/catalog/products";
   if (path.length === 2 && path[0] === "posts" && safeId(path[1]) && method === "POST") { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; }
   if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "POST") { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
   if (path.length === 2 && path[0] === "creators" && safeId(path[1]) && method === "GET") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
