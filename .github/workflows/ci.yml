@@ -81,6 +81,8 @@ jobs:
           echo "Verified all 4 query-performance indexes are valid."
       - name: Verify migration status
         run: pnpm --filter @anan/api exec prisma migrate status
+      - name: Run API unit tests
+        run: pnpm --filter @anan/api test -- --runInBand
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Typecheck storefront
