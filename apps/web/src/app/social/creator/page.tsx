@@ -34,6 +34,16 @@ export default function CreatorDashboardPage() {
     if (insight.ok) setAnalytics(await insight.json());
   }
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      fetch(`/api/social/products?limit=48&sort=newest&search=${encodeURIComponent(productSearch)}`, { signal: controller.signal })
+        .then(async response => response.ok ? await response.json() as ProductResponse : null)
+        .then(result => { if (result) setProductOptions(result.items ?? []); })
+        .catch(() => undefined);
+    }, 250);
+    return () => { clearTimeout(timeout); controller.abort(); };
+  }, [productSearch]);
 
   async function saveProfile(event: FormEvent) {
     event.preventDefault(); setBusy(true); setMessage("");
