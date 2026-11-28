@@ -507,7 +507,7 @@ export class SocialStudioService {
     return this.prisma.socialPostSave.findMany({
       where: { userId, post: { status: "PUBLISHED", creator: { user: { isActive: true } } } },
       orderBy: { createdAt: "desc" }, take: 100,
-      select: { createdAt: true, post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, creator: { select: { handle: true, displayName: true, avatarUrl: true } } } } },
+      select: { createdAt: true, post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, creator: { select: { handle: true, displayName: true, avatarUrl: true } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } } } },
     });
   }
 
