@@ -7,6 +7,7 @@ import { ReviewSocialReportDto } from "./dto/review-social-report.dto";
 import { CreateSocialCommentDto } from "./dto/create-social-comment.dto";
 import { ReviewSocialCommentDto } from "./dto/review-social-comment.dto";
 import { PrepareSocialMediaDto, CompleteSocialMediaDto } from "./dto/social-media-upload.dto";
+import { UpdateSocialPostProductsDto } from "./dto/update-social-post-products.dto";
 import { SocialMediaStorageService } from "./social-media-storage.service";
 import { SocialStudioService } from "./social-studio.service";
 
@@ -53,6 +54,11 @@ export class SocialStudioController {
   @Post("creators/me/posts")
   createPost(@Headers("authorization") auth: string | undefined, @Body() input: CreateSocialPostDto) {
     return this.social.createPost(auth, input);
+  }
+
+  @Patch("creators/me/posts/:id/products")
+  updatePostProducts(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: UpdateSocialPostProductsDto) {
+    return this.social.updatePostProducts(auth, id, input.productIds);
   }
 
   @Post("creators/me/posts/:id/submit")

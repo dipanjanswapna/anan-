@@ -179,3 +179,12 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Shop has a dedicated backend query for product-tagged creator highlights, so newer untagged posts cannot hide older eligible creator discoveries.
 - Admin Social moderation now includes pending comment approval/hide/remove alongside post review and report disposition. The UI explains why posts still in quarantine cannot be approved.
 - Creator product search now queries the approved catalogue as the creator types rather than searching only the first local page.
+
+
+## Creator product-tag maintenance (2026-11-29)
+- Creator Studio can now edit or remove product tags on owned DRAFT and REJECTED posts without re-uploading the media.
+- API: `PATCH /api/v1/creators/me/posts/:id/products` with `{ "productIds": ["..."] }`; at most five unique product IDs are accepted.
+- The API revalidates every product at save time: product APPROVED, seller APPROVED and category active. Invalid or newly-unapproved products are rejected.
+- Ownership and editable post status are enforced in the API transaction. PENDING_REVIEW, PUBLISHED and HIDDEN posts cannot have tags changed through this endpoint.
+- The Creator Studio proxy forwards only the HttpOnly session cookie as a server-side Bearer token; browser code never receives the raw session token.
+- This supports correcting product links before moderation or after rejection; it does not alter moderation state or automatically resubmit a rejected post.
