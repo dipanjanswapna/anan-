@@ -42,7 +42,7 @@ jobs:
         run: pnpm --filter @anan/api prisma:validate
       - name: Generate Prisma Client
         run: pnpm --filter @anan/api prisma:generate
-      - name: Reconstruct and apply historical foundation baseline (temporary verification)
+      - name: Generate historical foundation baseline for empty-DB replay (temporary verification)
         working-directory: apps/api
         run: |
           mkdir -p prisma/migrations/20261127000000_foundation_baseline
