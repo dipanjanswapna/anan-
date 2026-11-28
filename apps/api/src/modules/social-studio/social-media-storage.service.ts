@@ -51,6 +51,28 @@ export class SocialMediaStorageService {
   }
 
 
+
+  createQuarantinePreviewUrl(storageKey: string) {
+    if (!storageKey.startsWith("social/quarantine/") || storageKey.includes("..")) throw new BadRequestException("Invalid quarantine media key.");
+    const cfg = this.storage();
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const query = canonicalQuery({
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
+      "X-Amz-Date": amzDate,
+      "X-Amz-Expires": "60",
+      "X-Amz-SignedHeaders": "host",
+      ...(cfg.sessionToken ? { "X-Amz-Security-Token": cfg.sessionToken } : {}),
+    });
+    const canonicalRequest = ["GET", `/${encodeKey(storageKey)}`, query, `host:${cfg.host}`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+    const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
+    const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
+    return `https://${cfg.host}/${encodeKey(storageKey)}?${query}&X-Amz-Signature=${signature}`;
+  }
+
   async processQuarantinedMedia(storageKey: string, mediaType: "IMAGE" | "VIDEO") {
     const workerUrl = this.config.get<string>("SOCIAL_MEDIA_WORKER_URL");
     const workerToken = this.config.get<string>("SOCIAL_MEDIA_WORKER_TOKEN");
