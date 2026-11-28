@@ -11,11 +11,14 @@ type Post = {
   products?: ProductTag[]; likeCount: number; commentCount: number; likedByMe: boolean; savedByMe: boolean;
 };
 type FeedResponse = { items: Post[]; nextCursor: string | null };
+type FeedMode = "DISCOVER" | "FOLLOWING";
 type Comment = { id: string; body: string; createdAt: string; user: { name: string | null } };
 
 export default function SocialStudioPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [loading, setLoading] = useState(true);
+  const [feedMode, setFeedMode] = useState<FeedMode>("DISCOVER");
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState("SPAM");
   const [reportingId, setReportingId] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -24,11 +27,24 @@ export default function SocialStudioPage() {
   const [comments, setComments] = useState<Record<string, Comment[]>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    fetch("/api/social/posts?limit=30").then(r => r.ok ? r.json() : { items: [] })
-      .then((data: FeedResponse) => setPosts(data.items ?? []))
-      .catch(() => setPosts([])).finally(() => setLoading(false));
-  }, []);
+  async function loadFeed(mode: FeedMode, cursor?: string, append = false) {
+    setLoading(true); setNotice("");
+    try {
+      const endpoint = mode === "DISCOVER" ? "/api/social/posts" : "/api/social/following";
+      const response = await fetch(`${endpoint}?limit=30${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      const data = await response.json().catch(() => ({ items: [] }));
+      if (!response.ok) throw new Error(data.message ?? (mode === "FOLLOWING" ? "Sign in to see posts from creators you follow." : "Could not load the feed."));
+      const result = data as FeedResponse;
+      setPosts(current => append ? [...current, ...(result.items ?? [])] : (result.items ?? []));
+      setNextCursor(result.nextCursor ?? null);
+    } catch (error) {
+      setPosts(append ? current => current : []);
+      setNextCursor(null);
+      setNotice(error instanceof Error ? error.message : "Could not load the feed.");
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void loadFeed("DISCOVER"); }, []);
 
   async function togglePostAction(post: Post, action: "like" | "save") {
     setBusyId(post.id); setNotice("");
@@ -84,7 +100,7 @@ export default function SocialStudioPage() {
     </div></header>
     <section className="container-shell py-12">
       <div className="mx-auto max-w-3xl text-center"><span className="inline-flex items-center gap-2 rounded-full bg-[#eee7ff] px-3 py-1.5 text-xs font-bold text-[#6c35c4]"><Sparkles size={14}/> Community & creativity</span><h1 className="mt-5 text-4xl font-black tracking-tight sm:text-5xl">Discover creators on ANAN</h1><p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-[#766987]">Original ideas, useful discoveries and creator storefronts. Posts appear after moderation review.</p><div className="mt-7 flex justify-center gap-3"><Link href="/social/creator" className="rounded-xl bg-[#7434df] px-5 py-3 text-sm font-bold text-white">Start creating</Link><Link href="/products" className="rounded-xl border border-[#e8e0f2] bg-white px-5 py-3 text-sm font-bold">Explore marketplace</Link></div></div>
-      <div className="mt-14 flex flex-wrap items-center justify-between gap-3"><h2 className="text-xl font-extrabold">Community feed</h2><div className="flex items-center gap-2"><label htmlFor="report-reason" className="text-xs text-[#897d98]">Report reason</label><select id="report-reason" value={reportReason} onChange={event=>setReportReason(event.target.value)} className="rounded-lg border border-[#e7dff0] bg-white px-2 py-1.5 text-xs"><option value="SPAM">Spam</option><option value="HARASSMENT">Harassment</option><option value="HATE">Hate</option><option value="VIOLENCE">Violence</option><option value="SEXUAL_CONTENT">Sexual content</option><option value="MISINFORMATION">Misinformation</option><option value="COPYRIGHT">Copyright</option><option value="OTHER">Other</option></select><span className="text-xs text-[#897d98]">{posts.length} posts</span></div></div>
+      <div className="mt-14 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-extrabold">Community feed</h2><div className="mt-3 flex gap-2"><button onClick={()=>{setFeedMode("DISCOVER");void loadFeed("DISCOVER");}} className={`rounded-full px-3 py-1.5 text-xs font-bold ${feedMode==="DISCOVER"?"bg-[#7434df] text-white":"bg-white text-[#765a91] ring-1 ring-[#eee7f8]"}`}>Discover</button><button onClick={()=>{setFeedMode("FOLLOWING");void loadFeed("FOLLOWING");}} className={`rounded-full px-3 py-1.5 text-xs font-bold ${feedMode==="FOLLOWING"?"bg-[#7434df] text-white":"bg-white text-[#765a91] ring-1 ring-[#eee7f8]"}`}>Following</button></div></div><div className="flex items-center gap-2"><label htmlFor="report-reason" className="text-xs text-[#897d98]">Report reason</label><select id="report-reason" value={reportReason} onChange={event=>setReportReason(event.target.value)} className="rounded-lg border border-[#e7dff0] bg-white px-2 py-1.5 text-xs"><option value="SPAM">Spam</option><option value="HARASSMENT">Harassment</option><option value="HATE">Hate</option><option value="VIOLENCE">Violence</option><option value="SEXUAL_CONTENT">Sexual content</option><option value="MISINFORMATION">Misinformation</option><option value="COPYRIGHT">Copyright</option><option value="OTHER">Other</option></select><span className="text-xs text-[#897d98]">{posts.length} posts</span></div></div>
       {notice && <p role="status" className="mt-3 rounded-xl bg-white p-3 text-sm text-[#6841a5]">{notice}</p>}
       {loading ? <p className="py-16 text-center text-sm text-[#897d98]">Loading community…</p> : posts.length === 0 ? <div className="mt-5 rounded-3xl border border-dashed border-[#d9cdea] bg-white px-6 py-16 text-center"><div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f0eaff] text-[#7434df]"><Camera/></div><h3 className="mt-4 font-bold">The feed is getting ready</h3><p className="mt-2 text-sm text-[#897d98]">Approved creator posts will appear here.</p></div> : <div className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {posts.map(post => <article key={post.id} className="overflow-hidden rounded-2xl border border-[#eee7f8] bg-white">
@@ -97,6 +113,7 @@ export default function SocialStudioPage() {
           </div>
         </article>)}
       </div>}
+      {!loading && nextCursor ? <div className="mt-8 text-center"><button onClick={()=>void loadFeed(feedMode,nextCursor,true)} className="rounded-xl border border-[#e5dcf1] bg-white px-5 py-2.5 text-xs font-bold text-[#6b35c2]">Load more posts</button></div> : null}
     </section><footer className="border-t border-[#eee7f8] bg-white py-6 text-center text-xs text-[#968aa5]"><Clapperboard className="mr-1 inline" size={14}/> ANAN Social Studio · Organic creator content</footer>
   </main>;
 }
