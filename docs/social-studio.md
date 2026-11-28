@@ -179,3 +179,14 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Shop has a dedicated backend query for product-tagged creator highlights, so newer untagged posts cannot hide older eligible creator discoveries.
 - Admin Social moderation now includes pending comment approval/hide/remove alongside post review and report disposition. The UI explains why posts still in quarantine cannot be approved.
 - Creator product search now queries the approved catalogue as the creator types rather than searching only the first local page.
+
+
+## Private media safety worker (2026-11-29)
+- Added an isolated Python worker at `services/social-media-worker`, available through the optional Compose `media` profile.
+- Admin moderation can request processing for a PENDING_REVIEW post through `POST /api/v1/admin/social/posts/:id/process-media`. The API authenticates the admin, calls the worker with a server-only shared token, validates the processing receipt, then atomically replaces the quarantine media URL while leaving the post pending moderation.
+- The worker downloads only creator quarantine keys from the configured private S3 bucket, checks actual bytes, runs ClamAV, fully decodes/re-encodes images (normalizing orientation and discarding EXIF), and validates/transcodes video with ffprobe/FFmpeg (maximum 120 seconds) to H.264/AAC MP4.
+- Processed objects are written under `social/approved/` without public ACLs. The worker verifies the output object metadata before returning a SHA-256 receipt. Successful processing is separately written to the admin audit log; it never auto-publishes a post.
+- Moderation queue previews for quarantine media now use worker-issued 60-second S3 presigned URLs. Do not expose quarantine keys through a public CDN route.
+- Worker uses boto3's AWS default credential chain; use task roles/IRSA in production. Configure `AWS_REGION`, `AWS_S3_BUCKET`, `SOCIAL_MEDIA_WORKER_TOKEN`, `SOCIAL_MEDIA_WORKER_URL`, and `MEDIA_PUBLIC_BASE_URL`. Keep S3 Block Public Access enabled and configure CloudFront OAC (or equivalent private origin access) to serve only approved objects.
+- Start the optional worker with `docker compose --profile media up --build`. Without valid AWS configuration and a ClamAV signature database the worker must remain unavailable; processing and publication stay blocked.
+- Current worker limitations: no scheduled signature refresh after container startup, no asynchronous queue/retry/dead-letter workflow, no explicit source-object deletion/retention job, and no live AWS/CloudFront verification. Human moderation, copyright review, appeals, age assurance and abuse escalation remain separate requirements.
