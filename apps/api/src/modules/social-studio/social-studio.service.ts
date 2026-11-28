@@ -5,12 +5,13 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateSocialPostDto } from "./dto/create-social-post.dto";
 import { UpsertCreatorProfileDto } from "./dto/upsert-creator-profile.dto";
+import { SocialMediaStorageService } from "./social-media-storage.service";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 @Injectable()
 export class SocialStudioService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly mediaStorage: SocialMediaStorageService) {}
 
   private async userContext(authorization?: string) {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -230,6 +231,27 @@ export class SocialStudioService {
       orderBy: { createdAt: "asc" }, take: 100,
       include: { creator: { select: { handle: true, displayName: true } } },
     });
+  }
+
+  async processPostMedia(authorization: string | undefined, id: string) {
+    await this.adminContext(authorization);
+    const post = await this.prisma.socialPost.findUnique({
+      where: { id }, select: { id: true, status: true, mediaType: true, mediaUrl: true },
+    });
+    if (!post) throw new NotFoundException("Post not found.");
+    if (post.status !== "PENDING_REVIEW") throw new ConflictException("Only pending posts can be processed.");
+    let storageKey: string;
+    try {
+      storageKey = new URL(post.mediaUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/");
+    } catch { throw new ConflictException("Post media URL is invalid."); }
+    if (!storageKey.startsWith("social/quarantine/")) throw new ConflictException("Post media is not in quarantine.");
+    const processed = await this.mediaStorage.processQuarantinedMedia(storageKey, post.mediaType);
+    const updated = await this.prisma.socialPost.updateMany({
+      where: { id, status: "PENDING_REVIEW", mediaUrl: post.mediaUrl },
+      data: { mediaUrl: processed.mediaUrl },
+    });
+    if (!updated.count) throw new ConflictException("Post changed while media was processing; review the post again.");
+    return { id, status: post.status, mediaProcessed: true, mediaUrl: processed.mediaUrl, pipelineVersion: processed.receipt.pipelineVersion };
   }
 
   async reviewPost(authorization: string | undefined, id: string, input: { action: "APPROVE" | "REJECT"; notes?: string }) {
