@@ -35,6 +35,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (key === "me/posts") { upstreamPath = "/creators/me/posts"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && ["upload", "complete"].includes(path[2])) { upstreamPath = "/creators/me/posts/" + path[2]; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/creators/me/posts/" + path[2] + "/submit"; protectedRoute = true; }
+    else if (path.length === 4 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "process-media") { upstreamPath = "/admin/social/posts/" + path[2] + "/process-media"; protectedRoute = true; }
     else if (path.length === 2 && path[0] === "posts" && safeSegment(path[1])) { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "like") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "save") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }
@@ -46,7 +47,6 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (method === "PATCH") {
     if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) { upstreamPath = "/creators/" + path[1] + "/unblock"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "unfollow") { upstreamPath = "/creators/" + path[1] + "/unfollow"; protectedRoute = true; }
-    else if (path.length === 4 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "products") { upstreamPath = "/creators/me/posts/" + path[2] + "/products"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "notifications" && safeSegment(path[1]) && path[2] === "read") { upstreamPath = "/social/notifications/" + path[1] + "/read"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/admin/social/posts/" + path[2] + "/review"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "admin" && path[1] === "reports" && safeSegment(path[2])) { upstreamPath = "/admin/social/reports/" + path[2] + "/review"; protectedRoute = true; hasBody = true; }
