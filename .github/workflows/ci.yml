@@ -42,14 +42,11 @@ jobs:
         run: pnpm --filter @anan/api prisma:validate
       - name: Generate Prisma Client
         run: pnpm --filter @anan/api prisma:generate
-      - name: Generate historical foundation baseline for empty-DB replay (temporary verification)
+      - name: Verify committed foundation baseline matches historical schema
         working-directory: apps/api
         run: |
-          mkdir -p prisma/migrations/20261127000000_foundation_baseline
-          pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/baseline.schema.prisma --script > prisma/migrations/20261127000000_foundation_baseline/migration.sql
-          echo "--- GENERATED FOUNDATION BASELINE SQL BEGIN ---"
-          cat prisma/migrations/20261127000000_foundation_baseline/migration.sql
-          echo "--- GENERATED FOUNDATION BASELINE SQL END ---"
+          pnpm exec prisma migrate diff --from-empty --to-schema-datamodel prisma/baseline.schema.prisma --script > /tmp/anan-foundation-baseline.sql
+          diff -u prisma/migrations/20261127000000_foundation_baseline/migration.sql /tmp/anan-foundation-baseline.sql
       - name: Archive generated foundation baseline SQL for review
         uses: actions/upload-artifact@v4
         with:
