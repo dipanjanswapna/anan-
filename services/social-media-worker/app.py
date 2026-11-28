@@ -71,7 +71,7 @@ def process_media(body: ProcessRequest, x_worker_token: str | None = Header(defa
     if expected[body.mediaType].get(body.contentType) != Path(body.storageKey).suffix:
         raise HTTPException(status_code=400, detail="Media type and extension mismatch.")
     limit = MAX_IMAGE_BYTES if body.mediaType == "IMAGE" else MAX_VIDEO_BYTES
-    if body.sizeBytes > limit:
+    if body.sizeBytes is not None and body.sizeBytes > limit:
         raise HTTPException(status_code=413, detail="Media exceeds its allowed size.")
 
     s3 = boto3.client("s3", region_name=REGION, config=Config(signature_version="s3v4", retries={"max_attempts": 3}))
