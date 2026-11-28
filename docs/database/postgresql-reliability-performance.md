@@ -95,3 +95,16 @@ Each constraint is added as `NOT VALID` and then explicitly validated. This make
 CI now asserts that all ten named constraints exist and are validated after a fresh PostgreSQL migration replay. Prisma's schema language does not express these PostgreSQL CHECK constraints; the SQL migration is the authoritative source for them. Keep the names and the CI assertion synchronized when changing this set.
 
 These checks complement, not replace, API validation and transactional business logic. In particular, they do not prove that order totals match the sum of all order items or that stock changes are correct across concurrent transactions; those require transaction-level tests and reconciliation jobs.
+
+
+## 7. Migration authoring and history policy
+
+- Treat every migration that has reached a shared environment as immutable. Fix forward with a new migration; never edit an applied SQL file to make a later deployment pass.
+- Keep each migration focused and review its generated SQL. Avoid mixing schema changes, large backfills and unrelated indexes in one release.
+- Use an expand/contract rollout for changes that need application compatibility: add nullable/new structures first, deploy code that can read both shapes, backfill in bounded batches, switch reads/writes, then remove obsolete structures in a later release.
+- Large-table index creation needs a separately designed non-transactional operation when lock duration matters. Prisma's normal migration transaction cannot execute `CREATE INDEX CONCURRENTLY`; do not add it to a normal migration without configuring and testing an explicit non-transactional migration process.
+- Avoid long table rewrites and unbounded backfills during peak traffic. Set lock and statement timeouts for controlled production migration jobs, monitor blockers, and have a cancellation/forward-fix plan.
+- Run migrations once per release using a dedicated migration identity. The runtime API identity should not have schema-owner privileges.
+- Test both an empty-database replay and an upgrade from a restored copy of the previous release. Fresh replay alone does not prove safe upgrade of a populated database.
+- Before release, compare the migration directory with `_prisma_migrations` from every target environment. Investigate failed, rolled-back, missing or checksum-mismatched records; never resolve them by guesswork.
+- Keep schema backups, restore logs and migration output as release evidence, but exclude personal data and secrets.
