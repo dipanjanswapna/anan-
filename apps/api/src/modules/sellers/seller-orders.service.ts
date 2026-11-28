@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { withSerializableRetry } from "../../database/serializable-retry";
 
 @Injectable()
 export class SellerOrdersService {
@@ -51,7 +52,7 @@ export class SellerOrdersService {
   async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject") {
     const { seller, userId } = await this.sellerContext(authorization);
     const now = new Date();
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
         include: { items: true, order: { select: { id: true } } },
@@ -81,7 +82,7 @@ export class SellerOrdersService {
         await tx.order.update({ where: { id: item.order.id }, data: { status: allRejected ? "CANCELLED" : "PROCESSING" } });
       }
       return { id: item.id, status: nextStatus, expired };
-    }, { isolationLevel: "Serializable" });
+    });
     return {
       sellerOrder: result,
       message: result.expired ? "The 24-hour acceptance window expired. The order was cancelled and stock restored." : action === "accept" ? "Order accepted." : "Order rejected and stock restored.",
@@ -103,7 +104,7 @@ export class SellerOrdersService {
     if (input.trackingUrl) { const parsed = new URL(input.trackingUrl); if (parsed.protocol !== "https:") throw new ConflictException("Tracking URL must use HTTPS."); }
     const estimatedDeliveryAt = input.estimatedDeliveryAt ? new Date(input.estimatedDeliveryAt) : undefined;
     if (estimatedDeliveryAt && Number.isNaN(estimatedDeliveryAt.getTime())) throw new ConflictException("Estimated delivery date is invalid.");
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
       const shipment = await tx.courierShipment.upsert({
         where: { sellerOrderId },
@@ -133,7 +134,7 @@ export class SellerOrdersService {
     if (!order) throw new NotFoundException("Seller order not found.");
     const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId } });
     if (!shipment) throw new NotFoundException("Create courier tracking details before updating shipment status.");
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
       const now = new Date();
       const updated = await tx.courierShipment.update({
         where: { id: shipment.id },
@@ -162,7 +163,7 @@ export class SellerOrdersService {
         await tx.order.update({ where: { id: order.orderId }, data: { status: "SHIPPED" } });
       }
       return updated;
-    }, { isolationLevel: "Serializable" });
+    });
     return { shipment: result };
   }
 
@@ -197,7 +198,7 @@ export class SellerOrdersService {
     if (input.decision !== "APPROVED" && input.decision !== "REJECTED") {
       throw new ConflictException("Choose approve or reject for this return request.");
     }
-    return this.prisma.$transaction(async (tx) => {
+    return withSerializableRetry(this.prisma, async (tx) => {
       const request = await tx.returnRequest.findFirst({
         where: { id: returnRequestId, sellerOrder: { sellerId: seller.id } },
         include: { sellerOrder: { select: { orderId: true, status: true } } },
@@ -235,6 +236,6 @@ export class SellerOrdersService {
         });
       }
       return { returnRequest: updated, message: input.decision === "APPROVED" ? "Return request approved. Refund and pickup are not initiated." : "Return request rejected and flagged for admin oversight." };
-    }, { isolationLevel: "Serializable" });
+    });
   }
 }
