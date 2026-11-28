@@ -44,6 +44,22 @@ def ready():
         raise HTTPException(status_code=503, detail="Worker configuration is incomplete.")
     return {"status": "ready"}
 
+@app.post("/preview")
+def preview_media(body: ProcessRequest, x_worker_token: str | None = Header(default=None)):
+    if not authorized(x_worker_token):
+        raise HTTPException(status_code=401, detail="Unauthorized worker request.")
+    if not BUCKET or not REGION or not KEY_RE.fullmatch(body.storageKey):
+        raise HTTPException(status_code=400, detail="Invalid quarantine key.")
+    if body.storageKey.split("/")[1] != "quarantine":
+        raise HTTPException(status_code=400, detail="Only quarantine objects may be previewed.")
+    s3 = boto3.client("s3", region_name=REGION, config=Config(signature_version="s3v4", retries={"max_attempts": 2}))
+    try:
+        s3.head_object(Bucket=BUCKET, Key=body.storageKey)
+        url = s3.generate_presigned_url("get_object", Params={"Bucket": BUCKET, "Key": body.storageKey}, ExpiresIn=60)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail="Quarantined media is unavailable.") from exc
+    return {"previewUrl": url, "expiresInSeconds": 60}
+
 @app.post("/process")
 def process_media(body: ProcessRequest, x_worker_token: str | None = Header(default=None)):
     if not authorized(x_worker_token):
