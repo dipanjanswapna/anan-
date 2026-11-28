@@ -13,6 +13,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
 
   if (method === "GET") {
     if (key === "posts") upstreamPath = "/social/posts";
+    else if (key === "following") { upstreamPath = "/social/feed/following"; protectedRoute = true; }
     else if (key === "shop/highlights") upstreamPath = "/social/shop/highlights";
     else if (key === "products") upstreamPath = "/catalog/products";
     else if (key === "me/profile") { upstreamPath = "/creators/me/profile"; protectedRoute = true; }
