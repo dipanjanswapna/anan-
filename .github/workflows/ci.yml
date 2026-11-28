@@ -50,6 +50,13 @@ jobs:
           echo "--- GENERATED FOUNDATION BASELINE SQL BEGIN ---"
           cat prisma/migrations/20261127000000_foundation_baseline/migration.sql
           echo "--- GENERATED FOUNDATION BASELINE SQL END ---"
+      - name: Archive generated foundation baseline SQL for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: anan-foundation-baseline-sql
+          path: apps/api/prisma/migrations/20261127000000_foundation_baseline/migration.sql
+          if-no-files-found: error
+          retention-days: 7
       - name: Replay Prisma migrations on empty PostgreSQL
         run: pnpm --filter @anan/api exec prisma migrate deploy
       - name: Verify migration status
