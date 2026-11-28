@@ -30,6 +30,8 @@ services:
       CORS_ORIGINS: http://localhost:3000
       DATABASE_URL: postgresql://anan:anan_local_dev@postgres:5432/anan_dev?schema=public
       OTP_HASH_SECRET: anan-local-only-otp-hash-secret-change-before-use
+      SOCIAL_MEDIA_WORKER_URL: http://social-media-worker:4100
+      SOCIAL_MEDIA_WORKER_TOKEN: ${SOCIAL_MEDIA_WORKER_TOKEN:-}
     ports:
       - "4000:4000"
     depends_on:
@@ -41,6 +43,29 @@ services:
       timeout: 5s
       retries: 12
       start_period: 40s
+
+  social-media-worker:
+    profiles: ["media"]
+    build:
+      context: ./services/social-media-worker
+      dockerfile: Dockerfile
+    container_name: anan-social-media-worker
+    restart: unless-stopped
+    environment:
+      SOCIAL_MEDIA_WORKER_TOKEN: ${SOCIAL_MEDIA_WORKER_TOKEN:-}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+    expose:
+      - "4100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4100/health/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   web:
     build:
