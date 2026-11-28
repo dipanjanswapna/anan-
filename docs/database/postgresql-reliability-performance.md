@@ -10,7 +10,7 @@
 - Social public feed: filter by `status = PUBLISHED`, sort by `createdAt DESC, id DESC`.
 - Creator profile feed: filter by `creatorProfileId` and `status`, sort by `createdAt DESC, id DESC`.
 
-The corresponding indexes are declared in `apps/api/prisma/schema.prisma` and created by the `20261129100000_query_performance_indexes` migration. They are deliberately limited to query patterns observed in the service code. Do not add indexes speculatively: every index consumes storage and increases insert/update/delete work.
+The corresponding indexes are declared in `apps/api/prisma/schema.prisma` and created by the `20261129100000_query_performance_indexes` migration. This early-stage migration uses ordinary PostgreSQL `CREATE INDEX` statements because Prisma applies migration SQL transactionally; `CREATE INDEX CONCURRENTLY` cannot run inside that transaction. For a future large, live table, use a separately planned non-transactional index deployment (outside the ordinary Prisma migration transaction) with an explicit failure/retry procedure. The indexes are deliberately limited to query patterns observed in the service code. Do not add indexes speculatively: every index consumes storage and increases insert/update/delete work.
 
 ### Performance review procedure
 
