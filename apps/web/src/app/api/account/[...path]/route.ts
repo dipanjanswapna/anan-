@@ -9,6 +9,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   const routes: Record<string, string> = {
     me: "/customers/me",
     "me/addresses": "/customers/me/addresses",
+    "me/loyalty": "/customers/me/loyalty",
   };
   const addressId = path.length === 3 && path[0] === "me" && path[1] === "addresses" ? path[2] : null;
   const addressRoute = addressId && /^[a-zA-Z0-9_-]{1,64}$/.test(addressId) ? `/customers/me/addresses/${addressId}` : null;
@@ -27,6 +28,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   const allowed =
     (key === "me" && ["GET", "PATCH"].includes(method)) ||
     (key === "me/addresses" && ["GET", "POST"].includes(method)) ||
+    (key === "me/loyalty" && method === "GET") ||
     (addressRoute !== null && ["PATCH", "DELETE"].includes(method)) ||
     (key === "me/cart" && method === "GET") ||
     (cartItemRoute !== null && ["POST", "PATCH", "DELETE"].includes(method)) ||
