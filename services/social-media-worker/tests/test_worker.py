@@ -1,11 +1,29 @@
+import hashlib
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 import app
+
+
+class WorkerHashTests(unittest.TestCase):
+    def test_sha256_file_reads_in_small_chunks_and_matches_standard_digest(self):
+        payload = (b"anan-social-media" * 200_000) + b"end"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "processed.mp4"
+            path.write_bytes(payload)
+            self.assertEqual(app.sha256_file(path, chunk_size=4096), hashlib.sha256(payload).hexdigest())
+
+    def test_sha256_file_handles_empty_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "empty.bin"
+            path.write_bytes(b"")
+            self.assertEqual(app.sha256_file(path), hashlib.sha256(b"").hexdigest())
 
 
 class WorkerValidationTests(unittest.TestCase):
