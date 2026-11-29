@@ -16,7 +16,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Repository structure and ownership map](architecture/repository-map.md)
 - [Architecture overview](architecture/overview.md)
 - [Scaling and runtime](architecture/scaling-and-runtime.md)
-- [Transactional outbox](architecture/transactional-outbox.md) — PR #54 foundation is not merged into main yet.
+- [Transactional outbox PR #54](https://github.com/dipanjanswapna/anan-/pull/54) — proposal/foundation is not merged into main yet; no dispatcher exists.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
 - [Docker Compose development](development/docker-compose.md)
