@@ -95,3 +95,5 @@ jobs:
         run: docker build -f Dockerfile.dev -t anan-dev:ci .
       - name: Build isolated social media safety worker image
         run: docker build -f services/social-media-worker/Dockerfile -t anan-social-media-worker:ci services/social-media-worker
+      - name: Run social media worker unit tests
+        run: docker run --rm --entrypoint python anan-social-media-worker:ci -m unittest discover -s tests -v
