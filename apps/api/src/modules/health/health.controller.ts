@@ -14,6 +14,15 @@ export class HealthController {
     };
   }
 
+  @Get("live")
+  liveness() {
+    return {
+      status: "alive",
+      service: "anan-api",
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Get("ready")
   async readiness() {
     try {
