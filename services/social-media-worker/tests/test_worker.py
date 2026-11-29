@@ -122,5 +122,83 @@ class WorkerValidationTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 422)
 
 
+class WorkerS3FlowTests(unittest.TestCase):
+    def setUp(self):
+        self.original_token = app.TOKEN
+        app.TOKEN = "test-secret"
+
+    def tearDown(self):
+        app.TOKEN = self.original_token
+
+    def test_preview_signs_only_existing_quarantine_object_for_60_seconds(self):
+        body = app.ProcessRequest(
+            storageKey="social/quarantine/creator/123e4567-e89b-12d3-a456-426614174000.jpg",
+            mediaType="IMAGE",
+            contentType="image/jpeg",
+        )
+        client = Mock()
+        client.generate_presigned_url.return_value = "https://bucket.s3.example.test/signed"
+        with patch.object(app, "BUCKET", "private-bucket"), patch.object(app, "REGION", "us-east-1"), patch.object(app.boto3, "client", return_value=client):
+            result = app.preview_media(body, "test-secret")
+        client.head_object.assert_called_once_with(Bucket="private-bucket", Key=body.storageKey)
+        client.generate_presigned_url.assert_called_once_with(
+            "get_object", Params={"Bucket": "private-bucket", "Key": body.storageKey}, ExpiresIn=60
+        )
+        self.assertEqual(result, {"previewUrl": "https://bucket.s3.example.test/signed", "expiresInSeconds": 60})
+
+    def test_preview_returns_not_found_when_quarantine_object_is_missing(self):
+        body = app.ProcessRequest(
+            storageKey="social/quarantine/creator/123e4567-e89b-12d3-a456-426614174000.jpg",
+            mediaType="IMAGE",
+            contentType="image/jpeg",
+        )
+        client = Mock()
+        client.head_object.side_effect = RuntimeError("missing")
+        with patch.object(app, "BUCKET", "private-bucket"), patch.object(app, "REGION", "us-east-1"), patch.object(app.boto3, "client", return_value=client):
+            with self.assertRaises(HTTPException) as error:
+                app.preview_media(body, "test-secret")
+        self.assertEqual(error.exception.status_code, 404)
+        client.generate_presigned_url.assert_not_called()
+
+    def test_image_processing_scans_sanitizes_and_promotes_to_approved_prefix(self):
+        body = app.ProcessRequest(
+            storageKey="social/quarantine/creator/123e4567-e89b-12d3-a456-426614174000.jpg",
+            mediaType="IMAGE",
+            contentType="image/jpeg",
+            sizeBytes=0 + 633,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            source_image = Path(directory) / "input.jpg"
+            Image.new("RGB", (16, 12), (120, 80, 40)).save(source_image, format="JPEG")
+            image_bytes = source_image.read_bytes()
+        body.sizeBytes = len(image_bytes)
+        client = Mock()
+        uploaded = {}
+        def download_file(bucket, key, destination):
+            self.assertEqual(bucket, "private-bucket")
+            self.assertEqual(key, body.storageKey)
+            Path(destination).write_bytes(image_bytes)
+        def upload_file(filename, bucket, key, ExtraArgs):
+            uploaded.update({"filename": filename, "bucket": bucket, "key": key, "args": ExtraArgs})
+            uploaded["size"] = Path(filename).stat().st_size
+        client.download_file.side_effect = download_file
+        client.upload_file.side_effect = upload_file
+        client.head_object.side_effect = lambda **kwargs: {
+            "ContentLength": uploaded["size"], "ContentType": uploaded["args"]["ContentType"]
+        }
+        completed = subprocess.CompletedProcess(["clamscan"], 0, stdout=b"", stderr=b"")
+        with patch.object(app, "TOKEN", "test-secret"), patch.object(app, "BUCKET", "private-bucket"), patch.object(app, "REGION", "us-east-1"), patch.object(app.boto3, "client", return_value=client), patch.object(app, "run", return_value=completed) as scanner:
+            result = app.process_media(body, "test-secret")
+        scanner.assert_called_once()
+        self.assertEqual(scanner.call_args.args[0][0], "clamscan")
+        self.assertEqual(uploaded["bucket"], "private-bucket")
+        self.assertTrue(uploaded["key"].startswith("social/approved/"))
+        self.assertEqual(uploaded["args"]["ContentType"], "image/jpeg")
+        self.assertEqual(result["storageKey"], uploaded["key"])
+        self.assertEqual(result["sizeBytes"], uploaded["size"])
+        self.assertEqual(len(result["sha256"]), 64)
+        client.head_object.assert_called_once_with(Bucket="private-bucket", Key=uploaded["key"])
+
+
 if __name__ == "__main__":
     unittest.main()
