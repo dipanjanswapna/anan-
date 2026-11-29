@@ -3,8 +3,7 @@ import { OutboxService } from "./outbox.service";
 describe("OutboxService", () => {
   const prisma = {
     outboxEvent: {
-      findUnique: jest.fn(),
-      create: jest.fn(),
+      upsert: jest.fn(),
     },
   } as any;
   let service: OutboxService;
