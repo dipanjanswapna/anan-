@@ -40,3 +40,6 @@ FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASC
 
 ALTER TABLE "LoyaltyAccount" ADD CONSTRAINT "LoyaltyAccount_pointsBalance_check" CHECK ("pointsBalance" >= 0);
 ALTER TABLE "LoyaltyLedger" ADD CONSTRAINT "LoyaltyLedger_points_nonzero_check" CHECK ("points" <> 0);
+
+ALTER TABLE "SellerOrder" ADD COLUMN "loyaltyCreditedAt" TIMESTAMP(3);
+CREATE INDEX "SellerOrder_loyaltyCreditedAt_idx" ON "SellerOrder"("loyaltyCreditedAt");
