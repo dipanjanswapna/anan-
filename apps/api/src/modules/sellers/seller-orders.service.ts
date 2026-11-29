@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnauthorizedException
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
+import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
 
 @Injectable()
 export class SellerOrdersService {
@@ -160,19 +161,19 @@ export class SellerOrdersService {
             select: { subtotalPaisa: true, order: { select: { userId: true } } },
           });
           const spend = deliveredOrder.subtotalPaisa;
-          const points = Number(spend / BigInt(10_000));
+          const points = pointsForDeliveredSpend(spend);
           const account = await tx.loyaltyAccount.upsert({
             where: { userId: deliveredOrder.order.userId },
             create: {
               userId: deliveredOrder.order.userId,
               lifetimeSpendPaisa: spend,
               pointsBalance: points,
-              tier: spend >= BigInt(3_000_000) ? "PLATINUM" : spend >= BigInt(1_500_000) ? "GOLD" : spend >= BigInt(500_000) ? "SILVER" : "BRONZE",
+              tier: loyaltyTierForSpend(spend),
             },
             update: { lifetimeSpendPaisa: { increment: spend }, pointsBalance: { increment: points } },
           });
           const lifetimeSpend = account.lifetimeSpendPaisa;
-          const tier = lifetimeSpend >= BigInt(3_000_000) ? "PLATINUM" : lifetimeSpend >= BigInt(1_500_000) ? "GOLD" : lifetimeSpend >= BigInt(500_000) ? "SILVER" : "BRONZE";
+          const tier = loyaltyTierForSpend(lifetimeSpend);
           if (tier !== account.tier) {
             await tx.loyaltyAccount.update({ where: { id: account.id }, data: { tier } });
           }
