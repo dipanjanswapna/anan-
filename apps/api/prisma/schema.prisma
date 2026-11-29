@@ -359,6 +359,7 @@ model SellerOrder {
   @@unique([orderId, sellerId])
   @@index([sellerId, status, createdAt])
   @@index([status, acceptanceDeadlineAt])
+  @@index([loyaltyCreditedAt])
 }
 
 model OrderItem {
