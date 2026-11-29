@@ -38,6 +38,11 @@ export class SocialStudioController {
   @Get("creators/:handle")
   publicProfile(@Param("handle") handle: string, @Headers("authorization") auth?: string) { return this.social.publicProfile(handle, auth); }
 
+  @Post("creators/me/posts/:id/preview")
+  creatorPostPreview(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.creatorPostPreview(auth, id);
+  }
+
   @Get("creators/me/posts")
   myPosts(@Headers("authorization") auth?: string) { return this.social.myPosts(auth); }
 
