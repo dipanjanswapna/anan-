@@ -1,40 +1,72 @@
 # ANAN
 
-Mobile-first multi-vendor e-commerce platform for Bangladesh.
+ANAN is a Bangladesh-focused, mobile-first, bilingual (Bangla/English) multi-vendor marketplace. BDT is the launch currency.
 
-## Development principles
-- Mobile-first responsive UX
-- TypeScript across frontend and backend
-- Secure defaults; never commit production secrets
-- Automated tests and CI checks
-- Incremental feature delivery
+## Repository orientation
 
-## Planned workspace
-- `apps/web` — Next.js storefront
-- `apps/api` — NestJS API
-- `packages/shared` — shared contracts
-- `infra` — infrastructure as code
-- `docs` — architecture and runbooks
+Start with [the documentation index](docs/README.md). AI coding agents must follow [agents.md](agents.md), then read [project_spec.md](project_spec.md), [feature_status.md](feature_status.md), and [known_issues.md](known_issues.md), in that order.
 
-## Seller application workflow
+| Path | Responsibility |
+|---|---|
+| `apps/web` | Next.js 15 storefront, customer account, seller/Admin UI and same-origin API proxies |
+| `apps/api` | NestJS 10 modular-monolith REST API |
+| `apps/api/prisma` | PostgreSQL schema, append-only migrations and seed |
+| `services/social-media-worker` | Isolated FastAPI image/video safety-processing worker |
+| `docs` | Architecture, feature contracts, operations and AI handoff |
+| `.github/workflows` | CI validation |
+| `docker-compose.yml` | Local-only PostgreSQL/API/web/media-worker topology |
+| `Dockerfile.dev` | Shared development image |
+| `pnpm-workspace.yaml` | pnpm workspace declaration |
 
-Customers can visit http://localhost:3000/sell to submit a seller application. The Next.js route proxies the request to `POST /api/v1/seller-applications`; NestJS validates the contact and business fields and stores a pending application in PostgreSQL. Duplicate email addresses or phone numbers are rejected. Applications do not create login accounts, grant seller access, or approve a store.
+## Technology
 
-## Customer OTP foundation
+- Node.js 22+, pnpm 10+
+- Web: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS
+- API: NestJS 10, TypeScript, Prisma 6
+- Database: PostgreSQL 16
+- Media worker: Python/FastAPI, ClamAV, Pillow, FFmpeg/ffprobe, AWS S3 SDK
+- Local runtime: Docker Compose
 
-The `/login` page and `POST /api/v1/auth/otp/request` and `POST /api/v1/auth/otp/verify` endpoints provide phone challenge verification. Codes are HMAC-hashed in PostgreSQL, expire after five minutes, allow at most five attempts, and are limited to three requests per 15 minutes with a 60-second resend wait. Configure an SMS adapter using `OTP_DELIVERY_URL` and `OTP_DELIVERY_TOKEN` before sending real codes. Set a unique `OTP_HASH_SECRET` of at least 32 characters in every environment. The Docker Compose value is a disposable local-development example only.
+## Start locally
 
-OTP verification does not yet create an account, authenticate a session, or issue a token. Do not describe a verified phone as a signed-in customer. Production requires provider-specific SMS integration, IP/device abuse controls, monitoring, and reviewed database migrations.
-
-## Run the complete local stack with Docker
-
-With Docker Desktop running, start PostgreSQL, the API, and the storefront together:
+Prerequisites: Docker Desktop with Compose v2, Node.js 22+, pnpm 10+.
 
 ```powershell
+pnpm install
 docker compose up --build -d
 docker compose ps
 ```
 
-Open the storefront at http://localhost:3000 and the API health endpoint at http://localhost:4000/api/v1/health/ready.
+- Storefront: http://localhost:3000
+- API liveness: http://localhost:4000/api/v1/health/live
+- API readiness (includes PostgreSQL): http://localhost:4000/api/v1/health/ready
+- PostgreSQL: localhost:5432
 
-See [the Docker development guide](docs/development/docker-compose.md) for logs, troubleshooting, database persistence, and reset commands. This Compose stack is for local development only; production deployment requires separate secrets, reviewed migrations, managed database/networking, and production images.
+Useful commands:
+
+```powershell
+pnpm dev:web
+pnpm dev:api
+pnpm --filter @anan/api test
+pnpm --filter @anan/api build
+pnpm --filter @anan/web typecheck
+pnpm --filter @anan/web build
+docker compose logs -f api web postgres
+docker compose down
+```
+
+The Compose API startup uses `prisma db push` and seeds launch categories for disposable local development only. Production must use reviewed migrations through a single controlled `prisma migrate deploy` release job. Never use `db push` in production.
+
+## Important product and safety rules
+
+- Seller onboarding does not grant selling rights; Admin approval is required.
+- Public catalog exposes only approved products from approved sellers.
+- COD is the implemented initial payment path; online providers are not yet verified.
+- Money is represented in integer paisa/BigInt; never use floating point for financial calculations.
+- Never trust client-supplied prices, stock, seller identity, roles or payment/refund status.
+- Social Studio posts require moderation; quarantine media must not be published. The media worker's successful processing is not human content approval.
+- No paid sponsored placement, DMs or live commerce. 18+ remains disabled until genuine age assurance exists.
+
+## Deployment status
+
+A green CI run proves only the checks that ran. It does not prove production AWS, S3/CloudFront, SMS, payments, courier integrations, production migrations, backups, load testing or deployment are configured. See [known issues](known_issues.md).
