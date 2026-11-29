@@ -345,6 +345,7 @@ model SellerOrder {
   sellerId          String
   status            SellerOrderStatus @default(PENDING_ACCEPTANCE)
   acceptanceDeadlineAt DateTime?
+  loyaltyCreditedAt DateTime?
   subtotalPaisa     BigInt
   deliveryFeePaisa  BigInt            @default(0)
   createdAt         DateTime          @default(now())
