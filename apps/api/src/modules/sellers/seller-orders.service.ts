@@ -150,6 +150,46 @@ export class SellerOrdersService {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "SHIPPED" } });
       } else if (input.status === "DELIVERED") {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
+        const credit = await tx.sellerOrder.updateMany({
+          where: { id: sellerOrderId, loyaltyCreditedAt: null },
+          data: { loyaltyCreditedAt: now },
+        });
+        if (credit.count === 1) {
+          const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
+            where: { id: sellerOrderId },
+            select: { subtotalPaisa: true, order: { select: { userId: true } } },
+          });
+          const spend = deliveredOrder.subtotalPaisa;
+          const points = Number(spend / BigInt(10_000));
+          const account = await tx.loyaltyAccount.upsert({
+            where: { userId: deliveredOrder.order.userId },
+            create: {
+              userId: deliveredOrder.order.userId,
+              lifetimeSpendPaisa: spend,
+              pointsBalance: points,
+              tier: spend >= BigInt(3_000_000) ? "PLATINUM" : spend >= BigInt(1_500_000) ? "GOLD" : spend >= BigInt(500_000) ? "SILVER" : "BRONZE",
+            },
+            update: { lifetimeSpendPaisa: { increment: spend }, pointsBalance: { increment: points } },
+          });
+          const lifetimeSpend = account.lifetimeSpendPaisa;
+          const tier = lifetimeSpend >= BigInt(3_000_000) ? "PLATINUM" : lifetimeSpend >= BigInt(1_500_000) ? "GOLD" : lifetimeSpend >= BigInt(500_000) ? "SILVER" : "BRONZE";
+          if (tier !== account.tier) {
+            await tx.loyaltyAccount.update({ where: { id: account.id }, data: { tier } });
+          }
+          if (points > 0) {
+            await tx.loyaltyLedger.create({
+              data: {
+                accountId: account.id,
+                userId: deliveredOrder.order.userId,
+                sellerOrderId,
+                type: "ORDER_EARN",
+                points,
+                amountPaisa: spend,
+                description: `Earned ${points} points for delivered order.`,
+              },
+            });
+          }
+        }
       }
       await tx.orderEvent.create({
         data: { orderId: order.orderId, actorUserId: userId, actorRole: "SELLER", eventType: "COURIER_SHIPMENT_STATUS_UPDATED",
