@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  ArrowRight, Bell, Boxes, ImageIcon, LayoutDashboard, PackageCheck,
+  ArrowRight, Bell, Boxes, ImageIcon, LayoutDashboard, PackageCheck, Crown,
   RotateCcw, ShoppingBag, Store, ShieldCheck, ChevronRight,
 } from "lucide-react";
 
@@ -18,6 +18,7 @@ const areas = [
   { href: "/admin/returns", title: "Returns", detail: "Work through customer return requests and refund references.", icon: RotateCcw, cta: "Open returns", tone: "amber" },
   { href: "/admin/seller-applications", title: "Seller applications", detail: "Approve or reject new store applications.", icon: Store, cta: "Review applications", tone: "emerald" },
   { href: "/admin/notifications", title: "Notifications", detail: "Operational alerts for reviews, applications and returns.", icon: Bell, cta: "Open notifications", tone: "slate" },
+  { href: "/admin/membership", title: "Membership insights", detail: "Review loyalty tiers, points and at-risk or dormant customers.", icon: Crown, cta: "View members", tone: "violet" },
 ];
 
 const navigation = [
@@ -28,6 +29,7 @@ const navigation = [
   { href: "/admin/returns", label: "Returns", icon: RotateCcw },
   { href: "/admin/seller-applications", label: "Seller applications", icon: Store },
   { href: "/admin/notifications", label: "Notifications", icon: Bell },
+  { href: "/admin/membership", label: "Membership", icon: Crown },
 ];
 
 const toneClasses: Record<string, string> = {
