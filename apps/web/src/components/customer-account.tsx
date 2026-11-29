@@ -355,6 +355,7 @@ export function CustomerAccount() {
               <h2 className="px-4 pt-4 text-[14px] font-extrabold text-[#24143f]">Account & support</h2>
               <ul className="mt-2 divide-y divide-[#f4f0f9]">
                 {[
+                  { label: "Membership & rewards", desc: "View your tier and earned points", href: "/account/membership", icon: Sparkles },
                   { label: "My orders & tracking", desc: "Track, cancel or request a return", href: "/orders", icon: Package },
                   { label: "Wishlist", desc: `${wishlistCount} saved product${wishlistCount === 1 ? "" : "s"}`, href: "/wishlist", icon: Heart },
                   { label: "Delivery addresses", desc: `${addresses.length} saved`, href: null, icon: MapPin, action: () => setTab("addresses") },
