@@ -18,7 +18,7 @@ export class OutboxService {
   /**
    * Persist an event in the caller's transaction when supplied. Domain writes
    * and their outbox event can therefore commit or roll back together.
-   * The unique dedupe key makes retried requests safe.
+   * A database upsert on the unique dedupe key makes concurrent retries safe.
    */
   async enqueue(
     input: EnqueueOutboxEvent,
@@ -34,31 +34,17 @@ export class OutboxService {
     }
 
     const client = transaction ?? this.prisma;
-    const existing = await client.outboxEvent.findUnique({
+    return client.outboxEvent.upsert({
       where: { dedupeKey: input.dedupeKey },
+      create: {
+        eventType: input.eventType,
+        aggregateType: input.aggregateType,
+        aggregateId: input.aggregateId,
+        dedupeKey: input.dedupeKey,
+        payload: input.payload,
+        availableAt: input.availableAt,
+      },
+      update: {},
     });
-    if (existing) return existing;
-
-    try {
-      return await client.outboxEvent.create({
-        data: {
-          eventType: input.eventType,
-          aggregateType: input.aggregateType,
-          aggregateId: input.aggregateId,
-          dedupeKey: input.dedupeKey,
-          payload: input.payload,
-          availableAt: input.availableAt,
-        },
-      });
-    } catch (error) {
-      // A concurrent retry may win the unique-key race. Read its committed row.
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        const duplicate = await client.outboxEvent.findUnique({
-          where: { dedupeKey: input.dedupeKey },
-        });
-        if (duplicate) return duplicate;
-      }
-      throw error;
-    }
   }
 }
