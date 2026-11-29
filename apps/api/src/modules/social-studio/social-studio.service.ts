@@ -101,6 +101,30 @@ export class SocialStudioService {
     return publicProfile;
   }
 
+  async creatorPostPreview(authorization: string | undefined, postId: string) {
+    const userId = await this.userContext(authorization);
+    const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
+    if (!creator) throw new NotFoundException("Creator profile not found.");
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id: postId, creatorProfileId: creator.id },
+      select: { id: true, status: true, mediaType: true, mediaUrl: true },
+    });
+    if (!post) throw new NotFoundException("Post not found.");
+    if (post.status !== "DRAFT" && post.status !== "REJECTED") {
+      throw new ConflictException("Private preview is available only for your draft or rejected posts.");
+    }
+    let storageKey: string;
+    try {
+      storageKey = new URL(post.mediaUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/");
+    } catch { throw new ConflictException("Post media URL is invalid."); }
+    const prefix = `social/quarantine/${creator.id}/`;
+    if (!storageKey.startsWith(prefix) || !/^[0-9a-f-]{36}\\.(jpg|png|webp|mp4|webm)$/.test(storageKey.slice(prefix.length))) {
+      throw new ConflictException("Post media is not an owned quarantined upload.");
+    }
+    const previewUrl = await this.mediaStorage.createQuarantinePreviewUrl(storageKey);
+    return { id: post.id, mediaType: post.mediaType, previewUrl, expiresInSeconds: 60 };
+  }
+
   async myPosts(authorization?: string) {
     const userId = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
