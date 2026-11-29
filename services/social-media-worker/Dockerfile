@@ -5,6 +5,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py ./
+COPY tests/ ./tests/
 COPY entrypoint.sh ./
 RUN chmod 755 entrypoint.sh
 RUN useradd --system --uid 10001 worker && mkdir -p /tmp/social-media && chown -R worker:worker /tmp/social-media /app
