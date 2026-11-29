@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnauthorizedException
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
+import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
 
 @Injectable()
 export class SellerOrdersService {
@@ -150,6 +151,46 @@ export class SellerOrdersService {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "SHIPPED" } });
       } else if (input.status === "DELIVERED") {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
+        const credit = await tx.sellerOrder.updateMany({
+          where: { id: sellerOrderId, loyaltyCreditedAt: null },
+          data: { loyaltyCreditedAt: now },
+        });
+        if (credit.count === 1) {
+          const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
+            where: { id: sellerOrderId },
+            select: { subtotalPaisa: true, order: { select: { userId: true } } },
+          });
+          const spend = deliveredOrder.subtotalPaisa;
+          const points = pointsForDeliveredSpend(spend);
+          const account = await tx.loyaltyAccount.upsert({
+            where: { userId: deliveredOrder.order.userId },
+            create: {
+              userId: deliveredOrder.order.userId,
+              lifetimeSpendPaisa: spend,
+              pointsBalance: points,
+              tier: loyaltyTierForSpend(spend),
+            },
+            update: { lifetimeSpendPaisa: { increment: spend }, pointsBalance: { increment: points } },
+          });
+          const lifetimeSpend = account.lifetimeSpendPaisa;
+          const tier = loyaltyTierForSpend(lifetimeSpend);
+          if (tier !== account.tier) {
+            await tx.loyaltyAccount.update({ where: { id: account.id }, data: { tier } });
+          }
+          if (points > 0) {
+            await tx.loyaltyLedger.create({
+              data: {
+                accountId: account.id,
+                userId: deliveredOrder.order.userId,
+                sellerOrderId,
+                type: "ORDER_EARN",
+                points,
+                amountPaisa: spend,
+                description: `Earned ${points} points for delivered order.`,
+              },
+            });
+          }
+        }
       }
       await tx.orderEvent.create({
         data: { orderId: order.orderId, actorUserId: userId, actorRole: "SELLER", eventType: "COURIER_SHIPMENT_STATUS_UPDATED",

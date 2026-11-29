@@ -21,6 +21,11 @@ export class CustomersController {
     return this.customers.updateProfile(authorization, input);
   }
 
+  @Get("loyalty")
+  loyalty(@Headers("authorization") authorization?: string) {
+    return this.customers.loyalty(authorization);
+  }
+
   @Get("addresses")
   listAddresses(@Headers("authorization") authorization?: string) {
     return this.customers.listAddresses(authorization);
