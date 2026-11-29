@@ -60,6 +60,57 @@ export class CustomersService {
     }
   }
 
+
+  async loyalty(authorization?: string) {
+    const userId = await this.customerId(authorization);
+    const account = await this.prisma.loyaltyAccount.findUnique({
+      where: { userId },
+      select: {
+        pointsBalance: true,
+        lifetimeSpendPaisa: true,
+        tier: true,
+        updatedAt: true,
+        entries: {
+          orderBy: { createdAt: "desc" },
+          take: 25,
+          select: { id: true, type: true, points: true, amountPaisa: true, description: true, createdAt: true },
+        },
+      },
+    });
+    const current = account ?? {
+      pointsBalance: 0,
+      lifetimeSpendPaisa: BigInt(0),
+      tier: "BRONZE" as const,
+      updatedAt: null,
+      entries: [],
+    };
+    const thresholds = { BRONZE: BigInt(0), SILVER: BigInt(500_000), GOLD: BigInt(1_500_000), PLATINUM: BigInt(3_000_000) };
+    const nextTier = current.tier === "BRONZE" ? "SILVER" : current.tier === "SILVER" ? "GOLD" : current.tier === "GOLD" ? "PLATINUM" : null;
+    const nextThreshold = nextTier ? thresholds[nextTier] : null;
+    return {
+      membership: {
+        tier: current.tier,
+        pointsBalance: current.pointsBalance,
+        lifetimeSpendPaisa: current.lifetimeSpendPaisa.toString(),
+        nextTier,
+        spendToNextTierPaisa: nextThreshold === null ? "0" : (nextThreshold > current.lifetimeSpendPaisa ? nextThreshold - current.lifetimeSpendPaisa : BigInt(0)).toString(),
+        earnRule: "1 point per ৳100 of delivered merchandise value",
+        updatedAt: current.updatedAt?.toISOString() ?? null,
+      },
+      ledger: current.entries.map((entry) => ({
+        ...entry,
+        amountPaisa: entry.amountPaisa.toString(),
+        createdAt: entry.createdAt.toISOString(),
+      })),
+      tierBenefits: [
+        { tier: "BRONZE", minimumSpendPaisa: "0", benefits: ["Earn 1 point per ৳100 spent on delivered orders"] },
+        { tier: "SILVER", minimumSpendPaisa: "500000", benefits: ["Silver member status", "Earn 1 point per ৳100 spent on delivered orders"] },
+        { tier: "GOLD", minimumSpendPaisa: "1500000", benefits: ["Gold member status", "Earn 1 point per ৳100 spent on delivered orders"] },
+        { tier: "PLATINUM", minimumSpendPaisa: "3000000", benefits: ["Platinum member status", "Earn 1 point per ৳100 spent on delivered orders"] },
+      ],
+    };
+  }
+
   async listAddresses(authorization?: string) {
     const userId = await this.customerId(authorization);
     const addresses = await this.prisma.customerAddress.findMany({
