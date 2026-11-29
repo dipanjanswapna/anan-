@@ -121,6 +121,8 @@ export class SocialStudioService {
     if (!storageKey.startsWith(prefix) || !/^[0-9a-f-]{36}\\.(jpg|png|webp|mp4|webm)$/.test(storageKey.slice(prefix.length))) {
       throw new ConflictException("Post media is not an owned quarantined upload.");
     }
+    const isImageKey = /\\.(jpg|png|webp)$/.test(storageKey);
+    if ((post.mediaType === "IMAGE") !== isImageKey) throw new ConflictException("Post media type does not match its quarantined upload.");
     const previewUrl = await this.mediaStorage.createQuarantinePreviewUrl(storageKey);
     return { id: post.id, mediaType: post.mediaType, previewUrl, expiresInSeconds: 60 };
   }
