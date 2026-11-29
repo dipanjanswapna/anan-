@@ -7,6 +7,18 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum LoyaltyTier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+enum LoyaltyLedgerType {
+  ORDER_EARN
+  ADMIN_ADJUSTMENT
+}
+
 enum UserRole {
   CUSTOMER
   SELLER
@@ -112,6 +124,8 @@ model User {
   cartItems       CartItem[]
   wishlistItems   WishlistItem[]
   orders          Order[]
+  loyaltyAccount  LoyaltyAccount?
+  loyaltyEntries  LoyaltyLedger[]
   returnRequests  ReturnRequest[]
   adminPermissions AdminPermission[]
   adminAuditLogs  AdminAuditLog[]
@@ -702,4 +716,36 @@ model SocialPostProduct {
   @@unique([postId, productId])
   @@index([productId, postId])
   @@index([postId, createdAt])
+}
+
+
+model LoyaltyAccount {
+  id                    String     @id @default(cuid())
+  userId                String     @unique
+  pointsBalance         Int        @default(0)
+  lifetimeSpendPaisa    BigInt     @default(0)
+  tier                  LoyaltyTier @default(BRONZE)
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries               LoyaltyLedger[]
+
+  @@index([tier, lifetimeSpendPaisa])
+}
+
+model LoyaltyLedger {
+  id              String            @id @default(cuid())
+  accountId       String
+  userId          String
+  sellerOrderId   String?           @unique
+  type            LoyaltyLedgerType
+  points          Int
+  amountPaisa     BigInt            @default(0)
+  description     String
+  createdAt       DateTime          @default(now())
+  account         LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  user            User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([accountId, createdAt])
 }
