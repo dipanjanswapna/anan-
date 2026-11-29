@@ -14,6 +14,7 @@ import {
   Package,
   Plus,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Truck,
   UserRound,
