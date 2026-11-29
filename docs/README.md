@@ -1,0 +1,58 @@
+# Documentation index
+
+This index is the map for developers and AI coding agents. Read the root AI context files first; then open only the feature documents relevant to the task.
+
+## AI agent entry points
+
+1. [AI coding rules and repository map](../agents.md)
+2. [Canonical product and technical specification](../project_spec.md)
+3. [Feature status ledger](../feature_status.md)
+4. [Known issues and launch risks](../known_issues.md)
+5. [Current session handoff](ai-agent-project-context/handoff.md)
+6. [AI feature snapshot](ai-agent-project-context/feature_status.md)
+
+## Architecture and platform
+
+- [Repository structure and ownership map](architecture/repository-map.md)
+- [Architecture overview](architecture/overview.md)
+- [Scaling and runtime](architecture/scaling-and-runtime.md)
+- [Transactional outbox](architecture/transactional-outbox.md) — PR #54 foundation is not merged into main yet.
+- [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
+- [Migration baseline remediation](database/migration-baseline-remediation.md)
+- [Docker Compose development](development/docker-compose.md)
+
+## Feature documentation
+
+- [Customer OTP](auth/customer-otp.md)
+- [Customer sessions](auth/customer-sessions.md)
+- [Cart and wishlist](customers/cart-and-wishlist.md)
+- [Customer profile and address book](customers/profile-and-address-book.md)
+- [COD checkout and orders](commerce/cod-checkout-orders.md)
+- [Automatic order expiry and Admin notifications](orders/automatic-expiry-and-admin-notifications.md)
+- [Order cancellation and audit](orders/cancellation-and-audit.md)
+- [Customer returns](orders/customer-return-requests.md)
+- [Seller return review](orders/seller-return-review.md)
+- [Admin returns and disputes](orders/admin-return-dispute-review.md)
+- [Seller onboarding](sellers/seller-application.md), [seller products](sellers/seller-product-management.md), [seller orders](sellers/seller-order-management.md)
+- [Admin seller review](sellers/admin-application-review.md)
+- [Product media](media/product-image-management.md)
+- [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
+- [Membership and loyalty](../feature_status.md#membership-and-retention)
+- [Social Studio](social-studio.md)
+- [Admin order management](admin/order-management-dashboard.md)
+- [Brand guidelines](brand/brand-guidelines.md), [UI/UX foundation](web/ui-ux-foundation.md)
+- [Technical SEO](seo/technical-seo.md), [structured data](seo/structured-data.md)
+
+## Which file should I read?
+
+| Task | Start here |
+|---|---|
+| Understand folders/modules and ownership | [repository map](architecture/repository-map.md) |
+| Add an API feature | [agents.md](../agents.md), [API README](../apps/api/README.md), then the owning feature doc |
+| Add a page/component | [Web README](../apps/web/README.md), [UI/UX foundation](web/ui-ux-foundation.md) |
+| Change Prisma schema | [agents.md](../agents.md), [database reliability](database/postgresql-reliability-performance.md), then feature doc |
+| Change Docker/local runtime | [Docker guide](development/docker-compose.md) |
+| Change social media processing | [worker README](../services/social-media-worker/README.md), [Social Studio](social-studio.md) |
+| Plan scaling/deployment | [scaling architecture](architecture/scaling-and-runtime.md), [known issues](../known_issues.md) |
+
+If code and docs disagree, inspect current `main` source, migrations and CI. Correct the docs in the same PR; do not copy stale chat handoffs as facts.
