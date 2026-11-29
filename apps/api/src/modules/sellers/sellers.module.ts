@@ -16,6 +16,8 @@ import { SellerProductsController } from "./seller-products.controller";
 import { SellerProductsService } from "./seller-products.service";
 import { AdminProductsController } from "./admin-products.controller";
 import { AdminProductsService } from "./admin-products.service";
+import { AdminMembershipController } from "./admin-membership.controller";
+import { AdminMembershipService } from "./admin-membership.service";
 
 @Module({
   controllers: [
@@ -28,6 +30,7 @@ import { AdminProductsService } from "./admin-products.service";
     ProductImagesController,
     SellerProductsController,
     AdminProductsController,
+    AdminMembershipController,
   ],
   providers: [
     SellerApplicationsService,
@@ -38,6 +41,7 @@ import { AdminProductsService } from "./admin-products.service";
     ProductImagesService,
     SellerProductsService,
     AdminProductsService,
+    AdminMembershipService,
   ],
 })
 export class SellersModule {}
