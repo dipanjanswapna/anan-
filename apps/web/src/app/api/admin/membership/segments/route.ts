@@ -9,7 +9,7 @@ export async function GET(request: NextRequest) {
   const segment = request.nextUrl.searchParams.get("segment") ?? "ALL";
   const days = request.nextUrl.searchParams.get("days") ?? "30";
   const page = request.nextUrl.searchParams.get("page") ?? "1";
-  if (!segments.has(segment) || !/^\d+$/.test(days) || !/^\\d+$/.test(page)) {
+  if (!segments.has(segment) || !/^\d+$/.test(days) || !/^\d+$/.test(page)) {
     return NextResponse.json({ message: "Invalid membership segment filters." }, { status: 400 });
   }
   try {
