@@ -118,10 +118,10 @@ export class SocialStudioService {
       storageKey = new URL(post.mediaUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/");
     } catch { throw new ConflictException("Post media URL is invalid."); }
     const prefix = `social/quarantine/${creator.id}/`;
-    if (!storageKey.startsWith(prefix) || !/^[0-9a-f-]{36}\\.(jpg|png|webp|mp4|webm)$/.test(storageKey.slice(prefix.length))) {
+    if (!storageKey.startsWith(prefix) || !/^[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/.test(storageKey.slice(prefix.length))) {
       throw new ConflictException("Post media is not an owned quarantined upload.");
     }
-    const isImageKey = /\\.(jpg|png|webp)$/.test(storageKey);
+    const isImageKey = /\.(jpg|png|webp)$/.test(storageKey);
     if ((post.mediaType === "IMAGE") !== isImageKey) throw new ConflictException("Post media type does not match its quarantined upload.");
     const previewUrl = await this.mediaStorage.createQuarantinePreviewUrl(storageKey);
     return { id: post.id, mediaType: post.mediaType, previewUrl, expiresInSeconds: 60 };
