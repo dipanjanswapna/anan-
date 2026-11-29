@@ -1,0 +1,84 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { AlertCircle, ArrowLeft, RefreshCw, ShieldCheck, Users, Crown, Clock3, UserRoundX } from "lucide-react";
+
+type Customer = {
+  membershipId: string;
+  customer: { id: string; name: string | null; email: string | null; phone: string | null; isActive: boolean };
+  tier: "BRONZE" | "SILVER" | "GOLD" | "PLATINUM";
+  pointsBalance: number;
+  lifetimeSpendPaisa: string;
+  lastLoyaltyActivityAt: string;
+  inactiveDays: number;
+};
+type Payload = {
+  segment: string;
+  inactivityDays: number;
+  summary: { totalMembers: number; atRiskMembers: number; dormantMembers: number; tiers: Record<string, number> };
+  customers: Customer[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  notice: string;
+};
+const filters = [{ value: "ALL", label: "All members" }, { value: "AT_RISK", label: "At risk" }, { value: "DORMANT", label: "Dormant" }];
+const tiers = [{ key: "BRONZE", label: "Bronze", tone: "bg-[#f5f1eb] text-[#806b52]" }, { key: "SILVER", label: "Silver", tone: "bg-[#f0f1f4] text-[#657080]" }, { key: "GOLD", label: "Gold", tone: "bg-[#fff5dc] text-[#9b7422]" }, { key: "PLATINUM", label: "Platinum", tone: "bg-[#f0eaff] text-[#7040c5]" }];
+const money = (paisa: string) => new Intl.NumberFormat("en-BD", { style: "currency", currency: "BDT", maximumFractionDigits: 0 }).format(Number(paisa) / 100);
+const date = (value: string) => new Intl.DateTimeFormat("en-BD", { dateStyle: "medium" }).format(new Date(value));
+
+export function AdminMembership() {
+  const [segment, setSegment] = useState("ALL");
+  const [days, setDays] = useState(30);
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<Payload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async (nextSegment: string, nextDays: number, nextPage: number) => {
+    setLoading(true); setError("");
+    try {
+      const query = new URLSearchParams({ segment: nextSegment, days: String(nextDays), page: String(nextPage) });
+      const response = await fetch(`/api/admin/membership/segments?${query.toString()}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to load membership segments.");
+      setData(payload);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load membership segments.");
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { void load(segment, days, page); }, [segment, days, page, load]);
+
+  return <main className="min-h-screen bg-[#faf9fc]"><div className="container-shell max-w-7xl py-8">
+    <header className="flex flex-wrap items-center justify-between gap-4">
+      <div><Link href="/admin" className="mb-3 inline-flex items-center gap-1 text-xs font-bold text-brand-700"><ArrowLeft size={14}/> Admin overview</Link><p className="text-xs font-bold uppercase tracking-[.18em] text-brand-600">Customer retention</p><h1 className="mt-2 text-3xl font-extrabold text-[#281743]">Membership insights</h1><p className="mt-1 text-sm text-[#82788f]">Understand loyalty tiers and identify members who may need attention.</p></div>
+      <button onClick={() => void load(segment, days, page)} disabled={loading} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"><RefreshCw size={14} className={loading ? "animate-spin" : ""}/> Refresh</button>
+    </header>
+
+    {error && <p role="alert" className="mt-6 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={16}/>{error}</p>}
+
+    <section aria-label="Membership overview" className="mt-7 grid gap-3 sm:grid-cols-3">
+      <article className="rounded-2xl border border-[#eee8f5] bg-white p-5"><div className="flex items-center justify-between"><p className="text-xs font-bold text-[#82788f]">Total members</p><Users size={18} className="text-brand-600"/></div><p className="mt-3 text-3xl font-extrabold text-[#302344]">{data?.summary.totalMembers ?? "—"}</p></article>
+      <article className="rounded-2xl border border-[#eee8f5] bg-white p-5"><div className="flex items-center justify-between"><p className="text-xs font-bold text-[#82788f]">At-risk members</p><Clock3 size={18} className="text-amber-600"/></div><p className="mt-3 text-3xl font-extrabold text-[#302344]">{data?.summary.atRiskMembers ?? "—"}</p><p className="mt-1 text-[11px] text-[#92899e]">No loyalty activity for {days}–{days * 2 - 1} days</p></article>
+      <article className="rounded-2xl border border-[#eee8f5] bg-white p-5"><div className="flex items-center justify-between"><p className="text-xs font-bold text-[#82788f]">Dormant members</p><UserRoundX size={18} className="text-rose-600"/></div><p className="mt-3 text-3xl font-extrabold text-[#302344]">{data?.summary.dormantMembers ?? "—"}</p><p className="mt-1 text-[11px] text-[#92899e]">No loyalty activity for {days * 2}+ days</p></article>
+    </section>
+
+    <section className="mt-6 rounded-2xl border border-[#eee8f5] bg-white p-5">
+      <div className="flex items-center gap-2"><Crown size={17} className="text-brand-600"/><h2 className="font-extrabold text-[#302344]">Membership tier distribution</h2></div>
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">{tiers.map((tier) => <div key={tier.key} className="rounded-xl bg-[#faf9fc] p-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-extrabold ${tier.tone}`}>{tier.label}</span><p className="mt-3 text-2xl font-extrabold text-[#302344]">{data?.summary.tiers?.[tier.key] ?? "—"}</p><p className="text-[10px] text-[#92899e]">members</p></div>)}</div>
+    </section>
+
+    <section className="mt-7">
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-xl font-extrabold text-[#302344]">Member segments</h2><p className="mt-1 text-xs text-[#82788f]">Filter by loyalty activity and review individual membership status.</p></div><label className="text-xs font-semibold text-[#655873]">Inactivity threshold<select value={days} onChange={(e) => { setDays(Number(e.target.value)); setPage(1); }} className="ml-2 rounded-lg border border-[#e8e2f0] bg-white px-3 py-2"><option value={14}>14 days</option><option value={30}>30 days</option><option value={45}>45 days</option><option value={60}>60 days</option><option value={90}>90 days</option></select></label></div>
+      <nav aria-label="Membership segment filters" className="mt-4 flex flex-wrap gap-2">{filters.map((item) => <button key={item.value} onClick={() => { setSegment(item.value); setPage(1); }} aria-pressed={segment === item.value} className={`rounded-full px-4 py-2 text-xs font-bold ${segment === item.value ? "bg-brand-600 text-white" : "border border-[#e8e2f0] bg-white text-[#655873]"}`}>{item.label}</button>)}</nav>
+
+      <div className="mt-4 overflow-hidden rounded-2xl border border-[#eee8f5] bg-white">
+        {loading ? <p className="p-12 text-center text-sm text-[#82788f]">Loading membership records…</p> : !data?.customers.length ? <p className="p-12 text-center text-sm text-[#82788f]">No members found in this segment.</p> :
+          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs"><thead className="bg-[#faf9fc] text-[10px] uppercase tracking-wide text-[#82788f]"><tr><th className="px-5 py-3 font-bold">Customer</th><th className="px-4 py-3 font-bold">Tier</th><th className="px-4 py-3 font-bold">Points</th><th className="px-4 py-3 font-bold">Lifetime spend</th><th className="px-4 py-3 font-bold">Last loyalty activity</th><th className="px-4 py-3 font-bold">Inactive</th></tr></thead><tbody className="divide-y divide-[#f0ecf4]">{data.customers.map((customer) => <tr key={customer.membershipId} className="hover:bg-[#fcfbfd]"><td className="px-5 py-4"><p className="font-bold text-[#302344]">{customer.customer.name || "Unnamed customer"}</p><p className="mt-1 text-[10px] text-[#92899e]">{customer.customer.email || customer.customer.phone || customer.customer.id}</p>{!customer.customer.isActive && <span className="mt-1 inline-block text-[9px] font-bold text-rose-600">Inactive account</span>}</td><td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold ${tiers.find((t) => t.key === customer.tier)?.tone}`}>{customer.tier}</span></td><td className="px-4 py-4 font-bold text-[#49375f]">{customer.pointsBalance.toLocaleString("en-BD")}</td><td className="px-4 py-4 font-semibold text-[#49375f]">{money(customer.lifetimeSpendPaisa)}</td><td className="px-4 py-4 text-[#655873]">{date(customer.lastLoyaltyActivityAt)}</td><td className="px-4 py-4 font-bold text-[#655873]">{customer.inactiveDays}d</td></tr>)}</tbody></table></div>}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-[11px] text-[#82788f]">Showing {data?.customers.length ?? 0} of {data?.pagination.total ?? 0} members · Page {data?.pagination.page ?? page} of {data?.pagination.totalPages ?? 1}</p><div className="flex gap-2"><button disabled={page <= 1 || loading} onClick={() => setPage((v) => Math.max(1, v - 1))} className="rounded-lg border border-[#e8e2f0] bg-white px-3 py-2 text-xs font-bold text-[#655873] disabled:opacity-40">Previous</button><button disabled={!data || page >= data.pagination.totalPages || loading} onClick={() => setPage((v) => v + 1)} className="rounded-lg border border-[#e8e2f0] bg-white px-3 py-2 text-xs font-bold text-[#655873] disabled:opacity-40">Next</button></div></div>
+    </section>
+
+    <p className="mt-7 flex items-start gap-2 rounded-xl border border-[#eee8f5] bg-white p-4 text-[11px] leading-5 text-[#82788f]"><ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand-600"/> Reporting only. Inactivity is based on the last loyalty-account update, not a complete last-login or last-order measure. This screen does not send messages or launch campaigns.</p>
+  </div></main>;
+}
