@@ -42,6 +42,6 @@
     "tsx": "^4.19.2"
   },
   "prisma": {
-    "seed": "tsx prisma/seed.ts"
+    "seed": "tsx prisma/seed.ts && tsx prisma/seed-digital.ts"
   }
 }

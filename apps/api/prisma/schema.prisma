@@ -146,6 +146,7 @@ model User {
   wishlistItems          WishlistItem[]
   orders                 Order[]
   digitalOrders          DigitalOrder[]
+  digitalSubscriptions   DigitalSubscription[]
   loyaltyAccount         LoyaltyAccount?
   loyaltyEntries         LoyaltyLedger[]
   walletTransactions     WalletTransaction[]
@@ -1063,6 +1064,26 @@ enum DigitalPaymentMethod {
   WALLET
 }
 
+enum DigitalSubscriptionStatus {
+  ACTIVE
+  EXPIRING
+  CANCELLED
+  EXPIRED
+}
+
+enum DigitalRenewalStatus {
+  PENDING
+  PAID
+  CANCELLED
+  FAILED
+}
+
+enum DigitalLedgerKind {
+  SALE
+  REFUND
+  ADJUSTMENT
+}
+
 model DigitalProductType {
   id                  String              @id @default(cuid())
   code                String              @unique
@@ -1081,12 +1102,12 @@ model DigitalProductType {
 }
 
 model DigitalProduct {
-  id                  String               @id @default(cuid())
+  id                  String                @id @default(cuid())
   typeId              String
   sellerId            String?
   nameEn              String
   nameBn              String?
-  slug                String               @unique
+  slug                String                @unique
   shortDescription    String?
   description         String?
   instructions        String?
@@ -1096,22 +1117,23 @@ model DigitalProduct {
   downloadUrl         String?
   imageUrl            String?
   region              String?
-  costPaisa           BigInt               @default(0)
+  costPaisa           BigInt                @default(0)
   pricePaisa          BigInt
   compareAtPricePaisa BigInt?
-  slaMinutes          Int                  @default(15)
-  refundable          Boolean              @default(true)
-  status              DigitalProductStatus @default(DRAFT)
-  featured            Boolean              @default(false)
-  sortOrder           Int                  @default(0)
+  slaMinutes          Int                   @default(15)
+  refundable          Boolean               @default(true)
+  status              DigitalProductStatus  @default(DRAFT)
+  featured            Boolean               @default(false)
+  sortOrder           Int                   @default(0)
   createdByUserId     String
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  type                DigitalProductType   @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  seller              SellerProfile?       @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  type                DigitalProductType    @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  seller              SellerProfile?        @relation(fields: [sellerId], references: [id], onDelete: SetNull)
   plans               DigitalPlan[]
   codes               DigitalCode[]
   orderItems          DigitalOrderItem[]
+  subscriptions       DigitalSubscription[]
 
   @@index([status, sortOrder])
   @@index([typeId, status])
@@ -1119,21 +1141,22 @@ model DigitalProduct {
 }
 
 model DigitalPlan {
-  id           String             @id @default(cuid())
-  productId    String
-  name         String
-  sku          String             @unique
-  pricePaisa   BigInt
-  costPaisa    BigInt             @default(0)
-  durationDays Int?
-  stockLabel   String?
-  isActive     Boolean            @default(true)
-  sortOrder    Int                @default(0)
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
-  product      DigitalProduct     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  codes        DigitalCode[]
-  orderItems   DigitalOrderItem[]
+  id            String                @id @default(cuid())
+  productId     String
+  name          String
+  sku           String                @unique
+  pricePaisa    BigInt
+  costPaisa     BigInt                @default(0)
+  durationDays  Int?
+  stockLabel    String?
+  isActive      Boolean               @default(true)
+  sortOrder     Int                   @default(0)
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  product       DigitalProduct        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  codes         DigitalCode[]
+  orderItems    DigitalOrderItem[]
+  subscriptions DigitalSubscription[]
 
   @@index([productId, isActive, sortOrder])
 }
@@ -1170,24 +1193,29 @@ model DigitalCode {
 }
 
 model DigitalOrder {
-  id               String               @id @default(cuid())
-  orderNumber      String               @unique
-  userId           String
-  idempotencyKey   String
-  status           DigitalOrderStatus   @default(PENDING_PAYMENT)
-  paymentMethod    DigitalPaymentMethod @default(MANUAL)
-  paymentReference String?
-  paidAt           DateTime?
-  paidByUserId     String?
-  subtotalPaisa    BigInt
-  totalPaisa       BigInt
-  notes            String?
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
-  user             User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
-  items            DigitalOrderItem[]
-  deliveries       DigitalDelivery[]
-  events           DigitalOrderEvent[]
+  id                 String                @id @default(cuid())
+  orderNumber        String                @unique
+  userId             String
+  idempotencyKey     String
+  status             DigitalOrderStatus    @default(PENDING_PAYMENT)
+  paymentMethod      DigitalPaymentMethod  @default(MANUAL)
+  paymentReference   String?
+  paidAt             DateTime?
+  paidByUserId       String?
+  subtotalPaisa      BigInt
+  totalPaisa         BigInt
+  autoRenew          Boolean               @default(false)
+  autoRenewConsentAt DateTime?
+  notes              String?
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items              DigitalOrderItem[]
+  deliveries         DigitalDelivery[]
+  events             DigitalOrderEvent[]
+  subscriptions      DigitalSubscription[]
+  refund             DigitalRefund?
+  ledgerEntries      DigitalLedgerEntry[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -1203,7 +1231,9 @@ model DigitalOrderItem {
   planName          String?
   quantity          Int
   unitPricePaisa    BigInt
+  unitCostPaisa     BigInt                   @default(0)
   lineTotalPaisa    BigInt
+  lineCostPaisa     BigInt                   @default(0)
   input             Json
   fulfillmentStatus DigitalFulfillmentStatus @default(QUEUED)
   attempts          Int                      @default(0)
@@ -1215,6 +1245,7 @@ model DigitalOrderItem {
   product           DigitalProduct           @relation(fields: [productId], references: [id], onDelete: Restrict)
   plan              DigitalPlan?             @relation(fields: [planId], references: [id], onDelete: SetNull)
   deliveries        DigitalDelivery[]
+  subscription      DigitalSubscription?
 
   @@index([orderId])
   @@index([fulfillmentStatus, createdAt])
@@ -1248,4 +1279,80 @@ model DigitalOrderEvent {
   order       DigitalOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId, createdAt])
+}
+
+model DigitalSubscription {
+  id                String                    @id @default(cuid())
+  userId            String
+  orderId           String
+  orderItemId       String                    @unique
+  productId         String
+  planId            String?
+  status            DigitalSubscriptionStatus @default(ACTIVE)
+  autoRenew         Boolean                   @default(false)
+  consentAt         DateTime?
+  startsAt          DateTime
+  expiresAt         DateTime
+  durationDays      Int
+  renewalPricePaisa BigInt
+  cancelledAt       DateTime?
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  user              User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order             DigitalOrder              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem         DigitalOrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  product           DigitalProduct            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan              DigitalPlan?              @relation(fields: [planId], references: [id], onDelete: SetNull)
+  renewals          DigitalRenewal[]
+
+  @@index([userId, status])
+  @@index([status, expiresAt])
+}
+
+model DigitalRenewal {
+  id                String               @id @default(cuid())
+  subscriptionId    String
+  status            DigitalRenewalStatus @default(PENDING)
+  amountPaisa       BigInt
+  periodStart       DateTime
+  periodEnd         DateTime
+  paymentReference  String?
+  note              String?
+  processedByUserId String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+  subscription      DigitalSubscription  @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([subscriptionId, createdAt])
+  @@index([status, createdAt])
+}
+
+model DigitalRefund {
+  id          String       @id @default(cuid())
+  orderId     String       @unique
+  amountPaisa BigInt
+  reason      String?
+  actorUserId String?
+  status      String       @default("RECORDED")
+  createdAt   DateTime     @default(now())
+  order       DigitalOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
+model DigitalLedgerEntry {
+  id          String            @id @default(cuid())
+  dedupeKey   String            @unique
+  kind        DigitalLedgerKind
+  orderId     String?
+  refundId    String?
+  amountPaisa BigInt
+  costPaisa   BigInt            @default(0)
+  currency    String            @default("BDT")
+  note        String?
+  createdAt   DateTime          @default(now())
+  order       DigitalOrder?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([kind, createdAt])
+  @@index([orderId])
 }

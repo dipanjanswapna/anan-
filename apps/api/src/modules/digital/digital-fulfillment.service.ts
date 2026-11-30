@@ -2,12 +2,21 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { ORDER_INCLUDE, orderView } from "./digital-shared";
+import { maxProviderAttempts, ProviderFulfillmentInput, ProviderFulfillmentResult, resolveProviderAdapter } from "./digital-provider";
 
 type Actor = { userId: string | null; role: string };
 
+type ProviderClaim = {
+  adapterKey: string;
+  supplierKey: string;
+  input: ProviderFulfillmentInput;
+};
+
 /** Server-side fulfilment engine. Every attempt is idempotent per item, and
  * code allocation uses SKIP LOCKED so two paid orders can never receive the
- * same gift-card or licence code. */
+ * same gift-card or licence code. Provider calls happen outside the database
+ * transaction; a retryable supplier failure is retried by the worker, and an
+ * exhausted or rejected order lands in the Admin review queue. */
 @Injectable()
 export class DigitalFulfillmentService {
   constructor(private readonly prisma: PrismaService) {}
@@ -21,7 +30,7 @@ export class DigitalFulfillmentService {
     }
     const items = await this.prisma.digitalOrderItem.findMany({
       where: { orderId, fulfillmentStatus: { in: ["QUEUED", "PROCESSING"] } },
-      select: { id: true },
+      select: { id: true, product: { select: { deliveryMode: true } } },
     });
     for (const item of items) {
       await this.attemptItem(orderId, item.id, actor);
@@ -41,27 +50,29 @@ export class DigitalFulfillmentService {
   }
 
   private async attemptItem(orderId: string, itemId: string, actor: Actor) {
-    await this.prisma.$transaction(
-      async (tx) => {
+    const claim = await this.prisma.$transaction(
+      async (tx): Promise<ProviderClaim | null> => {
         const item = await tx.digitalOrderItem.findFirst({
           where: { id: itemId, orderId },
           include: {
-            product: { select: { deliveryMode: true, downloadUrl: true, supplierKey: true, nameEn: true } },
-            order: { select: { status: true } },
+            product: { select: { id: true, deliveryMode: true, downloadUrl: true, supplierKey: true, nameEn: true } },
+            plan: { select: { name: true } },
+            order: { select: { status: true, orderNumber: true } },
           },
         });
         if (!item) throw new NotFoundException("Order item not found.");
-        if (item.fulfillmentStatus === "SUCCEEDED" || item.fulfillmentStatus === "CANCELLED") return;
+        if (item.fulfillmentStatus === "SUCCEEDED" || item.fulfillmentStatus === "CANCELLED") return null;
         if (item.order.status === "PENDING_PAYMENT" || item.order.status === "CANCELLED" || item.order.status === "REFUNDED") {
           throw new ConflictException("This item is not ready for fulfilment.");
         }
 
-        await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "PROCESSING", attempts: { increment: 1 }, lastError: null } });
+        const attempts = item.attempts + 1;
+        await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "PROCESSING", attempts, lastError: null } });
 
         if (item.product.deliveryMode === "CODE_POOL") {
           if (item.quantity !== 1) {
             await this.needsReview(tx, item.id, orderId, actor, "Code-pool items must be bought one code per line. Ask the customer to order again.");
-            return;
+            return null;
           }
           const claimed = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
             UPDATE "DigitalCode"
@@ -70,37 +81,165 @@ export class DigitalFulfillmentService {
             RETURNING id`);
           if (!claimed.length) {
             await this.needsReview(tx, item.id, orderId, actor, "No codes are in stock for this plan. Add codes, then retry fulfilment.");
-            return;
+            return null;
           }
           const now = new Date();
           await tx.digitalCode.update({ where: { id: claimed[0].id }, data: { status: "DELIVERED", deliveredAt: now } });
           await tx.digitalDelivery.create({ data: { orderId, itemId: item.id, type: "CODE", codeId: claimed[0].id } });
           await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_CODE_STOCK" } });
+          await this.startSubscription(tx, orderId, item.id, now);
           await this.event(tx, orderId, actor, "FULFILLED", `Code issued for ${item.product.nameEn}.`);
-          return;
+          return null;
         }
 
         if (item.product.deliveryMode === "INSTANT_DOWNLOAD") {
           if (!item.product.downloadUrl) {
             await this.needsReview(tx, item.id, orderId, actor, "Download link is not configured for this product.");
-            return;
+            return null;
           }
           const now = new Date();
           await tx.digitalDelivery.create({ data: { orderId, itemId: item.id, type: "DOWNLOAD", note: item.product.downloadUrl } });
           await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_DOWNLOAD" } });
+          await this.startSubscription(tx, orderId, item.id, now);
           await this.event(tx, orderId, actor, "FULFILLED", `Download link released for ${item.product.nameEn}.`);
-          return;
+          return null;
         }
 
-        const reason =
-          item.product.deliveryMode === "PROVIDER_API"
-            ? `No provider adapter is enabled for ${item.product.supplierKey ?? "this supplier"}. Fulfil with the supplier, then record the delivery.`
-            : "Manual fulfilment required. Complete the order with the supplier, then record the delivery.";
-        await this.needsReview(tx, item.id, orderId, actor, reason);
+        if (item.product.deliveryMode === "PROVIDER_API") {
+          if (item.product.supplierKey) {
+            const supplier = await tx.digitalSupplier.findUnique({ where: { key: item.product.supplierKey }, select: { isActive: true } });
+            if (supplier && !supplier.isActive) {
+              await this.needsReview(tx, item.id, orderId, actor, `Supplier ${item.product.supplierKey} is disabled. Enable it or change the product route.`);
+              return null;
+            }
+          }
+          const adapter = resolveProviderAdapter(item.product.supplierKey);
+          if (!adapter) {
+            await this.needsReview(
+              tx,
+              item.id,
+              orderId,
+              actor,
+              `No provider adapter is enabled for ${item.product.supplierKey ?? "this supplier"}. Fulfil with the supplier, then record the delivery.`,
+            );
+            return null;
+          }
+          return {
+            adapterKey: adapter.key,
+            supplierKey: item.product.supplierKey ?? adapter.key,
+            input: {
+              itemId: item.id,
+              orderNumber: item.order.orderNumber,
+              productName: item.product.nameEn,
+              planName: item.plan?.name ?? null,
+              quantity: item.quantity,
+              input: (item.input ?? {}) as Record<string, unknown>,
+              supplierKey: item.product.supplierKey ?? adapter.key,
+            },
+          };
+        }
+
+        await this.needsReview(
+          tx,
+          item.id,
+          orderId,
+          actor,
+          "Manual fulfilment required. Complete the order with the supplier, then record the delivery.",
+        );
+        return null;
       },
       { isolationLevel: "Serializable", timeout: 15000 },
     );
+
+    if (claim) {
+      const adapter = resolveProviderAdapter(claim.supplierKey);
+      if (!adapter) {
+        await this.prisma.digitalOrderItem.update({ where: { id: itemId }, data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: "Provider adapter became unavailable." } });
+      } else {
+        const result = await adapter.fulfill(claim.input);
+        await this.recordProviderResult(orderId, itemId, actor, result);
+      }
+    }
     await this.recompute(orderId, actor);
+  }
+
+  private async recordProviderResult(
+    orderId: string,
+    itemId: string,
+    actor: Actor,
+    result: ProviderFulfillmentResult,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      const item = await tx.digitalOrderItem.findFirst({
+        where: { id: itemId, orderId },
+        select: { id: true, attempts: true, fulfillmentStatus: true, product: { select: { nameEn: true } } },
+      });
+      if (!item || item.fulfillmentStatus === "SUCCEEDED" || item.fulfillmentStatus === "CANCELLED") return;
+
+      if (result.outcome === "DELIVERED") {
+        const now = new Date();
+        const existing = await tx.digitalDelivery.findFirst({ where: { itemId, type: "PROVIDER" }, select: { id: true } });
+        if (!existing) {
+          await tx.digitalDelivery.create({
+            data: { orderId, itemId, type: "PROVIDER", note: `${result.reference}${result.note ? ` — ${result.note}` : ""}`.slice(0, 1000) },
+          });
+        }
+        await tx.digitalOrderItem.update({
+          where: { id: itemId },
+          data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: result.reference, lastError: null },
+        });
+        await this.startSubscription(tx, orderId, itemId, now);
+        await this.event(tx, orderId, actor, "PROVIDER_FULFILLED", `Supplier reference ${result.reference} for ${item.product.nameEn}.`);
+        return;
+      }
+
+      const exhausted = !result.retryable || item.attempts >= maxProviderAttempts();
+      await tx.digitalOrderItem.update({
+        where: { id: itemId },
+        data: {
+          fulfillmentStatus: exhausted ? "MANUAL_REVIEW" : "FAILED",
+          lastError: result.error.slice(0, 1000),
+        },
+      });
+      await this.event(
+        tx,
+        orderId,
+        actor,
+        exhausted ? "NEEDS_REVIEW" : "PROVIDER_RETRY",
+        exhausted ? `${result.error} The order needs Admin review.` : `${result.error} It will be retried automatically.`,
+      );
+    });
+  }
+
+  private async startSubscription(tx: Prisma.TransactionClient, orderId: string, itemId: string, startsAt: Date) {
+    const item = await tx.digitalOrderItem.findFirst({
+      where: { id: itemId, orderId },
+      include: {
+        plan: { select: { id: true, durationDays: true, pricePaisa: true } },
+        product: { select: { id: true } },
+        order: { select: { userId: true, autoRenew: true, autoRenewConsentAt: true } },
+      },
+    });
+    if (!item?.plan?.durationDays || !item.planId) return;
+    const expiresAt = new Date(startsAt.getTime() + item.plan.durationDays * 24 * 60 * 60 * 1000);
+    await tx.digitalSubscription.upsert({
+      where: { orderItemId: itemId },
+      update: {},
+      create: {
+        userId: item.order.userId,
+        orderId,
+        orderItemId: itemId,
+        productId: item.product.id,
+        planId: item.planId,
+        status: "ACTIVE",
+        autoRenew: item.order.autoRenew && Boolean(item.order.autoRenewConsentAt),
+        consentAt: item.order.autoRenewConsentAt,
+        startsAt,
+        expiresAt,
+        durationDays: item.plan.durationDays,
+        renewalPricePaisa: item.plan.pricePaisa,
+      },
+    });
   }
 
   private async needsReview(tx: Prisma.TransactionClient, itemId: string, orderId: string, actor: Actor, message: string) {
@@ -141,12 +280,29 @@ export class DigitalFulfillmentService {
 
   async markPaid(orderId: string, actor: Actor, reference?: string) {
     await this.prisma.$transaction(async (tx) => {
-      const order = await tx.digitalOrder.findUnique({ where: { id: orderId }, select: { status: true } });
+      const order = await tx.digitalOrder.findUnique({
+        where: { id: orderId },
+        include: { items: { select: { lineCostPaisa: true } } },
+      });
       if (!order) throw new NotFoundException("Digital order not found.");
       if (order.status !== "PENDING_PAYMENT") throw new ConflictException("Only an unpaid digital order can be marked paid.");
+      const paidAt = new Date();
       await tx.digitalOrder.update({
         where: { id: orderId },
-        data: { status: "QUEUED", paidAt: new Date(), paidByUserId: actor.userId, paymentReference: reference?.trim() || null },
+        data: { status: "QUEUED", paidAt, paidByUserId: actor.userId, paymentReference: reference?.trim() || null },
+      });
+      const costPaisa = order.items.reduce((sum, item) => sum + item.lineCostPaisa, BigInt(0));
+      await tx.digitalLedgerEntry.upsert({
+        where: { dedupeKey: `SALE:${orderId}` },
+        update: {},
+        create: {
+          dedupeKey: `SALE:${orderId}`,
+          kind: "SALE",
+          orderId,
+          amountPaisa: order.totalPaisa,
+          costPaisa,
+          note: `Verified payment for ${order.orderNumber}.`,
+        },
       });
       await this.event(tx, orderId, actor, "PAYMENT_VERIFIED", reference ? `Reference: ${reference}` : "Payment verified by ANAN.");
     });
@@ -156,7 +312,7 @@ export class DigitalFulfillmentService {
   async retry(orderId: string, actor: Actor) {
     const reset = await this.prisma.digitalOrderItem.updateMany({
       where: { orderId, fulfillmentStatus: { in: ["MANUAL_REVIEW", "FAILED"] } },
-      data: { fulfillmentStatus: "QUEUED", lastError: null },
+      data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0 },
     });
     if (!reset.count) throw new ConflictException("No failed or review items to retry.");
     await this.prisma.digitalOrderEvent.create({
@@ -182,6 +338,7 @@ export class DigitalFulfillmentService {
           where: { id: itemId },
           data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, lastError: null, providerRef: actor.userId },
         });
+        await this.startSubscription(tx, orderId, itemId, now);
         await tx.digitalOrderEvent.create({
           data: { orderId, actorUserId: actor.userId, actorRole: actor.role, eventType: "MANUAL_DELIVERY", note: note.trim().slice(0, 300) },
         });
@@ -200,14 +357,52 @@ export class DigitalFulfillmentService {
         throw new ConflictException("This order cannot be refunded from its current status.");
       }
       const ids = order.items.map((item) => item.id);
+      const refund = await tx.digitalRefund.upsert({
+        where: { orderId },
+        update: {},
+        create: {
+          orderId,
+          amountPaisa: order.totalPaisa,
+          reason: note?.trim() || null,
+          actorUserId: actor.userId,
+          status: "RECORDED",
+        },
+      });
       await tx.digitalCode.updateMany({
         where: { orderItemId: { in: ids }, status: "RESERVED" },
         data: { status: "AVAILABLE", orderItemId: null, reservedAt: null },
       });
       await tx.digitalOrderItem.updateMany({ where: { orderId, fulfillmentStatus: { not: "SUCCEEDED" } }, data: { fulfillmentStatus: "CANCELLED" } });
       await tx.digitalOrder.update({ where: { id: orderId }, data: { status: "REFUNDED", notes: note?.trim() || order.notes } });
+      await tx.digitalLedgerEntry.upsert({
+        where: { dedupeKey: `REFUND:${orderId}` },
+        update: {},
+        create: {
+          dedupeKey: `REFUND:${orderId}`,
+          kind: "REFUND",
+          orderId,
+          refundId: refund.id,
+          amountPaisa: order.totalPaisa,
+          costPaisa: BigInt(0),
+          note: note?.trim() || `Refund recorded for ${order.orderNumber}.`,
+        },
+      });
+      await tx.digitalSubscription.updateMany({
+        where: { orderId, status: { in: ["ACTIVE", "EXPIRING"] } },
+        data: { status: "CANCELLED", cancelledAt: new Date() },
+      });
+      await tx.digitalRenewal.updateMany({
+        where: { subscription: { orderId }, status: "PENDING" },
+        data: { status: "CANCELLED", note: "Order refunded." },
+      });
       await tx.digitalOrderEvent.create({
-        data: { orderId, actorUserId: actor.userId, actorRole: actor.role, eventType: "REFUNDED", note: note?.trim() || "Refund recorded by ANAN. No payment gateway is connected, so money movement is manual." },
+        data: {
+          orderId,
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          eventType: "REFUNDED",
+          note: `${note?.trim() || "Refund recorded by ANAN."} A ledger reversal entry was created; no payment gateway is connected, so money movement is manual.`,
+        },
       });
     });
     return this.load(orderId, "admin");

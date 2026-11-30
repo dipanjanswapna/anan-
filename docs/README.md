@@ -37,7 +37,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Seller onboarding](sellers/seller-application.md), [seller products](sellers/seller-product-management.md), [seller orders](sellers/seller-order-management.md)
 - [Admin seller review](sellers/admin-application-review.md)
 - [Product media](media/product-image-management.md)
-- [Digital commerce engine](digital/digital-commerce-engine.md) — configurable digital types/schemas, encrypted code stock, fulfilment modes, Admin control center and customer order delivery
+- [Digital commerce engine](digital/digital-commerce-engine.md) — configurable types/schemas, encrypted code stock, provider adapters and retries, subscriptions, finance ledger, Admin control center and customer delivery
 - [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
 - [Membership and loyalty](../feature_status.md#membership-and-retention)
 - [Social Studio](social-studio.md)

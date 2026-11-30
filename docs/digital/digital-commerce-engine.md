@@ -3,53 +3,76 @@
 ANAN sells physical goods and digital goods on one platform. The digital side is
 configurable from the Admin console: a new product category, its customer input
 form, its plans, its delivery route and its code stock do not require new backend
-code.
+code. A new *supplier integration* is the exception — it needs an adapter and a
+test before it can be routed to.
 
 - API module: `apps/api/src/modules/digital`
-- Web storefront: `/digital`, `/digital/[slug]`, `/digital/orders`, `/digital/orders/[id]`
-- Admin console: `/admin/digital`
-- Migration: `apps/api/prisma/migrations/20261130100000_digital_commerce_engine`
-  and `..._digital_code_hash`
-- End-to-end script: `apps/api/test/digital-commerce.e2e.mjs`
+- Web storefront: `/digital`, `/digital/[slug]`, `/digital/orders`,
+  `/digital/orders/[id]`, `/digital/subscriptions`
+- Admin console: `/admin/digital` (Fulfilment, Catalogue & codes, Product types,
+  Suppliers, Subscriptions, Finance & ledger)
+- Migrations: `20261130100000_digital_commerce_engine`,
+  `..._digital_code_hash`, `20261130110000_digital_subscriptions_finance`
+- Seed: `apps/api/prisma/seed-digital.ts` (six categories + manual supplier)
+- End-to-end scripts: `apps/api/test/digital-commerce.e2e.mjs` (26 assertions)
+  and `apps/api/test/digital-advanced.e2e.mjs` (22 assertions, mock provider)
+
+## Product categories
+
+The seed creates one `DigitalProductType` per category, each with its own JSON
+input schema. The Admin can add more types at runtime.
+
+| Type code | Category | Example delivery |
+| --- | --- | --- |
+| `AI_SUBSCRIPTION` | AI subscription and AI tools | Authorised provisioning, recurring term |
+| `GAME_TOPUP` | Gaming top-up | Provider API by Player ID / server |
+| `GIFT_CARD` | Gift cards and wallet codes | Encrypted code pool |
+| `SOFTWARE_LICENSE` | Software and licence keys | Code pool or provider |
+| `CLOUD_SERVICE` | Cloud and developer services | Provider provisioning |
+| `DIGITAL_DOWNLOAD` | E-books, templates, courses | Instant signed-link release (configured URL) |
 
 ## Principles
 
 1. **Nothing is public until approved.** A digital product is visible only when
    `status = APPROVED`, its `DigitalProductType.isActive` and its plan
    `isActive`. Draft and archived listings are excluded from the catalogue,
-   detail endpoint and search.
+   detail endpoint and search. Important edits move a product back to review
+   (`DRAFT`) unless it is re-approved.
 2. **Payment is verified server-side.** There is no card gateway in this
    increment; an Admin records the payment reference (`POST
    /admin/digital/orders/:id/mark-paid`) and only then does fulfilment start. A
    browser success page can never deliver an order.
 3. **Separate money from fulfilment.** `DigitalOrder` (order) and
-   `DigitalFulfillment` (per-item delivery attempts) are different records.
-   `DigitalOrderEvent` is the immutable audit trail; `DigitalDelivery` holds the
-   delivery result.
+   `DigitalFulfillment` (per-item delivery attempt) are different records.
+   `DigitalOrderEvent` is the audit trail; `DigitalDelivery` holds the result.
 4. **One code, one order.** `DigitalCode` rows are encrypted with AES-256-GCM and
    claimed inside a transaction using `FOR UPDATE SKIP LOCKED`, so two orders can
    never receive the same code.
 5. **Anonymous has no access to customer input.** Order input and delivery codes
    are returned only to the buyer or staff. The Admin view of a code is masked;
-   the buyer sees the plaintext once, in the order page.
-6. **No unsupported product.** Selling shared or unauthorised ChatGPT, Claude or
-   Gemini accounts is not supported. An AI listing is a normal digital product
-   and can only be fulfilled through an authorised reseller/provisioning channel;
-   the demo listing is a draft.
+   the buyer sees the plaintext in the order page.
+6. **No unsupported product.** Shared or unauthorised ChatGPT, Claude or Gemini
+   accounts are not sold. An AI listing is a normal digital product and can only
+   be fulfilled through an authorised reseller/provisioning channel; the demo AI
+   listing stays a draft.
 
 ## Data model
 
 | Model | Responsibility |
 | --- | --- |
-| `DigitalProductType` | Category code, name, default delivery mode and the JSON input schema used to render the customer form |
-| `DigitalProduct` | Listing: type, slug, delivery mode, supplier key, price/cost, SLA, instructions, download URL, approval status |
-| `DigitalPlan` | Plan, denomination or package with its own price, duration, stock label and active flag |
-| `DigitalSupplier` | Optional supplier/provider record (credentials stay in deployment env, never in the database) |
-| `DigitalCode` | Encrypted stock, SHA-256 code hash for duplicate detection, `AVAILABLE / RESERVED / DELIVERED / VOID` |
-| `DigitalOrder` | Customer, unique order number, status, totals, payment method/reference, idempotency key |
-| `DigitalOrderItem` | Purchased product/plan, quantity, validated customer input, fulfillment status, attempts, supplier reference |
-| `DigitalDelivery` | Delivery type (`CODE`, `DOWNLOAD`, `MANUAL`, `PROVIDER`), note or code reference |
+| `DigitalProductType` | Category code, name, default delivery mode and JSON input schema used to render the customer form |
+| `DigitalProduct` | Listing: type, slug, delivery mode, supplier key, selling/cost price, SLA, instructions, download URL, approval status |
+| `DigitalPlan` | Plan, denomination or package with its own selling price, supplier cost, duration, stock label and active flag |
+| `DigitalSupplier` | Supplier route (key, name, kind, active flag). Adapter credentials stay in deployment env, never in the database |
+| `DigitalCode` | Encrypted stock (the code inventory), SHA-256 hash for duplicate detection, `AVAILABLE / RESERVED / DELIVERED / VOID` |
+| `DigitalOrder` | Customer, unique order number, status, totals, payment method/reference, idempotency key, auto-renew consent |
+| `DigitalOrderItem` | Purchased product/plan, quantity, validated input, fulfillment status, attempts, supplier reference, cost snapshot |
+| `DigitalDelivery` | Delivery type (`CODE`, `DOWNLOAD`, `MANUAL`, `PROVIDER`), note, code reference |
 | `DigitalOrderEvent` | Order status/audit events with actor role |
+| `DigitalSubscription` | Recurring term: product/plan, start, expiry, status, consent, cancellation, renewal price |
+| `DigitalRenewal` | Renewal history with period, amount, payment reference and status |
+| `DigitalRefund` | Refund request/outcome linked to its order and audit note |
+| `DigitalLedgerEntry` | Immutable `SALE` and `REFUND` financial entries with amount, cost and margin basis |
 
 `User.digitalOrders` and `SellerProfile.digitalProducts` link orders and future
 seller attribution. Product authoring is Admin-only in this increment.
@@ -60,27 +83,72 @@ seller attribution. Product authoring is Admin-only in this increment.
 | --- | --- |
 | `CODE_POOL` | Claims one encrypted code per quantity with `SKIP LOCKED`, marks it `DELIVERED`, writes a `CODE` delivery. Empty stock → `REQUIRES_REVIEW`. Quantity is one per order item. |
 | `INSTANT_DOWNLOAD` | Writes a `DOWNLOAD` delivery with the product's configured URL only after payment; the URL is returned to the buyer only when the item succeeded. |
-| `PROVIDER_API` | There is no provider adapter in this increment, so the item moves to `MANUAL_REVIEW` with an explanatory error. An Admin fulfils the supplier order and records the reference. |
-| `MANUAL` | Same manual-review queue; an Admin records the delivery note/reference. |
+| `PROVIDER_API` | Calls the supplier adapter outside the DB transaction. Success writes a `PROVIDER` delivery and supplier reference; a transient failure queues a retry; a fatal answer routes to `REQUIRES_REVIEW`. |
+| `MANUAL` | Order enters the review queue; an Admin fulfils with the supplier and records the delivery note/reference. Every action is audited. |
 
 A route is selected per product, not per type, so one type can have an instant
 code product and a manual product.
+
+### Provider adapter
+
+`digital-provider.ts` defines a small adapter contract: send the order item,
+supplier reference and customer input to the supplier, then interpret
+`delivered` / `retryable` / `fatal`. The built-in HTTP JSON adapter reads:
+
+- `DIGITAL_PROVIDER_<KEY>_URL` — supplier endpoint
+- `DIGITAL_PROVIDER_<KEY>_TOKEN` — bearer token, optional
+- `DIGITAL_PROVIDER_MAX_ATTEMPTS` — attempts before manual review (default 3)
+- `DIGITAL_RETRY_INTERVAL_MS` — retry worker interval (default 60s)
+
+`<KEY>` is the supplier key uppercased with non-alphanumerics replaced by `_`.
+The adapter list is exposed as status only; tokens are never returned by an API
+or sent to the browser. A new supplier with a different protocol needs one
+adapter implementation and a sandbox test; after that it is reusable by any
+product through its `supplierKey`.
 
 ## Status flow
 
 `PENDING_PAYMENT → PAID → QUEUED → PROCESSING → DELIVERED`
 
-- Any quantity failure with no successes → `FAILED` or `REQUIRES_REVIEW` (manual
-  routes always require review).
+- Any quantity failure with no successes → `FAILED` or `REQUIRES_REVIEW`.
 - Mixed success → `PARTIALLY_DELIVERED`.
-- Admin refund → `REFUNDED` and reserved codes are released; a delivered code is
-  never reissued silently.
+- Transient provider failure → retry worker, attempts capped by
+  `DIGITAL_PROVIDER_MAX_ATTEMPTS`; exhausted attempts → `REQUIRES_REVIEW`.
+- Admin refund → `REFUNDED`, reserved codes are released, and a `REFUND` ledger
+  entry reverses the sale without deleting it. A delivered code is never
+  reissued silently.
 - Customer-facing statuses: `PENDING_PAYMENT`, `PAID`, `QUEUED`, `PROCESSING`,
   `DELIVERED`, `FAILED`, `REQUIRES_REVIEW`, `CANCELLED`, `REFUND_PENDING`,
   `REFUNDED`, `PARTIALLY_DELIVERED`.
 
-Each item is processed idempotently: a delivery that already exists is never
-issued twice, and retries increment `attempts` and append an order event.
+Each item is processed idempotently: an existing delivery is never issued twice,
+and retries increment `attempts` and append an order event.
+
+## Subscriptions
+
+A successful delivery of a plan with `durationDays > 0` creates a
+`DigitalSubscription` starting at delivery and expiring after the plan term.
+
+- `autoRenew` is accepted at checkout only together with an explicit consent
+  timestamp; without consent the API refuses the auto-renew request.
+- The Admin **Subscriptions** tab lists effective `ACTIVE / EXPIRING /
+  CANCELLED / EXPIRED` states, records a verified renewal (extending the term and
+  writing `DigitalRenewal`) and cancels future renewals.
+- There is no automatic charge: renewal payment is verified and recorded by
+  staff, matching the server-side payment rule.
+- The customer page `/digital/subscriptions` shows term, expiry, consent state
+  and renewal history, and directs cancellation requests to support.
+
+## Finance
+
+- Each sale stores the supplier cost snapshot on the order item and writes a
+  `SALE` ledger entry (selling amount, cost, margin).
+- Refund writes a reversal `REFUND` entry and a `DigitalRefund` record; original
+  entries are never mutated or deleted.
+- `/admin/digital/summary` reports revenue, cost, margin, refunds, subscription
+  counts, provider attempt/delivery/success rate and low code stock.
+- Low stock and provider outages surface in the Admin summary; there is no
+  external alerting channel yet.
 
 ## API
 
@@ -88,19 +156,22 @@ Customer (Bearer `anan_session` token; public catalogue endpoints need no auth):
 
 - `GET /digital/products?type=&search=&page=&limit=`
 - `GET /digital/types`
-- `GET /digital/products/:slug` — includes type input schema and active plans; never exposes cost, supplier key or download URL
-- `POST /digital/orders` — body `{ items: [{ planId, quantity, input }], idempotencyKey, paymentMethod: "MANUAL" }`
+- `GET /digital/products/:slug` — input schema and active plans; never exposes cost, supplier key or download URL
+- `GET /digital/subscriptions` — effective status and renewal history for the signed-in buyer
+- `POST /digital/orders` — `{ items: [{ planId, quantity, input }], idempotencyKey, paymentMethod: "MANUAL", autoRenew?, autoRenewConsent? }`
 - `GET /digital/orders`, `GET /digital/orders/:id`
 
 Admin (`DIGITAL_MANAGE` permission, Admin always allowed; Seller/Customer get 403):
 
-- `GET /admin/digital/summary` — order/product/code counts, low code stock
+- `GET /admin/digital/summary` — order/product/code counts, finance, subscriptions, provider health, low stock
 - Types: `GET/POST /admin/digital/types`, `PATCH /admin/digital/types/:id`
-- Products: `GET/POST /admin/digital/products`, `PATCH /admin/digital/products/:id` (approve/unpublish, plans sync)
+- Products: `GET/POST /admin/digital/products`, `PATCH /admin/digital/products/:id` (approve/unpublish, plans and cost sync)
 - Codes: `GET/POST /admin/digital/products/:id/codes` (duplicate hashes skipped)
+- Suppliers: `GET/POST /admin/digital/suppliers`, `PATCH /admin/digital/suppliers/:id`
+- Subscriptions: `GET /admin/digital/subscriptions`, `POST .../:id/renew`, `POST .../:id/cancel`
+- Ledger: `GET /admin/digital/ledger`
 - Orders: `GET /admin/digital/orders`, `GET /admin/digital/orders/:id`
 - Actions: `mark-paid`, `retry`, `items/:itemId/deliver`, `refund`
-- `GET /admin/digital/suppliers`
 
 The web app proxies these under `/api/digital/*` and `/api/admin/digital/*`; the
 browser never receives the API host or a supplier secret.
@@ -126,29 +197,37 @@ or edits the schema as JSON.
 - `DIGITAL_CODE_SECRET` (min 32 chars) encrypts code stock. If absent it derives
   a key from `OTP_HASH_SECRET`, so production must set the dedicated secret;
   changing it makes existing codes unreadable.
-- Codes are stored encrypted, with a unique SHA-256 `codeHash` so duplicate stock
+- Codes are stored encrypted with a unique SHA-256 `codeHash`, so duplicate stock
   is rejected without storing plaintext.
 - Buyer access is scoped by `order.userId`; a foreign order returns 404.
 - Idempotency keys are unique per customer; replaying a request returns the same
   order instead of charging/delivering twice.
 - Payment references and delivery notes are staff-entered and audited; supplier
   API keys are not stored in the database or exposed by any endpoint.
-- Admin endpoints require the `DIGITAL_MANAGE` permission or the Admin role and
-  every action writes an audit entry.
+- Admin endpoints require `DIGITAL_MANAGE` or the Admin role; every action writes
+  an audit entry.
+- Customer passwords for AI services are never collected. Only authorised
+  provisioning channels are allowed.
 
 ## Operations
 
 1. Admin → Digital control center → **Product types**: create the type and input
    schema.
-2. **Catalogue & codes**: create a product (draft or approved), then add code
-   stock for a `CODE_POOL` product.
-3. Customer places an order → status `PENDING_PAYMENT`.
-4. Staff verifies the payment reference → **Mark paid**. Code/download orders
-   deliver immediately; manual/provider orders enter the review queue.
-5. For a review item, record the supplier reference or delivery note → the
-   customer sees it on the order page. Refund releases reserved codes and writes
-   an audit event.
-6. Low code stock appears in the summary and on the Admin dashboard.
+2. **Catalogue & codes**: create a product (draft or approved), set plan selling
+   price/cost/term via **Pricing**, then add code stock for a `CODE_POOL`
+   product.
+3. **Suppliers**: add a supplier key and enable it; attach that key to the
+   product's delivery route. Set its endpoint/token in deployment env.
+4. Customer places an order → status `PENDING_PAYMENT`.
+5. Staff verifies the payment reference → **Mark paid**. Code/download orders
+   deliver immediately; provider orders call the adapter; manual orders enter
+   the review queue.
+6. For a review item, record the supplier reference or delivery note → the
+   customer sees it on the order page. Refund releases reserved codes, writes a
+   reversal ledger entry and an audit event.
+7. **Subscriptions** records verified renewals or cancellation. **Finance &
+   ledger** shows revenue, cost, margin, refunds and provider success.
+8. Low code stock appears in the summary and on the Admin dashboard.
 
 ### Local development
 
@@ -156,24 +235,31 @@ or edits the schema as JSON.
 # API (after building)
 cd apps/api && set -a && . ./.env && set +a && node dist/main.js
 
-# End-to-end: requires the API on :4000 and local PostgreSQL
+# Provider path: restart the API with these env vars, then run the advanced test
+# (the test starts its own mock supplier on port 4555)
+DIGITAL_PROVIDER_MOCK_URL=http://127.0.0.1:4555/fulfill \
+DIGITAL_PROVIDER_MAX_ATTEMPTS=3 DIGITAL_RETRY_INTERVAL_MS=5000
+
 node apps/api/test/digital-commerce.e2e.mjs
+node apps/api/test/digital-advanced.e2e.mjs
 ```
 
-The end-to-end script creates its own approved products (unique names), exercises
-code-pool delivery, stock exhaustion, manual review and manual delivery, download
-delivery, validation, idempotency, refunds, code masking and access control. It
-is not wired into CI and leaves generated test products in the local database.
+The advanced script covers all six seeded types, supplier adapter configuration,
+provider success, cost snapshot, transient failure and automatic retry, fatal
+rejection to review, manual resolution, consent refusal, subscription
+create/renew/cancel, refund ledger and finance summary. Both scripts leave
+generated test products and orders in the local database.
 
 ## Not included in this increment
 
-- Payment gateway/webhook verification and automated renewal billing.
-- Provider adapter interface and any live top-up/subscription supplier.
+- Payment gateway/webhook verification and automatic recurring charges.
+- Dedicated `DigitalProviderCredential` / `DigitalProviderRoute` tables and a
+  provider callback endpoint with signature verification. Supplier credentials
+  are deployment secrets and supplier routing uses `DigitalProduct.supplierKey`;
+  the current adapter is outbound-only.
 - Seller-authored digital products (Admin-only authoring for now).
-- Scheduled subscriptions, renewal reminders and cancellation UI.
-- Signed/expiring download URLs (the Admin-configured URL is released only after
+- Signed/expiring download URLs (the configured URL is released only after
   successful delivery).
-- A finance ledger; amounts are recorded on orders and refunds are status/audit
-  entries, not payment-provider reversals.
+- External alert delivery (email/SMS/Slack) and a scheduled renewal-reminder job.
 
 Those need explicit product and provider decisions before implementation.

@@ -112,9 +112,9 @@ const third = await buyer([{ planId: giftPlan.id, input: { region: "India" } }])
 const stockOut = await req(`/admin/digital/orders/${third.payload.order.id}/mark-paid`, { method: "POST", token: admin, body: {} });
 check("empty code stock routes to review, never to a fake code", stockOut.payload?.order?.status === "REQUIRES_REVIEW" && /No codes/.test(stockOut.payload?.order?.items?.[0]?.lastError ?? ""), `status ${stockOut.payload?.order?.status}`);
 
-const badTopup = await buyer([{ planId: topup.payload.product.plans[0].id, input: { server: "Bangladesh" } }]);
+const badTopup = await buyer([{ planId: topup.payload.product.plans[0].id, input: { serverId: "Bangladesh" } }]);
 check("missing dynamic required field is rejected", badTopup.status === 400 || badTopup.status === 409, `status ${badTopup.status}`);
-const goodTopup = await buyer([{ planId: topup.payload.product.plans[0].id, input: { player_id: "123456789", server: "Bangladesh" } }]);
+const goodTopup = await buyer([{ planId: topup.payload.product.plans[0].id, input: { playerId: "123456789", region: "Bangladesh" } }]);
 const paidTopup = await req(`/admin/digital/orders/${goodTopup.payload.order.id}/mark-paid`, { method: "POST", token: admin, body: {} });
 check("provider route waits for an authorised adapter", paidTopup.payload?.order?.status === "REQUIRES_REVIEW" && /adapter/i.test(paidTopup.payload?.order?.items?.[0]?.lastError ?? ""), paidTopup.payload?.order?.items?.[0]?.lastError);
 const manual = await req(`/admin/digital/orders/${goodTopup.payload.order.id}/items/${paidTopup.payload.order.items[0].id}/deliver`, { method: "POST", token: admin, body: { note: "Supplier ref FF-778812 — 100 diamonds sent to Player 123456789." } });

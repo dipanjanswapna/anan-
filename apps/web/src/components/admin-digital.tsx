@@ -5,7 +5,7 @@ import { formatDateTime, formatTaka } from "@/lib/format";
 
 type Type = { id: string; code: string; nameEn: string; description: string | null; defaultDeliveryMode: string; isActive: boolean; productCount: number; inputSchema: Field[] };
 type Field = { key: string; label: string; type: string; required: boolean; options?: string[] };
-type Plan = { id: string; name: string; pricePaisa: number; isActive: boolean };
+type Plan = { id: string; name: string; pricePaisa: number; costPaisa: number; durationDays: number | null; stockLabel: string | null; isActive: boolean };
 type Product = {
   id: string; slug: string; nameEn: string; status: string; deliveryMode: string; pricePaisa: number; supplierKey: string | null;
   downloadUrl: string | null; slaMinutes: number; type: { code: string; nameEn: string }; plans: Plan[];
@@ -21,7 +21,23 @@ type OrderDetail = {
   items: { id: string; productName: string; planName: string; quantity: number; fulfillmentStatus: string; attempts: number; lastError: string | null; providerRef: string | null; input: Record<string, unknown> | null; deliveries: { id: string; type: string; note: string | null; code: string | null }[] }[];
   events: { id: string; eventType: string; note: string | null; actorRole: string; createdAt: string }[];
 };
-type Summary = { orders: Record<string, number>; products: Record<string, number>; codes: Record<string, number>; lowStock: { id: string; nameEn: string; available: number }[] };
+type Summary = {
+  orders: Record<string, number>; products: Record<string, number>; codes: Record<string, number>;
+  lowStock: { id: string; nameEn: string; available: number }[];
+  finance: { revenuePaisa: number; costPaisa: number; marginPaisa: number; refundedPaisa: number; refundCount: number };
+  subscriptions: Record<string, number>;
+  providers: { configured: string[]; attempted: number; delivered: number; successRate: number | null };
+};
+type Supplier = {
+  id: string; key: string; name: string; kind: string; contactNote: string | null; isActive: boolean; adapterConfigured: boolean;
+};
+type Subscription = {
+  id: string; status: string; autoRenew: boolean; consentAt: string | null; startsAt: string; expiresAt: string;
+  durationDays: number; renewalPricePaisa: number; customer: { name: string | null; phone: string; email: string | null };
+  product: { nameEn: string; slug: string }; plan: { name: string } | null; orderNumber: string;
+  renewals: { id: string; status: string; amountPaisa: number; periodEnd: string; createdAt: string }[];
+};
+type LedgerEntry = { id: string; kind: string; amountPaisa: number; costPaisa: number; orderNumber: string | null; note: string | null; createdAt: string };
 
 const MODES = ["CODE_POOL", "MANUAL", "PROVIDER_API", "INSTANT_DOWNLOAD"];
 const STATUSES = ["PENDING_PAYMENT", "PAID", "QUEUED", "PROCESSING", "DELIVERED", "REQUIRES_REVIEW", "FAILED", "PARTIALLY_DELIVERED", "REFUND_PENDING", "REFUNDED", "CANCELLED"];
@@ -48,7 +64,7 @@ const statusTone = (status: string) =>
   : "bg-[#EEF4FF] text-[#3155a6]";
 
 export function AdminDigital() {
-  const [tab, setTab] = useState<"orders" | "products" | "types">("orders");
+  const [tab, setTab] = useState<"orders" | "products" | "types" | "suppliers" | "subscriptions" | "finance">("orders");
   const [summary, setSummary] = useState<Summary | null>(null);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [orderCounts, setOrderCounts] = useState<Record<string, number>>({});
@@ -56,6 +72,15 @@ export function AdminDigital() {
   const [search, setSearch] = useState("");
   const [products, setProducts] = useState<Product[]>([]);
   const [types, setTypes] = useState<Type[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [adapters, setAdapters] = useState<string[]>([]);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [subscriptionCounts, setSubscriptionCounts] = useState<Record<string, number>>({});
+  const [subscriptionFilter, setSubscriptionFilter] = useState("");
+  const [ledger, setLedger] = useState<LedgerEntry[]>([]);
+  const [pricingFor, setPricingFor] = useState<Product | null>(null);
+  const [planDrafts, setPlanDrafts] = useState<Plan[]>([]);
+  const [supplierForm, setSupplierForm] = useState({ key: "", name: "", kind: "API", contactNote: "" });
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
@@ -75,21 +100,29 @@ export function AdminDigital() {
   const load = useCallback(async () => {
     setError("");
     try {
-      const [sum, orderPage, productPage, typePage] = await Promise.all([
+      const [sum, orderPage, productPage, typePage, supplierPage, subscriptionPage, ledgerPage] = await Promise.all([
         api("summary"),
         api(`orders?limit=30${status ? `&status=${status}` : ""}${search ? `&search=${encodeURIComponent(search)}` : ""}`),
         api("products?limit=50"),
         api("types"),
+        api("suppliers"),
+        api(`subscriptions${subscriptionFilter ? `?status=${subscriptionFilter}` : ""}`),
+        api("ledger"),
       ]);
       setSummary(sum);
       setOrders(orderPage.items ?? []);
       setOrderCounts(orderPage.counts ?? {});
       setProducts(productPage.items ?? []);
       setTypes(typePage.types ?? []);
+      setSuppliers(supplierPage.suppliers ?? []);
+      setAdapters(supplierPage.adapters ?? []);
+      setSubscriptions(subscriptionPage.subscriptions ?? []);
+      setSubscriptionCounts(subscriptionPage.counts ?? {});
+      setLedger(ledgerPage.entries ?? []);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load digital commerce data.");
     }
-  }, [search, status]);
+  }, [search, status, subscriptionFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -116,6 +149,11 @@ export function AdminDigital() {
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load the order.");
     }
+  };
+
+  const openPricing = (product: Product) => {
+    setPricingFor(product);
+    setPlanDrafts(product.plans.map((plan) => ({ ...plan })));
   };
 
   const openCodes = async (id: string) => {
@@ -183,6 +221,22 @@ export function AdminDigital() {
         </div>
       )}
 
+      {summary && (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            ["Net revenue", formatTaka(summary.finance.revenuePaisa)],
+            ["Gross margin", formatTaka(summary.finance.marginPaisa)],
+            ["Refunds", `${formatTaka(summary.finance.refundedPaisa)} (${summary.finance.refundCount})`],
+            ["Provider success", summary.providers.successRate == null ? "No attempts" : `${summary.providers.successRate}%`],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="rounded-[4px] border border-[#EAEAEC] bg-gradient-to-br from-white to-[#FCFBFE] px-3 py-3">
+              <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p>
+              <p className="mt-1 text-base font-extrabold text-[#282C3F]">{value}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
       {summary && summary.lowStock.length > 0 && (
         <div className="rounded-[4px] border border-[#F2D9A6] bg-[#FFF7E6] px-4 py-3 text-xs text-[#a86a00]">
           <b>Low code stock:</b> {summary.lowStock.map((row) => `${row.nameEn} (${row.available})`).join(", ")}. Add codes before the next order.
@@ -193,7 +247,7 @@ export function AdminDigital() {
       {error && <p className="rounded-[4px] border border-[#F5C2CF] bg-[#FFF0F4] px-4 py-2.5 text-xs font-bold text-[#d92c52]">{error}</p>}
 
       <div className="flex gap-1 border-b border-[#EAEAEC]">
-        {([["orders", "Fulfilment orders"], ["products", "Catalogue & codes"], ["types", "Product types"]] as const).map(([key, label]) => (
+        {([["orders", "Fulfilment"], ["products", "Catalogue & codes"], ["types", "Product types"], ["suppliers", `Suppliers (${suppliers.length})`], ["subscriptions", `Subscriptions (${Object.values(subscriptionCounts).reduce((sum, value) => sum + value, 0)})`], ["finance", "Finance & ledger"]] as const).map(([key, label]) => (
           <button key={key} onClick={() => setTab(key)} className={`-mb-px border-b-2 px-4 py-2 text-xs font-extrabold ${tab === key ? "border-[#FF3F6C] text-[#FF3F6C]" : "border-transparent text-[#535766] hover:text-[#282C3F]"}`}>
             {label}
           </button>
@@ -251,6 +305,7 @@ export function AdminDigital() {
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <button onClick={() => void run(() => api(`products/${product.id}`, { method: "PATCH", body: JSON.stringify({ status: product.status === "APPROVED" ? "DRAFT" : "APPROVED" }) }), product.status === "APPROVED" ? "Product unpublished." : "Product approved and published.")} disabled={busy} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C]">{product.status === "APPROVED" ? "Unpublish" : "Approve"}</button>
+                        <button onClick={() => openPricing(product)} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C]">Pricing</button>
                         {product.deliveryMode === "CODE_POOL" && <button onClick={() => void openCodes(product.id)} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C]">Codes</button>}
                       </div>
                     </td>
@@ -315,6 +370,123 @@ export function AdminDigital() {
         </div>
       )}
 
+      {tab === "suppliers" && (
+        <div className="grid gap-4 xl:grid-cols-[1.25fr_.75fr]">
+          <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+                <tr><th className="px-3 py-2">Supplier</th><th className="px-3 py-2">Kind</th><th className="px-3 py-2">Adapter</th><th className="px-3 py-2">Route</th><th className="px-3 py-2" /></tr>
+              </thead>
+              <tbody>
+                {suppliers.map((supplier) => (
+                  <tr key={supplier.id} className="border-t border-[#EAEAEC]">
+                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{supplier.name}</p><p className="font-mono text-[10.5px] text-[#94969F]">{supplier.key}</p></td>
+                    <td className="px-3 py-2.5">{supplier.kind}</td>
+                    <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${supplier.adapterConfigured ? "bg-[#E9F8F3] text-[#0b6b56]" : "bg-[#FFF7E6] text-[#a86a00]"}`}>{supplier.adapterConfigured ? "Configured" : "Manual only"}</span></td>
+                    <td className="px-3 py-2.5"><span className={`text-[10.5px] font-extrabold ${supplier.isActive ? "text-[#03A685]" : "text-[#d92c52]"}`}>{supplier.isActive ? "Active" : "Paused"}</span></td>
+                    <td className="px-3 py-2.5 text-right"><button onClick={() => void run(() => api(`suppliers/${supplier.id}`, { method: "PATCH", body: JSON.stringify({ isActive: !supplier.isActive }) }), supplier.isActive ? "Supplier paused." : "Supplier enabled.")} disabled={busy} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C]">{supplier.isActive ? "Pause" : "Enable"}</button></td>
+                  </tr>
+                ))}
+                {!suppliers.length && <tr><td colSpan={5} className="px-3 py-10 text-center text-[#94969F]">No suppliers configured.</td></tr>}
+              </tbody>
+            </table>
+            <p className="border-t border-[#EAEAEC] bg-[#FCFBFE] px-3 py-2 text-[10.5px] text-[#94969F]">Enabled adapters: {adapters.length ? adapters.join(", ") : "none"}. API tokens are read from deployment secrets and are never stored in the database or shown here.</p>
+          </div>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void run(async () => {
+                await api("suppliers", { method: "POST", body: JSON.stringify({ key: supplierForm.key.trim(), name: supplierForm.name.trim(), kind: supplierForm.kind, contactNote: supplierForm.contactNote || undefined }) });
+                setSupplierForm({ key: "", name: "", kind: "API", contactNote: "" });
+              }, "Supplier saved. Attach its key to a product delivery route.");
+            }}
+            className="h-fit rounded-[4px] border border-[#EAEAEC] bg-white p-4"
+          >
+            <h2 className="text-sm font-extrabold text-[#282C3F]">New supplier route</h2>
+            <div className="mt-3 space-y-2.5">
+              <label className="block"><span className="field-label">Supplier key *</span><input value={supplierForm.key} onChange={(event) => setSupplierForm({ ...supplierForm, key: event.target.value })} className="field-input font-mono" placeholder="freefire" required pattern="[a-zA-Z0-9_-]{2,40}" /></label>
+              <label className="block"><span className="field-label">Display name *</span><input value={supplierForm.name} onChange={(event) => setSupplierForm({ ...supplierForm, name: event.target.value })} className="field-input" required /></label>
+              <label className="block"><span className="field-label">Kind</span><select value={supplierForm.kind} onChange={(event) => setSupplierForm({ ...supplierForm, kind: event.target.value })} className="field-input"><option value="API">API</option><option value="MANUAL">Manual</option><option value="HYBRID">Hybrid</option></select></label>
+              <label className="block"><span className="field-label">Internal note</span><textarea value={supplierForm.contactNote} onChange={(event) => setSupplierForm({ ...supplierForm, contactNote: event.target.value })} className="field-input min-h-[64px]" /></label>
+            </div>
+            <button type="submit" disabled={busy} className="mt-3 h-9 w-full rounded-[4px] bg-[#282C3F] text-xs font-extrabold text-white disabled:opacity-60">Save supplier</button>
+          </form>
+        </div>
+      )}
+
+      {tab === "subscriptions" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={subscriptionFilter} onChange={(event) => setSubscriptionFilter(event.target.value)} className="h-9 rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-xs font-semibold">
+              <option value="">All subscriptions</option>
+              {["ACTIVE", "EXPIRING", "CANCELLED", "EXPIRED"].map((row) => <option key={row} value={row}>{row} {subscriptionCounts[row] ? `(${subscriptionCounts[row]})` : ""}</option>)}
+            </select>
+            <p className="text-[11px] text-[#94969F]">Renewal is recorded only after ANAN verifies the payment reference. Expiring means seven days or fewer remain.</p>
+          </div>
+          <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+                <tr><th className="px-3 py-2">Customer</th><th className="px-3 py-2">Subscription</th><th className="px-3 py-2">Term</th><th className="px-3 py-2">Renewal</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr>
+              </thead>
+              <tbody>
+                {subscriptions.map((subscription) => (
+                  <tr key={subscription.id} className="border-t border-[#EAEAEC] align-top">
+                    <td className="px-3 py-2.5"><p className="font-semibold text-[#282C3F]">{subscription.customer.name ?? "Customer"}</p><p className="text-[10.5px] text-[#94969F]">{subscription.customer.phone}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-bold text-[#282C3F]">{subscription.product.nameEn}</p><p className="text-[10.5px] text-[#94969F]">{subscription.plan?.name ?? "Plan"} · {subscription.orderNumber}</p></td>
+                    <td className="px-3 py-2.5"><p>{formatDateTime(subscription.startsAt)}</p><p className="text-[10.5px] text-[#94969F]">to {formatDateTime(subscription.expiresAt)}</p></td>
+                    <td className="px-3 py-2.5"><p>{formatTaka(subscription.renewalPricePaisa)} · {subscription.durationDays}d</p><p className={`text-[10.5px] ${subscription.autoRenew ? "text-[#03A685]" : "text-[#94969F]"}`}>{subscription.autoRenew ? "Consent recorded" : "No auto-renew"}</p></td>
+                    <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${statusTone(subscription.status === "EXPIRING" ? "REQUIRES_REVIEW" : subscription.status === "CANCELLED" ? "CANCELLED" : "DELIVERED")}`}>{subscription.status}</span></td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button disabled={busy || subscription.status === "CANCELLED"} onClick={() => void run(() => api(`subscriptions/${subscription.id}/renew`, { method: "POST", body: JSON.stringify({ note: "Renewal recorded from the Admin console." }) }), "Renewal recorded and expiry extended.")} className="h-7 rounded-[3px] bg-[#03A685] px-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record renewal</button>
+                        <button disabled={busy || subscription.status === "CANCELLED"} onClick={() => { if (window.confirm("Cancel this subscription? Delivered access is not revoked.")) void run(() => api(`subscriptions/${subscription.id}/cancel`, { method: "POST", body: JSON.stringify({ note: "Cancelled from the Admin console." }) }), "Subscription cancelled."); }} className="h-7 rounded-[3px] border border-[#d92c52] px-2 text-[10px] font-extrabold text-[#d92c52] disabled:opacity-50">Cancel</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {!subscriptions.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#94969F]">No subscriptions match this filter.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === "finance" && summary && (
+        <div className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              ["Net revenue", formatTaka(summary.finance.revenuePaisa)],
+              ["Supplier cost", formatTaka(summary.finance.costPaisa)],
+              ["Gross margin", formatTaka(summary.finance.marginPaisa)],
+              ["Refunded", formatTaka(summary.finance.refundedPaisa)],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-3"><p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p><p className="mt-1 text-xl font-extrabold text-[#282C3F]">{value}</p></div>
+            ))}
+          </div>
+          <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-3 text-xs text-[#535766]">
+            <b className="text-[#282C3F]">Provider health:</b> {summary.providers.attempted} attempt(s), {summary.providers.delivered} delivered, {summary.providers.successRate == null ? "no rate yet" : `${summary.providers.successRate}% success`}. Configured adapters: {summary.providers.configured.join(", ") || "none"}. A sale is recognised only after ANAN verifies payment; refunds create a reversal entry and never delete the original.
+          </div>
+          <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Entry</th><th className="px-3 py-2">Order</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Cost</th><th className="px-3 py-2">Note</th></tr></thead>
+              <tbody>
+                {ledger.map((entry) => (
+                  <tr key={entry.id} className="border-t border-[#EAEAEC]">
+                    <td className="px-3 py-2">{formatDateTime(entry.createdAt)}</td>
+                    <td className="px-3 py-2"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${entry.kind === "REFUND" ? "bg-[#FFF0F4] text-[#d92c52]" : "bg-[#E9F8F3] text-[#0b6b56]"}`}>{entry.kind}</span></td>
+                    <td className="px-3 py-2 font-mono text-[10.5px]">{entry.orderNumber ?? "—"}</td>
+                    <td className="px-3 py-2 font-bold">{formatTaka(entry.amountPaisa)}</td>
+                    <td className="px-3 py-2">{formatTaka(entry.costPaisa)}</td>
+                    <td className="px-3 py-2 text-[10.5px] text-[#535766]">{entry.note ?? "—"}</td>
+                  </tr>
+                ))}
+                {!ledger.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#94969F]">No ledger entries yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {tab === "types" && (
         <div className="grid gap-4 xl:grid-cols-[1.2fr_.8fr]">
           <div className="space-y-2">
@@ -352,6 +524,47 @@ export function AdminDigital() {
             </div>
             <button type="submit" disabled={busy} className="mt-3 h-9 w-full rounded-[4px] bg-[#282C3F] text-xs font-extrabold text-white disabled:opacity-60">Create type</button>
           </form>
+        </div>
+      )}
+
+      {pricingFor && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" role="dialog" aria-modal="true" onClick={() => setPricingFor(null)}>
+          <div className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-[6px] bg-white p-5" onClick={(event) => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Plan & pricing</p>
+                <h2 className="mt-1 text-lg font-extrabold text-[#282C3F]">{pricingFor.nameEn}</h2>
+                <p className="mt-0.5 text-[11px] text-[#94969F]">Cost is never shown to customers. Margin is calculated per plan.</p>
+              </div>
+              <button onClick={() => setPricingFor(null)} className="rounded-[3px] border border-[#D4D5D9] px-2 py-1 text-[11px] font-extrabold">Close</button>
+            </div>
+            <div className="mt-4 space-y-2">
+              {planDrafts.map((plan, index) => (
+                <div key={plan.id} className="rounded-[4px] border border-[#EAEAEC] p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold text-[#282C3F]">{plan.name}</p>
+                    <label className="flex items-center gap-1 text-[10.5px] font-bold text-[#535766]"><input type="checkbox" checked={plan.isActive} onChange={(event) => setPlanDrafts((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, isActive: event.target.checked } : row))} /> Active</label>
+                  </div>
+                  <div className="mt-2 grid grid-cols-3 gap-2">
+                    <label className="block"><span className="field-label">Selling (৳)</span><input value={plan.pricePaisa / 100} onChange={(event) => setPlanDrafts((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, pricePaisa: tk(event.target.value) } : row))} className="field-input" inputMode="decimal" /></label>
+                    <label className="block"><span className="field-label">Cost (৳)</span><input value={plan.costPaisa / 100} onChange={(event) => setPlanDrafts((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, costPaisa: tk(event.target.value) } : row))} className="field-input" inputMode="decimal" /></label>
+                    <label className="block"><span className="field-label">Term (days)</span><input value={plan.durationDays ?? ""} onChange={(event) => setPlanDrafts((rows) => rows.map((row, rowIndex) => rowIndex === index ? { ...row, durationDays: event.target.value ? Number(event.target.value) : null } : row))} className="field-input" inputMode="numeric" placeholder="One-time" /></label>
+                  </div>
+                  <p className="mt-1 text-[10.5px] font-bold text-[#03A685]">Margin {formatTaka(plan.pricePaisa - plan.costPaisa)}</p>
+                </div>
+              ))}
+            </div>
+            <button
+              disabled={busy}
+              onClick={() => void run(async () => {
+                await api(`products/${pricingFor.id}`, { method: "PATCH", body: JSON.stringify({ plans: planDrafts.map((plan) => ({ id: plan.id, name: plan.name, pricePaisa: plan.pricePaisa, costPaisa: plan.costPaisa, durationDays: plan.durationDays ?? undefined, stockLabel: plan.stockLabel ?? undefined, isActive: plan.isActive })) }) });
+                setPricingFor(null);
+              }, "Plan pricing updated.")}
+              className="mt-4 h-9 w-full rounded-[4px] bg-[#FF3F6C] text-xs font-extrabold text-white disabled:opacity-60"
+            >
+              Save pricing
+            </button>
+          </div>
         </div>
       )}
 

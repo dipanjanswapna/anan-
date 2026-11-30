@@ -1,14 +1,19 @@
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import {
   AddDigitalCodesDto,
+  CancelDigitalSubscriptionDto,
   CreateDigitalProductDto,
+  CreateDigitalSupplierDto,
   CreateDigitalTypeDto,
   DeliverDigitalItemDto,
   DigitalOrderQueryDto,
   DigitalProductQueryDto,
   DigitalRefundDto,
+  DigitalSubscriptionQueryDto,
   MarkDigitalPaidDto,
+  RenewDigitalSubscriptionDto,
   UpdateDigitalProductDto,
+  UpdateDigitalSupplierDto,
   UpdateDigitalTypeDto,
 } from "./dto/digital.dto";
 import { DigitalAdminService } from "./digital-admin.service";
@@ -77,6 +82,48 @@ export class DigitalAdminController {
   @Get("suppliers")
   suppliers(@Headers("authorization") authorization?: string) {
     return this.admin.suppliers(authorization);
+  }
+
+  @Post("suppliers")
+  createSupplier(@Headers("authorization") authorization: string | undefined, @Body() input: CreateDigitalSupplierDto) {
+    return this.admin.createSupplier(authorization, input);
+  }
+
+  @Patch("suppliers/:id")
+  updateSupplier(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: UpdateDigitalSupplierDto,
+  ) {
+    return this.admin.updateSupplier(authorization, id, input);
+  }
+
+  @Get("subscriptions")
+  subscriptions(@Headers("authorization") authorization: string | undefined, @Query() query: DigitalSubscriptionQueryDto) {
+    return this.admin.subscriptions(authorization, query);
+  }
+
+  @Post("subscriptions/:id/renew")
+  renewSubscription(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: RenewDigitalSubscriptionDto,
+  ) {
+    return this.admin.renewSubscription(authorization, id, input);
+  }
+
+  @Post("subscriptions/:id/cancel")
+  cancelSubscription(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: CancelDigitalSubscriptionDto,
+  ) {
+    return this.admin.cancelSubscription(authorization, id, input);
+  }
+
+  @Get("ledger")
+  ledger(@Headers("authorization") authorization?: string) {
+    return this.admin.ledger(authorization);
   }
 
   @Get("orders")

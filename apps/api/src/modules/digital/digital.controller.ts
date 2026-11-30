@@ -21,6 +21,11 @@ export class DigitalController {
     return this.catalog.detail(slug);
   }
 
+  @Get("subscriptions")
+  mySubscriptions(@Headers("authorization") authorization?: string) {
+    return this.catalog.mySubscriptions(authorization);
+  }
+
   @Get("orders")
   myOrders(@Headers("authorization") authorization?: string) {
     return this.catalog.myOrders(authorization);

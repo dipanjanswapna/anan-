@@ -5,6 +5,13 @@ import { CreateDigitalOrderDto, DigitalProductQueryDto } from "./dto/digital.dto
 import { DigitalAuth } from "./digital-auth";
 import { DIGITAL_PRODUCT_INCLUDE, ORDER_INCLUDE, orderView, productView, sanitizeInput } from "./digital-shared";
 
+function effectiveSubscriptionStatus(status: string, expiresAt: Date): string {
+  if (status === "CANCELLED") return "CANCELLED";
+  if (status === "EXPIRED" || expiresAt.getTime() <= Date.now()) return "EXPIRED";
+  if (expiresAt.getTime() - Date.now() <= 7 * 24 * 60 * 60 * 1000) return "EXPIRING";
+  return "ACTIVE";
+}
+
 @Injectable()
 export class DigitalCatalogService {
   constructor(
@@ -91,6 +98,13 @@ export class DigitalCatalogService {
     });
     if (plans.length !== planIds.length) throw new ConflictException("One of the selected plans is no longer available.");
 
+    if (dto.autoRenew && !dto.autoRenewConsent) {
+      throw new ConflictException("Auto-renew needs explicit customer consent. Leave it off to buy a one-time term.");
+    }
+    if (dto.autoRenew && !plans.some((plan) => plan.durationDays != null && plan.durationDays > 0)) {
+      throw new ConflictException("Auto-renew is available only for subscription plans with a term.");
+    }
+
     const prepared = dto.items.map((item) => {
       const plan = plans.find((candidate) => candidate.id === item.planId);
       if (!plan) throw new ConflictException("Plan not found.");
@@ -103,6 +117,7 @@ export class DigitalCatalogService {
         quantity,
         input: sanitizeInput(plan.product.type.inputSchema, item.input),
         lineTotalPaisa: plan.pricePaisa * BigInt(quantity),
+        unitCostPaisa: plan.costPaisa ?? plan.product.costPaisa,
       };
     });
     const subtotal = prepared.reduce((sum, line) => sum + line.lineTotalPaisa, BigInt(0));
@@ -117,9 +132,11 @@ export class DigitalCatalogService {
                 userId: customer.userId,
                 idempotencyKey: dto.idempotencyKey,
                 status: "PENDING_PAYMENT",
-                paymentMethod: "MANUAL",
+                paymentMethod: dto.paymentMethod ?? "MANUAL",
                 subtotalPaisa: subtotal,
                 totalPaisa: subtotal,
+                autoRenew: dto.autoRenew ?? false,
+                autoRenewConsentAt: dto.autoRenew && dto.autoRenewConsent ? new Date() : null,
                 items: {
                   create: prepared.map((line) => ({
                     productId: line.plan.productId,
@@ -128,7 +145,9 @@ export class DigitalCatalogService {
                     planName: line.plan.name,
                     quantity: line.quantity,
                     unitPricePaisa: line.plan.pricePaisa,
+                    unitCostPaisa: line.unitCostPaisa,
                     lineTotalPaisa: line.lineTotalPaisa,
+                    lineCostPaisa: line.unitCostPaisa * BigInt(line.quantity),
                     input: line.input,
                   })),
                 },
@@ -180,6 +199,45 @@ export class DigitalCatalogService {
         totalPaisa: Number(order.totalPaisa),
         createdAt: order.createdAt.toISOString(),
         items: order.items,
+      })),
+    };
+  }
+
+  async mySubscriptions(authorization: string | undefined) {
+    const customer = await this.auth.customer(authorization);
+    const subscriptions = await this.prisma.digitalSubscription.findMany({
+      where: { userId: customer.userId },
+      include: {
+        product: { select: { nameEn: true, slug: true, imageUrl: true } },
+        plan: { select: { name: true } },
+        order: { select: { orderNumber: true } },
+        renewals: { orderBy: { createdAt: "desc" }, take: 5 },
+      },
+      orderBy: [{ expiresAt: "asc" }],
+      take: 50,
+    });
+    return {
+      subscriptions: subscriptions.map((subscription) => ({
+        id: subscription.id,
+        status: effectiveSubscriptionStatus(subscription.status, subscription.expiresAt),
+        storedStatus: subscription.status,
+        autoRenew: subscription.autoRenew,
+        startsAt: subscription.startsAt.toISOString(),
+        expiresAt: subscription.expiresAt.toISOString(),
+        durationDays: subscription.durationDays,
+        pricePaisa: Number(subscription.renewalPricePaisa),
+        cancelledAt: subscription.cancelledAt?.toISOString() ?? null,
+        product: subscription.product,
+        plan: subscription.plan,
+        orderNumber: subscription.order.orderNumber,
+        renewals: subscription.renewals.map((renewal) => ({
+          id: renewal.id,
+          status: renewal.status,
+          amountPaisa: Number(renewal.amountPaisa),
+          periodStart: renewal.periodStart.toISOString(),
+          periodEnd: renewal.periodEnd.toISOString(),
+          createdAt: renewal.createdAt.toISOString(),
+        })),
       })),
     };
   }

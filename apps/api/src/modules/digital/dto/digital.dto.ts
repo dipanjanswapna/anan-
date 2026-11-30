@@ -503,6 +503,85 @@ export class CreateDigitalOrderDto {
   @IsOptional()
   @IsIn(["MANUAL", "BKASH", "NAGAD", "SSLCOMMERZ", "WALLET"])
   paymentMethod?: "MANUAL" | "BKASH" | "NAGAD" | "SSLCOMMERZ" | "WALLET";
+
+  @IsOptional()
+  @IsBoolean()
+  autoRenew?: boolean;
+
+  /** Explicit customer consent is required before a renewal can be charged. */
+  @IsOptional()
+  @IsBoolean()
+  autoRenewConsent?: boolean;
+}
+
+export class DigitalSubscriptionQueryDto {
+  @IsOptional()
+  @IsIn(["ACTIVE", "EXPIRING", "CANCELLED", "EXPIRED"])
+  status?: "ACTIVE" | "EXPIRING" | "CANCELLED" | "EXPIRED";
+}
+
+export class RenewDigitalSubscriptionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  paymentReference?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class CancelDigitalSubscriptionDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class CreateDigitalSupplierDto {
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_-]{2,40}$/)
+  key!: string;
+
+  @IsString()
+  @Length(1, 100)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  kind?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  contactNote?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateDigitalSupplierDto {
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  kind?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  contactNote?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 }
 
 export class MarkDigitalPaidDto {

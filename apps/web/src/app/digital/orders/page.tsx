@@ -29,6 +29,7 @@ export default async function DigitalOrdersPage() {
             <h1 className="mt-2 text-2xl font-extrabold tracking-[-.02em] text-[#282C3F]">My digital orders</h1>
             <p className="mt-1 text-xs text-[#94969F]">Codes, downloads and operator deliveries linked to your account.</p>
           </div>
+          <Link href="/digital/subscriptions" className="text-[11.5px] font-extrabold text-[#FF3F6C] hover:underline">Subscriptions →</Link>
         </div>
 
         {orders === null ? (

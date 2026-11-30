@@ -3,17 +3,23 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import {
   AddDigitalCodesDto,
+  CancelDigitalSubscriptionDto,
   CreateDigitalProductDto,
+  CreateDigitalSupplierDto,
   CreateDigitalTypeDto,
   DigitalOrderQueryDto,
   DigitalProductQueryDto,
+  DigitalSubscriptionQueryDto,
+  RenewDigitalSubscriptionDto,
   UpdateDigitalProductDto,
+  UpdateDigitalSupplierDto,
   UpdateDigitalTypeDto,
 } from "./dto/digital.dto";
 import { encryptCode, hashCode } from "./digital-crypto";
 import { DigitalAuth } from "./digital-auth";
 import { DigitalFulfillmentService } from "./digital-fulfillment.service";
 import { DIGITAL_PRODUCT_INCLUDE, productView, slugify } from "./digital-shared";
+import { providerStatus } from "./digital-provider";
 
 @Injectable()
 export class DigitalAdminService {
@@ -417,7 +423,7 @@ export class DigitalAdminService {
 
   async summary(authorization?: string) {
     await this.auth.admin(authorization);
-    const [orderCounts, productCounts, codes, lowStock] = await Promise.all([
+    const [orderCounts, productCounts, codes, lowStock, ledger, providerItems, subscriptionCounts, refunds] = await Promise.all([
       this.prisma.digitalOrder.groupBy({ by: ["status"], _count: { _all: true } }),
       this.prisma.digitalProduct.groupBy({ by: ["status"], _count: { _all: true } }),
       this.prisma.digitalCode.groupBy({ by: ["status"], _count: { _all: true } }),
@@ -426,7 +432,21 @@ export class DigitalAdminService {
         select: { id: true, nameEn: true, slug: true, _count: { select: { codes: { where: { status: "AVAILABLE" } } } } },
         take: 100,
       }),
+      this.prisma.digitalLedgerEntry.groupBy({ by: ["kind"], _sum: { amountPaisa: true, costPaisa: true } }),
+      this.prisma.digitalOrderItem.groupBy({
+        by: ["fulfillmentStatus"],
+        where: { product: { deliveryMode: "PROVIDER_API" }, attempts: { gt: 0 } },
+        _count: { _all: true },
+      }),
+      this.prisma.digitalSubscription.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.prisma.digitalRefund.aggregate({ _count: { _all: true }, _sum: { amountPaisa: true } }),
     ]);
+    const sale = ledger.find((row) => row.kind === "SALE");
+    const refunded = ledger.find((row) => row.kind === "REFUND");
+    const revenuePaisa = (sale?._sum.amountPaisa ?? BigInt(0)) - (refunded?._sum.amountPaisa ?? BigInt(0));
+    const costPaisa = sale?._sum.costPaisa ?? BigInt(0);
+    const providerDelivered = providerItems.filter((row) => row.fulfillmentStatus === "SUCCEEDED").reduce((sum, row) => sum + row._count._all, 0);
+    const providerAttempted = providerItems.reduce((sum, row) => sum + row._count._all, 0);
     return {
       orders: Object.fromEntries(orderCounts.map((row) => [row.status, row._count._all])),
       products: Object.fromEntries(productCounts.map((row) => [row.status, row._count._all])),
@@ -434,6 +454,20 @@ export class DigitalAdminService {
       lowStock: lowStock
         .filter((product) => product._count.codes < 5)
         .map((product) => ({ id: product.id, nameEn: product.nameEn, slug: product.slug, available: product._count.codes })),
+      finance: {
+        revenuePaisa: Number(revenuePaisa),
+        costPaisa: Number(costPaisa),
+        marginPaisa: Number(revenuePaisa - costPaisa),
+        refundedPaisa: Number(refunds._sum.amountPaisa ?? 0),
+        refundCount: refunds._count._all,
+      },
+      subscriptions: Object.fromEntries(subscriptionCounts.map((row) => [row.status, row._count._all])),
+      providers: {
+        configured: providerStatus(),
+        attempted: providerAttempted,
+        delivered: providerDelivered,
+        successRate: providerAttempted ? Math.round((providerDelivered / providerAttempted) * 100) : null,
+      },
     };
   }
 
@@ -465,8 +499,206 @@ export class DigitalAdminService {
     return { order, message: "Refund recorded." };
   }
 
+  // -------------------------------------------------------------- suppliers
+
   async suppliers(authorization?: string) {
     await this.auth.admin(authorization);
-    return { suppliers: await this.prisma.digitalSupplier.findMany({ orderBy: { name: "asc" } }) };
+    const suppliers = await this.prisma.digitalSupplier.findMany({ orderBy: { name: "asc" } });
+    const configured = new Set(providerStatus());
+    return {
+      suppliers: suppliers.map((supplier) => ({
+        ...supplier,
+        createdAt: supplier.createdAt.toISOString(),
+        updatedAt: supplier.updatedAt.toISOString(),
+        adapterConfigured: configured.has(supplier.key.toLowerCase()),
+      })),
+      adapters: providerStatus(),
+    };
+  }
+
+  async createSupplier(authorization: string | undefined, dto: CreateDigitalSupplierDto) {
+    const actor = await this.auth.admin(authorization);
+    const exists = await this.prisma.digitalSupplier.findUnique({ where: { key: dto.key }, select: { id: true } });
+    if (exists) throw new ConflictException("A supplier with this key already exists.");
+    const supplier = await this.prisma.digitalSupplier.create({
+      data: {
+        key: dto.key,
+        name: dto.name,
+        kind: dto.kind ?? "MANUAL",
+        contactNote: dto.contactNote,
+        isActive: dto.isActive ?? true,
+      },
+    });
+    await this.audit(actor.userId, "DIGITAL_SUPPLIER_CREATED", "DIGITAL_SUPPLIER", supplier.id, { key: supplier.key });
+    return { supplier, message: "Supplier saved. Provider credentials stay in deployment environment variables." };
+  }
+
+  async updateSupplier(authorization: string | undefined, id: string, dto: UpdateDigitalSupplierDto) {
+    const actor = await this.auth.admin(authorization);
+    const existing = await this.prisma.digitalSupplier.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) throw new NotFoundException("Supplier not found.");
+    const supplier = await this.prisma.digitalSupplier.update({
+      where: { id },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.kind !== undefined ? { kind: dto.kind } : {}),
+        ...(dto.contactNote !== undefined ? { contactNote: dto.contactNote } : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+      },
+    });
+    await this.audit(actor.userId, "DIGITAL_SUPPLIER_UPDATED", "DIGITAL_SUPPLIER", id, { isActive: supplier.isActive });
+    return { supplier, message: "Supplier updated." };
+  }
+
+  // ---------------------------------------------------------- subscriptions
+
+  private subscriptionEffectiveStatus(status: string, expiresAt: Date): string {
+    if (status === "CANCELLED") return "CANCELLED";
+    if (status === "EXPIRED" || expiresAt.getTime() <= Date.now()) return "EXPIRED";
+    if (expiresAt.getTime() - Date.now() <= 7 * 24 * 60 * 60 * 1000) return "EXPIRING";
+    return "ACTIVE";
+  }
+
+  async subscriptions(authorization: string | undefined, query: DigitalSubscriptionQueryDto) {
+    await this.auth.admin(authorization);
+    const subscriptions = await this.prisma.digitalSubscription.findMany({
+      include: {
+        user: { select: { id: true, name: true, phone: true, email: true } },
+        product: { select: { nameEn: true, slug: true } },
+        plan: { select: { name: true } },
+        order: { select: { orderNumber: true } },
+        renewals: { orderBy: { createdAt: "desc" }, take: 10 },
+      },
+      orderBy: { expiresAt: "asc" },
+      take: 200,
+    });
+    const mapped = subscriptions.map((subscription) => ({
+      id: subscription.id,
+      status: this.subscriptionEffectiveStatus(subscription.status, subscription.expiresAt),
+      storedStatus: subscription.status,
+      autoRenew: subscription.autoRenew,
+      consentAt: subscription.consentAt?.toISOString() ?? null,
+      startsAt: subscription.startsAt.toISOString(),
+      expiresAt: subscription.expiresAt.toISOString(),
+      durationDays: subscription.durationDays,
+      renewalPricePaisa: Number(subscription.renewalPricePaisa),
+      cancelledAt: subscription.cancelledAt?.toISOString() ?? null,
+      customer: subscription.user,
+      product: subscription.product,
+      plan: subscription.plan,
+      orderNumber: subscription.order.orderNumber,
+      renewals: subscription.renewals.map((renewal) => ({
+        id: renewal.id,
+        status: renewal.status,
+        amountPaisa: Number(renewal.amountPaisa),
+        periodStart: renewal.periodStart.toISOString(),
+        periodEnd: renewal.periodEnd.toISOString(),
+        paymentReference: renewal.paymentReference,
+        createdAt: renewal.createdAt.toISOString(),
+      })),
+    }));
+    const counts: Record<string, number> = { ACTIVE: 0, EXPIRING: 0, CANCELLED: 0, EXPIRED: 0 };
+    for (const subscription of mapped) counts[subscription.status] = (counts[subscription.status] ?? 0) + 1;
+    return {
+      subscriptions: query.status ? mapped.filter((subscription) => subscription.status === query.status) : mapped,
+      counts,
+    };
+  }
+
+  async renewSubscription(authorization: string | undefined, id: string, dto: RenewDigitalSubscriptionDto) {
+    const actor = await this.auth.admin(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      const subscription = await tx.digitalSubscription.findUnique({ where: { id } });
+      if (!subscription) throw new NotFoundException("Subscription not found.");
+      if (subscription.status === "CANCELLED") throw new ConflictException("A cancelled subscription must be restored before renewal.");
+      const now = new Date();
+      const periodStart = subscription.expiresAt.getTime() > now.getTime() ? subscription.expiresAt : now;
+      const periodEnd = new Date(periodStart.getTime() + subscription.durationDays * 24 * 60 * 60 * 1000);
+      const renewal = await tx.digitalRenewal.create({
+        data: {
+          subscriptionId: id,
+          status: "PAID",
+          amountPaisa: subscription.renewalPricePaisa,
+          periodStart,
+          periodEnd,
+          paymentReference: dto.paymentReference?.trim() || null,
+          note: dto.note?.trim() || "Renewal payment verified by ANAN.",
+          processedByUserId: actor.userId,
+        },
+      });
+      const updated = await tx.digitalSubscription.update({
+        where: { id },
+        data: { status: "ACTIVE", expiresAt: periodEnd, cancelledAt: null },
+      });
+      await tx.digitalLedgerEntry.create({
+        data: {
+          dedupeKey: `RENEWAL:${renewal.id}`,
+          kind: "SALE",
+          orderId: subscription.orderId,
+          amountPaisa: subscription.renewalPricePaisa,
+          costPaisa: BigInt(0),
+          note: `Subscription renewal for ${subscription.id}. Supplier cost is reconciled separately.`,
+        },
+      });
+      await tx.digitalOrderEvent.create({
+        data: {
+          orderId: subscription.orderId,
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          eventType: "SUBSCRIPTION_RENEWED",
+          note: `Renewed until ${periodEnd.toISOString()}.`,
+        },
+      });
+      return { renewal, subscription: updated };
+    });
+    await this.audit(actor.userId, "DIGITAL_SUBSCRIPTION_RENEWED", "DIGITAL_SUBSCRIPTION", id, { periodEnd: result.subscription.expiresAt.toISOString() });
+    return {
+      renewal: { ...result.renewal, amountPaisa: Number(result.renewal.amountPaisa) },
+      subscription: { ...result.subscription, renewalPricePaisa: Number(result.subscription.renewalPricePaisa) },
+      message: "Renewal recorded and the subscription extended.",
+    };
+  }
+
+  async cancelSubscription(authorization: string | undefined, id: string, dto: CancelDigitalSubscriptionDto) {
+    const actor = await this.auth.admin(authorization);
+    const subscription = await this.prisma.digitalSubscription.findUnique({ where: { id }, select: { id: true, orderId: true, status: true } });
+    if (!subscription) throw new NotFoundException("Subscription not found.");
+    if (subscription.status === "CANCELLED") throw new ConflictException("This subscription is already cancelled.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.digitalSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+      await tx.digitalRenewal.updateMany({ where: { subscriptionId: id, status: "PENDING" }, data: { status: "CANCELLED", note: dto.note?.trim() || "Cancelled by ANAN." } });
+      await tx.digitalOrderEvent.create({
+        data: {
+          orderId: subscription.orderId,
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          eventType: "SUBSCRIPTION_CANCELLED",
+          note: dto.note?.trim() || "Subscription cancelled.",
+        },
+      });
+    });
+    await this.audit(actor.userId, "DIGITAL_SUBSCRIPTION_CANCELLED", "DIGITAL_SUBSCRIPTION", id);
+    return { message: "Subscription cancelled. Access already delivered is not revoked by this action." };
+  }
+
+  async ledger(authorization: string | undefined) {
+    await this.auth.admin(authorization);
+    const entries = await this.prisma.digitalLedgerEntry.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: { order: { select: { orderNumber: true } } },
+    });
+    return {
+      entries: entries.map((entry) => ({
+        id: entry.id,
+        kind: entry.kind,
+        amountPaisa: Number(entry.amountPaisa),
+        costPaisa: Number(entry.costPaisa),
+        currency: entry.currency,
+        note: entry.note,
+        orderNumber: entry.order?.orderNumber ?? null,
+        createdAt: entry.createdAt.toISOString(),
+      })),
+    };
   }
 }

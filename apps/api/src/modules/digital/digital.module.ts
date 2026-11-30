@@ -5,9 +5,10 @@ import { DigitalAuth } from "./digital-auth";
 import { DigitalCatalogService } from "./digital-catalog.service";
 import { DigitalController } from "./digital.controller";
 import { DigitalFulfillmentService } from "./digital-fulfillment.service";
+import { DigitalRetryWorker } from "./digital-retry.worker";
 
 @Module({
   controllers: [DigitalController, DigitalAdminController],
-  providers: [DigitalAuth, DigitalCatalogService, DigitalAdminService, DigitalFulfillmentService],
+  providers: [DigitalAuth, DigitalCatalogService, DigitalAdminService, DigitalFulfillmentService, DigitalRetryWorker],
 })
 export class DigitalModule {}
