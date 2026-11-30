@@ -11,6 +11,7 @@ import { AuthModule } from "./modules/auth/auth.module";
 import { SocialStudioModule } from "./modules/social-studio/social-studio.module";
 import { OutboxModule } from "./modules/outbox/outbox.module";
 import { PlatformModule } from "./modules/platform/platform.module";
+import { DigitalModule } from "./modules/digital/digital.module";
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { PlatformModule } from "./modules/platform/platform.module";
         OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(25),
         OUTBOX_LEASE_MS: Joi.number().integer().min(10000).max(3600000).default(120000),
         OUTBOX_MAX_ATTEMPTS: Joi.number().integer().min(1).max(50).default(8),
+        DIGITAL_CODE_SECRET: Joi.string().min(32).optional(),
       }),
     }),
     PrismaModule,
@@ -57,6 +59,7 @@ import { PlatformModule } from "./modules/platform/platform.module";
     SocialStudioModule,
     OutboxModule,
     PlatformModule,
+    DigitalModule,
   ],
 })
 export class AppModule {}

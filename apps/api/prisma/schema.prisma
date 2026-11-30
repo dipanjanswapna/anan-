@@ -145,6 +145,7 @@ model User {
   cartItems              CartItem[]
   wishlistItems          WishlistItem[]
   orders                 Order[]
+  digitalOrders          DigitalOrder[]
   loyaltyAccount         LoyaltyAccount?
   loyaltyEntries         LoyaltyLedger[]
   walletTransactions     WalletTransaction[]
@@ -192,17 +193,18 @@ model CustomerAddress {
 }
 
 model SellerProfile {
-  id                String        @id @default(cuid())
-  userId            String        @unique
+  id                String           @id @default(cuid())
+  userId            String           @unique
   storeName         String
-  storeSlug         String        @unique
-  status            SellerStatus  @default(PENDING)
+  storeSlug         String           @unique
+  status            SellerStatus     @default(PENDING)
   verificationNotes String?
-  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user              User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   products          Product[]
   orders            SellerOrder[]
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
+  digitalProducts   DigitalProduct[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
 
   @@index([status, createdAt])
 }
@@ -1003,4 +1005,247 @@ model OutboxEvent {
 
   @@index([status, availableAt, createdAt])
   @@index([aggregateType, aggregateId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Digital commerce engine
+// ---------------------------------------------------------------------------
+
+enum DigitalDeliveryMode {
+  CODE_POOL
+  MANUAL
+  PROVIDER_API
+  INSTANT_DOWNLOAD
+}
+
+enum DigitalProductStatus {
+  DRAFT
+  APPROVED
+  SUSPENDED
+  ARCHIVED
+}
+
+enum DigitalOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  QUEUED
+  PROCESSING
+  DELIVERED
+  PARTIALLY_DELIVERED
+  FAILED
+  REQUIRES_REVIEW
+  CANCELLED
+  REFUND_PENDING
+  REFUNDED
+}
+
+enum DigitalFulfillmentStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  MANUAL_REVIEW
+  CANCELLED
+}
+
+enum DigitalCodeStatus {
+  AVAILABLE
+  RESERVED
+  DELIVERED
+  VOID
+}
+
+enum DigitalPaymentMethod {
+  MANUAL
+  BKASH
+  NAGAD
+  SSLCOMMERZ
+  WALLET
+}
+
+model DigitalProductType {
+  id                  String              @id @default(cuid())
+  code                String              @unique
+  nameEn              String
+  nameBn              String?
+  description         String?
+  inputSchema         Json
+  defaultDeliveryMode DigitalDeliveryMode @default(MANUAL)
+  isActive            Boolean             @default(true)
+  sortOrder           Int                 @default(0)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  products            DigitalProduct[]
+
+  @@index([isActive, sortOrder])
+}
+
+model DigitalProduct {
+  id                  String               @id @default(cuid())
+  typeId              String
+  sellerId            String?
+  nameEn              String
+  nameBn              String?
+  slug                String               @unique
+  shortDescription    String?
+  description         String?
+  instructions        String?
+  terms               String?
+  deliveryMode        DigitalDeliveryMode
+  supplierKey         String?
+  downloadUrl         String?
+  imageUrl            String?
+  region              String?
+  costPaisa           BigInt               @default(0)
+  pricePaisa          BigInt
+  compareAtPricePaisa BigInt?
+  slaMinutes          Int                  @default(15)
+  refundable          Boolean              @default(true)
+  status              DigitalProductStatus @default(DRAFT)
+  featured            Boolean              @default(false)
+  sortOrder           Int                  @default(0)
+  createdByUserId     String
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  type                DigitalProductType   @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  seller              SellerProfile?       @relation(fields: [sellerId], references: [id], onDelete: SetNull)
+  plans               DigitalPlan[]
+  codes               DigitalCode[]
+  orderItems          DigitalOrderItem[]
+
+  @@index([status, sortOrder])
+  @@index([typeId, status])
+  @@index([sellerId, status])
+}
+
+model DigitalPlan {
+  id           String             @id @default(cuid())
+  productId    String
+  name         String
+  sku          String             @unique
+  pricePaisa   BigInt
+  costPaisa    BigInt             @default(0)
+  durationDays Int?
+  stockLabel   String?
+  isActive     Boolean            @default(true)
+  sortOrder    Int                @default(0)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  product      DigitalProduct     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  codes        DigitalCode[]
+  orderItems   DigitalOrderItem[]
+
+  @@index([productId, isActive, sortOrder])
+}
+
+model DigitalSupplier {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  kind        String   @default("MANUAL")
+  contactNote String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model DigitalCode {
+  id            String            @id @default(cuid())
+  productId     String
+  planId        String?
+  codeEncrypted String
+  codeHash      String            @unique
+  label         String?
+  status        DigitalCodeStatus @default(AVAILABLE)
+  orderItemId   String?
+  reservedAt    DateTime?
+  deliveredAt   DateTime?
+  createdAt     DateTime          @default(now())
+  product       DigitalProduct    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  plan          DigitalPlan?      @relation(fields: [planId], references: [id], onDelete: SetNull)
+  delivery      DigitalDelivery?
+
+  @@index([productId, status, createdAt])
+  @@index([planId, status])
+}
+
+model DigitalOrder {
+  id               String               @id @default(cuid())
+  orderNumber      String               @unique
+  userId           String
+  idempotencyKey   String
+  status           DigitalOrderStatus   @default(PENDING_PAYMENT)
+  paymentMethod    DigitalPaymentMethod @default(MANUAL)
+  paymentReference String?
+  paidAt           DateTime?
+  paidByUserId     String?
+  subtotalPaisa    BigInt
+  totalPaisa       BigInt
+  notes            String?
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items            DigitalOrderItem[]
+  deliveries       DigitalDelivery[]
+  events           DigitalOrderEvent[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+model DigitalOrderItem {
+  id                String                   @id @default(cuid())
+  orderId           String
+  productId         String
+  planId            String?
+  productNameEn     String
+  planName          String?
+  quantity          Int
+  unitPricePaisa    BigInt
+  lineTotalPaisa    BigInt
+  input             Json
+  fulfillmentStatus DigitalFulfillmentStatus @default(QUEUED)
+  attempts          Int                      @default(0)
+  lastError         String?
+  providerRef       String?
+  deliveredAt       DateTime?
+  createdAt         DateTime                 @default(now())
+  order             DigitalOrder             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product           DigitalProduct           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan              DigitalPlan?             @relation(fields: [planId], references: [id], onDelete: SetNull)
+  deliveries        DigitalDelivery[]
+
+  @@index([orderId])
+  @@index([fulfillmentStatus, createdAt])
+}
+
+model DigitalDelivery {
+  id        String           @id @default(cuid())
+  orderId   String
+  itemId    String
+  type      String
+  codeId    String?          @unique
+  note      String?
+  createdAt DateTime         @default(now())
+  order     DigitalOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item      DigitalOrderItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  code      DigitalCode?     @relation(fields: [codeId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([itemId])
+}
+
+model DigitalOrderEvent {
+  id          String       @id @default(cuid())
+  orderId     String
+  actorUserId String?
+  actorRole   String
+  eventType   String
+  note        String?
+  metadata    Json?
+  createdAt   DateTime     @default(now())
+  order       DigitalOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
 }

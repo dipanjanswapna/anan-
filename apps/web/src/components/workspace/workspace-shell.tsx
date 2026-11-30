@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Bell, ChevronRight, Crown, Image as ImageIcon, LayoutDashboard, LogOut, Menu,
   Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Store, X,
+  Store, Ticket, X,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -26,6 +26,10 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
         { href: "/admin/returns", label: "Returns & disputes", icon: RotateCcw },
       ],
+    },
+    {
+      label: "Digital commerce",
+      items: [{ href: "/admin/digital", label: "Digital control center", icon: Ticket }],
     },
     {
       label: "People & partners",

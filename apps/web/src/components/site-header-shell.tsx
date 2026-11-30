@@ -13,6 +13,7 @@ import {
   ShoppingBag,
   Sparkles,
   Store,
+  Ticket,
   UserRound,
   X,
 } from "lucide-react";
@@ -282,6 +283,7 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
             <ul className="flex items-center gap-3.5">
               {[
                 { label: "New in", href: "/products" },
+                { label: "Digital", href: "/digital" },
                 { label: "Deals", href: "/deals" },
                 { label: "Stores", href: "/stores" },
                 { label: "Social", href: "/social" },
@@ -391,6 +393,7 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
                   { label: "My orders", href: "/orders", icon: Package },
                   { label: "Wishlist", href: "/wishlist", icon: Heart },
                   { label: "Social Studio", href: "/social", icon: Sparkles },
+                  { label: "Digital store", href: "/digital", icon: Ticket },
                   { label: "Sell on ANAN", href: "/sell", icon: Store },
                   { label: "Contact us", href: "/help#contact", icon: HelpCircle },
                 ].map((item) => (

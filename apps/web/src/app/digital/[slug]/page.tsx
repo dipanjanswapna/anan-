@@ -1,0 +1,134 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { SiteHeader } from "@/components/site-header";
+import { DigitalBuyForm } from "@/components/digital-buy-form";
+import { formatTaka } from "@/lib/format";
+
+type DigitalProduct = {
+  id: string;
+  slug: string;
+  nameEn: string;
+  nameBn: string | null;
+  shortDescription: string | null;
+  description: string | null;
+  instructions: string | null;
+  terms: string | null;
+  imageUrl: string | null;
+  region: string | null;
+  deliveryMode: "CODE_POOL" | "MANUAL" | "PROVIDER_API" | "INSTANT_DOWNLOAD";
+  pricePaisa: number;
+  compareAtPricePaisa: number | null;
+  slaMinutes: number;
+  refundable: boolean;
+  type: { code: string; nameEn: string; inputSchema: { key: string; label: string; type: "text" | "textarea" | "number" | "email" | "select"; required: boolean; options?: string[]; placeholder?: string; help?: string }[] };
+  plans: { id: string; name: string; pricePaisa: number; durationDays: number | null; stockLabel: string | null; isActive: boolean }[];
+};
+
+const API = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+
+async function getProduct(slug: string): Promise<DigitalProduct | null> {
+  const response = await fetch(`${API}/digital/products/${encodeURIComponent(slug)}`, { cache: "no-store" }).catch(() => null);
+  if (!response || !response.ok) return null;
+  const payload = await response.json().catch(() => null);
+  return (payload?.product ?? null) as DigitalProduct | null;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const product = await getProduct(slug);
+  return {
+    title: product ? `${product.nameEn} — ANAN Digital` : "Digital product — ANAN",
+    description: product?.shortDescription ?? "Digital products delivered by ANAN.",
+  };
+}
+
+const deliveryCopy: Record<DigitalProduct["deliveryMode"], string> = {
+  CODE_POOL: "A gift-card or licence code is issued from encrypted ANAN stock as soon as payment is verified.",
+  MANUAL: "An ANAN operator completes the delivery after payment verification and records the reference in your order.",
+  PROVIDER_API: "The order is routed to an authorised supplier. If no adapter is enabled yet, an ANAN operator fulfils it and records the reference.",
+  INSTANT_DOWNLOAD: "A private download link is released in your order page after payment verification.",
+};
+
+export default async function DigitalProductPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const product = await getProduct(slug);
+  if (!product) notFound();
+  const from = Math.min(...product.plans.filter((plan) => plan.isActive).map((plan) => plan.pricePaisa));
+  const discount = product.compareAtPricePaisa && product.compareAtPricePaisa > from
+    ? Math.round(((product.compareAtPricePaisa - from) / product.compareAtPricePaisa) * 100)
+    : 0;
+
+  return (
+    <main className="min-h-screen bg-[#fcfbfe]">
+      <SiteHeader />
+      <div className="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
+        <nav className="text-[11.5px] font-semibold text-[#94969F]">
+          <Link href="/digital" className="hover:text-[#FF3F6C]">ANAN Digital</Link>
+          <span className="mx-2">/</span>
+          <Link href={`/digital?type=${product.type.code}`} className="hover:text-[#FF3F6C]">{product.type.nameEn}</Link>
+          <span className="mx-2">/</span>
+          <span className="text-[#535766]">{product.nameEn}</span>
+        </nav>
+
+        <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_400px] lg:items-start">
+          <div>
+            <div className="flex min-h-[220px] items-center justify-center overflow-hidden rounded-[6px] border border-[#EAEAEC] bg-gradient-to-br from-[#FFF0F4] to-[#F7F1FF] text-7xl">
+              {product.imageUrl ? <img src={product.imageUrl} alt={product.nameEn} className="h-full w-full object-cover" /> : "✦"}
+            </div>
+
+            <div className="mt-5 rounded-[6px] border border-[#EAEAEC] bg-white p-5">
+              <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#FF3F6C]">{product.type.nameEn}</p>
+              <h1 className="mt-1 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F]">{product.nameEn}</h1>
+              {product.nameBn && <p className="mt-1 text-sm font-semibold text-[#535766]">{product.nameBn}</p>}
+              <p className="mt-2 text-sm leading-6 text-[#535766]">{product.shortDescription}</p>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <span className="text-lg font-extrabold text-[#282C3F]">{formatTaka(from)}</span>
+                {product.compareAtPricePaisa && <span className="text-sm text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>}
+                {discount > 0 && <span className="rounded bg-[#FFF0F4] px-2 py-0.5 text-[11px] font-extrabold text-[#FF3F6C]">{discount}% off</span>}
+                <span className="rounded-[3px] bg-[#F5F5F6] px-2 py-1 text-[10.5px] font-extrabold text-[#535766]">Usually within {product.slaMinutes} min</span>
+              </div>
+
+              <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                {[
+                  ["Verified delivery", deliveryCopy[product.deliveryMode]],
+                  ["Buyer protection", product.refundable ? "Refund review is available if the supplier cannot deliver." : "This plan is non-refundable once delivered."],
+                  ["No card data", "ANAN verifies the payment reference; card details never touch this store."],
+                ].map(([title, body]) => (
+                  <div key={title} className="rounded-[4px] border border-[#EAEAEC] px-3 py-3">
+                    <p className="text-[11px] font-extrabold text-[#282C3F]">{title}</p>
+                    <p className="mt-1 text-[11px] leading-5 text-[#535766]">{body}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {product.description && (
+              <section className="mt-4 rounded-[6px] border border-[#EAEAEC] bg-white p-5">
+                <h2 className="text-sm font-extrabold text-[#282C3F]">About this product</h2>
+                <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#535766]">{product.description}</p>
+              </section>
+            )}
+
+            <section className="mt-4 rounded-[6px] border border-[#EAEAEC] bg-white p-5">
+              <h2 className="text-sm font-extrabold text-[#282C3F]">Delivery & terms</h2>
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Delivery route</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">{deliveryCopy[product.deliveryMode]}</dd></div>
+                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Service level</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">Within {product.slaMinutes} minutes of verified payment{product.region ? ` · ${product.region}` : ""}.</dd></div>
+                {product.instructions && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">How to use</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.instructions}</dd></div>}
+                {product.terms && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Terms</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.terms}</dd></div>}
+              </dl>
+            </section>
+          </div>
+
+          <div className="lg:sticky lg:top-4">
+            <DigitalBuyForm productName={product.nameEn} deliveryMode={product.deliveryMode} plans={product.plans} inputSchema={product.type.inputSchema} />
+            <p className="mt-3 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-3 text-[11px] leading-5 text-[#535766]">
+              After ordering, keep the order page open. Codes appear there once verified; support can trace every fulfilment attempt.
+            </p>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
