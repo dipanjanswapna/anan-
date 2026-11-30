@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ImagePlus, RefreshCw, Upload } from "lucide-react";
+import { fileToDataUrl, prepareImage } from "@/lib/prepare-image";
 
 type ImageRecord = { id: string; publicUrl: string; altText: string; status: "PENDING" | "APPROVED" | "REJECTED"; rejectionReason: string | null; isPrimary: boolean };
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 export function SellerProductImages({ productId }: { productId: string }) {
   const [images, setImages] = useState<ImageRecord[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [altText, setAltText] = useState("");
+  const [colorName, setColorName] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -31,24 +35,45 @@ export function SellerProductImages({ productId }: { productId: string }) {
   async function upload() {
     if (!file) { setError("Choose an image first."); return; }
     if (!altText.trim()) { setError("Add descriptive alt text."); return; }
+    if (file.size > 10 * 1024 * 1024) { setError("Use an image up to 10 MB."); return; }
     setUploading(true); setError(""); setMessage("");
     try {
+      const prepared = file.type === "image/jpeg" && file.size <= MAX_UPLOAD_BYTES
+        ? { dataUrl: await fileToDataUrl(file), contentType: file.type, sizeBytes: file.size }
+        : await prepareImage(file);
+
       const start = await fetch(`/api/seller/products/${productId}/images/upload`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ contentType: file.type, sizeBytes: file.size, altText: altText.trim() }),
+        body: JSON.stringify({ contentType: prepared.contentType, sizeBytes: prepared.sizeBytes, altText: altText.trim() }),
       });
       const signed = await start.json();
       if (!start.ok) throw new Error(signed.message || "Unable to start image upload.");
-      const uploaded = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
-      if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the S3 CORS configuration.");
-      const complete = await fetch(`/api/seller/products/${productId}/images/complete`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ storageKey: signed.storageKey, contentType: file.type, sizeBytes: file.size, altText: altText.trim() }),
-      });
-      const result = await complete.json();
-      if (!complete.ok) throw new Error(result.message || "Unable to submit image for review.");
+
+      if (signed.mode === "direct") {
+        const direct = await fetch(`/api/seller/products/${productId}/images/direct`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contentType: prepared.contentType,
+            altText: altText.trim(),
+            ...(colorName.trim() ? { colorName: colorName.trim() } : {}),
+            dataBase64: prepared.dataUrl.slice(prepared.dataUrl.indexOf(",") + 1),
+          }),
+        });
+        const result = await direct.json();
+        if (!direct.ok) throw new Error(result.message || "Unable to store the image.");
+      } else {
+        const uploaded = await fetch(signed.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.contentType }, body: file });
+        if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the S3 CORS configuration.");
+        const complete = await fetch(`/api/seller/products/${productId}/images/complete`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ storageKey: signed.storageKey, contentType: prepared.contentType, sizeBytes: prepared.sizeBytes, altText: altText.trim() }),
+        });
+        const result = await complete.json();
+        if (!complete.ok) throw new Error(result.message || "Unable to submit image for review.");
+      }
+
       setMessage("Image uploaded and submitted for Admin review. It will appear publicly after approval.");
-      setFile(null); setAltText("");
+      setFile(null); setAltText(""); setColorName("");
       const input = document.getElementById("product-image-file") as HTMLInputElement | null;
       if (input) input.value = "";
       await load();
@@ -64,10 +89,11 @@ export function SellerProductImages({ productId }: { productId: string }) {
         <header className="mt-5"><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Seller Centre</p><h1 className="mt-1.5 flex items-center gap-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] text-[#282C3F]"><ImagePlus size={22}/> Product images</h1><p className="mt-2 text-sm text-[#535766]">Upload up to 8 product images. Images are private from the public catalogue until Admin approval.</p><p className="mt-1 break-all text-xs text-[#94969F]">Product ID: {productId}</p></header>
         <section className="mt-7 rounded-[4px] border border-[#EAEAEC] bg-white p-5 sm:p-7">
           <h2 className="font-extrabold text-[#282C3F]">Add a product image</h2>
-          <p className="mt-1 text-xs text-[#535766]">JPEG, PNG, WebP or AVIF · maximum 10 MB · descriptive alt text required.</p>
-          <div className="mt-5 grid gap-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <p className="mt-1 text-xs text-[#535766]">JPEG, PNG, WebP or AVIF · maximum 10 MB · descriptive alt text required. Large photos are resized in your browser before upload.</p>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_auto] lg:items-end">
             <label className="block text-xs font-bold text-[#535766]">Image file<input id="product-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => setFile(event.target.files?.[0] || null)} className="mt-2 block w-full text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5F5F6] file:px-3 file:py-2 file:text-xs file:font-bold file:text-brand-700"/></label>
             <label className="block text-xs font-bold text-[#535766]">Alt text<input value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={180} placeholder="Describe the product and view" className="mt-2 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-sm outline-none focus:border-brand-400"/></label>
+            <label className="block text-xs font-bold text-[#535766]">Colour (optional)<input value={colorName} onChange={(event) => setColorName(event.target.value)} maxLength={40} placeholder="Black" className="mt-2 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-sm outline-none focus:border-brand-400"/><span className="mt-1 block text-[10px] font-normal text-[#94969F]">Links the photo to a colour swatch.</span></label>
             <button disabled={uploading || !file} onClick={() => void upload()} className="inline-flex items-center justify-center gap-2 rounded-[4px] bg-brand-600 px-4 py-3 text-xs font-bold text-white disabled:opacity-50"><Upload size={15}/>{uploading ? "Uploading…" : "Upload image"}</button>
           </div>
           {error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}

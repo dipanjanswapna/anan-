@@ -23,6 +23,26 @@ export class CompleteProductImageDto extends PrepareProductImageDto {
   storageKey!: string;
 }
 
+/** Local media driver: the browser sends the (already downscaled) image bytes.
+ * The 12 MB ceiling leaves room for base64 overhead around a 10 MB file. */
+export class DirectProductImageDto {
+  @IsIn(PRODUCT_IMAGE_TYPES)
+  contentType!: (typeof PRODUCT_IMAGE_TYPES)[number];
+
+  @IsString()
+  @Length(1, 180)
+  altText!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  colorName?: string;
+
+  @IsString()
+  @Length(16, 16_000_000)
+  dataBase64!: string;
+}
+
 export class ReviewProductImageDto {
   @IsIn(["APPROVE", "REJECT"])
   action!: "APPROVE" | "REJECT";

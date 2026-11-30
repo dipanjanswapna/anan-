@@ -89,7 +89,27 @@ enum ProductStatus {
   PENDING_APPROVAL
   APPROVED
   REJECTED
+  SUSPENDED
   ARCHIVED
+}
+
+enum ProductType {
+  SIMPLE
+  VARIABLE
+  DIGITAL
+  PHYSICAL
+  BUNDLE
+  GROUPED
+}
+
+enum ProductVisibility {
+  PUBLIC
+  HIDDEN
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
 }
 
 enum ProductImageStatus {
@@ -99,39 +119,40 @@ enum ProductImageStatus {
 }
 
 model User {
-  id              String         @id @default(cuid())
-  name            String?
-  email           String?        @unique
-  phone           String?        @unique
-  passwordHash    String?
-  role            UserRole       @default(CUSTOMER)
-  isActive        Boolean        @default(true)
-  emailVerifiedAt DateTime?
-  phoneVerifiedAt DateTime?
-  sellerProfile   SellerProfile?
-  creatorProfile  CreatorProfile?
-  socialReports   SocialPostReport[]
-  creatorBlocks   CreatorBlock[]
-  socialFollows   CreatorFollow[]
-  socialLikes     SocialPostLike[]
-  socialComments  SocialPostComment[]
-  socialSaves     SocialPostSave[]
-  socialNotifications SocialNotification[] @relation("SocialNotificationRecipient")
-  socialActions       SocialNotification[] @relation("SocialNotificationActor")
+  id                     String                  @id @default(cuid())
+  name                   String?
+  email                  String?                 @unique
+  phone                  String?                 @unique
+  passwordHash           String?
+  role                   UserRole                @default(CUSTOMER)
+  isActive               Boolean                 @default(true)
+  emailVerifiedAt        DateTime?
+  phoneVerifiedAt        DateTime?
+  sellerProfile          SellerProfile?
+  creatorProfile         CreatorProfile?
+  socialReports          SocialPostReport[]
+  creatorBlocks          CreatorBlock[]
+  socialFollows          CreatorFollow[]
+  socialLikes            SocialPostLike[]
+  socialComments         SocialPostComment[]
+  socialSaves            SocialPostSave[]
+  socialNotifications    SocialNotification[]    @relation("SocialNotificationRecipient")
+  socialActions          SocialNotification[]    @relation("SocialNotificationActor")
+  productReviews         ProductReview[]
   socialRateLimitBuckets SocialRateLimitBucket[]
-  sessions        CustomerSession[]
-  addresses       CustomerAddress[]
-  cartItems       CartItem[]
-  wishlistItems   WishlistItem[]
-  orders          Order[]
-  loyaltyAccount  LoyaltyAccount?
-  loyaltyEntries  LoyaltyLedger[]
-  walletTransactions WalletTransaction[]
-  returnRequests  ReturnRequest[]
-  adminPermissions AdminPermission[]
-  adminAuditLogs  AdminAuditLog[]
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  sessions               CustomerSession[]
+  addresses              CustomerAddress[]
+  cartItems              CartItem[]
+  wishlistItems          WishlistItem[]
+  orders                 Order[]
+  loyaltyAccount         LoyaltyAccount?
+  loyaltyEntries         LoyaltyLedger[]
+  walletTransactions     WalletTransaction[]
+  returnRequests         ReturnRequest[]
+  adminPermissions       AdminPermission[]
+  adminAuditLogs         AdminAuditLog[]
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
 
   @@index([role, isActive])
 }
@@ -171,36 +192,36 @@ model CustomerAddress {
 }
 
 model SellerProfile {
-  id                String       @id @default(cuid())
-  userId            String       @unique
+  id                String        @id @default(cuid())
+  userId            String        @unique
   storeName         String
-  storeSlug         String       @unique
-  status            SellerStatus @default(PENDING)
+  storeSlug         String        @unique
+  status            SellerStatus  @default(PENDING)
   verificationNotes String?
-  user              User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   products          Product[]
-  orders             SellerOrder[]
-  createdAt         DateTime     @default(now())
-  updatedAt         DateTime     @updatedAt
+  orders            SellerOrder[]
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   @@index([status, createdAt])
 }
 
 model SellerApplication {
-  id           String                  @id @default(cuid())
-  contactName  String
-  email        String                  @unique
-  phone        String                  @unique
-  storeName    String
-  storeSlug    String                  @unique
-  businessType String
-  message      String?
-  status       SellerApplicationStatus @default(PENDING)
-  reviewNotes  String?
-  reviewedAt   DateTime?
+  id               String                  @id @default(cuid())
+  contactName      String
+  email            String                  @unique
+  phone            String                  @unique
+  storeName        String
+  storeSlug        String                  @unique
+  businessType     String
+  message          String?
+  status           SellerApplicationStatus @default(PENDING)
+  reviewNotes      String?
+  reviewedAt       DateTime?
   reviewedByUserId String?
-  createdAt    DateTime                @default(now())
-  updatedAt    DateTime                @updatedAt
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
 
   @@index([status, createdAt])
 }
@@ -223,75 +244,154 @@ model OtpChallenge {
 // (Fashion → Men → Punjabi). Products can sit on any level; listings include
 // descendants so a mother category is never empty just because leaves hold stock.
 model Category {
-  id          String     @id @default(cuid())
-  nameEn      String
-  nameBn      String?
-  slug        String     @unique
-  isActive    Boolean    @default(true)
-  parentId    String?
-  sortOrder   Int        @default(0)
-  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    Category[] @relation("CategoryTree")
-  products    Product[]
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  id        String     @id @default(cuid())
+  nameEn    String
+  nameBn    String?
+  slug      String     @unique
+  isActive  Boolean    @default(true)
+  parentId  String?
+  sortOrder Int        @default(0)
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Category[] @relation("CategoryTree")
+  products  Product[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
 
   @@index([parentId, isActive])
   @@index([parentId, sortOrder])
 }
 
+/// One catalogue listing. `productCode` is the customer-facing reference printed
+/// on the product page; variants carry the SKU and barcode that are physically
+/// printed on the item. Content edits to a live listing are re-reviewed, so the
+/// customer-facing row is never ahead of the Admin approval.
 model Product {
-  id                   String        @id @default(cuid())
-  sellerId             String
-  categoryId           String
-  nameEn               String
-  nameBn               String?
-  slug                 String        @unique
-  descriptionEn        String?
-  descriptionBn        String?
-  pricePaisa           BigInt
-  compareAtPricePaisa  BigInt?
-  stockOnHand          Int           @default(0)
-  status               ProductStatus @default(DRAFT)
-  reviewNotes          String?
-  reviewedAt           DateTime?
-  seller               SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-  category             Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
-  cartItems             CartItem[]
-  wishlistItems         WishlistItem[]
-  orderItems            OrderItem[]
-  images                ProductImage[]
-  variants              ProductVariant[]
-  socialPosts           SocialPostProduct[]
+  id                  String              @id @default(cuid())
+  sellerId            String
+  categoryId          String
+  /// 8-digit customer-facing reference, generated on creation.
+  productCode         String              @unique
+  nameEn              String
+  nameBn              String?
+  slug                String              @unique
+  brand               String?
+  shortDescriptionEn  String?
+  shortDescriptionBn  String?
+  descriptionEn       String?
+  descriptionBn       String?
+  tags                String[]            @default([])
+  searchKeywords      String?
+  productType         ProductType         @default(PHYSICAL)
+  visibility          ProductVisibility   @default(PUBLIC)
+  pricePaisa          BigInt
+  compareAtPricePaisa BigInt?
+  costPricePaisa      BigInt?
+  stockOnHand         Int                 @default(0)
+  lowStockAlert       Int                 @default(5)
+  trackInventory      Boolean             @default(true)
+  warehouse           String?
+  weightGrams         Int?
+  lengthMm            Int?
+  widthMm             Int?
+  heightMm            Int?
+  shippingClass       String?
+  manufacturer        String?
+  countryOfOrigin     String?
+  warrantyDays        Int?
+  /// Seller/Admin chosen return window. Null falls back to the platform setting.
+  returnDays          Int?
+  returnEligible      Boolean             @default(true)
+  videoUrl            String?
+  seoTitle            String?
+  seoDescription      String?
+  /// Additional specification rows: [{ label, value }].
+  attributes          Json?
+  /// Size chart table: { unit, headers: string[], rows: [{ size, cells: string[] }] }.
+  sizeChart           Json?
+  status              ProductStatus       @default(DRAFT)
+  reviewNotes         String?
+  reviewedAt          DateTime?
+  reviewedByUserId    String?
+  /// Set when an already-live listing is edited and waits for re-approval.
+  publishedAt         DateTime?
+  seller              SellerProfile       @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  category            Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  cartItems           CartItem[]
+  wishlistItems       WishlistItem[]
+  orderItems          OrderItem[]
+  images              ProductImage[]
+  variants            ProductVariant[]
+  reviews             ProductReview[]
+  changeLogs          ProductChangeLog[]
+  socialPosts         SocialPostProduct[]
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
   // Supports seller dashboard ordering with and without a status filter.
   @@index([sellerId, updatedAt, id])
   @@index([sellerId, status, updatedAt, id])
+  @@index([brand])
 }
 
+/// A genuine buyer review. `orderId` is the delivered order that proves the
+/// reviewer bought the item; there is no path to write a review without it.
+model ProductReview {
+  id                 String       @id @default(cuid())
+  productId          String
+  userId             String
+  orderId            String?
+  sellerOrderId      String?
+  rating             Int
+  title              String?
+  body               String?
+  status             ReviewStatus @default(PUBLISHED)
+  verifiedPurchaseAt DateTime
+  adminNote          String?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  product            Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId])
+  @@index([productId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Append-only record of what changed on a listing and who changed it.
+model ProductChangeLog {
+  id          String   @id @default(cuid())
+  productId   String
+  actorUserId String?
+  actorRole   String
+  action      String
+  summary     String
+  changes     Json?
+  createdAt   DateTime @default(now())
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+}
 
 model ProductImage {
-  id               String            @id @default(cuid())
+  id               String             @id @default(cuid())
   productId        String
-  storageKey       String            @unique
+  storageKey       String             @unique
   contentType      String
   sizeBytes        Int
   altText          String
   // Which colourway this photo shows. Null means "not colour-tagged".
   colorName        String?
-  sortOrder        Int               @default(0)
-  isPrimary        Boolean           @default(false)
+  sortOrder        Int                @default(0)
+  isPrimary        Boolean            @default(false)
   status           ProductImageStatus @default(PENDING)
   rejectionReason  String?
   reviewedAt       DateTime?
   reviewedByUserId String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  product          Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  product          Product            @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId, status, sortOrder])
   @@index([status, createdAt])
@@ -307,6 +407,8 @@ model ProductVariant {
   size        String
   sku         String   @unique
   barcode     String   @unique
+  /// Optional per-variant price override in integer paisa.
+  pricePaisa  BigInt?
   stockOnHand Int      @default(0)
   sortOrder   Int      @default(0)
   createdAt   DateTime @default(now())
@@ -344,24 +446,23 @@ model WishlistItem {
   @@index([userId, createdAt])
 }
 
-
 model Order {
-  id                String        @id @default(cuid())
-  userId            String
-  idempotencyKey    String
-  status            OrderStatus   @default(PENDING_SELLER_ACCEPTANCE)
-  paymentMethod     PaymentMethod @default(CASH_ON_DELIVERY)
-  paymentStatus     PaymentStatus @default(UNPAID)
-  subtotalPaisa     BigInt
-  deliveryFeePaisa  BigInt        @default(0)
-  totalPaisa        BigInt
-  addressSnapshot   Json
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
-  sellerOrders      SellerOrder[]
-  items             OrderItem[]
-  events            OrderEvent[]
+  id               String        @id @default(cuid())
+  userId           String
+  idempotencyKey   String
+  status           OrderStatus   @default(PENDING_SELLER_ACCEPTANCE)
+  paymentMethod    PaymentMethod @default(CASH_ON_DELIVERY)
+  paymentStatus    PaymentStatus @default(UNPAID)
+  subtotalPaisa    BigInt
+  deliveryFeePaisa BigInt        @default(0)
+  totalPaisa       BigInt
+  addressSnapshot  Json
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sellerOrders     SellerOrder[]
+  items            OrderItem[]
+  events           OrderEvent[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -369,21 +470,21 @@ model Order {
 }
 
 model SellerOrder {
-  id                String            @id @default(cuid())
-  orderId           String
-  sellerId          String
-  status            SellerOrderStatus @default(PENDING_ACCEPTANCE)
+  id                   String            @id @default(cuid())
+  orderId              String
+  sellerId             String
+  status               SellerOrderStatus @default(PENDING_ACCEPTANCE)
   acceptanceDeadlineAt DateTime?
-  loyaltyCreditedAt DateTime?
-  subtotalPaisa     BigInt
-  deliveryFeePaisa  BigInt            @default(0)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  order             Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  seller            SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-  items             OrderItem[]
-  shipment          CourierShipment?
-  returnRequest     ReturnRequest?
+  loyaltyCreditedAt    DateTime?
+  subtotalPaisa        BigInt
+  deliveryFeePaisa     BigInt            @default(0)
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  order                Order             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  seller               SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  items                OrderItem[]
+  shipment             CourierShipment?
+  returnRequest        ReturnRequest?
 
   @@unique([orderId, sellerId])
   @@index([sellerId, status, createdAt])
@@ -392,25 +493,24 @@ model SellerOrder {
 }
 
 model OrderItem {
-  id                String      @id @default(cuid())
-  orderId           String
-  sellerOrderId     String
-  productId         String
-  productNameEn     String
-  productNameBn     String?
-  quantity          Int
-  unitPricePaisa    BigInt
-  lineTotalPaisa    BigInt
-  createdAt         DateTime    @default(now())
-  order             Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  sellerOrder       SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  product           Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  id             String      @id @default(cuid())
+  orderId        String
+  sellerOrderId  String
+  productId      String
+  productNameEn  String
+  productNameBn  String?
+  quantity       Int
+  unitPricePaisa BigInt
+  lineTotalPaisa BigInt
+  createdAt      DateTime    @default(now())
+  order          Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  sellerOrder    SellerOrder @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  product        Product     @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
   @@index([sellerOrderId])
   @@index([productId])
 }
-
 
 model OrderEvent {
   id          String   @id @default(cuid())
@@ -426,7 +526,6 @@ model OrderEvent {
   @@index([orderId, createdAt])
   @@index([actorUserId, createdAt])
 }
-
 
 model AdminPermission {
   id         String   @id @default(cuid())
@@ -453,23 +552,21 @@ model AdminAuditLog {
   @@index([targetType, targetId, createdAt])
 }
 
-
 model AdminNotification {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   type       String
   title      String
   message    String
   targetType String
   targetId   String
-  dedupeKey  String   @unique
+  dedupeKey  String    @unique
   readAt     DateTime?
-  createdAt  DateTime @default(now())
+  createdAt  DateTime  @default(now())
 
   @@index([readAt, createdAt])
   @@index([targetType, targetId])
 }
 
- 
 enum ShipmentStatus {
   LABEL_CREATED
   PICKED_UP
@@ -481,56 +578,56 @@ enum ShipmentStatus {
 }
 
 model CourierShipment {
-  id                String         @id @default(cuid())
-  sellerOrderId     String         @unique
-  courierName       String
-  trackingNumber    String
-  trackingUrl       String?
-  status            ShipmentStatus @default(LABEL_CREATED)
+  id                  String          @id @default(cuid())
+  sellerOrderId       String          @unique
+  courierName         String
+  trackingNumber      String
+  trackingUrl         String?
+  status              ShipmentStatus  @default(LABEL_CREATED)
   estimatedDeliveryAt DateTime?
-  shippedAt         DateTime?
-  deliveredAt       DateTime?
-  createdAt         DateTime       @default(now())
-  updatedAt         DateTime       @updatedAt
-  sellerOrder       SellerOrder    @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  events            ShipmentEvent[]
+  shippedAt           DateTime?
+  deliveredAt         DateTime?
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  sellerOrder         SellerOrder     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  events              ShipmentEvent[]
 
   @@index([status, updatedAt])
   @@index([courierName, trackingNumber])
 }
 
 model ShipmentEvent {
-  id          String         @id @default(cuid())
+  id          String          @id @default(cuid())
   shipmentId  String
   status      ShipmentStatus
   description String?
-  occurredAt  DateTime       @default(now())
-  createdAt   DateTime       @default(now())
+  occurredAt  DateTime        @default(now())
+  createdAt   DateTime        @default(now())
   shipment    CourierShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
 
   @@index([shipmentId, occurredAt])
 }
 
-
 model ReturnRequest {
-  id             String              @id @default(cuid())
-  sellerOrderId  String              @unique
-  customerId     String
-  reason         String
-  details        String?
-  status         ReturnRequestStatus @default(REQUESTED)
-  sellerNotes    String?
-  reviewedAt     DateTime?
-  adminNotes     String?
-  adminReviewedAt DateTime?
+  id                    String              @id @default(cuid())
+  sellerOrderId         String              @unique
+  customerId            String
+  reason                String
+  details               String?
+  status                ReturnRequestStatus @default(REQUESTED)
+  sellerNotes           String?
+  reviewedAt            DateTime?
+  adminNotes            String?
+  adminReviewedAt       DateTime?
   adminReviewedByUserId String?
-  refundReference String?
-  refundMethod   String?
-  refundAmountPaisa BigInt?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  sellerOrder    SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  customer       User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  refundReference       String?
+  refundMethod          String?
+  refundAmountPaisa     BigInt?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  sellerOrder           SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  customer              User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
   @@index([customerId, createdAt])
   @@index([status, createdAt])
 }
@@ -566,43 +663,43 @@ enum SocialReportStatus {
 }
 
 model CreatorProfile {
-  id          String       @id @default(cuid())
-  userId      String       @unique
-  handle      String       @unique
+  id          String          @id @default(cuid())
+  userId      String          @unique
+  handle      String          @unique
   displayName String
   bio         String?
   avatarUrl   String?
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   posts       SocialPost[]
   blocks      CreatorBlock[]
   followers   CreatorFollow[]
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   @@index([createdAt])
 }
 
 model SocialPost {
-  id               String           @id @default(cuid())
+  id               String               @id @default(cuid())
   creatorProfileId String
   mediaType        SocialMediaType
   mediaUrl         String
   caption          String?
-  viewCount        Int              @default(0)
-  shareCount       Int              @default(0)
-  status           SocialPostStatus @default(DRAFT)
+  viewCount        Int                  @default(0)
+  shareCount       Int                  @default(0)
+  status           SocialPostStatus     @default(DRAFT)
   moderationNotes  String?
   reviewedAt       DateTime?
   reviewedByUserId String?
-  creator          CreatorProfile   @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
+  creator          CreatorProfile       @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
   reports          SocialPostReport[]
-  likes             SocialPostLike[]
-  comments          SocialPostComment[]
-  saves             SocialPostSave[]
-  notifications     SocialNotification[]
-  products          SocialPostProduct[]
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  likes            SocialPostLike[]
+  comments         SocialPostComment[]
+  saves            SocialPostSave[]
+  notifications    SocialNotification[]
+  products         SocialPostProduct[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
   @@index([status, createdAt])
   @@index([creatorProfileId, status, createdAt])
@@ -613,21 +710,20 @@ model SocialPost {
   @@index([status, viewCount, createdAt])
 }
 
-
 model SocialPostReport {
-  id             String             @id @default(cuid())
-  postId         String
-  reporterUserId String
-  reason         SocialReportReason
-  details        String?
-  status         SocialReportStatus @default(OPEN)
-  reviewNotes    String?
+  id               String             @id @default(cuid())
+  postId           String
+  reporterUserId   String
+  reason           SocialReportReason
+  details          String?
+  status           SocialReportStatus @default(OPEN)
+  reviewNotes      String?
   reviewedByUserId String?
-  reviewedAt     DateTime?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  post           SocialPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
-  reporter       User               @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reviewedAt       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  post             SocialPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  reporter         User               @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
 
   @@unique([postId, reporterUserId])
   @@index([status, createdAt])
@@ -635,17 +731,16 @@ model SocialPostReport {
 }
 
 model CreatorBlock {
-  id               String        @id @default(cuid())
+  id               String         @id @default(cuid())
   blockerUserId    String
   creatorProfileId String
-  createdAt        DateTime      @default(now())
-  blocker          User          @relation(fields: [blockerUserId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
+  blocker          User           @relation(fields: [blockerUserId], references: [id], onDelete: Cascade)
   creator          CreatorProfile @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
 
   @@unique([blockerUserId, creatorProfileId])
   @@index([creatorProfileId, createdAt])
 }
-
 
 enum SocialCommentStatus {
   PENDING_REVIEW
@@ -655,11 +750,11 @@ enum SocialCommentStatus {
 }
 
 model CreatorFollow {
-  id               String        @id @default(cuid())
+  id               String         @id @default(cuid())
   followerUserId   String
   creatorProfileId String
-  createdAt        DateTime      @default(now())
-  follower         User          @relation(fields: [followerUserId], references: [id], onDelete: Cascade)
+  createdAt        DateTime       @default(now())
+  follower         User           @relation(fields: [followerUserId], references: [id], onDelete: Cascade)
   creator          CreatorProfile @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
 
   @@unique([followerUserId, creatorProfileId])
@@ -668,41 +763,41 @@ model CreatorFollow {
 }
 
 model SocialPostLike {
-  id             String   @id @default(cuid())
-  userId         String
-  postId         String
-  createdAt      DateTime @default(now())
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  post           SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  id        String     @id @default(cuid())
+  userId    String
+  postId    String
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@unique([userId, postId])
   @@index([postId, createdAt])
 }
 
 model SocialPostComment {
-  id             String             @id @default(cuid())
-  userId         String
-  postId         String
-  body           String
-  status         SocialCommentStatus @default(PENDING_REVIEW)
-  moderationNote String?
-  reviewedAt     DateTime?
+  id               String              @id @default(cuid())
+  userId           String
+  postId           String
+  body             String
+  status           SocialCommentStatus @default(PENDING_REVIEW)
+  moderationNote   String?
+  reviewedAt       DateTime?
   reviewedByUserId String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  post           SocialPost         @relation(fields: [postId], references: [id], onDelete: Cascade)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post             SocialPost          @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([postId, status, createdAt])
   @@index([userId, createdAt])
 }
 
 model SocialPostSave {
-  id        String   @id @default(cuid())
+  id        String     @id @default(cuid())
   userId    String
   postId    String
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   post      SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@unique([userId, postId])
@@ -710,35 +805,34 @@ model SocialPostSave {
 }
 
 model SocialNotification {
-  id               String   @id @default(cuid())
-  recipientUserId  String
-  actorUserId      String?
-  postId           String?
-  type             String
-  message          String
-  readAt           DateTime?
-  createdAt        DateTime @default(now())
-  recipient        User     @relation("SocialNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
-  actor            User?    @relation("SocialNotificationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
-  post             SocialPost? @relation(fields: [postId], references: [id], onDelete: Cascade)
+  id              String      @id @default(cuid())
+  recipientUserId String
+  actorUserId     String?
+  postId          String?
+  type            String
+  message         String
+  readAt          DateTime?
+  createdAt       DateTime    @default(now())
+  recipient       User        @relation("SocialNotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  actor           User?       @relation("SocialNotificationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  post            SocialPost? @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([recipientUserId, readAt, createdAt])
 }
 
 model SocialRateLimitBucket {
-  id        String   @id @default(cuid())
-  userId    String
-  action    String
+  id          String   @id @default(cuid())
+  userId      String
+  action      String
   windowStart DateTime
-  count     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  count       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, action, windowStart])
   @@index([windowStart])
 }
-
 
 model SocialPostProduct {
   id        String     @id @default(cuid())
@@ -753,38 +847,36 @@ model SocialPostProduct {
   @@index([postId, createdAt])
 }
 
-
 model LoyaltyAccount {
-  id                    String     @id @default(cuid())
-  userId                String     @unique
-  pointsBalance         Int        @default(0)
-  lifetimeSpendPaisa    BigInt     @default(0)
-  tier                  LoyaltyTier @default(BRONZE)
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
-  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  entries               LoyaltyLedger[]
+  id                 String          @id @default(cuid())
+  userId             String          @unique
+  pointsBalance      Int             @default(0)
+  lifetimeSpendPaisa BigInt          @default(0)
+  tier               LoyaltyTier     @default(BRONZE)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries            LoyaltyLedger[]
 
   @@index([tier, lifetimeSpendPaisa])
 }
 
 model LoyaltyLedger {
-  id              String            @id @default(cuid())
-  accountId       String
-  userId          String
-  sellerOrderId   String?           @unique
-  type            LoyaltyLedgerType
-  points          Int
-  amountPaisa     BigInt            @default(0)
-  description     String
-  createdAt       DateTime          @default(now())
-  account         LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  user            User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id            String            @id @default(cuid())
+  accountId     String
+  userId        String
+  sellerOrderId String?           @unique
+  type          LoyaltyLedgerType
+  points        Int
+  amountPaisa   BigInt            @default(0)
+  description   String
+  createdAt     DateTime          @default(now())
+  account       LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  user          User              @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, createdAt])
   @@index([accountId, createdAt])
 }
-
 
 /// A promotion code shown to shoppers in the account portal. Codes are
 /// catalogue-wide for now; redemption at checkout is not wired yet, so the
@@ -844,17 +936,17 @@ enum CapabilityStatus {
 }
 
 model PlatformCapability {
-  id          String           @id @default(cuid())
-  key         String           @unique
-  area        String
-  label       String
-  status      CapabilityStatus
-  summary     String
-  detail      String?
-  sortOrder   Int              @default(0)
+  id              String           @id @default(cuid())
+  key             String           @unique
+  area            String
+  label           String
+  status          CapabilityStatus
+  summary         String
+  detail          String?
+  sortOrder       Int              @default(0)
   updatedByUserId String?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
 
   @@index([area, sortOrder])
   @@index([status])
@@ -862,10 +954,10 @@ model PlatformCapability {
 
 /// Support response targets. These are goals until staffing is proven.
 model SupportSlaTarget {
-  id            String @id @default(cuid())
-  priority      String @unique
+  id            String   @id @default(cuid())
+  priority      String   @unique
   targetMinutes Int
-  sortOrder     Int    @default(0)
+  sortOrder     Int      @default(0)
   updatedAt     DateTime @updatedAt
 }
 
@@ -893,21 +985,21 @@ enum OutboxStatus {
 }
 
 model OutboxEvent {
-  id             String       @id @default(cuid())
-  eventType      String
-  aggregateType  String
-  aggregateId    String
-  payload        Json
-  status         OutboxStatus @default(PENDING)
-  attempts       Int          @default(0)
-  availableAt    DateTime     @default(now())
-  lockedAt       DateTime?
-  lockedBy       String?
-  processedAt    DateTime?
-  lastError      String?
-  dedupeKey      String       @unique
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  id            String       @id @default(cuid())
+  eventType     String
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  availableAt   DateTime     @default(now())
+  lockedAt      DateTime?
+  lockedBy      String?
+  processedAt   DateTime?
+  lastError     String?
+  dedupeKey     String       @unique
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@index([status, availableAt, createdAt])
   @@index([aggregateType, aggregateId, createdAt])

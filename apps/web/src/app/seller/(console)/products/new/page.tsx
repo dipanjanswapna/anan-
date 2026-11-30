@@ -28,7 +28,7 @@ export default async function NewSellerProductPage() {
         <header className="mt-3">
           <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">New listing</p>
           <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Add a product</h1>
-          <p className="mt-1.5 text-[12.5px] text-[#535766]">Start with the essentials. You can refine the copy and images before submitting it for review.</p>
+          <p className="mt-1.5 max-w-2xl text-[12.5px] leading-5 text-[#535766]">The full Product Studio: media, pricing, inventory, colour × size variants with automatic SKU/barcode, size chart, specifications and SEO. It is saved as a private draft — nothing reaches customers until Admin approves it.</p>
         </header>
       </div>
       {!categories.length && (

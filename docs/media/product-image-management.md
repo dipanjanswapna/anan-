@@ -1,6 +1,15 @@
 # Product image management
 
-## Workflow
+## Local media driver (no S3 configured)
+
+When `AWS_S3_BUCKET` is missing, the API switches to a local driver instead of failing uploads:
+
+- `POST /sellers/me/products/:productId/images/direct` and `POST /admin/products/:productId/images/direct` accept `{ contentType, altText, colorName?, dataBase64 }`. The browser resizes photos to 1600 px JPEG before sending; the API caps the payload at 16 MB (`app.useBodyParser`), verifies magic bytes, and writes to `MEDIA_LOCAL_DIR` (default `<api cwd>/.media`).
+- `GET /media/*` serves stored bytes with a path-traversal guard; the storefront proxies this at `/api/media/*` so preview hostnames do not need to expose the API port.
+- `POST .../images/upload` returns `{ mode: "direct" }` in this mode; `complete` is only used for the S3 flow. Seller images are `PENDING` until Admin approval. Admin uploads through `/admin/products/:id/images/direct` are auto-approved.
+- `apps/api/.media/` is git-ignored. Local files are not CDN-backed, not scanned for malware and do not survive a host rebuild.
+
+## Workflow (S3 mode)
 
 1. An authenticated, approved seller requests a short-lived (5-minute) S3 PUT URL for a product they own.
 2. The API creates an unpredictable object key under `products/{sellerId}/{productId}/` and signs the URL with AWS Signature Version 4.

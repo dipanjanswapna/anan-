@@ -21,6 +21,11 @@ export class SellerProductsController {
     return this.products.get(authorization, productId);
   }
 
+  @Get(":productId/changelog")
+  changeLog(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.changeLog(authorization, productId);
+  }
+
   @Patch(":productId")
   update(
     @Headers("authorization") authorization: string | undefined,

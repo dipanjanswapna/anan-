@@ -5,6 +5,7 @@ import { PrismaModule } from "./database/prisma.module";
 import { HealthModule } from "./modules/health/health.module";
 import { CustomersModule } from "./modules/customers/customers.module";
 import { SellersModule } from "./modules/sellers/sellers.module";
+import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { SocialStudioModule } from "./modules/social-studio/social-studio.module";
@@ -50,6 +51,7 @@ import { PlatformModule } from "./modules/platform/platform.module";
     HealthModule,
     CustomersModule,
     SellersModule,
+    ReviewsModule,
     CatalogModule,
     AuthModule,
     SocialStudioModule,

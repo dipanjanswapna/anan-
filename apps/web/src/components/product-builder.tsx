@@ -1,0 +1,663 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { AlertCircle, LoaderCircle, Palette, Plus, Ruler, Save, Trash2 } from "lucide-react";
+import { formatTaka, paisaToTakaInput, takaToPaisa } from "@/lib/format";
+
+export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; level?: number };
+
+export type BuilderVariant = {
+  id?: string;
+  colorName: string;
+  colorHex: string;
+  size: string;
+  sku: string;
+  pricePaisa: string | null;
+  stockOnHand: number;
+};
+
+export type BuilderSizeChart = { unit: "cm" | "inch"; headers: string[]; rows: { size: string; cells: string[] }[] };
+
+export type BuilderProduct = {
+  id: string;
+  productCode: string;
+  status: string;
+  nameEn: string;
+  nameBn: string | null;
+  brand: string | null;
+  categoryId: string;
+  shortDescriptionEn: string | null;
+  shortDescriptionBn: string | null;
+  descriptionEn: string | null;
+  descriptionBn: string | null;
+  tags: string[];
+  searchKeywords: string | null;
+  productType: "SIMPLE" | "VARIABLE" | "DIGITAL" | "PHYSICAL" | "BUNDLE" | "GROUPED";
+  visibility: "PUBLIC" | "HIDDEN";
+  pricePaisa: string;
+  compareAtPricePaisa: string | null;
+  costPricePaisa: string | null;
+  stockOnHand: number;
+  lowStockAlert: number;
+  trackInventory: boolean;
+  warehouse: string | null;
+  weightGrams: number | null;
+  lengthMm: number | null;
+  widthMm: number | null;
+  heightMm: number | null;
+  shippingClass: string | null;
+  manufacturer: string | null;
+  countryOfOrigin: string | null;
+  warrantyDays: number | null;
+  returnDays: number | null;
+  returnEligible: boolean;
+  videoUrl: string | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  attributes: { label: string; value: string }[] | null;
+  sizeChart: BuilderSizeChart | null;
+  variants: BuilderVariant[];
+};
+
+type VariantRow = { key: string; colorName: string; colorHex: string; size: string; sku: string; price: string; stock: string };
+type AttributeRow = { key: string; label: string; value: string };
+type ChartRow = { key: string; size: string; cells: string[] };
+
+const PRODUCT_TYPES = [
+  { value: "PHYSICAL", label: "Physical product" },
+  { value: "VARIABLE", label: "Variable (colour × size)" },
+  { value: "SIMPLE", label: "Simple product" },
+  { value: "DIGITAL", label: "Digital product" },
+  { value: "BUNDLE", label: "Bundle" },
+  { value: "GROUPED", label: "Grouped collection" },
+] as const;
+
+let rowSeed = 0;
+const nextKey = () => `row-${(rowSeed += 1)}`;
+
+function Section({
+  step,
+  title,
+  description,
+  children,
+}: {
+  step: string;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="border-t border-[#EAEAEC] px-5 py-6 first:border-t-0 sm:px-7">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <span className="text-[10px] font-black tracking-[.14em] text-[#FF3F6C]">{step}</span>
+        <h2 className="text-[15px] font-extrabold text-[#282C3F]">{title}</h2>
+      </div>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#94969F]">{description}</p>
+      <div className="mt-4 grid gap-4">{children}</div>
+    </section>
+  );
+}
+
+export type ProductPayload = Record<string, unknown>;
+
+export function ProductBuilder({
+  categories,
+  product,
+  submitLabel,
+  onSubmit,
+  busy,
+  error,
+  message,
+  afterForm,
+}: {
+  categories: BuilderCategory[];
+  product?: BuilderProduct | null;
+  submitLabel: string;
+  onSubmit: (payload: ProductPayload) => void | Promise<void>;
+  busy: boolean;
+  error?: string;
+  message?: string;
+  afterForm?: React.ReactNode;
+}) {
+  const editing = Boolean(product);
+  const [nameEn, setNameEn] = useState(product?.nameEn ?? "");
+  const [nameBn, setNameBn] = useState(product?.nameBn ?? "");
+  const [brand, setBrand] = useState(product?.brand ?? "");
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? categories[0]?.id ?? "");
+  const [shortDescriptionEn, setShortDescriptionEn] = useState(product?.shortDescriptionEn ?? "");
+  const [shortDescriptionBn, setShortDescriptionBn] = useState(product?.shortDescriptionBn ?? "");
+  const [descriptionEn, setDescriptionEn] = useState(product?.descriptionEn ?? "");
+  const [descriptionBn, setDescriptionBn] = useState(product?.descriptionBn ?? "");
+  const [tags, setTags] = useState((product?.tags ?? []).join(", "));
+  const [searchKeywords, setSearchKeywords] = useState(product?.searchKeywords ?? "");
+  const [productType, setProductType] = useState(product?.productType ?? "PHYSICAL");
+  const [visibility, setVisibility] = useState(product?.visibility ?? "PUBLIC");
+
+  const [price, setPrice] = useState(product ? paisaToTakaInput(product.pricePaisa) : "");
+  const [compareAt, setCompareAt] = useState(product ? paisaToTakaInput(product.compareAtPricePaisa) : "");
+  const [cost, setCost] = useState(product ? paisaToTakaInput(product.costPricePaisa) : "");
+  const [stock, setStock] = useState(product ? String(product.stockOnHand) : "0");
+  const [lowStockAlert, setLowStockAlert] = useState(product ? String(product.lowStockAlert) : "5");
+  const [trackInventory, setTrackInventory] = useState(product?.trackInventory ?? true);
+  const [warehouse, setWarehouse] = useState(product?.warehouse ?? "");
+
+  const [weightGrams, setWeightGrams] = useState(product?.weightGrams ? String(product.weightGrams) : "");
+  const [lengthMm, setLengthMm] = useState(product?.lengthMm ? String(product.lengthMm) : "");
+  const [widthMm, setWidthMm] = useState(product?.widthMm ? String(product.widthMm) : "");
+  const [heightMm, setHeightMm] = useState(product?.heightMm ? String(product.heightMm) : "");
+  const [shippingClass, setShippingClass] = useState(product?.shippingClass ?? "");
+  const [manufacturer, setManufacturer] = useState(product?.manufacturer ?? "");
+  const [countryOfOrigin, setCountryOfOrigin] = useState(product?.countryOfOrigin ?? "Bangladesh");
+  const [warrantyDays, setWarrantyDays] = useState(product?.warrantyDays ? String(product.warrantyDays) : "");
+  const [returnDays, setReturnDays] = useState(product?.returnDays ? String(product.returnDays) : "7");
+  const [returnEligible, setReturnEligible] = useState(product?.returnEligible ?? true);
+
+  const [videoUrl, setVideoUrl] = useState(product?.videoUrl ?? "");
+  const [seoTitle, setSeoTitle] = useState(product?.seoTitle ?? "");
+  const [seoDescription, setSeoDescription] = useState(product?.seoDescription ?? "");
+
+  const [attributeRows, setAttributeRows] = useState<AttributeRow[]>(
+    (product?.attributes ?? []).map((row) => ({ key: nextKey(), label: row.label, value: row.value })),
+  );
+  const [chartEnabled, setChartEnabled] = useState(Boolean(product?.sizeChart));
+  const [chartUnit, setChartUnit] = useState<"cm" | "inch">(product?.sizeChart?.unit ?? "cm");
+  const [chartHeaders, setChartHeaders] = useState<string[]>(product?.sizeChart?.headers ?? ["Chest", "Length"]);
+  const [chartRows, setChartRows] = useState<ChartRow[]>(
+    (product?.sizeChart?.rows ?? []).map((row) => ({ key: nextKey(), size: row.size, cells: row.cells })),
+  );
+
+  const [variantRows, setVariantRows] = useState<VariantRow[]>(
+    (product?.variants ?? []).map((variant) => ({
+      key: nextKey(),
+      colorName: variant.colorName,
+      colorHex: variant.colorHex,
+      size: variant.size,
+      sku: variant.sku,
+      price: paisaToTakaInput(variant.pricePaisa),
+      stock: String(variant.stockOnHand),
+    })),
+  );
+  const [colourDraft, setColourDraft] = useState("");
+  const [sizeDraft, setSizeDraft] = useState("");
+  const [localError, setLocalError] = useState("");
+
+  const pricePaisa = takaToPaisa(price);
+  const comparePaisa = compareAt.trim() ? takaToPaisa(compareAt) : null;
+  const discount = useMemo(() => {
+    if (pricePaisa === null || comparePaisa === null || comparePaisa <= pricePaisa) return null;
+    return Math.round(((comparePaisa - pricePaisa) / comparePaisa) * 100);
+  }, [pricePaisa, comparePaisa]);
+  const totalVariantStock = variantRows.reduce((sum, row) => sum + (Number.parseInt(row.stock, 10) || 0), 0);
+  const colourCount = new Set(variantRows.map((row) => row.colorName.trim().toLowerCase()).filter(Boolean)).size;
+  const sizeCount = new Set(variantRows.map((row) => row.size.trim().toLowerCase()).filter(Boolean)).size;
+
+  function updateVariant(key: string, patch: Partial<VariantRow>) {
+    setVariantRows((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  }
+
+  function buildGrid() {
+    const colours = colourDraft
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .map((entry) => {
+        const [name, hex] = entry.split(":").map((part) => part.trim());
+        return { name, hex: /^#[0-9a-fA-F]{6}$/.test(hex ?? "") ? hex!.toUpperCase() : "#282C3F" };
+      });
+    const sizes = sizeDraft
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    if (!colours.length || !sizes.length) {
+      setLocalError("Enter at least one colour and one size, for example Black:#000000, White:#FFFFFF and S, M, L.");
+      return;
+    }
+    setLocalError("");
+    const existing = new Map(variantRows.map((row) => [`${row.colorName.toLowerCase()}::${row.size.toLowerCase()}`, row]));
+    const next: VariantRow[] = [];
+    for (const colour of colours) {
+      for (const size of sizes) {
+        const match = existing.get(`${colour.name.toLowerCase()}::${size.toLowerCase()}`);
+        next.push(
+          match ?? {
+            key: nextKey(),
+            colorName: colour.name,
+            colorHex: colour.hex,
+            size,
+            sku: "",
+            price: "",
+            stock: "0",
+          },
+        );
+      }
+    }
+    setVariantRows(next);
+    if (!product && productType === "PHYSICAL") setProductType("VARIABLE");
+  }
+
+  function updateChartHeader(index: number, value: string) {
+    setChartHeaders((headers) => headers.map((header, position) => (position === index ? value : header)));
+  }
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLocalError("");
+    if (nameEn.trim().length < 3) return setLocalError("Enter a product name of at least 3 characters.");
+    if (!categoryId) return setLocalError("Choose a category.");
+    if (pricePaisa === null || pricePaisa < 100) return setLocalError("Enter a price of at least ৳1.");
+    if (compareAt.trim() && comparePaisa === null) return setLocalError("The compare-at price is not a valid amount.");
+    if (comparePaisa !== null && comparePaisa <= pricePaisa) return setLocalError("The compare-at price must be higher than the selling price.");
+    const costPaisa = cost.trim() ? takaToPaisa(cost) : null;
+    if (cost.trim() && costPaisa === null) return setLocalError("The cost price is not a valid amount.");
+
+    const variants = variantRows
+      .filter((row) => row.colorName.trim() && row.size.trim())
+      .map((row) => ({
+        colorName: row.colorName.trim(),
+        colorHex: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F",
+        size: row.size.trim(),
+        ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
+        stockOnHand: Number.parseInt(row.stock, 10) || 0,
+        ...(row.price.trim() && takaToPaisa(row.price) !== null ? { pricePaisa: takaToPaisa(row.price) } : {}),
+      }));
+    const duplicate = variants.find(
+      (variant, index) =>
+        variants.findIndex((other) => `${other.colorName.toLowerCase()}::${other.size.toLowerCase()}` === `${variant.colorName.toLowerCase()}::${variant.size.toLowerCase()}`) !== index,
+    );
+    if (duplicate) return setLocalError(`${duplicate.colorName} / ${duplicate.size} is listed twice. Each colour and size combination must be unique.`);
+    if (variants.length && variants.some((variant) => variant.stockOnHand < 0)) return setLocalError("Variant stock cannot be negative.");
+
+    const headers = chartHeaders.map((header) => header.trim());
+    const sizeChart = chartEnabled
+      ? {
+          unit: chartUnit,
+          headers: headers.filter(Boolean),
+          rows: chartRows
+            .filter((row) => row.size.trim())
+            .map((row) => ({ size: row.size.trim(), cells: headers.map((_, index) => (row.cells[index] ?? "").trim()) })),
+        }
+      : null;
+    if (sizeChart && (!sizeChart.headers.length || !sizeChart.rows.length)) {
+      return setLocalError("A size chart needs at least one measurement column and one size row, or turn it off.");
+    }
+
+    const payload: ProductPayload = {
+      nameEn: nameEn.trim(),
+      nameBn: nameBn.trim() || undefined,
+      brand: brand.trim() || undefined,
+      categoryId,
+      shortDescriptionEn: shortDescriptionEn.trim() || undefined,
+      shortDescriptionBn: shortDescriptionBn.trim() || undefined,
+      descriptionEn: descriptionEn.trim() || undefined,
+      descriptionBn: descriptionBn.trim() || undefined,
+      tags: tags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+      searchKeywords: searchKeywords.trim() || undefined,
+      productType: variants.length ? "VARIABLE" : productType,
+      visibility,
+      pricePaisa,
+      compareAtPricePaisa: comparePaisa,
+      costPricePaisa: costPaisa,
+      ...(variants.length ? { stockOnHand: variants.reduce((sum, variant) => sum + variant.stockOnHand, 0) } : { stockOnHand: Number.parseInt(stock, 10) || 0 }),
+      lowStockAlert: Number.parseInt(lowStockAlert, 10) || 0,
+      trackInventory,
+      warehouse: warehouse.trim() || undefined,
+      weightGrams: weightGrams ? Number.parseInt(weightGrams, 10) : null,
+      lengthMm: lengthMm ? Number.parseInt(lengthMm, 10) : null,
+      widthMm: widthMm ? Number.parseInt(widthMm, 10) : null,
+      heightMm: heightMm ? Number.parseInt(heightMm, 10) : null,
+      shippingClass: shippingClass.trim() || undefined,
+      manufacturer: manufacturer.trim() || undefined,
+      countryOfOrigin: countryOfOrigin.trim() || undefined,
+      warrantyDays: warrantyDays ? Number.parseInt(warrantyDays, 10) : null,
+      returnDays: returnDays ? Number.parseInt(returnDays, 10) : null,
+      returnEligible,
+      videoUrl: videoUrl.trim() || null,
+      seoTitle: seoTitle.trim() || undefined,
+      seoDescription: seoDescription.trim() || undefined,
+      attributes: attributeRows
+        .filter((row) => row.label.trim() && row.value.trim())
+        .map((row) => ({ label: row.label.trim(), value: row.value.trim() })),
+      sizeChart,
+      variants,
+    };
+    void onSubmit(payload);
+  }
+
+  const shownError = localError || error;
+
+  return (
+    <form onSubmit={submit} className="rounded-[4px] border border-[#EAEAEC] bg-white">
+      <Section step="A · 01" title="Basic information" description="What the product is, who it is for and where it belongs in the catalogue.">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="field-label">
+            Product name (English) *
+            <input value={nameEn} onChange={(event) => setNameEn(event.target.value)} maxLength={160} required minLength={3} placeholder="e.g. Handwoven cotton panjabi" className="field-input" />
+          </label>
+          <label className="field-label">
+            Product name (বাংলা)
+            <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className="field-input" />
+          </label>
+          <label className="field-label">
+            Brand
+            <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className="field-input" />
+            <span className="field-hint">Optional. Shown on the product page and used by brand filters.</span>
+          </label>
+          <label className="field-label">
+            Category *
+            <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} required className="field-input">
+              {!categories.length && <option value="">No category available</option>}
+              {categories.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {"— ".repeat(Math.max(0, (category.level ?? 1) - 1))}
+                  {category.nameEn}
+                  {category.nameBn ? ` — ${category.nameBn}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <label className="field-label">
+          Short description (English)
+          <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className="field-input" />
+        </label>
+        <label className="field-label">
+          Short description (বাংলা)
+          <input value={shortDescriptionBn} onChange={(event) => setShortDescriptionBn(event.target.value)} maxLength={400} placeholder="ঐচ্ছিক এক লাইনের বাংলা বর্ণনা" className="field-input" />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="field-label">
+            Description (English)
+            <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className="field-input resize-y" />
+          </label>
+          <label className="field-label">
+            Description (বাংলা)
+            <textarea value={descriptionBn} onChange={(event) => setDescriptionBn(event.target.value)} rows={5} maxLength={5000} placeholder="ঐচ্ছিক বাংলা বিবরণ" className="field-input resize-y" />
+          </label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="field-label">
+            Tags
+            <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="panjabi, cotton, eid" className="field-input" />
+            <span className="field-hint">Comma separated. Used for filtering and search.</span>
+          </label>
+          <label className="field-label">
+            Search keywords
+            <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className="field-input" />
+          </label>
+        </div>
+      </Section>
+
+      <Section step="A · 02" title="Pricing" description="All amounts are in taka. Money is stored as integer paisa on the server.">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="field-label">
+            Selling price (৳) *
+            <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" required placeholder="2200" className="field-input" />
+          </label>
+          <label className="field-label">
+            Regular price / compare-at (৳)
+            <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className="field-input" />
+            <span className="field-hint">Shown struck through. Must be higher than the selling price.</span>
+          </label>
+          <label className="field-label">
+            Cost price (৳)
+            <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className="field-input" />
+            <span className="field-hint">Private to you and Admin. Never shown to shoppers.</span>
+          </label>
+        </div>
+        <div className="rounded-[4px] border border-[#EAEAEC] bg-[#fcfbfe] p-4">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Storefront preview</p>
+          <p className="mt-1.5 flex flex-wrap items-baseline gap-2">
+            <span className="text-lg font-extrabold text-[#282C3F]">{pricePaisa !== null ? formatTaka(pricePaisa) : "৳—"}</span>
+            {comparePaisa !== null && <span className="text-xs text-[#94969F] line-through">{formatTaka(comparePaisa)}</span>}
+            {discount !== null && <span className="text-xs font-bold text-[#FF905A]">({discount}% OFF)</span>}
+          </p>
+        </div>
+      </Section>
+
+      <Section step="A · 03" title="Inventory" description="Stock, low-stock alerts and where the item ships from.">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="field-label">
+            {variantRows.length ? "Stock (from variants)" : "Available stock *"}
+            <input value={variantRows.length ? String(totalVariantStock) : stock} onChange={(event) => setStock(event.target.value)} disabled={variantRows.length > 0} inputMode="numeric" className="field-input disabled:bg-[#F5F5F6]" />
+            <span className="field-hint">{variantRows.length ? "Sum of the variant stock below." : "Whole units available to sell."}</span>
+          </label>
+          <label className="field-label">
+            Low stock alert at
+            <input value={lowStockAlert} onChange={(event) => setLowStockAlert(event.target.value)} inputMode="numeric" className="field-input" />
+          </label>
+          <label className="field-label">
+            Warehouse / location
+            <input value={warehouse} onChange={(event) => setWarehouse(event.target.value)} maxLength={80} placeholder="Dhaka main warehouse" className="field-input" />
+          </label>
+        </div>
+        <label className="flex items-center gap-2.5 text-[12px] font-semibold text-[#535766]">
+          <input type="checkbox" checked={trackInventory} onChange={(event) => setTrackInventory(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
+          Track inventory and stop orders when stock reaches zero
+        </label>
+      </Section>
+
+      <Section step="A · 04" title="Variants — colour and size" description="Each colour × size combination gets its own stock, price, SKU and barcode. Leave SKU blank and ANAN generates it from the product code.">
+        <div className="grid gap-3 rounded-[4px] bg-[#fcfbfe] p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+          <label className="field-label">
+            Colours (Name:#hex, comma separated)
+            <input value={colourDraft} onChange={(event) => setColourDraft(event.target.value)} placeholder="Black:#111111, White:#FFFFFF, Navy:#1F3A5F" className="field-input" />
+          </label>
+          <label className="field-label">
+            Sizes
+            <input value={sizeDraft} onChange={(event) => setSizeDraft(event.target.value)} placeholder="S, M, L, XL" className="field-input" />
+          </label>
+          <button type="button" onClick={buildGrid} className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-3 text-xs font-bold text-[#535766] hover:border-brand-300">
+            <Palette size={14} aria-hidden /> Build grid
+          </button>
+        </div>
+
+        {variantRows.length ? (
+          <div className="overflow-x-auto soft-scrollbar">
+            <table className="w-full min-w-[720px] border-separate border-spacing-y-2 text-left text-xs">
+              <thead>
+                <tr className="text-[10px] uppercase tracking-wider text-[#94969F]">
+                  <th className="px-2 font-bold">Colour</th>
+                  <th className="px-2 font-bold">Hex</th>
+                  <th className="px-2 font-bold">Size</th>
+                  <th className="px-2 font-bold">SKU (auto if blank)</th>
+                  <th className="px-2 font-bold">Price (৳)</th>
+                  <th className="px-2 font-bold">Stock</th>
+                  <th className="px-2 font-bold"><span className="sr-only">Remove</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {variantRows.map((row) => (
+                  <tr key={row.key} className="bg-white">
+                    <td className="px-2"><input value={row.colorName} onChange={(event) => updateVariant(row.key, { colorName: event.target.value })} maxLength={40} aria-label="Colour name" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
+                    <td className="px-2">
+                      <span className="flex items-center gap-1.5">
+                        <span className="h-5 w-5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F" }} aria-hidden />
+                        <input value={row.colorHex} onChange={(event) => updateVariant(row.key, { colorHex: event.target.value })} maxLength={7} aria-label="Colour hex" className="w-20 rounded-[4px] border border-[#EAEAEC] px-1.5 py-2 font-mono text-[11px]" />
+                      </span>
+                    </td>
+                    <td className="px-2"><input value={row.size} onChange={(event) => updateVariant(row.key, { size: event.target.value })} maxLength={20} aria-label="Size" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
+                    <td className="px-2"><input value={row.sku} onChange={(event) => updateVariant(row.key, { sku: event.target.value })} maxLength={64} aria-label="SKU" placeholder="auto" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2 font-mono text-[11px]" /></td>
+                    <td className="px-2"><input value={row.price} onChange={(event) => updateVariant(row.key, { price: event.target.value })} inputMode="decimal" aria-label="Variant price" placeholder="same" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
+                    <td className="px-2"><input value={row.stock} onChange={(event) => updateVariant(row.key, { stock: event.target.value })} inputMode="numeric" aria-label="Variant stock" className="w-16 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
+                    <td className="px-2">
+                      <button type="button" onClick={() => setVariantRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label={`Remove ${row.colorName} ${row.size}`} className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700">
+                        <Trash2 size={13} aria-hidden />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">
+            No variants yet. A single-size product can use plain stock; a clothing or shoe listing should build a colour × size grid.
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setVariantRows((rows) => [...rows, { key: nextKey(), colorName: "", colorHex: "#282C3F", size: "", sku: "", price: "", stock: "0" }])}
+            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"
+          >
+            <Plus size={13} aria-hidden /> Add one variant
+          </button>
+          {variantRows.length > 0 && (
+            <p className="text-[11px] text-[#94969F]">
+              {variantRows.length} combinations · {colourCount} colours · {sizeCount} sizes · {totalVariantStock} units
+            </p>
+          )}
+        </div>
+      </Section>
+
+      <Section step="A · 05" title="Size chart" description="Optional measurement table shown as “Size chart” on the product page, in centimetres or inches.">
+        <label className="flex items-center gap-2.5 text-[12px] font-semibold text-[#535766]">
+          <input type="checkbox" checked={chartEnabled} onChange={(event) => setChartEnabled(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
+          Show a size chart on this product
+        </label>
+        {chartEnabled && (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#535766]"><Ruler size={13} aria-hidden /> Unit</span>
+              <select value={chartUnit} onChange={(event) => setChartUnit(event.target.value === "inch" ? "inch" : "cm")} aria-label="Size chart unit" className="rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs">
+                <option value="cm">Centimetres</option>
+                <option value="inch">Inches</option>
+              </select>
+              <button type="button" onClick={() => setChartHeaders((headers) => [...headers, `Column ${headers.length + 1}`].slice(0, 6))} disabled={chartHeaders.length >= 6} className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#535766] disabled:opacity-40"><Plus size={12} aria-hidden /> Measurement column</button>
+              <button type="button" onClick={() => setChartRows((rows) => [...rows, { key: nextKey(), size: "", cells: chartHeaders.map(() => "") }])} className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#535766]"><Plus size={12} aria-hidden /> Size row</button>
+            </div>
+            <div className="overflow-x-auto soft-scrollbar">
+              <table className="w-full min-w-[520px] text-left text-xs">
+                <thead>
+                  <tr>
+                    <th className="p-1.5 text-[10px] uppercase tracking-wider text-[#94969F]">Size</th>
+                    {chartHeaders.map((header, index) => (
+                      <th key={index} className="p-1.5">
+                        <input value={header} onChange={(event) => updateChartHeader(index, event.target.value)} maxLength={24} aria-label={`Measurement column ${index + 1}`} className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[11px]" />
+                      </th>
+                    ))}
+                    <th className="p-1.5"><span className="sr-only">Remove</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {chartRows.map((row) => (
+                    <tr key={row.key}>
+                      <td className="p-1.5"><input value={row.size} onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, size: event.target.value } : item)))} maxLength={20} aria-label="Size label" placeholder="M" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5" /></td>
+                      {chartHeaders.map((_, index) => (
+                        <td key={index} className="p-1.5">
+                          <input
+                            value={row.cells[index] ?? ""}
+                            onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, cells: chartHeaders.map((__, position) => (position === index ? event.target.value : (item.cells[position] ?? ""))) } : item)))}
+                            maxLength={20}
+                            aria-label={`${row.size || "Size"} ${chartHeaders[index] || "measurement"}`}
+                            className="w-24 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5"
+                          />
+                        </td>
+                      ))}
+                      <td className="p-1.5">
+                        <button type="button" onClick={() => setChartRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove size row" className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </Section>
+
+      <Section step="A · 06" title="Shipping & specifications" description="Needed for accurate delivery fees and the Product details panel.">
+        <div className="grid gap-4 sm:grid-cols-4">
+          <label className="field-label">Weight (g)<input value={weightGrams} onChange={(event) => setWeightGrams(event.target.value)} inputMode="numeric" placeholder="450" className="field-input" /></label>
+          <label className="field-label">Length (mm)<input value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} inputMode="numeric" placeholder="300" className="field-input" /></label>
+          <label className="field-label">Width (mm)<input value={widthMm} onChange={(event) => setWidthMm(event.target.value)} inputMode="numeric" placeholder="220" className="field-input" /></label>
+          <label className="field-label">Height (mm)<input value={heightMm} onChange={(event) => setHeightMm(event.target.value)} inputMode="numeric" placeholder="40" className="field-input" /></label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="field-label">Shipping class<input value={shippingClass} onChange={(event) => setShippingClass(event.target.value)} maxLength={60} placeholder="Standard / Fragile" className="field-input" /></label>
+          <label className="field-label">Manufacturer<input value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} maxLength={120} placeholder="Factory or brand" className="field-input" /></label>
+          <label className="field-label">Country of origin<input value={countryOfOrigin} onChange={(event) => setCountryOfOrigin(event.target.value)} maxLength={80} placeholder="Bangladesh" className="field-input" /></label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="field-label">Warranty (days)<input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" placeholder="0" className="field-input" /></label>
+          <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className="field-input" /></label>
+          <label className="flex items-end gap-2.5 pb-2 text-[12px] font-semibold text-[#535766]">
+            <input type="checkbox" checked={returnEligible} onChange={(event) => setReturnEligible(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
+            Returns and exchanges allowed
+          </label>
+        </div>
+        <div className="grid gap-2">
+          <p className="text-[11px] font-bold text-[#535766]">Specifications (shown in Product details)</p>
+          {attributeRows.map((row) => (
+            <div key={row.key} className="flex flex-wrap gap-2">
+              <input value={row.label} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, label: event.target.value } : item)))} maxLength={60} aria-label="Specification label" placeholder="Fabric" className="w-40 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
+              <input value={row.value} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, value: event.target.value } : item)))} maxLength={300} aria-label="Specification value" placeholder="100% cotton" className="min-w-[180px] flex-1 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
+              <button type="button" onClick={() => setAttributeRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove specification" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
+            </div>
+          ))}
+          <button type="button" onClick={() => setAttributeRows((rows) => [...rows, { key: nextKey(), label: "", value: "" }])} className="inline-flex w-fit items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"><Plus size={13} aria-hidden /> Add specification</button>
+        </div>
+      </Section>
+
+      <Section step="A · 07" title="SEO & publishing" description="Search preview, visibility and product video. A listing still goes live only after Admin approval.">
+        <label className="field-label">Product video URL<input value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} maxLength={500} placeholder="https://…/product-demo.mp4" className="field-input" /><span className="field-hint">Optional direct video link. Media moderation applies.</span></label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="field-label">
+            SEO title
+            <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className="field-input" />
+            <span className="field-hint">{seoTitle.length}/70 characters</span>
+          </label>
+          <label className="field-label">
+            Meta description
+            <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className="field-input resize-y" />
+            <span className="field-hint">{seoDescription.length}/320 characters</span>
+          </label>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="field-label">
+            Product type
+            <select value={productType} onChange={(event) => setProductType(event.target.value as typeof productType)} className="field-input">
+              {PRODUCT_TYPES.map((type) => (
+                <option key={type.value} value={type.value}>{type.label}</option>
+              ))}
+            </select>
+            <span className="field-hint">A listing with variants is always stored as Variable.</span>
+          </label>
+          <label className="field-label">
+            Visibility
+            <select value={visibility} onChange={(event) => setVisibility(event.target.value as "PUBLIC" | "HIDDEN")} className="field-input">
+              <option value="PUBLIC">Public — show in the catalogue once approved</option>
+              <option value="HIDDEN">Hidden — approved but not listed</option>
+            </select>
+          </label>
+        </div>
+        <p className="break-all text-[11px] text-[#94969F]">
+          {editing && product ? `Product code ${product.productCode}` : "A unique 8-digit product code is generated when you save."}
+          {" · URL slug: "}
+          {(nameEn || "product").toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-") || "product"}
+          {editing && product ? " (kept from the first save)" : ""}
+        </p>
+      </Section>
+
+      {(shownError || message) && (
+        <div className="px-5 pb-2 sm:px-7">
+          {shownError && <p role="alert" className="flex items-start gap-2 rounded-[4px] bg-red-50 p-3 text-xs leading-5 text-red-700"><AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />{shownError}</p>}
+          {message && <p role="status" className="rounded-[4px] bg-emerald-50 p-3 text-xs leading-5 text-emerald-700">{message}</p>}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3 border-t border-[#EAEAEC] px-5 py-5 sm:px-7">
+        <button disabled={busy || !categories.length} className="inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-5 py-3 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50">
+          {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Save size={14} aria-hidden />}
+          {submitLabel}
+        </button>
+        <p className="text-[11px] leading-5 text-[#535766]">Nothing is public until at least one image is approved and Admin approves the listing.</p>
+      </div>
+      {afterForm}
+    </form>
+  );
+}

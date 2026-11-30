@@ -1,15 +1,20 @@
 import { Logger, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
+import type { NestExpressApplication } from "@nestjs/platform-express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 
 async function bootstrap(): Promise<void> {
   // Logs are not buffered: a logger is never attached later, so buffering would
   // silently swallow startup and fatal errors in production.
-  const app = await NestFactory.create(AppModule);
+  // Body parsing is installed by hand so the local media driver can accept a
+  // base64 product photo (the browser downscales it before sending).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
 
+  app.useBodyParser("json", { limit: "16mb" });
+  app.useBodyParser("urlencoded", { extended: true, limit: "16mb" });
   app.use(helmet());
   app.setGlobalPrefix("api/v1");
   // Money is BigInt in the database. Serialize it as a string instead of

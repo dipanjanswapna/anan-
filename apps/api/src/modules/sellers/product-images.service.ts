@@ -8,7 +8,10 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
+import { mediaStorageIsLocal, publicMediaUrl } from "./media-url";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -18,6 +21,30 @@ const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
   "image/avif": "avif",
 };
+
+/** Magic-byte check so a renamed non-image file cannot pass as a product photo. */
+function matchesImageSignature(buffer: Buffer, contentType: string): boolean {
+  if (contentType === "image/jpeg") return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  if (contentType === "image/png") return buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (contentType === "image/webp") return buffer.length > 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
+  if (contentType === "image/avif") return buffer.length > 12 && buffer.toString("ascii", 4, 8) === "ftyp" && buffer.toString("ascii", 8, 12).includes("avif");
+  return false;
+}
+
+export function localMediaRoot(): string {
+  return process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media");
+}
+
+export async function readLocalMedia(storageKey: string): Promise<Buffer | null> {
+  const root = path.resolve(localMediaRoot());
+  const target = path.resolve(root, storageKey);
+  if (!target.startsWith(root + path.sep)) return null;
+  try {
+    return await readFile(target);
+  } catch {
+    return null;
+  }
+}
 
 function sha256(value: string) {
   return createHash("sha256").update(value).digest("hex");
@@ -42,6 +69,10 @@ export class ProductImagesService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
   ) {}
+
+  private useLocalStorage() {
+    return mediaStorageIsLocal();
+  }
 
   private storageConfig() {
     const region = this.config.get<string>("AWS_REGION");
@@ -169,8 +200,74 @@ export class ProductImagesService {
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
     const storageKey = `products/${seller.id}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
+    if (this.useLocalStorage()) {
+      // Local driver: the browser posts the bytes straight to the API below.
+      return { storageKey, mode: "direct" as const, uploadUrl: null, expiresInSeconds: 0, publicUrl: null, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
+    }
     const signed = this.createUploadUrl(storageKey, input.contentType);
-    return { storageKey, ...signed, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
+    return { storageKey, mode: "signed" as const, ...signed, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
+  }
+
+  private async storeLocalImage(input: { storageKey: string; contentType: string; dataBase64: string }) {
+    const base64 = input.dataBase64.includes(",") ? input.dataBase64.slice(input.dataBase64.indexOf(",") + 1) : input.dataBase64;
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(base64, "base64");
+    } catch {
+      throw new ConflictException("The image payload could not be decoded.");
+    }
+    if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) throw new ConflictException("Use an image up to 10 MB.");
+    if (!matchesImageSignature(buffer, input.contentType)) throw new ConflictException("That file is not a valid JPEG, PNG, WebP or AVIF image.");
+    const root = path.resolve(localMediaRoot());
+    const target = path.resolve(root, input.storageKey);
+    if (!target.startsWith(root + path.sep)) throw new ConflictException("Invalid media path.");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, buffer);
+    return buffer.length;
+  }
+
+  /** Direct upload used by the local media driver (development and preview). */
+  async directUpload(
+    authorization: string | undefined,
+    productId: string,
+    input: { contentType: string; altText: string; colorName?: string; dataBase64: string },
+    asAdmin = false,
+  ) {
+    const admin = asAdmin ? await this.adminContext(authorization) : null;
+    const seller = asAdmin ? null : await this.sellerContext(authorization);
+    if (!input || !ALLOWED_TYPES.has(input.contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
+    const altText = typeof input.altText === "string" ? input.altText.trim() : "";
+    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
+    const colorName = typeof input.colorName === "string" && input.colorName.trim() ? input.colorName.trim().slice(0, 40) : null;
+    const product = await this.prisma.product.findFirst({
+      where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
+      select: { id: true, sellerId: true },
+    });
+    if (!product) throw new NotFoundException("Product not found.");
+    const storageKey = `products/${product.sellerId}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
+    const sizeBytes = await this.storeLocalImage({ storageKey, contentType: input.contentType, dataBase64: input.dataBase64 });
+    const image = await this.prisma.$transaction(async (tx) => {
+      const count = await tx.productImage.count({ where: { productId } });
+      if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
+      const approvedPrimary = await tx.productImage.count({ where: { productId, status: "APPROVED", isPrimary: true } });
+      return tx.productImage.create({
+        data: {
+          productId,
+          storageKey,
+          contentType: input.contentType,
+          sizeBytes,
+          altText,
+          colorName,
+          sortOrder: count,
+          // An Admin upload is already moderated by the reviewer who made it.
+          ...(asAdmin ? { status: "APPROVED" as const, isPrimary: approvedPrimary === 0, reviewedAt: new Date(), reviewedByUserId: admin?.userId } : {}),
+        },
+      });
+    }, { isolationLevel: "Serializable" });
+    return {
+      image: { ...image, publicUrl: this.publicUrl(image.storageKey) },
+      message: asAdmin ? "Image stored and approved." : "Image uploaded and submitted for Admin review.",
+    };
   }
 
   async completeUpload(authorization: string | undefined, productId: string, input: { storageKey: string; contentType: string; sizeBytes: number; altText: string }) {
@@ -203,8 +300,7 @@ export class ProductImagesService {
   }
 
   private publicUrl(storageKey: string) {
-    const cfg = this.storageConfig();
-    return `${cfg.publicBaseUrl}/${encodeKey(storageKey)}`;
+    return publicMediaUrl(storageKey);
   }
 
   async listSellerImages(authorization: string | undefined, productId: string) {

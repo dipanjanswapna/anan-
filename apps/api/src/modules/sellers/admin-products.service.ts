@@ -1,13 +1,17 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { AdminProductQueryDto, PRODUCT_STATUSES, ReviewProductDto } from "./dto/product.dto";
+import { AdminCreateProductDto, AdminProductQueryDto, PRODUCT_STATUSES, ReviewProductDto } from "./dto/product.dto";
+import { SellerProductsService } from "./seller-products.service";
 
-const REQUIRED_PERMISSION = "PRODUCT_REVIEW";
+const REVIEW_PERMISSION = "PRODUCT_REVIEW";
 
 @Injectable()
 export class AdminProductsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sellerProducts: SellerProductsService,
+  ) {}
 
   private async adminContext(authorization?: string) {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -20,10 +24,10 @@ export class AdminProductsService {
     if (!session) throw new UnauthorizedException("An active administrator session is required.");
     if (session.user.role !== "ADMIN") {
       const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: REQUIRED_PERMISSION } },
+        where: { userId_permission: { userId: session.userId, permission: REVIEW_PERMISSION } },
         select: { id: true },
       });
-      if (!permission) throw new ForbiddenException("You do not have permission to review products.");
+      if (!permission) throw new ForbiddenException("You do not have permission to create or review products.");
     }
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
     return { userId: session.userId };
@@ -33,7 +37,25 @@ export class AdminProductsService {
     const bucket = process.env.AWS_S3_BUCKET;
     const region = process.env.AWS_REGION;
     const base = (process.env.MEDIA_PUBLIC_BASE_URL || (bucket && region ? `https://${bucket}.s3.${region}.amazonaws.com` : "")).replace(/\/$/, "");
-    return base ? `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}` : null;
+    if (base) return `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
+    return `/api/media/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
+  }
+
+  async sellers(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    const sellers = await this.prisma.sellerProfile.findMany({
+      where: { status: "APPROVED" },
+      orderBy: { storeName: "asc" },
+      take: 200,
+      select: { id: true, storeName: true, storeSlug: true, _count: { select: { products: true } } },
+    });
+    return { sellers };
+  }
+
+  async create(authorization: string | undefined, input: AdminCreateProductDto) {
+    const actor = await this.adminContext(authorization);
+    const { sellerId, publishNow, ...product } = input;
+    return this.sellerProducts.createOnBehalfOf(sellerId, actor.userId, product, { role: "ADMIN", publishNow });
   }
 
   async list(authorization: string | undefined, query: AdminProductQueryDto) {
@@ -50,6 +72,7 @@ export class AdminProductsService {
             OR: [
               { nameEn: { contains: search, mode: "insensitive" as const } },
               { nameBn: { contains: search, mode: "insensitive" as const } },
+              { productCode: { contains: search } },
               { seller: { storeName: { contains: search, mode: "insensitive" as const } } },
             ],
           }
@@ -62,12 +85,14 @@ export class AdminProductsService {
         skip: (page - 1) * limit,
         take: limit,
         select: {
-          id: true, nameEn: true, nameBn: true, slug: true, status: true, pricePaisa: true,
-          compareAtPricePaisa: true, stockOnHand: true, reviewNotes: true, reviewedAt: true,
-          createdAt: true, updatedAt: true,
+          id: true, productCode: true, nameEn: true, nameBn: true, slug: true, status: true, pricePaisa: true,
+          compareAtPricePaisa: true, stockOnHand: true, brand: true, productType: true, reviewNotes: true,
+          reviewedAt: true, publishedAt: true, createdAt: true, updatedAt: true,
           seller: { select: { id: true, storeName: true, storeSlug: true } },
           category: { select: { id: true, nameEn: true, slug: true } },
           images: { orderBy: { sortOrder: "asc" }, select: { id: true, storageKey: true, altText: true, status: true, isPrimary: true } },
+          variants: { select: { id: true } },
+          _count: { select: { variants: true, reviews: true } },
         },
       }),
       this.prisma.product.count({ where }),
@@ -81,6 +106,7 @@ export class AdminProductsService {
         pricePaisa: product.pricePaisa.toString(),
         compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
         reviewedAt: product.reviewedAt?.toISOString() ?? null,
+        publishedAt: product.publishedAt?.toISOString() ?? null,
         createdAt: product.createdAt.toISOString(),
         updatedAt: product.updatedAt.toISOString(),
         images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
@@ -93,9 +119,9 @@ export class AdminProductsService {
   async review(authorization: string | undefined, productId: string, input: ReviewProductDto) {
     const actor = await this.adminContext(authorization);
     const notes = typeof input.notes === "string" ? input.notes.trim() : "";
-    if (!["APPROVE", "REJECT"].includes(input.action)) throw new ConflictException("Choose approve or reject.");
     if (notes.length > 1000) throw new ConflictException("Review notes must be 1,000 characters or fewer.");
     if (input.action === "REJECT" && !notes) throw new ConflictException("A rejection reason is required.");
+
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
         where: { id: productId },
@@ -103,38 +129,84 @@ export class AdminProductsService {
           id: true,
           status: true,
           nameEn: true,
-          // Only APPROVED media is public, so approving a product whose images
-          // all await or failed review would publish an image-less listing.
+          seller: { select: { userId: true } },
+          // Only APPROVED media is public, so approving a listing whose images all
+          // await or failed review would publish an image-less product page.
           _count: { select: { images: { where: { status: "APPROVED" } } } },
         },
       });
       if (!product) throw new NotFoundException("Product not found.");
-      if (product.status !== "PENDING_APPROVAL") throw new ConflictException("Only products awaiting approval can be reviewed.");
-      if (input.action === "APPROVE" && product._count.images < 1) {
-        throw new ConflictException("Approve at least one product image before approving this product.");
+      const approvedImages = product._count.images;
+      const now = new Date();
+
+      let status: "APPROVED" | "REJECTED" | "SUSPENDED" | "PENDING_APPROVAL";
+      let summary: string;
+      let message: string;
+      switch (input.action) {
+        case "APPROVE": {
+          if (product.status !== "PENDING_APPROVAL" && product.status !== "DRAFT") {
+            throw new ConflictException("Only products awaiting approval or Admin drafts can be published.");
+          }
+          if (approvedImages < 1) throw new ConflictException("Approve at least one product image before publishing this product.");
+          status = "APPROVED";
+          summary = "Approved and published to the catalogue.";
+          message = "Product approved and published to the public catalogue.";
+          break;
+        }
+        case "REJECT": {
+          if (product.status !== "PENDING_APPROVAL") throw new ConflictException("Only products awaiting approval can be rejected.");
+          status = "REJECTED";
+          summary = `Rejected: ${notes}`;
+          message = "Product rejected. The seller can edit and resubmit it.";
+          break;
+        }
+        case "SUSPEND": {
+          if (product.status !== "APPROVED") throw new ConflictException("Only live products can be suspended.");
+          status = "SUSPENDED";
+          summary = notes ? `Suspended: ${notes}` : "Suspended by Admin.";
+          message = "Product suspended and removed from the public catalogue.";
+          break;
+        }
+        default: {
+          if (product.status !== "SUSPENDED") throw new ConflictException("Only suspended products can be restored.");
+          if (approvedImages < 1) throw new ConflictException("This product has no approved image. Leave it suspended and ask the seller to upload media.");
+          status = "APPROVED";
+          summary = notes ? `Suspension lifted: ${notes}` : "Suspension lifted by Admin.";
+          message = "Suspension lifted. The product is live again.";
+          break;
+        }
       }
+
       const updated = await tx.product.update({
         where: { id: product.id },
         data: {
-          status: input.action === "APPROVE" ? "APPROVED" : "REJECTED",
+          status,
           reviewNotes: notes || null,
-          reviewedAt: new Date(),
+          reviewedAt: now,
+          reviewedByUserId: actor.userId,
+          ...(status === "APPROVED" ? { publishedAt: now } : { publishedAt: null }),
         },
-        select: { id: true, status: true },
+        select: { id: true, status: true, productCode: true },
       });
       await tx.adminAuditLog.create({
         data: {
           actorUserId: actor.userId,
-          action: input.action === "APPROVE" ? "PRODUCT_APPROVED" : "PRODUCT_REJECTED",
+          action: `PRODUCT_${input.action}`,
           targetType: "PRODUCT",
           targetId: product.id,
           metadata: { productName: product.nameEn, notes: notes || null },
         },
       });
-      return {
-        product: updated,
-        message: input.action === "APPROVE" ? "Product approved and published to the public catalogue." : "Product rejected. The seller can edit and resubmit it.",
-      };
+      await tx.productChangeLog.create({
+        data: {
+          productId: product.id,
+          actorUserId: actor.userId,
+          actorRole: "ADMIN",
+          action: `ADMIN_${input.action}`,
+          summary,
+        },
+      });
+      return { product: updated, message };
     }, { isolationLevel: "Serializable" });
   }
 }

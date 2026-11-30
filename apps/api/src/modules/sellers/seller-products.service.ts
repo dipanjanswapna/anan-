@@ -1,45 +1,86 @@
 import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { CreateProductDto, SellerProductQueryDto, UpdateProductDto } from "./dto/product.dto";
-
-function slugify(value: string): string {
-  const base = value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .slice(0, 70)
-    .replace(/^-|-$/g, "");
-  return base || "product";
-}
-
-function clean(value: string | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
-}
+import { CreateProductDto, PRODUCT_STATUSES, SellerProductQueryDto, UpdateProductDto } from "./dto/product.dto";
+import {
+  barcodeForSku,
+  clean,
+  CONTENT_FIELDS,
+  normalizeAttributes,
+  normalizeSizeChart,
+  randomProductCode,
+  slugify,
+  variantSku,
+} from "./product-studio";
 
 const productSelect = {
   id: true,
+  productCode: true,
   nameEn: true,
   nameBn: true,
   slug: true,
+  brand: true,
+  shortDescriptionEn: true,
+  shortDescriptionBn: true,
   descriptionEn: true,
   descriptionBn: true,
+  tags: true,
+  searchKeywords: true,
+  productType: true,
+  visibility: true,
   pricePaisa: true,
   compareAtPricePaisa: true,
+  costPricePaisa: true,
   stockOnHand: true,
+  lowStockAlert: true,
+  trackInventory: true,
+  warehouse: true,
+  weightGrams: true,
+  lengthMm: true,
+  widthMm: true,
+  heightMm: true,
+  shippingClass: true,
+  manufacturer: true,
+  countryOfOrigin: true,
+  warrantyDays: true,
+  returnDays: true,
+  returnEligible: true,
+  videoUrl: true,
+  seoTitle: true,
+  seoDescription: true,
+  attributes: true,
+  sizeChart: true,
   status: true,
   reviewNotes: true,
   reviewedAt: true,
+  publishedAt: true,
   createdAt: true,
   updatedAt: true,
   category: { select: { id: true, nameEn: true, nameBn: true, slug: true } },
-  images: { orderBy: { sortOrder: "asc" as const }, select: { id: true, storageKey: true, altText: true, status: true, isPrimary: true } },
-  _count: { select: { images: true } },
-} as const;
+  images: {
+    orderBy: { sortOrder: "asc" as const },
+    select: { id: true, storageKey: true, altText: true, status: true, isPrimary: true, colorName: true, rejectionReason: true },
+  },
+  variants: {
+    orderBy: [{ sortOrder: "asc" as const }, { size: "asc" as const }],
+    select: { id: true, colorName: true, colorHex: true, size: true, sku: true, barcode: true, pricePaisa: true, stockOnHand: true },
+  },
+  _count: { select: { images: true, reviews: true } },
+} satisfies Prisma.ProductSelect;
+
+type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
+
+type PlannedVariant = {
+  colorName: string;
+  colorHex: string;
+  size: string;
+  sku: string;
+  barcode: string;
+  pricePaisa: bigint | null;
+  stockOnHand: number;
+  sortOrder: number;
+};
 
 @Injectable()
 export class SellerProductsService {
@@ -56,46 +97,43 @@ export class SellerProductsService {
         expiresAt: { gt: new Date() },
         user: { role: "SELLER", isActive: true, sellerProfile: { is: { status: "APPROVED" } } },
       },
-      select: { id: true, user: { select: { sellerProfile: { select: { id: true, storeName: true, storeSlug: true } } } } },
+      select: { id: true, userId: true, user: { select: { sellerProfile: { select: { id: true, storeName: true, storeSlug: true } } } } },
     });
     const seller = session?.user.sellerProfile;
     if (!seller) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { seller };
+    return { seller, userId: session.userId };
   }
 
   private imageUrl(storageKey: string): string | null {
     const bucket = process.env.AWS_S3_BUCKET;
     const region = process.env.AWS_REGION;
     const base = (process.env.MEDIA_PUBLIC_BASE_URL || (bucket && region ? `https://${bucket}.s3.${region}.amazonaws.com` : "")).replace(/\/$/, "");
-    return base ? `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}` : null;
+    if (base) return `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
+    // Local media driver: bytes are served by the API's /media route and proxied
+    // by the storefront at /api/media, so relative URLs work in every origin.
+    return `/api/media/${storageKey.split("/").map(encodeURIComponent).join("/")}`;
   }
 
-  private serialize<
-    T extends {
-      pricePaisa: bigint;
-      compareAtPricePaisa: bigint | null;
-      reviewedAt: Date | null;
-      createdAt: Date;
-      updatedAt: Date;
-      images: { storageKey: string }[];
-    },
-  >(product: T) {
+  private serialize(product: ProductRow) {
     return {
       ...product,
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
+      costPricePaisa: product.costPricePaisa?.toString() ?? null,
       reviewedAt: product.reviewedAt?.toISOString() ?? null,
+      publishedAt: product.publishedAt?.toISOString() ?? null,
       createdAt: product.createdAt.toISOString(),
       updatedAt: product.updatedAt.toISOString(),
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
+      variants: product.variants.map((variant) => ({ ...variant, pricePaisa: variant.pricePaisa?.toString() ?? null })),
     };
   }
 
   private async uniqueSlug(nameEn: string) {
     const base = slugify(nameEn);
     let candidate = base;
-    for (let attempt = 1; attempt < 25; attempt += 1) {
+    for (let attempt = 1; attempt < 40; attempt += 1) {
       const existing = await this.prisma.product.findUnique({ where: { slug: candidate }, select: { id: true } });
       if (!existing) return candidate;
       candidate = `${base}-${attempt + 1}`;
@@ -103,18 +141,94 @@ export class SellerProductsService {
     return `${base}-${Date.now().toString(36)}`;
   }
 
-  private validatePricing(pricePaisa: number, compareAtPricePaisa: number | null) {
-    if (!Number.isInteger(pricePaisa) || pricePaisa < 100) {
-      throw new ConflictException("Enter a price of at least ৳1.");
+  private async uniqueProductCode() {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const code = randomProductCode();
+      const existing = await this.prisma.product.findUnique({ where: { productCode: code }, select: { id: true } });
+      if (!existing) return code;
     }
+    return randomProductCode();
+  }
+
+  private validatePricing(pricePaisa: number, compareAtPricePaisa: number | null, costPricePaisa: number | null) {
+    if (!Number.isInteger(pricePaisa) || pricePaisa < 100) throw new ConflictException("Enter a price of at least ৳1.");
     if (compareAtPricePaisa !== null && (!Number.isInteger(compareAtPricePaisa) || compareAtPricePaisa <= pricePaisa)) {
       throw new ConflictException("The compare-at price must be higher than the selling price, or left empty.");
+    }
+    if (costPricePaisa !== null && (!Number.isInteger(costPricePaisa) || costPricePaisa < 0)) {
+      throw new ConflictException("Cost price must be zero or more, or left empty.");
     }
   }
 
   private async requireActiveCategory(categoryId: string) {
     const category = await this.prisma.category.findFirst({ where: { id: categoryId, isActive: true }, select: { id: true } });
     if (!category) throw new ConflictException("Choose an active category for this product.");
+  }
+
+  /**
+   * Turns the seller's colour × size table into concrete variants. Blank SKU and
+   * barcode values are generated from the product code; supplied values are kept
+   * but must be unique, so a duplicate tag can never reach the printer.
+   */
+  private async planVariants(productCode: string, variants: NonNullable<UpdateProductDto["variants"]>): Promise<PlannedVariant[]> {
+    if (variants.length > 80) throw new ConflictException("A product can have at most 80 colour × size variants.");
+    const combinations = new Set<string>();
+    const usedSkus = new Set<string>();
+    const usedBarcodes = new Set<string>();
+    const planned: PlannedVariant[] = [];
+
+    for (const [index, variant] of variants.entries()) {
+      const colorName = variant.colorName.trim();
+      const size = variant.size.trim();
+      const combination = `${colorName.toLowerCase()}::${size.toLowerCase()}`;
+      if (combinations.has(combination)) throw new ConflictException(`Duplicate variant: ${colorName} / ${size}.`);
+      combinations.add(combination);
+
+      let sku = variant.sku?.trim() || variantSku(productCode, colorName, size);
+      if (variant.sku?.trim()) {
+        const clash = usedSkus.has(sku) || (await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true } }));
+        if (clash) throw new ConflictException(`SKU ${sku} is already used. Every variant needs its own SKU.`);
+      } else {
+        const base = sku;
+        let attempt = 1;
+        while (usedSkus.has(sku) || (await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true } }))) {
+          attempt += 1;
+          sku = `${base}-${attempt}`;
+          if (attempt > 40) throw new ConflictException("Could not generate a unique SKU for this variant.");
+        }
+      }
+      usedSkus.add(sku);
+
+      let barcode = variant.barcode?.trim() || barcodeForSku(sku);
+      if (variant.barcode?.trim()) {
+        if (!/^\d{8,14}$/.test(barcode)) throw new ConflictException("A barcode must be 8 to 14 digits.");
+        const clash = usedBarcodes.has(barcode) || (await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true } }));
+        if (clash) throw new ConflictException(`Barcode ${barcode} is already used.`);
+      } else {
+        let attempt = 0;
+        while (usedBarcodes.has(barcode) || (await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true } }))) {
+          attempt += 1;
+          barcode = barcodeForSku(`${sku}-${attempt}`);
+          if (attempt > 40) throw new ConflictException("Could not generate a unique barcode for this variant.");
+        }
+      }
+      usedBarcodes.add(barcode);
+
+      if (!Number.isInteger(variant.stockOnHand) || variant.stockOnHand < 0) {
+        throw new ConflictException(`Stock for ${colorName} / ${size} must be a whole number of 0 or more.`);
+      }
+      planned.push({
+        colorName,
+        colorHex: variant.colorHex.toUpperCase(),
+        size,
+        sku,
+        barcode,
+        pricePaisa: variant.pricePaisa === undefined || variant.pricePaisa === null ? null : BigInt(variant.pricePaisa),
+        stockOnHand: variant.stockOnHand,
+        sortOrder: index,
+      });
+    }
+    return planned;
   }
 
   async list(authorization: string | undefined, query: SellerProductQueryDto) {
@@ -130,7 +244,9 @@ export class SellerProductsService {
             OR: [
               { nameEn: { contains: search, mode: "insensitive" as const } },
               { nameBn: { contains: search, mode: "insensitive" as const } },
+              { productCode: { contains: search } },
               { slug: { contains: search, mode: "insensitive" as const } },
+              { variants: { some: { sku: { contains: search, mode: "insensitive" as const } } } },
             ],
           }
         : {}),
@@ -140,7 +256,7 @@ export class SellerProductsService {
       this.prisma.product.count({ where }),
       this.prisma.product.groupBy({ by: ["status"], where: { sellerId: seller.id }, _count: { _all: true } }),
     ]);
-    const counts = Object.fromEntries(PRODUCT_STATUS_KEYS.map((status) => [status, 0])) as Record<string, number>;
+    const counts = Object.fromEntries(PRODUCT_STATUSES.map((status) => [status, 0])) as Record<string, number>;
     for (const row of grouped) counts[row.status] = row._count._all;
     return {
       seller,
@@ -158,39 +274,163 @@ export class SellerProductsService {
   }
 
   async create(authorization: string | undefined, input: CreateProductDto) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, userId } = await this.sellerContext(authorization);
+    return this.createOnBehalfOf(seller.id, userId, input, { role: "SELLER" });
+  }
+
+  /** Shared authoring path for the Seller Centre and the Admin console. Admin
+   * listings belong to a real seller, so fulfilment and store pages stay linked. */
+  async createOnBehalfOf(
+    sellerId: string,
+    actorUserId: string | undefined,
+    input: CreateProductDto,
+    options: { role: "ADMIN" | "SELLER"; publishNow?: boolean },
+  ) {
+    const seller = await this.prisma.sellerProfile.findFirst({ where: { id: sellerId, status: "APPROVED" }, select: { id: true } });
+    if (!seller) throw new ConflictException("Choose an approved seller for this product.");
     await this.requireActiveCategory(input.categoryId);
     const compareAtPricePaisa = input.compareAtPricePaisa ?? null;
-    this.validatePricing(input.pricePaisa, compareAtPricePaisa);
+    const costPricePaisa = input.costPricePaisa ?? null;
+    this.validatePricing(input.pricePaisa, compareAtPricePaisa, costPricePaisa);
+    const productCode = await this.uniqueProductCode();
     const slug = await this.uniqueSlug(input.nameEn);
-    const product = await this.prisma.product.create({
-      data: {
-        sellerId: seller.id,
-        categoryId: input.categoryId,
-        slug,
-        nameEn: input.nameEn.trim(),
-        nameBn: clean(input.nameBn),
-        descriptionEn: clean(input.descriptionEn),
-        descriptionBn: clean(input.descriptionBn),
-        pricePaisa: BigInt(input.pricePaisa),
-        compareAtPricePaisa: compareAtPricePaisa === null ? null : BigInt(compareAtPricePaisa),
-        stockOnHand: input.stockOnHand,
-        status: "DRAFT",
-      },
-      select: productSelect,
+    const variants = input.variants ? await this.planVariants(productCode, input.variants) : [];
+    const attributes = normalizeAttributes(input.attributes);
+    const sizeChart = normalizeSizeChart(input.sizeChart);
+    // Variant stock is the truth for a variable listing; the parent stock field
+    // mirrors it so catalogue cards and checkout availability agree.
+    const stockOnHand = variants.length ? variants.reduce((sum, variant) => sum + variant.stockOnHand, 0) : (input.stockOnHand ?? 0);
+
+    const publishNow = Boolean(options.publishNow);
+    const product = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.product.create({
+        data: {
+          sellerId: seller.id,
+          categoryId: input.categoryId,
+          productCode,
+          slug,
+          nameEn: input.nameEn.trim(),
+          nameBn: clean(input.nameBn),
+          brand: clean(input.brand),
+          shortDescriptionEn: clean(input.shortDescriptionEn),
+          shortDescriptionBn: clean(input.shortDescriptionBn),
+          descriptionEn: clean(input.descriptionEn),
+          descriptionBn: clean(input.descriptionBn),
+          tags: (input.tags ?? []).map((tag) => tag.trim()).filter(Boolean).slice(0, 20),
+          searchKeywords: clean(input.searchKeywords),
+          productType: input.productType ?? (variants.length ? "VARIABLE" : "PHYSICAL"),
+          visibility: input.visibility ?? "PUBLIC",
+          pricePaisa: BigInt(input.pricePaisa),
+          compareAtPricePaisa: compareAtPricePaisa === null ? null : BigInt(compareAtPricePaisa),
+          costPricePaisa: costPricePaisa === null ? null : BigInt(costPricePaisa),
+          stockOnHand,
+          lowStockAlert: input.lowStockAlert ?? 5,
+          trackInventory: input.trackInventory ?? true,
+          warehouse: clean(input.warehouse),
+          weightGrams: input.weightGrams ?? null,
+          lengthMm: input.lengthMm ?? null,
+          widthMm: input.widthMm ?? null,
+          heightMm: input.heightMm ?? null,
+          shippingClass: clean(input.shippingClass),
+          manufacturer: clean(input.manufacturer),
+          countryOfOrigin: clean(input.countryOfOrigin) ?? "Bangladesh",
+          warrantyDays: input.warrantyDays ?? null,
+          returnDays: input.returnDays ?? null,
+          returnEligible: input.returnEligible ?? true,
+          videoUrl: clean(input.videoUrl),
+          seoTitle: clean(input.seoTitle),
+          seoDescription: clean(input.seoDescription),
+          ...(attributes ? { attributes: attributes as unknown as Prisma.InputJsonValue } : {}),
+          ...(sizeChart ? { sizeChart: sizeChart as unknown as Prisma.InputJsonValue } : {}),
+          status: "DRAFT",
+          variants: variants.length ? { create: variants } : undefined,
+        },
+        select: productSelect,
+      });
+      await tx.productChangeLog.create({
+        data: {
+          productId: created.id,
+          actorUserId: actorUserId ?? null,
+          actorRole: options.role,
+          action: "CREATED",
+          summary: `${options.role === "ADMIN" ? "Created by ANAN Admin" : "Draft created"} with ${variants.length} variant${variants.length === 1 ? "" : "s"}.`,
+        },
+      });
+      return created;
     });
-    return { product: this.serialize(product), message: "Draft created. Add at least one image, then submit it for review." };
+
+    if (publishNow) {
+      const approved = await this.prisma.productImage.count({ where: { productId: product.id, status: "APPROVED" } });
+      if (approved < 1) {
+        return {
+          product: this.serialize(product),
+          message: "Draft saved. Publish is only possible once at least one product image is approved.",
+        };
+      }
+      const published = await this.prisma.product.update({
+        where: { id: product.id },
+        data: { status: "APPROVED", publishedAt: new Date(), reviewedAt: new Date(), reviewedByUserId: actorUserId ?? null },
+        select: productSelect,
+      });
+      await this.prisma.productChangeLog.create({
+        data: { productId: product.id, actorUserId: actorUserId ?? null, actorRole: options.role, action: "PUBLISHED", summary: "Published to the catalogue." },
+      });
+      return { product: this.serialize(published), message: `Published with product code ${productCode}.` };
+    }
+
+    return {
+      product: this.serialize(product),
+      message: `Draft created with product code ${productCode}. Add at least one image, then submit it for review.`,
+    };
   }
 
   async update(authorization: string | undefined, productId: string, input: UpdateProductDto) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, userId } = await this.sellerContext(authorization);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
-      select: { id: true, status: true, pricePaisa: true, compareAtPricePaisa: true },
+      select: {
+        id: true,
+        status: true,
+        productCode: true,
+        pricePaisa: true,
+        compareAtPricePaisa: true,
+        costPricePaisa: true,
+        nameEn: true,
+        nameBn: true,
+        categoryId: true,
+        brand: true,
+        shortDescriptionEn: true,
+        shortDescriptionBn: true,
+        descriptionEn: true,
+        descriptionBn: true,
+        tags: true,
+        searchKeywords: true,
+        productType: true,
+        visibility: true,
+        weightGrams: true,
+        lengthMm: true,
+        widthMm: true,
+        heightMm: true,
+        shippingClass: true,
+        manufacturer: true,
+        countryOfOrigin: true,
+        warrantyDays: true,
+        returnDays: true,
+        returnEligible: true,
+        videoUrl: true,
+        seoTitle: true,
+        seoDescription: true,
+        attributes: true,
+        sizeChart: true,
+      },
     });
     if (!existing) throw new NotFoundException("Product not found in your store.");
     if (existing.status === "ARCHIVED") throw new ConflictException("Restore this archived product before editing it.");
+    if (existing.status === "SUSPENDED") {
+      throw new ConflictException("ANAN Admin suspended this listing. Contact seller support before making changes.");
+    }
     if (input.categoryId) await this.requireActiveCategory(input.categoryId);
+
     const pricePaisa = input.pricePaisa ?? Number(existing.pricePaisa);
     const compareAtPricePaisa =
       input.compareAtPricePaisa !== undefined
@@ -198,38 +438,120 @@ export class SellerProductsService {
         : existing.compareAtPricePaisa === null
           ? null
           : Number(existing.compareAtPricePaisa);
-    this.validatePricing(pricePaisa, compareAtPricePaisa);
+    const costPricePaisa =
+      input.costPricePaisa !== undefined ? input.costPricePaisa : existing.costPricePaisa === null ? null : Number(existing.costPricePaisa);
+    this.validatePricing(pricePaisa, compareAtPricePaisa, costPricePaisa);
+
+    const variants = input.variants ? await this.planVariants(existing.productCode, input.variants) : undefined;
+    const attributes = input.attributes !== undefined ? normalizeAttributes(input.attributes) : undefined;
+    const sizeChart = input.sizeChart !== undefined ? normalizeSizeChart(input.sizeChart) : undefined;
+
+    const data: Prisma.ProductUpdateInput = {
+      ...(input.nameEn !== undefined ? { nameEn: input.nameEn.trim() } : {}),
+      ...(input.nameBn !== undefined ? { nameBn: clean(input.nameBn) } : {}),
+      ...(input.categoryId !== undefined ? { category: { connect: { id: input.categoryId } } } : {}),
+      ...(input.brand !== undefined ? { brand: clean(input.brand) } : {}),
+      ...(input.shortDescriptionEn !== undefined ? { shortDescriptionEn: clean(input.shortDescriptionEn) } : {}),
+      ...(input.shortDescriptionBn !== undefined ? { shortDescriptionBn: clean(input.shortDescriptionBn) } : {}),
+      ...(input.descriptionEn !== undefined ? { descriptionEn: clean(input.descriptionEn) } : {}),
+      ...(input.descriptionBn !== undefined ? { descriptionBn: clean(input.descriptionBn) } : {}),
+      ...(input.tags !== undefined ? { tags: input.tags.map((tag) => tag.trim()).filter(Boolean).slice(0, 20) } : {}),
+      ...(input.searchKeywords !== undefined ? { searchKeywords: clean(input.searchKeywords) } : {}),
+      ...(input.productType !== undefined ? { productType: input.productType } : {}),
+      ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
+      ...(input.pricePaisa !== undefined ? { pricePaisa: BigInt(input.pricePaisa) } : {}),
+      ...(input.compareAtPricePaisa !== undefined
+        ? { compareAtPricePaisa: input.compareAtPricePaisa === null ? null : BigInt(input.compareAtPricePaisa) }
+        : {}),
+      ...(input.costPricePaisa !== undefined ? { costPricePaisa: input.costPricePaisa === null ? null : BigInt(input.costPricePaisa) } : {}),
+      ...(input.stockOnHand !== undefined && !variants ? { stockOnHand: input.stockOnHand } : {}),
+      ...(input.lowStockAlert !== undefined ? { lowStockAlert: input.lowStockAlert } : {}),
+      ...(input.trackInventory !== undefined ? { trackInventory: input.trackInventory } : {}),
+      ...(input.warehouse !== undefined ? { warehouse: clean(input.warehouse) } : {}),
+      ...(input.weightGrams !== undefined ? { weightGrams: input.weightGrams } : {}),
+      ...(input.lengthMm !== undefined ? { lengthMm: input.lengthMm } : {}),
+      ...(input.widthMm !== undefined ? { widthMm: input.widthMm } : {}),
+      ...(input.heightMm !== undefined ? { heightMm: input.heightMm } : {}),
+      ...(input.shippingClass !== undefined ? { shippingClass: clean(input.shippingClass) } : {}),
+      ...(input.manufacturer !== undefined ? { manufacturer: clean(input.manufacturer) } : {}),
+      ...(input.countryOfOrigin !== undefined ? { countryOfOrigin: clean(input.countryOfOrigin) } : {}),
+      ...(input.warrantyDays !== undefined ? { warrantyDays: input.warrantyDays } : {}),
+      ...(input.returnDays !== undefined ? { returnDays: input.returnDays } : {}),
+      ...(input.returnEligible !== undefined ? { returnEligible: input.returnEligible } : {}),
+      ...(input.videoUrl !== undefined ? { videoUrl: clean(input.videoUrl) } : {}),
+      ...(input.seoTitle !== undefined ? { seoTitle: clean(input.seoTitle) } : {}),
+      ...(input.seoDescription !== undefined ? { seoDescription: clean(input.seoDescription) } : {}),
+      ...(attributes !== undefined ? { attributes: attributes ? (attributes as unknown as Prisma.InputJsonValue) : Prisma.JsonNull } : {}),
+      ...(sizeChart !== undefined ? { sizeChart: sizeChart ? (sizeChart as unknown as Prisma.InputJsonValue) : Prisma.JsonNull } : {}),
+      ...(variants
+        ? { stockOnHand: variants.reduce((sum, variant) => sum + variant.stockOnHand, 0) }
+        : {}),
+    };
+
+    // A live listing must not drift from what Admin approved: content edits pause
+    // it and send it back through review. Stock/warehouse edits stay operational.
+    const contentTouched =
+      variants !== undefined ||
+      CONTENT_FIELDS.some((field) => {
+        if (!(field in input)) return false;
+        const next = input[field as keyof UpdateProductDto];
+        if (next === undefined) return false;
+        const current = existing[field as keyof typeof existing];
+        if (field === "pricePaisa" || field === "compareAtPricePaisa" || field === "costPricePaisa") {
+          return String(next ?? "") !== String(current ?? "");
+        }
+        return JSON.stringify(next ?? null) !== JSON.stringify(current ?? null);
+      });
+
     const wasRejected = existing.status === "REJECTED";
-    const product = await this.prisma.product.update({
-      where: { id: productId },
-      data: {
-        ...(input.nameEn !== undefined ? { nameEn: input.nameEn.trim() } : {}),
-        ...(input.nameBn !== undefined ? { nameBn: clean(input.nameBn) } : {}),
-        ...(input.categoryId !== undefined ? { categoryId: input.categoryId } : {}),
-        ...(input.descriptionEn !== undefined ? { descriptionEn: clean(input.descriptionEn) } : {}),
-        ...(input.descriptionBn !== undefined ? { descriptionBn: clean(input.descriptionBn) } : {}),
-        ...(input.pricePaisa !== undefined ? { pricePaisa: BigInt(input.pricePaisa) } : {}),
-        ...(input.compareAtPricePaisa !== undefined
-          ? { compareAtPricePaisa: input.compareAtPricePaisa === null ? null : BigInt(input.compareAtPricePaisa) }
-          : {}),
-        ...(input.stockOnHand !== undefined ? { stockOnHand: input.stockOnHand } : {}),
-        ...(wasRejected ? { status: "DRAFT" as const, reviewNotes: null, reviewedAt: null } : {}),
-      },
-      select: productSelect,
+    const needsReapproval = existing.status === "APPROVED" && contentTouched;
+
+    if (needsReapproval) {
+      data.status = "PENDING_APPROVAL";
+      data.reviewNotes = "Content updated by the seller. Awaiting re-approval before it returns to the catalogue.";
+      data.reviewedAt = null;
+      data.publishedAt = null;
+    } else if (wasRejected) {
+      data.status = "DRAFT";
+      data.reviewNotes = null;
+      data.reviewedAt = null;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (variants) {
+        await tx.productVariant.deleteMany({ where: { productId } });
+        for (const variant of variants) await tx.productVariant.create({ data: { productId, ...variant } });
+      }
+      const saved = await tx.product.update({ where: { id: productId }, data, select: productSelect });
+      await tx.productChangeLog.create({
+        data: {
+          productId,
+          actorUserId: userId,
+          actorRole: "SELLER",
+          action: needsReapproval ? "RESUBMITTED" : "UPDATED",
+          summary: needsReapproval
+            ? "Content changed on a live listing; it was paused and resubmitted for Admin approval."
+            : variants
+              ? `Saved with ${variants.length} variants.`
+              : "Listing details saved.",
+          changes: { contentTouched, variants: variants?.length ?? null },
+        },
+      });
+      return saved;
     });
+
     return {
-      product: this.serialize(product),
-      message:
-        existing.status === "APPROVED"
-          ? "Changes saved. Approved listings are edited in place; review the public page to confirm the update."
-          : wasRejected
-            ? "Draft updated. Submit it again when it is ready for review."
-            : "Product saved.",
+      product: this.serialize(updated),
+      message: needsReapproval
+        ? "Changes saved and sent for Admin approval. The live page is paused until it is approved again."
+        : wasRejected
+          ? "Draft updated. Submit it again when it is ready for review."
+          : "Product saved.",
     };
   }
 
   async submit(authorization: string | undefined, productId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, userId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: { id: true, status: true, _count: { select: { images: true } } },
@@ -238,38 +560,69 @@ export class SellerProductsService {
     if (product.status !== "DRAFT" && product.status !== "REJECTED") {
       throw new ConflictException("Only draft or rejected products can be submitted for review.");
     }
-    if (product._count.images < 1) {
-      throw new ConflictException("Add at least one product image before submitting for review.");
-    }
-    const updated = await this.prisma.product.update({
-      where: { id: productId },
-      data: { status: "PENDING_APPROVAL", reviewNotes: null, reviewedAt: null },
-      select: productSelect,
+    if (product._count.images < 1) throw new ConflictException("Add at least one product image before submitting for review.");
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.product.update({
+        where: { id: productId },
+        data: { status: "PENDING_APPROVAL", reviewNotes: null, reviewedAt: null },
+        select: productSelect,
+      });
+      await tx.productChangeLog.create({
+        data: { productId, actorUserId: userId, actorRole: "SELLER", action: "SUBMITTED", summary: "Submitted for Admin approval." },
+      });
+      return saved;
     });
     return { product: this.serialize(updated), message: "Submitted for Admin review. It becomes public after approval." };
   }
 
   async archive(authorization: string | undefined, productId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, userId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status === "ARCHIVED") throw new ConflictException("This product is already archived.");
-    const updated = await this.prisma.product.update({ where: { id: productId }, data: { status: "ARCHIVED" }, select: productSelect });
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.product.update({
+        where: { id: productId },
+        data: { status: "ARCHIVED", publishedAt: null },
+        select: productSelect,
+      });
+      await tx.productChangeLog.create({
+        data: { productId, actorUserId: userId, actorRole: "SELLER", action: "ARCHIVED", summary: "Archived by the seller." },
+      });
+      return saved;
+    });
     return { product: this.serialize(updated), message: "Product archived and removed from the public catalogue." };
   }
 
   async restore(authorization: string | undefined, productId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, userId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status !== "ARCHIVED") throw new ConflictException("Only archived products can be restored.");
-    const updated = await this.prisma.product.update({
-      where: { id: productId },
-      data: { status: "DRAFT", reviewNotes: null, reviewedAt: null },
-      select: productSelect,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.product.update({
+        where: { id: productId },
+        data: { status: "DRAFT", reviewNotes: null, reviewedAt: null },
+        select: productSelect,
+      });
+      await tx.productChangeLog.create({
+        data: { productId, actorUserId: userId, actorRole: "SELLER", action: "RESTORED", summary: "Restored as a draft." },
+      });
+      return saved;
     });
     return { product: this.serialize(updated), message: "Product restored as a draft. Submit it for review when ready." };
   }
-}
 
-export const PRODUCT_STATUS_KEYS = ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "ARCHIVED"] as const;
+  async changeLog(authorization: string | undefined, productId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    const logs = await this.prisma.productChangeLog.findMany({
+      where: { productId },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      select: { id: true, actorRole: true, action: true, summary: true, createdAt: true },
+    });
+    return { logs: logs.map((log) => ({ ...log, createdAt: log.createdAt.toISOString() })) };
+  }
+}

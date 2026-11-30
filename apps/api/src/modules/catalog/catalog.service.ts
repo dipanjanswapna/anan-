@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
+import { publicMediaUrl } from "../sellers/media-url";
 import { CatalogQueryDto } from "./dto/catalog-query.dto";
 
 @Injectable()
@@ -7,10 +8,7 @@ export class CatalogService {
   constructor(private readonly prisma: PrismaService) {}
 
   private imageUrl(storageKey: string) {
-    const bucket = process.env.AWS_S3_BUCKET;
-    const region = process.env.AWS_REGION;
-    const base = (process.env.MEDIA_PUBLIC_BASE_URL || (bucket && region ? `https://${bucket}.s3.${region}.amazonaws.com` : "")).replace(/\/$/, "");
-    return base ? `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}` : null;
+    return publicMediaUrl(storageKey);
   }
 
   /**
@@ -128,22 +126,38 @@ export class CatalogService {
       where: {
         slug,
         status: "APPROVED",
+        visibility: "PUBLIC",
         seller: { status: "APPROVED" },
         category: { isActive: true },
       },
       select: {
         id: true,
+        productCode: true,
         nameEn: true,
         nameBn: true,
         slug: true,
+        brand: true,
+        shortDescriptionEn: true,
+        shortDescriptionBn: true,
         descriptionEn: true,
         descriptionBn: true,
+        tags: true,
+        productType: true,
         pricePaisa: true,
         compareAtPricePaisa: true,
         stockOnHand: true,
+        lowStockAlert: true,
+        attributes: true,
+        sizeChart: true,
+        returnDays: true,
+        returnEligible: true,
+        warrantyDays: true,
+        manufacturer: true,
+        countryOfOrigin: true,
+        weightGrams: true,
         createdAt: true,
         category: { select: { nameEn: true, nameBn: true, slug: true } },
-        seller: { select: { storeName: true, storeSlug: true } },
+        seller: { select: { id: true, storeName: true, storeSlug: true } },
         images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, select: { storageKey: true, altText: true, isPrimary: true, colorName: true } },
         // Colour × size identity: SKU and barcode are what the customer can
         // verify against the tag on the delivered product.
@@ -161,12 +175,48 @@ export class CatalogService {
     });
     if (!product) throw new NotFoundException("Product not found");
     const { socialPosts, ...productData } = product;
+    const [rating, reviews, distributionRows] = await Promise.all([
+      this.prisma.productReview.aggregate({
+        where: { productId: product.id, status: "PUBLISHED" },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+      this.prisma.productReview.findMany({
+        where: { productId: product.id, status: "PUBLISHED" },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: { id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true, user: { select: { name: true } } },
+      }),
+      this.prisma.productReview.groupBy({
+        by: ["rating"],
+        where: { productId: product.id, status: "PUBLISHED" },
+        _count: { _all: true },
+      }),
+    ]);
     return {
       ...productData,
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
       creatorPosts: socialPosts.map((entry) => entry.post),
+      rating: {
+        average: rating._avg.rating ? Math.round(rating._avg.rating * 10) / 10 : 0,
+        total: rating._count._all,
+        distribution: [5, 4, 3, 2, 1].map((stars) => ({
+          rating: stars,
+          count: distributionRows.find((row) => row.rating === stars)?._count._all ?? 0,
+        })),
+      },
+      reviews: reviews.map((review) => ({
+        id: review.id,
+        rating: review.rating,
+        title: review.title,
+        body: review.body,
+        createdAt: review.createdAt.toISOString(),
+        verifiedPurchaseAt: review.verifiedPurchaseAt.toISOString(),
+        author: review.user.name ?? "ANAN customer",
+        verified: true,
+      })),
     };
   }
 
@@ -178,7 +228,7 @@ export class CatalogService {
         storeSlug: true,
         createdAt: true,
         products: {
-          where: { status: "APPROVED", category: { isActive: true } },
+          where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } },
           orderBy: { createdAt: "desc" },
           skip: ((query.page ?? 1) - 1) * (query.limit ?? 12),
           take: query.limit ?? 12,
@@ -189,7 +239,7 @@ export class CatalogService {
             images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true, altText: true } },
           },
         },
-        _count: { select: { products: { where: { status: "APPROVED", category: { isActive: true } } } } },
+        _count: { select: { products: { where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } } } },
       },
     });
     if (!seller) throw new NotFoundException("Store not found");
@@ -220,6 +270,7 @@ export class CatalogService {
     const categoryIds = query.category ? await this.categoryIdsForSlug(query.category) : null;
     const where = {
       status: "APPROVED" as const,
+      visibility: "PUBLIC" as const,
       seller: { status: "APPROVED" as const },
       category: {
         isActive: true,

@@ -1,13 +1,14 @@
-# Seller Product Management & Admin Product Review
+# Seller Product Studio & Admin Product Approval
 
-> Adds the missing seller product list/create/edit workflow and the Admin approval step that makes a product publishable. All endpoints live under the existing `/api/v1` prefix.
+> Full product-creation system: Seller Product Studio → Admin review → public catalogue. All endpoints live under the existing `/api/v1` prefix.
 
 ## Ownership and permissions
 
 - Seller endpoints require an approved seller session (`role = SELLER`, `sellerProfile.status = APPROVED`). The seller is derived from the session token; a client-supplied seller id is never trusted.
-- Every read and write is scoped by `sellerId` in the query, so a seller cannot view or modify another store's product.
+- Every read and write is scoped by `sellerId`, so a seller cannot view or modify another store's product.
 - Admin endpoints require `role = ADMIN`, or `STAFF` with the `PRODUCT_REVIEW` permission row in `AdminPermission`.
-- Review actions write an `AdminAuditLog` row (`PRODUCT_APPROVED` / `PRODUCT_REJECTED`).
+- Review actions (product and image) write an `AdminAuditLog` row; product decisions are also mirrored into `ProductChangeLog`.
+- Unapproved products never appear in public APIs: catalogue queries require `status = APPROVED`, `visibility = PUBLIC`, an approved seller and an active category.
 
 ## Lifecycle
 
@@ -15,82 +16,134 @@
 (create) → DRAFT → submit → PENDING_APPROVAL → Admin approve → APPROVED (public)
                                   ↘ Admin reject → REJECTED → edit → DRAFT → submit …
 DRAFT | APPROVED | REJECTED → archive → ARCHIVED → restore → DRAFT
+APPROVED → Admin suspend → SUSPENDED → Admin restore → APPROVED
+APPROVED → seller edits shopper-facing content → PENDING_APPROVAL (listing paused)
 ```
 
 Rules enforced in `seller-products.service.ts`:
 
-- Submitting requires at least one uploaded image.
-- Only `DRAFT` and `REJECTED` products can be submitted; only `PENDING_APPROVAL` products can be reviewed.
+- Submitting requires at least one **approved** product image.
+- Only `DRAFT` and `REJECTED` products can be submitted; Admin may review `PENDING_APPROVAL` (and publish its own `DRAFT`).
+- Editing an `APPROVED` product's content (name, description, price, category, media, variants, specs, SEO) moves it back to `PENDING_APPROVAL`, clears `publishedAt` and pauses the public page until re-approval. This is the "no change without approval" rule.
+- Stock, low-stock alert, inventory tracking and warehouse are operational fields: editing them keeps the listing live and is only appended to the change log.
 - Archived products cannot be edited until restored.
-- Editing a `REJECTED` product moves it back to `DRAFT` and clears the previous review note.
-- Editing an `APPROVED` product keeps it live (price/stock/copy corrections do not delist a listing). This is a deliberate trade-off and is documented as an open risk: there is no re-review gate for live edits.
 - Price must be at least ৳1 (100 paisa). A compare-at price must be strictly higher than the price or omitted.
 - Categories must exist and be active.
 - The slug is generated once from the English name and stays stable, so public URLs do not break when copy changes.
+
+## Automation
+
+Per product (server-generated, never trusted from the client):
+
+- `productCode` — 8-digit customer-facing reference, retried on collision.
+- Variant `sku` — `ANAN-<productCode>-<COL3>-<SIZE>`; duplicate SKUs are rejected.
+- Variant `barcode` — deterministic 13-digit EAN-style value derived from the SKU.
+- QR code — generated server-side on the product page per variant and deep-linked to `?colour=&size=`.
+- Per-variant price and stock; the product-level stock is kept in sync with the variant sum when variants exist.
 
 ## API contract
 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/sellers/me/products?status=&search=&page=&limit=` | List own products with status counts and pagination |
-| `POST` | `/sellers/me/products` | Create a `DRAFT` product |
-| `GET` | `/sellers/me/products/:productId` | Read own product with images |
-| `PATCH` | `/sellers/me/products/:productId` | Update own product |
+| `POST` | `/sellers/me/products` | Create a `DRAFT` product with variants, specs, size chart, SEO |
+| `GET` | `/sellers/me/products/:productId` | Read own product with images and variants |
+| `GET` | `/sellers/me/products/:productId/changelog` | Price/stock/content change history |
+| `PATCH` | `/sellers/me/products/:productId` | Update own product (content edit re-enters review) |
 | `POST` | `/sellers/me/products/:productId/submit` | Submit a draft/rejected product for review |
 | `POST` | `/sellers/me/products/:productId/archive` | Archive a product (delists it) |
 | `POST` | `/sellers/me/products/:productId/restore` | Restore an archived product as a draft |
-| `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue; defaults to `PENDING_APPROVAL` |
-| `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REJECT", notes? }` |
+| `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (pending review) |
+| `GET` | `/sellers/me/products/:productId/images` | Own image library with review status |
+| `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue with per-status counts; defaults to `PENDING_APPROVAL` |
+| `GET` | `/admin/products/sellers` | Approved sellers the Admin can author listings for |
+| `POST` | `/admin/products` | Admin creates a product on a seller's behalf (`sellerId`, optional `publishNow`) |
+| `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }` |
+| `POST` | `/admin/products/:productId/images/direct` | Admin image upload, auto-approved |
+| `PATCH` | `/admin/product-images/:id/review` | `{ action: "APPROVE" \| "REJECT", notes? }` |
+| `GET` | `/products/:productId/reviews` | Published reviews + rating summary |
+| `GET` | `/products/:productId/reviews/eligibility` | Why the viewer can/cannot review (`SIGN_IN`, `NOT_PURCHASED`, `ALREADY_REVIEWED`, `ELIGIBLE`) |
+| `POST` | `/products/:productId/reviews` | Verified-buyer review (one per customer per product) |
+| `GET` | `/admin/product-reviews?status=` | Review moderation queue |
+| `PATCH` | `/admin/product-reviews/:id` | `{ action: "HIDE" \| "PUBLISH", note? }` |
 
-Request body for create/update (all money in integer paisa):
+`PATCH` accepts any subset. Send `compareAtPricePaisa: null` to clear a markdown; send an empty string for optional text to clear it. Keep `variants` out of a PATCH to leave variants untouched; send an empty array to remove them all.
 
-```json
-{
-  "nameEn": "Handwoven cotton throw",
-  "nameBn": "হাতে বোনা সুতির চাদর",
-  "categoryId": "clx…",
-  "descriptionEn": "…",
-  "descriptionBn": "…",
-  "pricePaisa": 185000,
-  "compareAtPricePaisa": 220000,
-  "stockOnHand": 12
-}
-```
+## Form sections (Product Builder)
 
-`PATCH` accepts any subset. Send `compareAtPricePaisa: null` to clear a markdown; send an empty string for `nameBn` / descriptions to clear them.
+`apps/web/src/components/product-builder.tsx` is shared by seller create/edit and Admin create:
 
-Responses return `{ product, message }` where `product.pricePaisa` and `compareAtPricePaisa` are decimal strings (BigInt is never serialized as a number).
+- **A. Basic information** — English/Bangla name, brand, category, short + long description, tags, search keywords.
+- **B. Media** — image upload is on the dedicated images page; the builder links to it. Product video URL and image review status live here.
+- **C. Pricing** — regular price, sale price, cost price, live discount readout (all integer paisa).
+- **D. Inventory** — SKU base, barcode, stock, low-stock alert, tracking toggle, warehouse.
+- **E. Variants** — colour list (`Name:#hex`) × size list generator, per-variant SKU/price/stock, size chart editor.
+- **F. Shipping & specifications** — weight, dimensions, shipping class, manufacturer, country of origin, warranty, return window + eligibility, attribute rows.
+- **G. SEO & publishing** — SEO title, meta description, slug preview, visibility, product type.
+
+Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`. Bundle/grouped are metadata only; there is no bundle pricing engine or grouped parent/child resolution yet. Schedule publication is not implemented (no schema field).
+
+## Customer product experience
+
+- PDP shows approved images, colour/size selection with per-variant SKU + QR, size chart, specification table, product code, seller, rating summary, verified-review form and related products.
+- Trust badges read the platform capability ledger: "100% Original Products" only when `catalogue.product_approval` is LIVE, COD badge from `payment.cod`, and the seller-selected `returnDays` window ("7 days returns and exchanges") when eligible.
+- Reviews are **verified-purchase only**: an `OrderItem` whose `SellerOrder.status = DELIVERED`. The API enforces this; the UI only explains it. Reviews are never seeded or invented.
+- Reviews can be hidden by Admin (`HIDDEN`) without deleting the row.
+
+## Media
+
+- No S3 credentials are configured, so the local driver is active: the browser downscales photos, posts base64 to the API, magic bytes are checked, bytes are written under `MEDIA_LOCAL_DIR` (default `apps/api/.media`), and `GET /media/*` serves them.
+- The storefront proxies `/api/media/*` so preview hostnames work without exposing the API port.
+- With S3 configured, the existing presigned-upload + complete flow is used instead.
 
 ## Web surface
 
-- `/seller/products` — status counts, filters, search, images, submit/archive/restore, rejection notes.
-- `/seller/products/new` — create form with live summary and review checklist.
-- `/seller/products/[productId]` — edit form, listing status panel, public link, image summary, lifecycle actions.
-- `/seller/products/[productId]/images` — existing upload + Admin image moderation flow (unchanged).
-- `/admin/products` — review queue with image preview, approve, and reject-with-reason.
-
-Proxies: `apps/web/src/app/api/seller/[...path]/route.ts`, `apps/web/src/app/api/admin/products/route.ts`, `apps/web/src/app/api/admin/products/[id]/review/route.ts`. Raw session tokens stay in the HttpOnly cookie and are never exposed to browser JavaScript.
+- `/seller/products` — status counts, filters, search, submit/archive/restore, rejection notes.
+- `/seller/products/new` — full Product Studio, saves a private draft.
+- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, change-log-aware notes, images summary, public link.
+- `/seller/products/[productId]/images` — client-side downscale, direct upload, review status.
+- `/admin/products` — review queue with tabs (awaiting/live/suspended/rejected/drafts/archived), approve, reject-with-reason, suspend, restore, publish draft.
+- `/admin/products/new` — Admin authoring: seller picker, full studio, image upload (auto-approved), approve & publish.
+- `/admin/product-images` — image moderation.
 
 ## Database
 
-`apps/api/prisma/migrations/20261128090000_seller_product_lifecycle/migration.sql` adds:
+`apps/api/prisma/migrations/20261130090000_product_studio_reviews/migration.sql` adds:
 
-- `Product.reviewNotes` — the Admin note shown to the seller after a rejection.
-- `Product.reviewedAt` — when the last review decision was made.
+- Product studio fields: `productCode`, `brand`, `shortDescriptionEn/Bn`, `tags`, `searchKeywords`, `productType`, `visibility`, `costPricePaisa`, dimensions/shipping, `manufacturer`, `countryOfOrigin`, `warrantyDays`, `returnDays`, `returnEligible`, `videoUrl`, `seoTitle`, `seoDescription`, `attributes`, `sizeChart`, `publishedAt`.
+- `ProductVariant.pricePaisa`.
+- `ProductReview` (rating, title, body, `verifiedPurchaseAt`, order/seller-order references, unique `productId + userId`, `HIDDEN`/`PUBLISHED` status, `adminNote`).
+- `ProductChangeLog` (field, previous/new value, actor, reason).
+- New enums `ProductType`, `ProductVisibility`, `ReviewStatus` and `ProductStatus.SUSPENDED`.
 
-The migration is append-only and has **not** been applied to any environment in this session.
+The migration is append-only and was applied locally (`prisma migrate deploy`, 27 migrations) with `prisma generate` in this session. It has not been applied to staging/production.
+
+## Security rules covered
+
+1. Sellers only read/write their own products (session-derived seller id).
+2. Approval/suspension only for ADMIN or STAFF with `PRODUCT_REVIEW`.
+3. Price and stock changes are recorded in `ProductChangeLog`.
+4. Media type is verified by magic bytes; image approval is separate from product approval (Admin uploads are self-approved).
+5. Duplicate SKUs and invalid variant inputs are rejected by the API/DTO.
+6. Submission requires an approved image; pricing/category/required fields are validated.
+7. Product review runs in a `Serializable` transaction and re-reads status, so an update cannot race an approval into publishing unapproved content.
+8. Unapproved/suspended/hidden products are filtered out of catalogue list, PDP and search.
 
 ## Known limitations
 
-- Live (`APPROVED`) product edits are not re-reviewed.
 - No hard delete; archiving is the only removal path.
-- No bulk actions, CSV import or variant/SKU model.
-- Image processing, malware scanning and EXIF stripping remain outstanding (see `known_issues.md`).
-- Product approval does not require an *approved* image, only an uploaded one; the public page shows a placeholder until an image passes review.
+- No bulk upload/CSV import.
+- Cart still keys on product, not variant; variant-level checkout is outstanding.
+- Bundle/grouped product pricing/fulfilment logic and scheduled publication are not implemented.
+- Admin cannot edit an existing seller listing in place from the console (review/suspend/restore + Admin-created listings only).
+- Image malware scanning, EXIF stripping and production CDN remain outstanding (see `known_issues.md`).
 
 ## Verification status
 
-- `prisma generate` — passed.
+- `prisma migrate deploy` + `prisma generate` — passed locally (27 migrations).
 - `pnpm --filter @anan/api typecheck` — passed.
-- `pnpm --filter @anan/api build` — passed (`nest build`).
-- Migration execution against PostgreSQL, endpoint integration tests and E2E seller/admin flows were **not** run.
+- `nest build` — passed.
+- `pnpm --filter @anan/web typecheck` — passed.
+- `next build` — passed.
+- End-to-end HTTP run against local PostgreSQL + API: seller draft → image → submit → Admin image approve → product approve → public PDP (code, size chart, variants, rating) → non-buyer review refused → content edit re-enters review and delists → re-approve → stock-only edit stays live → suspend/restore → Admin-created product with auto-approved image published. All checks passed.
+- Browser click-through of the new studio screens was **not** recorded.
