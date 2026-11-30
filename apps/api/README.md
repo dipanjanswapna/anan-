@@ -6,13 +6,14 @@ NestJS 10 modular-monolith REST API. Local development requires Node.js 22+, pnp
 
 - `src/main.ts`: bootstrap, global API prefix and middleware.
 - `src/app.module.ts`: environment validation and root module imports.
-- `src/database/`: Prisma service/module and DB helpers.
+- `src/database/`: Prisma service/module, transactional outbox enqueue service and DB helpers.
 - `src/modules/auth/`: OTP challenge, delivery adapter boundary and session handling.
 - `src/modules/catalog/`: public approved catalog, category, product and store endpoints.
 - `src/modules/customers/`: profile/address, cart/wishlist/checkout, order and loyalty APIs.
 - `src/modules/health/`: liveness and database readiness.
 - `src/modules/sellers/`: seller application/order/product operations plus Admin review, products, images, orders, returns, notifications and membership operations. This is a mixed logical boundary.
 - `src/modules/social-studio/`: creator, post, feed, engagement, report/block and moderation APIs.
+- `src/modules/outbox/`: outbox dispatcher (leases, retries, dead letters), handler registry, `ORDER_PLACED` handler and Admin inspect/replay API. See [the outbox doc](../../docs/architecture/transactional-outbox.md).
 - `prisma/schema.prisma`: database model source; `prisma/migrations/`: append-only migrations.
 
 See [repository map](../../docs/architecture/repository-map.md) for ownership and shared-file cautions.
@@ -52,6 +53,27 @@ pnpm dev:api
 - Monetary values are paisa strings to preserve BigInt precision.
 
 Only approved products from approved sellers and active categories are public.
+
+## Durable outbox
+
+The API runs an in-process outbox dispatcher backed by PostgreSQL leases, so it is safe with multiple replicas. It is enabled by default; configure it with:
+
+| Variable | Default |
+|---|---|
+| `OUTBOX_DISPATCHER_ENABLED` | `true` |
+| `OUTBOX_POLL_INTERVAL_MS` | `5000` |
+| `OUTBOX_BATCH_SIZE` | `25` |
+| `OUTBOX_LEASE_MS` | `120000` |
+| `OUTBOX_MAX_ATTEMPTS` | `8` |
+
+Admin operations (Administrator session, or `STAFF` with `OUTBOX_MANAGE`):
+
+- `GET /api/v1/admin/outbox?status=&page=` — inspect events.
+- `GET /api/v1/admin/outbox/stats` — per-status counts and oldest pending age.
+- `POST /api/v1/admin/outbox/run` — run one bounded sweep now.
+- `POST /api/v1/admin/outbox/:id/replay` — requeue a dead-letter event.
+
+Delivery is at-least-once; handlers must be idempotent. Never enqueue outside the domain transaction.
 
 ## Seed and database changes
 

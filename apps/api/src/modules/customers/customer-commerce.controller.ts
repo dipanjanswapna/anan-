@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, Param, Patch, Post } from "@nes
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CustomerCommerceService } from "./customer-commerce.service";
 import { CheckoutDto } from "./dto/checkout.dto";
+import { RequestReturnDto } from "./dto/request-return.dto";
 
 @Controller("customers/me")
 export class CustomerCommerceController {
@@ -14,7 +15,7 @@ export class CustomerCommerceController {
   cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) { return this.commerce.cancelOrder(authorization, id); }
 
   @Post("orders/seller-orders/:sellerOrderId/returns")
-  requestReturn(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: { reason: string; details?: string }) { return this.commerce.requestReturn(authorization, sellerOrderId, input); }
+  requestReturn(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: RequestReturnDto) { return this.commerce.requestReturn(authorization, sellerOrderId, input); }
 
   @Get("orders")
   listOrders(@Headers("authorization") authorization?: string) { return this.commerce.listOrders(authorization); }

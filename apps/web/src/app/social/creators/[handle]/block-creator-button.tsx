@@ -9,32 +9,44 @@ export default function BlockCreatorButton({ handle }: { handle: string }) {
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/social/creators/${encodeURIComponent(handle)}`, { cache: "no-store" })
-      .then(async response => { if (!response.ok) throw new Error("Sign in to manage blocked creators."); return response.json(); })
-      .then(data => { if (active) setBlocked(Boolean(data.blocked)); })
-      .catch(() => { if (active) setMessage("Sign in to block or unblock this creator."); });
-    return () => { active = false; };
+    fetch(`/api/social/creators/${encodeURIComponent(handle)}/block-status`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { blocked?: boolean } | null) => {
+        if (active && data) setBlocked(Boolean(data.blocked));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [handle]);
 
   async function toggle() {
     setBusy(true);
-    const response = await fetch(`/api/social/creators/${encodeURIComponent(handle)}`, {
-      method: blocked ? "PATCH" : "POST",
-    });
+    setMessage("");
+    const response = await fetch(`/api/social/creators/${encodeURIComponent(handle)}`, { method: blocked ? "PATCH" : "POST" });
     const data = await response.json().catch(() => ({}));
-    if (response.ok) {
+    if (response.status === 401) {
+      setMessage("Sign in to block or unblock this creator.");
+    } else if (response.ok) {
       setBlocked(Boolean(data.blocked));
-      setMessage(data.blocked ? "Creator blocked. Their posts will be hidden from your feed." : "Creator unblocked.");
+      setMessage(data.blocked ? "Creator blocked. Their posts are hidden from your feed." : "Creator unblocked.");
     } else {
       setMessage(data.message ?? "Could not update block settings.");
     }
     setBusy(false);
   }
 
-  return <div className="mt-5">
-    <button type="button" disabled={busy} onClick={() => void toggle()} className="rounded-xl border border-[#e7dff0] px-4 py-2 text-sm font-bold text-[#75435e] disabled:opacity-50">
-      {busy ? "Please wait…" : blocked ? "Unblock creator" : "Block creator"}
-    </button>
-    {message && <p role="status" className="mt-2 text-xs text-[#81758f]">{message}</p>}
-  </div>;
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void toggle()}
+        className="h-10 rounded-[4px] border border-[#F5F5F6] px-4 text-xs font-extrabold text-[#535766] disabled:opacity-50"
+      >
+        {busy ? "Please wait…" : blocked ? "Unblock creator" : "Block creator"}
+      </button>
+      {message ? <p role="status" className="mt-2 text-[11px] font-semibold text-[#94969F]">{message}</p> : null}
+    </div>
+  );
 }

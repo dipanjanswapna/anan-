@@ -1,0 +1,415 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ChevronRight,
+  Heart,
+  HelpCircle,
+  Menu,
+  Package,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Store,
+  UserRound,
+  X,
+} from "lucide-react";
+import { CART_UPDATED_EVENT } from "@/lib/product-actions";
+import { buildCategoryTree, type CatalogCategory, type CategoryNode } from "@/lib/category-tree";
+
+/** Shown only when the catalogue API cannot be reached, so the shop stays navigable. */
+const fallbackTree: CategoryNode[] = [
+  "Fashion",
+  "Electronics",
+  "Beauty",
+  "Home & Living",
+  "Grocery",
+  "Books",
+].map((nameEn, index) => ({
+  id: `fallback-${index}`,
+  nameEn,
+  nameBn: null,
+  slug: ["fashion", "electronics", "beauty", "home-kitchen", "grocery", "books"][index] ?? "fashion",
+  parentId: null,
+  sortOrder: index,
+  level: 1,
+  productCount: 0,
+  ownProductCount: 0,
+  children: [],
+}));
+
+function MegaPanel({ node }: { node: CategoryNode }) {
+  const columns = node.children.slice(0, 5);
+  return (
+    <div className="absolute left-1/2 top-full z-40 w-[min(1100px,calc(100vw-32px))] -translate-x-1/2 pt-2">
+      <div className="overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]">
+        {columns.length ? (
+          <div
+            className="grid"
+            style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
+          >
+            {columns.map((column) => (
+              <div key={column.id} className="border-r border-[#EAEAEC] p-4 last:border-r-0 odd:bg-white even:bg-[#FBFBFB]">
+                <Link
+                  href={`/categories/${encodeURIComponent(column.slug)}`}
+                  className="block text-[12px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] hover:underline"
+                >
+                  {column.nameEn}
+                </Link>
+                <ul className="mt-2.5 space-y-1.5">
+                  {column.children.length ? (
+                    column.children.map((leaf) => (
+                      <li key={leaf.id}>
+                        <Link
+                          href={`/categories/${encodeURIComponent(leaf.slug)}`}
+                          className="text-[13px] text-[#282C3F] hover:font-bold"
+                        >
+                          {leaf.nameEn}
+                        </Link>
+                      </li>
+                    ))
+                  ) : (
+                    <li>
+                      <Link
+                        href={`/categories/${encodeURIComponent(column.slug)}`}
+                        className="text-[13px] text-[#282C3F] hover:font-bold"
+                      >
+                        Shop all {column.nameEn}
+                      </Link>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-4">
+            <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[13px] font-bold text-[#282C3F] hover:text-[#FF3F6C]">
+              Shop all {node.nameEn}
+            </Link>
+          </div>
+        )}
+        <Link
+          href={`/categories/${encodeURIComponent(node.slug)}`}
+          className="flex items-center justify-between border-t border-[#EAEAEC] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#FF3F6C] hover:bg-[#FFF0F4]"
+        >
+          View all {node.nameEn}
+          <ChevronRight size={13} aria-hidden />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] }) {
+  const pathname = usePathname();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [cartCount, setCartCount] = useState<number | null>(null);
+  const tree = categories.length ? buildCategoryTree(categories) : fallbackTree;
+
+  const refreshCart = useCallback(async () => {
+    try {
+      const response = await fetch("/api/account/me/cart", { cache: "no-store" });
+      if (!response.ok) {
+        setCartCount(null);
+        return;
+      }
+      const payload = (await response.json()) as { itemCount?: number; items?: unknown[] };
+      setCartCount(typeof payload.itemCount === "number" ? payload.itemCount : (payload.items?.length ?? 0));
+    } catch {
+      setCartCount(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshCart();
+  }, [refreshCart, pathname]);
+
+  useEffect(() => {
+    const handler = () => void refreshCart();
+    window.addEventListener(CART_UPDATED_EVENT, handler);
+    return () => window.removeEventListener(CART_UPDATED_EVENT, handler);
+  }, [refreshCart]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+    setSearchOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [menuOpen]);
+
+  const isActive = (slug: string) => pathname === `/categories/${slug}` || pathname.startsWith(`/categories/${slug}/`);
+
+  return (
+    <>
+      <div className="bg-[linear-gradient(90deg,#FF3F6C_0%,#FF905A_100%)] text-white">
+        <div className="container-shell flex min-h-8 items-center justify-center gap-2 text-center text-[10px] font-bold uppercase tracking-[.12em] sm:text-[11px]">
+          <Sparkles size={12} className="shrink-0" aria-hidden />
+          <span>Thoughtful finds from approved sellers</span>
+          <span className="hidden text-white/80 sm:inline">· Cash on delivery across Bangladesh</span>
+        </div>
+      </div>
+
+      <header className="sticky top-0 z-40 border-b border-[#EAEAEC] bg-white shadow-[0_4px_12px_0_rgba(0,0,0,0.05)]">
+        <div className="container-shell">
+          <div className="flex h-14 items-center gap-2 sm:gap-3 lg:h-20 lg:gap-6">
+            <button
+              type="button"
+              aria-label={menuOpen ? "Close menu" : "Open menu"}
+              aria-expanded={menuOpen}
+              aria-controls="mobile-menu"
+              onClick={() => setMenuOpen((value) => !value)}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[#282C3F] transition hover:bg-[#F5F5F6] lg:hidden"
+            >
+              {menuOpen ? <X size={20} /> : <Menu size={20} />}
+            </button>
+
+            <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="ANAN home">
+              <span
+                className="grid h-7 w-7 place-items-center rounded-[6px] bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[15px] font-black leading-none text-white sm:h-9 sm:w-9 sm:text-[19px] lg:h-10 lg:w-10 lg:text-[21px]"
+                aria-hidden
+              >
+                A
+              </span>
+              <span className="text-[19px] font-extrabold uppercase leading-none tracking-[-.5px] text-[#282C3F] sm:text-[22px] lg:text-[24px]">
+                ANAN
+              </span>
+            </Link>
+
+            <div className="ml-auto flex items-center gap-1 sm:gap-2">
+              <form
+                action="/products"
+                role="search"
+                className="hidden h-10 w-[220px] items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 transition focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC] xl:flex xl:w-[300px]"
+              >
+                <Search size={16} className="shrink-0 text-[#94969F]" aria-hidden />
+                <input
+                  name="q"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  aria-label="Search products"
+                  placeholder="Search for products, brands and more"
+                  className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#94969F]"
+                />
+              </form>
+
+              <button
+                type="button"
+                onClick={() => setSearchOpen((value) => !value)}
+                aria-label="Search products"
+                aria-expanded={searchOpen}
+                className="grid h-9 w-9 place-items-center rounded-[4px] text-[#535766] transition hover:text-[#FF3F6C] xl:hidden"
+              >
+                <Search size={19} />
+              </button>
+              <Link
+                href="/sell"
+                className="hidden rounded-[4px] border border-[#D4D5D9] px-3 py-2 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F] xl:inline-flex"
+              >
+                Sell on ANAN
+              </Link>
+              <Link
+                href="/wishlist"
+                aria-label="Wishlist"
+                className="hidden h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C] sm:flex"
+              >
+                <Heart size={19} />
+                <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Wishlist</span>
+              </Link>
+              <Link
+                href="/account"
+                aria-label="Your account"
+                className="hidden h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C] sm:flex"
+              >
+                <UserRound size={19} />
+                <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Profile</span>
+              </Link>
+              <Link
+                href="/cart"
+                aria-label={cartCount ? `Shopping bag, ${cartCount} items` : "Shopping bag"}
+                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#FF3F6C]"
+              >
+                <ShoppingBag size={20} />
+                {cartCount !== null && cartCount > 0 ? (
+                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#FF3F6C] px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                    {cartCount > 9 ? "9+" : cartCount}
+                  </span>
+                ) : null}
+              </Link>
+            </div>
+          </div>
+
+          <nav aria-label="Browse" className="hidden items-center border-t border-[#EAEAEC] lg:flex">
+            <ul className="flex min-w-0 items-center">
+              {tree.map((node) => (
+                <li key={node.id} className="group/menu static">
+                  <Link
+                    href={`/categories/${encodeURIComponent(node.slug)}`}
+                    aria-current={isActive(node.slug) ? "page" : undefined}
+                    className={`inline-flex h-10 shrink-0 items-center px-2 text-[11.5px] font-bold uppercase tracking-[.03em] transition ${
+                      isActive(node.slug)
+                        ? "border-b-2 border-[#FF3F6C] text-[#FF3F6C]"
+                        : "border-b-2 border-transparent text-[#282C3F] hover:text-[#FF3F6C]"
+                    }`}
+                  >
+                    {node.nameEn}
+                  </Link>
+                  <div className="invisible absolute inset-x-0 top-full z-40 opacity-0 transition-opacity duration-150 group-hover/menu:visible group-hover/menu:opacity-100 group-focus-within/menu:visible group-focus-within/menu:opacity-100">
+                    <MegaPanel node={node} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <span className="mx-2.5 h-4 w-px shrink-0 bg-[#EAEAEC]" aria-hidden />
+
+            <ul className="flex items-center gap-3.5">
+              {[
+                { label: "New in", href: "/products" },
+                { label: "Deals", href: "/deals" },
+                { label: "Stores", href: "/stores" },
+                { label: "Social", href: "/social" },
+              ].map((link) => (
+                <li key={link.href}>
+                  <Link
+                    href={link.href}
+                    className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#FF3F6C]"
+                  >
+                    {link.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+
+            <Link
+              href="/categories"
+              className="ml-auto inline-flex h-10 shrink-0 items-center whitespace-nowrap pl-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline"
+            >
+              All categories
+            </Link>
+          </nav>
+
+          {searchOpen ? (
+            <form action="/products" role="search" className="pb-2.5 xl:hidden">
+              <div className="flex h-10 items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC]">
+                <Search size={16} className="text-[#94969F]" aria-hidden />
+                <input
+                  name="q"
+                  autoFocus
+                  aria-label="Search products"
+                  placeholder="Search for products, brands and more"
+                  className="w-full bg-transparent text-[13px] outline-none placeholder:text-[#94969F]"
+                />
+              </div>
+            </form>
+          ) : null}
+        </div>
+
+        {menuOpen ? (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <button
+              type="button"
+              aria-label="Close menu"
+              onClick={() => setMenuOpen(false)}
+              className="absolute inset-0 bg-black/50"
+            />
+            <div
+              id="mobile-menu"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Main menu"
+              className="absolute inset-y-0 left-0 flex w-[80%] max-w-[340px] flex-col overflow-y-auto bg-white"
+            >
+              <div className="bg-[linear-gradient(90deg,#FF3F6C_0%,#FF905A_100%)] px-4 py-5 text-white">
+                <p className="text-[10px] font-bold uppercase tracking-[.14em] text-white/90">Welcome to ANAN</p>
+                <Link href="/login" className="mt-2 inline-flex items-center gap-2 text-sm font-bold">
+                  <UserRound size={16} aria-hidden /> Login / Sign up
+                </Link>
+                <p className="mt-1 text-[11px] text-white/90">Track orders, save wishlists and check out faster.</p>
+              </div>
+
+              <nav aria-label="Mobile categories" className="flex-1 px-2 py-3">
+                {tree.map((node) => (
+                  <details key={node.id} className="border-b border-[#EAEAEC]">
+                    <summary className="flex min-h-11 items-center justify-between gap-2 px-2 text-[13px] font-bold uppercase tracking-[.03em] text-[#282C3F]">
+                      {node.nameEn}
+                      <ChevronRight size={15} className="shrink-0 text-[#94969F]" aria-hidden />
+                    </summary>
+                    <div className="pb-3">
+                      <Link
+                        href={`/categories/${encodeURIComponent(node.slug)}`}
+                        className="block px-4 py-2 text-[12px] font-bold text-[#FF3F6C]"
+                      >
+                        Shop all {node.nameEn}
+                      </Link>
+                      {node.children.map((child) => (
+                        <div key={child.id} className="mt-1">
+                          <Link
+                            href={`/categories/${encodeURIComponent(child.slug)}`}
+                            className="block px-4 py-1.5 text-[12.5px] font-bold text-[#282C3F]"
+                          >
+                            {child.nameEn}
+                          </Link>
+                          {child.children.length ? (
+                            <div className="flex flex-wrap gap-x-3 gap-y-1 px-4 pb-2">
+                              {child.children.map((leaf) => (
+                                <Link
+                                  key={leaf.id}
+                                  href={`/categories/${encodeURIComponent(leaf.slug)}`}
+                                  className="text-[12px] text-[#535766]"
+                                >
+                                  {leaf.nameEn}
+                                </Link>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                ))}
+              </nav>
+
+              <div className="border-t border-[#EAEAEC] px-2 py-3">
+                {[
+                  { label: "My orders", href: "/orders", icon: Package },
+                  { label: "Wishlist", href: "/wishlist", icon: Heart },
+                  { label: "Social Studio", href: "/social", icon: Sparkles },
+                  { label: "Sell on ANAN", href: "/sell", icon: Store },
+                  { label: "Contact us", href: "/help#contact", icon: HelpCircle },
+                ].map((item) => (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="flex min-h-10 items-center gap-2.5 rounded-[4px] px-2 text-[12.5px] font-semibold text-[#535766] hover:bg-[#F5F5F6]"
+                  >
+                    <item.icon size={15} className="text-[#94969F]" aria-hidden /> {item.label}
+                  </Link>
+                ))}
+                <Link href="/cart" className="cta-primary mt-2 w-full">
+                  <ShoppingBag size={14} aria-hidden /> View bag{cartCount ? ` (${cartCount})` : ""}
+                </Link>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </header>
+    </>
+  );
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Eye, Heart, ImageOff, Plus, Store } from "lucide-react";
+import { Eye, Heart, ImageOff, Plus } from "lucide-react";
 import { useState } from "react";
 import { discountPercent, formatTaka } from "@/lib/format";
 import { useProductActions } from "@/lib/product-actions";
@@ -21,6 +21,13 @@ export type CatalogProduct = {
   images?: { url: string | null; altText: string }[];
 };
 
+/**
+ * Storefront product card.
+ *
+ * Square (1:1) media keeps the card chunky and stops it stretching tall in a
+ * 2-up mobile grid. Meta is one brand line, one title line and one price line,
+ * so the whole card stays under ~270px on a phone.
+ */
 export function CatalogProductCard({ product, priority = false }: { product: CatalogProduct; priority?: boolean }) {
   const [quickView, setQuickView] = useState(false);
   const image = product.images?.find((item) => item.url);
@@ -31,37 +38,36 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
   const { busy, saved, status, added, addToCart, toggleWishlist } = useProductActions(product.id, productHref);
 
   return (
-    <article className="product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#eeeaf3] bg-white transition duration-300 hover:-translate-y-1 hover:border-[#ded0f7] hover:shadow-soft">
-      <div className="relative overflow-hidden bg-[#f6f2fa]">
-        <Link href={productHref} className="block focus-visible:outline-none" aria-label={`View ${product.nameEn}`}>
-          <div className="aspect-[4/4.6] w-full overflow-hidden">
-            {image?.url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={image.url}
-                alt={image.altText || product.nameEn}
-                loading={priority ? "eager" : "lazy"}
-                fetchPriority={priority ? "high" : "auto"}
-                className="product-image h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-brand-300">
-                <ImageOff size={34} strokeWidth={1.2} aria-hidden />
-                <span className="text-[10px] font-semibold text-[#a99cb8]">Image coming soon</span>
-              </div>
-            )}
-          </div>
+    <article className="product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#EAEAEC] bg-white transition duration-300 hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]">
+      <div className="relative aspect-square overflow-hidden bg-[#F5F5F6]">
+        <Link href={productHref} className="block h-full w-full focus-visible:outline-none" aria-label={`View ${product.nameEn}`}>
+          {image?.url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={image.url}
+              alt={image.altText || product.nameEn}
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : "auto"}
+              className="product-image h-full w-full object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-[#BFC0C6]">
+              <ImageOff size={30} strokeWidth={1.3} aria-hidden />
+              <span className="text-[10px] font-semibold">Image coming soon</span>
+            </div>
+          )}
         </Link>
 
+        {/* Badges */}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2">
-          <div className="pointer-events-auto flex flex-col items-start gap-1.5">
+          <div className="flex flex-col items-start gap-1">
             {discount !== null ? (
-              <span className="rounded-full bg-[#fff1e6] px-2.5 py-1 text-[10px] font-extrabold text-[#b35c1e] shadow-sm">
-                −{discount}%
+              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.03em] text-[#FF3F6C] shadow-sm">
+                {discount}% off
               </span>
             ) : null}
             {lowStock ? (
-              <span className="rounded-full bg-white/95 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[.06em] text-[#b35c1e] shadow-sm">
+              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-[#FF905A] shadow-sm">
                 Only {product.stockOnHand} left
               </span>
             ) : null}
@@ -72,76 +78,89 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
             disabled={busy === "wishlist"}
             aria-label={saved ? `Remove ${product.nameEn} from wishlist` : `Save ${product.nameEn} to wishlist`}
             aria-pressed={saved}
-            className={`pointer-events-auto grid h-9 w-9 place-items-center rounded-full bg-white/95 shadow-sm ring-1 ring-black/[.04] backdrop-blur transition hover:scale-105 disabled:opacity-60 ${
-              saved ? "text-[#d6356b]" : "text-[#5b4a70] hover:text-[#d6356b]"
+            className={`pointer-events-auto grid h-8 w-8 place-items-center rounded-full bg-white/95 shadow-[0_1px_4px_rgba(40,44,63,.16)] transition hover:scale-105 disabled:opacity-60 ${
+              saved ? "text-[#FF3F6C]" : "text-[#535766] hover:text-[#FF3F6C]"
             }`}
           >
-            <Heart size={16} fill={saved ? "currentColor" : "none"} aria-hidden />
+            <Heart size={15} fill={saved ? "currentColor" : "none"} strokeWidth={1.7} aria-hidden />
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setQuickView(true)}
-          className="absolute inset-x-2 bottom-2 hidden h-9 items-center justify-center gap-1.5 rounded-xl bg-white/95 text-[11px] font-bold text-[#3f2b5c] shadow-sm backdrop-blur transition hover:bg-white sm:flex sm:translate-y-2 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:focus-visible:translate-y-0 sm:focus-visible:opacity-100"
-        >
-          <Eye size={14} aria-hidden /> Quick view
-        </button>
-
         {outOfStock ? (
-          <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-[#24143f]/80 py-2 text-center text-[10px] font-bold uppercase tracking-[.14em] text-white">
+          <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-white/90 py-1.5 text-center text-[10px] font-bold uppercase tracking-[.14em] text-[#535766]">
             Out of stock
           </span>
         ) : null}
+
+        {status ? (
+          <span
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-16px)] truncate rounded-[4px] bg-[#282C3F]/90 px-2 py-1 text-[10px] font-semibold text-white"
+          >
+            {status}
+          </span>
+        ) : null}
+
+        {/* Desktop hover panel: wishlist + quick view slide up over the image */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-full items-center gap-1.5 bg-white/95 p-2 backdrop-blur transition-transform duration-300 group-hover:pointer-events-auto group-hover:translate-y-0 group-focus-within:pointer-events-auto group-focus-within:translate-y-0 sm:flex">
+          <button
+            type="button"
+            onClick={() => void toggleWishlist()}
+            disabled={busy === "wishlist"}
+            className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-[4px] border border-[#D4D5D9] bg-white text-[10px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F] disabled:opacity-60"
+          >
+            <Heart size={12} fill={saved ? "currentColor" : "none"} aria-hidden />
+            {saved ? "Saved" : "Wishlist"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setQuickView(true)}
+            className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-[4px] bg-[#FF3F6C] text-[10px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
+          >
+            <Eye size={12} aria-hidden /> Quick view
+          </button>
+        </div>
       </div>
 
-      <div className="flex flex-1 flex-col p-3 sm:p-3.5">
-        <p className="text-[9px] font-bold uppercase tracking-[.13em] text-[#a096ad]">{product.category.nameEn}</p>
-        <Link href={productHref} className="mt-1.5 block">
-          <h3 className="line-clamp-2 min-h-[36px] text-[12px] font-semibold leading-[1.5] text-[#302344] transition group-hover:text-brand-700 sm:min-h-[38px] sm:text-[13px]">
+      <div className="flex flex-1 flex-col px-2.5 pb-2.5 pt-2">
+        <p className="truncate text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
+        <Link href={productHref} className="mt-0.5 block">
+          <h3 className="line-clamp-1 text-[12.5px] leading-[1.45] text-[#535766] transition group-hover:text-[#282C3F]">
             {product.nameEn}
           </h3>
         </Link>
-        {product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#9a90a5]">{product.nameBn}</p> : null}
 
-        <div className="mt-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="text-[15px] font-extrabold tracking-tight text-[#27183e]">{formatTaka(product.pricePaisa)}</span>
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
+          <span className="text-[13.5px] font-bold tracking-tight text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
           {product.compareAtPricePaisa ? (
-            <span className="text-[11px] font-medium text-[#aaa2b3] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
+            <span className="text-[11px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
           ) : null}
+          {discount !== null ? <span className="text-[11px] font-bold text-[#FF905A]">({discount}% OFF)</span> : null}
         </div>
 
-        <p className="mt-1.5 flex items-center gap-1 text-[10px] text-[#9b91a8]">
-          <Store size={11} aria-hidden />
-          <span className="truncate">{product.seller.storeName}</span>
-        </p>
-
-        <div className="mt-auto flex items-center gap-1.5 pt-2.5">
-          <Link
-            href={productHref}
-            className="inline-flex h-9 flex-1 items-center justify-center rounded-lg bg-[#f6f1fc] text-[11px] font-extrabold text-brand-700 transition hover:bg-[#ece1fd]"
-          >
-            View details
-          </Link>
+        <div className="mt-auto flex items-center justify-between gap-1.5 pt-1.5">
+          <span className="min-w-0 truncate text-[10px] text-[#94969F]">
+            {outOfStock ? "Sold out" : lowStock ? `${product.stockOnHand} left` : "In stock"}
+          </span>
           <button
             type="button"
             onClick={() => void addToCart(1)}
             disabled={outOfStock || busy !== null}
-            aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to cart`}
-            className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-              added ? "bg-emerald-600" : "bg-brand-600 hover:bg-brand-700"
+            aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
+            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              added ? "bg-[#03A685]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
             }`}
           >
-            <Plus size={16} aria-hidden />
+            <Plus size={12} aria-hidden />
+            {added ? "Added" : busy === "cart" ? "Adding" : "Add"}
           </button>
         </div>
-        <p role="status" aria-live="polite" className="min-h-[14px] pt-1 text-[10px] font-semibold leading-[14px] text-brand-700">
-          {status}
-        </p>
+
         <button
           type="button"
           onClick={() => setQuickView(true)}
-          className="mt-0.5 inline-flex items-center gap-1 self-start text-[10px] font-bold text-[#8a7c9c] hover:text-brand-700 sm:hidden"
+          className="mt-1 inline-flex items-center gap-1 self-start text-[10px] font-semibold text-[#535766] hover:text-[#FF3F6C] sm:hidden"
         >
           <Eye size={11} aria-hidden /> Quick view
         </button>

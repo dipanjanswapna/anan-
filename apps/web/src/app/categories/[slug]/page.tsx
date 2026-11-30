@@ -1,34 +1,33 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowRight, PackageSearch } from "lucide-react";
+import { ChevronRight, PackageSearch } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
+import { categoryBreadcrumb, childCategories, getCategoryTree } from "@/lib/category-tree";
 
-type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; productCount: number };
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
 type Context = { params: Promise<{ slug: string }> };
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
-async function getCategory(slug: string) {
+async function getCategoryPage(slug: string) {
   try {
-    const [categoriesResponse, productsResponse] = await Promise.all([
-      fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } }),
+    const [categories, productsResponse] = await Promise.all([
+      getCategoryTree(),
       fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(slug)}&limit=48&sort=newest`, { next: { revalidate: 30 } }),
     ]);
-    const categories = categoriesResponse.ok ? ((await categoriesResponse.json()) as Category[]) : [];
     const category = categories.find((item) => item.slug === slug) ?? null;
     const products = productsResponse.ok ? ((await productsResponse.json()) as CatalogResponse) : null;
     return { categories, category, products };
   } catch {
-    return { categories: [] as Category[], category: null, products: null };
+    return { categories: [], category: null, products: null };
   }
 }
 
 export async function generateMetadata({ params }: Context): Promise<Metadata> {
   const { slug } = await params;
-  const { category } = await getCategory(slug);
+  const { category } = await getCategoryPage(slug);
   if (!category) return { title: "Category not found", robots: { index: false, follow: false } };
   const description = `Shop ${category.nameEn} from approved ANAN sellers. ${category.productCount} products with cash on delivery across Bangladesh.`;
   return {
@@ -41,18 +40,19 @@ export async function generateMetadata({ params }: Context): Promise<Metadata> {
 
 export default async function CategoryPage({ params }: Context) {
   const { slug } = await params;
-  const { categories, category, products } = await getCategory(slug);
+  const { categories, category, products } = await getCategoryPage(slug);
+
   if (!category) {
     if (categories.length === 0 && products === null) {
       return (
-        <main className="min-h-screen bg-[#fcfbfe]">
+        <main className="min-h-screen bg-white">
           <SiteHeader />
           <section className="container-shell py-16">
-            <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
-              <PackageSearch className="mx-auto text-brand-400" size={36} aria-hidden />
-              <h1 className="mt-4 text-xl font-bold text-[#302344]">Catalogue is getting ready</h1>
-              <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">The product service is not reachable yet.</p>
-              <Link href="/categories" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Back to categories</Link>
+            <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
+              <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
+              <h1 className="mt-3 text-[16px] font-bold text-[#282C3F]">Catalogue is getting ready</h1>
+              <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#94969F]">The product service is not reachable yet.</p>
+              <Link href="/categories" className="cta-primary mt-4">Back to categories</Link>
             </div>
           </section>
           <SiteFooter />
@@ -62,54 +62,107 @@ export default async function CategoryPage({ params }: Context) {
     notFound();
   }
 
+  const trail = categoryBreadcrumb(categories, category.slug);
+  const children = childCategories(categories, category.slug);
+
   return (
-    <main className="min-h-screen bg-[#fcfbfe]">
+    <main className="min-h-screen bg-white">
       <SiteHeader />
-      <section className="border-b border-[#f0edf4] bg-white">
-        <div className="container-shell py-8 sm:py-11">
-          <nav aria-label="Breadcrumb" className="text-[11px] font-semibold text-[#a097ad]">
-            <Link href="/" className="hover:text-brand-600">Home</Link>
-            <span className="mx-1.5" aria-hidden>/</span>
-            <Link href="/categories" className="hover:text-brand-600">Categories</Link>
-            <span className="mx-1.5" aria-hidden>/</span>
-            <span className="text-[#655873]">{category.nameEn}</span>
-          </nav>
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Shop by category</p>
-              <h1 className="mt-2 text-3xl font-extrabold tracking-[-1.2px] text-[#26183c] sm:text-[38px]">{category.nameEn}</h1>
-              {category.nameBn && <p className="mt-1 text-base text-[#82778f]">{category.nameBn}</p>}
-              <p className="mt-2 text-sm text-[#8f849e]">{category.productCount} approved {category.productCount === 1 ? "product" : "products"} from ANAN sellers.</p>
-            </div>
-            <Link href={`/products?category=${encodeURIComponent(category.slug)}`} className="inline-flex items-center gap-1.5 rounded-xl border border-[#e8e2f0] bg-white px-4 py-2.5 text-xs font-bold text-brand-700 hover:border-brand-300">Filter & sort <ArrowRight size={14} aria-hidden /></Link>
-          </div>
-          <div className="mt-6 flex gap-2 overflow-x-auto soft-scrollbar">
-            {categories.map((item) => (
-              <Link key={item.id} href={`/categories/${item.slug}`} aria-current={item.slug === category.slug ? "page" : undefined} className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-semibold ${item.slug === category.slug ? "bg-brand-600 text-white" : "bg-[#faf8fd] text-[#655873] ring-1 ring-[#eeeaf3] hover:ring-brand-200"}`}>{item.nameEn}</Link>
+
+      <section className="border-b border-[#EAEAEC]">
+        <div className="container-shell py-4 sm:py-5">
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#94969F]">
+            <Link href="/" className="hover:text-[#FF3F6C]">Home</Link>
+            <span aria-hidden>/</span>
+            <Link href="/categories" className="hover:text-[#FF3F6C]">Categories</Link>
+            {trail.map((node) => (
+              <span key={node.id} className="flex items-center gap-1">
+                <span aria-hidden>/</span>
+                {node.slug === category.slug ? (
+                  <span className="text-[#282C3F]">{node.nameEn}</span>
+                ) : (
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#FF3F6C]">
+                    {node.nameEn}
+                  </Link>
+                )}
+              </span>
             ))}
+          </nav>
+
+          <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-[20px] font-bold text-[#282C3F] sm:text-[24px]">{category.nameEn}</h1>
+              {category.nameBn ? <p className="mt-0.5 text-[13px] text-[#94969F]">{category.nameBn}</p> : null}
+              <p className="mt-1 text-[12px] text-[#535766]">
+                {category.productCount} approved {category.productCount === 1 ? "product" : "products"}
+                {children.length ? " · includes subcategories" : ""}
+              </p>
+            </div>
+            <Link
+              href={`/products?category=${encodeURIComponent(category.slug)}`}
+              className="cta-outline h-9"
+            >
+              Filter & sort
+            </Link>
           </div>
+
+          {children.length ? (
+            <div className="soft-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+              {children.map((child) => (
+                <Link
+                  key={child.id}
+                  href={`/categories/${encodeURIComponent(child.slug)}`}
+                  className="shrink-0 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-semibold text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+                >
+                  {child.nameEn}
+                  <span className="ml-1 text-[10px] text-[#94969F]">({child.productCount})</span>
+                </Link>
+              ))}
+            </div>
+          ) : null}
         </div>
       </section>
 
-      <section className="container-shell py-8 sm:py-11">
+      <section className="container-shell py-5">
         {!products ? (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
-            <PackageSearch className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">This category is getting ready</h2>
-            <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">The catalogue service is not reachable right now.</p>
+          <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
+            <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
+            <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">This category is getting ready</h2>
+            <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#94969F]">The catalogue service is not reachable right now.</p>
           </div>
         ) : products.items.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
-            {products.items.map((product, index) => <CatalogProductCard key={product.id} product={product} priority={index < 4} />)}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 xl:grid-cols-4">
+            {products.items.map((product, index) => (
+              <CatalogProductCard key={product.id} product={product} priority={index < 4} />
+            ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
-            <PackageSearch className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">Nothing here just yet</h2>
-            <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">No approved products in this category. Explore the full marketplace in the meantime.</p>
-            <Link href="/products" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Browse all products</Link>
+          <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
+            <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
+            <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">Nothing here just yet</h2>
+            <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#94969F]">
+              No approved products in this category. Explore the full marketplace in the meantime.
+            </p>
+            <Link href="/products" className="cta-primary mt-4">Browse all products</Link>
           </div>
         )}
+
+        {children.length ? (
+          <div className="mt-8 border-t border-[#EAEAEC] pt-5">
+            <h2 className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">Shop {category.nameEn} by category</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {children.map((child) => (
+                <Link
+                  key={child.id}
+                  href={`/categories/${encodeURIComponent(child.slug)}`}
+                  className="inline-flex items-center gap-1 rounded-[4px] bg-[#F5F5F6] px-3 py-2 text-[12px] font-semibold text-[#282C3F] transition hover:bg-[#FFF0F4] hover:text-[#FF3F6C]"
+                >
+                  {child.nameEn} <ChevronRight size={12} aria-hidden />
+                </Link>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </section>
       <SiteFooter />
     </main>

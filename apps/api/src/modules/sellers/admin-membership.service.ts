@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 
@@ -27,13 +27,14 @@ export class AdminMembershipService {
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
   }
 
-  async segments(authorization: string | undefined, segment = "ALL", daysValue = "30", pageValue = "1") {
+  async segments(authorization: string | undefined, segmentValue = "ALL", daysValue = "30", pageValue = "1") {
+    const segment = String(segmentValue).toUpperCase();
     await this.authorize(authorization);
     const days = Number(daysValue);
     const page = Number(pageValue);
-    if (!Number.isInteger(days) || days < 7 || days > 365) throw new ForbiddenException("Inactivity days must be between 7 and 365.");
-    if (!Number.isInteger(page) || page < 1) throw new ForbiddenException("Page must be a positive integer.");
-    if (!["ALL", "AT_RISK", "DORMANT"].includes(segment)) throw new ForbiddenException("Unknown retention segment.");
+    if (!Number.isInteger(days) || days < 7 || days > 365) throw new BadRequestException("Inactivity days must be between 7 and 365.");
+    if (!Number.isInteger(page) || page < 1) throw new BadRequestException("Page must be a positive integer.");
+    if (!["ALL", "AT_RISK", "DORMANT"].includes(segment)) throw new BadRequestException("Unknown retention segment.");
     const now = new Date();
     const atRiskCutoff = new Date(now.getTime() - days * 86_400_000);
     const dormantCutoff = new Date(now.getTime() - days * 2 * 86_400_000);

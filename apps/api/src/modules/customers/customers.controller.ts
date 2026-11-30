@@ -21,9 +21,24 @@ export class CustomersController {
     return this.customers.updateProfile(authorization, input);
   }
 
+  @Delete()
+  deleteAccount(@Headers("authorization") authorization?: string) {
+    return this.customers.deleteAccount(authorization);
+  }
+
   @Get("loyalty")
   loyalty(@Headers("authorization") authorization?: string) {
     return this.customers.loyalty(authorization);
+  }
+
+  @Get("coupons")
+  coupons(@Headers("authorization") authorization?: string) {
+    return this.customers.coupons(authorization);
+  }
+
+  @Get("wallet")
+  wallet(@Headers("authorization") authorization?: string) {
+    return this.customers.wallet(authorization);
   }
 
   @Get("addresses")

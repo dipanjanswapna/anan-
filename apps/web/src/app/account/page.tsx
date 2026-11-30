@@ -1,10 +1,18 @@
-import { CustomerAccount } from "@/components/customer-account";
+import { SiteHeader } from "@/components/site-header";
+import { SiteFooter } from "@/components/site-footer";
+import { AccountPortal } from "@/components/account/account-portal";
 
 export const metadata = {
   title: "My account — ANAN",
-  description: "Manage your ANAN customer profile and delivery addresses.",
+  description: "Your ANAN orders, coupons, wallet, loyalty points, profile and delivery addresses.",
 };
 
 export default function AccountPage() {
-  return <CustomerAccount />;
+  return (
+    <main className="min-h-screen bg-white">
+      <SiteHeader />
+      <AccountPortal />
+      <SiteFooter />
+    </main>
+  );
 }

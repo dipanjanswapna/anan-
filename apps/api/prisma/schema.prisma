@@ -126,6 +126,7 @@ model User {
   orders          Order[]
   loyaltyAccount  LoyaltyAccount?
   loyaltyEntries  LoyaltyLedger[]
+  walletTransactions WalletTransaction[]
   returnRequests  ReturnRequest[]
   adminPermissions AdminPermission[]
   adminAuditLogs  AdminAuditLog[]
@@ -218,6 +219,9 @@ model OtpChallenge {
   @@index([expiresAt])
 }
 
+// Three-level catalogue tree: mother category → category → subcategory
+// (Fashion → Men → Punjabi). Products can sit on any level; listings include
+// descendants so a mother category is never empty just because leaves hold stock.
 model Category {
   id          String     @id @default(cuid())
   nameEn      String
@@ -225,6 +229,7 @@ model Category {
   slug        String     @unique
   isActive    Boolean    @default(true)
   parentId    String?
+  sortOrder   Int        @default(0)
   parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
   children    Category[] @relation("CategoryTree")
   products    Product[]
@@ -232,6 +237,7 @@ model Category {
   updatedAt   DateTime   @updatedAt
 
   @@index([parentId, isActive])
+  @@index([parentId, sortOrder])
 }
 
 model Product {
@@ -257,6 +263,7 @@ model Product {
   wishlistItems         WishlistItem[]
   orderItems            OrderItem[]
   images                ProductImage[]
+  variants              ProductVariant[]
   socialPosts           SocialPostProduct[]
 
   @@index([sellerId, status, createdAt])
@@ -274,6 +281,8 @@ model ProductImage {
   contentType      String
   sizeBytes        Int
   altText          String
+  // Which colourway this photo shows. Null means "not colour-tagged".
+  colorName        String?
   sortOrder        Int               @default(0)
   isPrimary        Boolean           @default(false)
   status           ProductImageStatus @default(PENDING)
@@ -286,6 +295,26 @@ model ProductImage {
 
   @@index([productId, status, sortOrder])
   @@index([status, createdAt])
+}
+
+/// One sellable colour × size combination. SKU and barcode are the real
+/// product identifiers printed on the tag/packaging, so both are unique.
+model ProductVariant {
+  id          String   @id @default(cuid())
+  productId   String
+  colorName   String
+  colorHex    String
+  size        String
+  sku         String   @unique
+  barcode     String   @unique
+  stockOnHand Int      @default(0)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, colorName, size])
+  @@index([productId, sortOrder])
 }
 
 model CartItem {
@@ -559,6 +588,8 @@ model SocialPost {
   mediaType        SocialMediaType
   mediaUrl         String
   caption          String?
+  viewCount        Int              @default(0)
+  shareCount       Int              @default(0)
   status           SocialPostStatus @default(DRAFT)
   moderationNotes  String?
   reviewedAt       DateTime?
@@ -578,6 +609,8 @@ model SocialPost {
   // Stable cursor feed ordering: createdAt DESC, id DESC.
   @@index([status, createdAt, id])
   @@index([creatorProfileId, status, createdAt, id])
+  // Trending/explore ordering for published reels.
+  @@index([status, viewCount, createdAt])
 }
 
 
@@ -752,6 +785,105 @@ model LoyaltyLedger {
   @@index([accountId, createdAt])
 }
 
+
+/// A promotion code shown to shoppers in the account portal. Codes are
+/// catalogue-wide for now; redemption at checkout is not wired yet, so the
+/// account UI says so instead of pretending a discount was applied.
+enum CouponDiscountType {
+  PERCENT
+  FLAT
+}
+
+model Coupon {
+  id               String             @id @default(cuid())
+  code             String             @unique
+  title            String
+  description      String?
+  discountType     CouponDiscountType
+  /// Percent (1–90) for PERCENT, or an amount in integer paisa for FLAT.
+  discountValue    Int
+  minSpendPaisa    BigInt             @default(0)
+  maxDiscountPaisa BigInt?
+  expiresAt        DateTime?
+  isActive         Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@index([isActive, expiresAt])
+}
+
+/// Append-only wallet ledger. The balance is always derived from the entries,
+/// so the displayed balance can never drift from the transactions listed.
+enum WalletTransactionType {
+  CREDIT
+  DEBIT
+}
+
+model WalletTransaction {
+  id          String                @id @default(cuid())
+  userId      String
+  type        WalletTransactionType
+  amountPaisa BigInt
+  description String
+  reference   String?               @unique
+  createdAt   DateTime              @default(now())
+  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+/// Shared policy ledger for platform facts that consumer surfaces read.
+/// It is not the only place platform rules live: the help centre, loyalty copy
+/// and Social Studio limits are still hardcoded. See
+/// docs/platform/capability-registry.md for the per-surface coverage map.
+enum CapabilityStatus {
+  LIVE
+  PARTIAL
+  PLANNED
+  TARGET
+}
+
+model PlatformCapability {
+  id          String           @id @default(cuid())
+  key         String           @unique
+  area        String
+  label       String
+  status      CapabilityStatus
+  summary     String
+  detail      String?
+  sortOrder   Int              @default(0)
+  updatedByUserId String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([area, sortOrder])
+  @@index([status])
+}
+
+/// Support response targets. These are goals until staffing is proven.
+model SupportSlaTarget {
+  id            String @id @default(cuid())
+  priority      String @unique
+  targetMinutes Int
+  sortOrder     Int    @default(0)
+  updatedAt     DateTime @updatedAt
+}
+
+enum LaunchPhaseStatus {
+  PENDING
+  IN_PROGRESS
+  DONE
+}
+
+model LaunchPhase {
+  id        String            @id @default(cuid())
+  key       String            @unique
+  label     String
+  status    LaunchPhaseStatus @default(PENDING)
+  detail    String?
+  sortOrder Int               @default(0)
+  updatedAt DateTime          @updatedAt
+}
 
 enum OutboxStatus {
   PENDING

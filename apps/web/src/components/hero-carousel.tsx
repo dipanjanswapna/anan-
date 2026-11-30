@@ -1,24 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+/**
+ * Image-only hero banner.
+ *
+ * All copy and offers live inside the artwork, so the slide itself is a plain
+ * link. The banner keeps one 16:5 ratio on every screen (wide and flat on
+ * desktop, small and flat on mobile), with dots underneath and arrows that
+ * only appear on desktop hover.
+ */
 export type HeroSlide = {
   id: string;
-  eyebrow: string;
-  title: string;
-  highlight: string;
-  subtitle: string;
-  cta: { label: string; href: string };
-  secondary: { label: string; href: string };
+  /** Where the whole banner links to. */
+  href: string;
   image: string;
   imageAlt: string;
-  /** Small factual line such as "Cash on delivery · 64 districts" */
-  footnote: string;
+  /** Accessible name for the link, e.g. "Winter edit — shop the collection". */
+  label: string;
 };
 
-const AUTOPLAY_MS = 6500;
+const AUTOPLAY_MS = 4500;
 
 export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const count = slides.length;
@@ -27,7 +31,6 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [pageHidden, setPageHidden] = useState(false);
   const swipeStart = useRef<number | null>(null);
-  const regionRef = useRef<HTMLDivElement>(null);
 
   const go = useCallback(
     (next: number) => {
@@ -61,9 +64,8 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
 
   return (
     <section
-      className="relative"
       aria-roledescription="carousel"
-      aria-label="Featured ANAN promotions"
+      aria-label="Featured promotions"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -77,18 +79,11 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
         } else if (event.key === "ArrowLeft") {
           event.preventDefault();
           go(index - 1);
-        } else if (event.key === "Home") {
-          event.preventDefault();
-          go(0);
-        } else if (event.key === "End") {
-          event.preventDefault();
-          go(count - 1);
         }
       }}
     >
       <div
-        ref={regionRef}
-        className="group relative isolate overflow-hidden rounded-[22px] bg-[#1d1030] shadow-[0_22px_60px_-32px_rgba(38,16,66,.5)] sm:rounded-[28px]"
+        className="group relative isolate overflow-hidden rounded-lg bg-[#F5F5F6] sm:rounded-none"
         onPointerDown={(event) => {
           if (event.pointerType === "mouse") return;
           swipeStart.current = event.clientX;
@@ -97,7 +92,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
           if (swipeStart.current === null) return;
           const distance = event.clientX - swipeStart.current;
           swipeStart.current = null;
-          if (Math.abs(distance) > 44) go(index + (distance < 0 ? 1 : -1));
+          if (Math.abs(distance) > 36) go(index + (distance < 0 ? 1 : -1));
         }}
         onPointerCancel={() => {
           swipeStart.current = null;
@@ -105,23 +100,20 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
         style={{ touchAction: "pan-y" }}
       >
         <div
-          className="flex transition-transform duration-700 ease-[cubic-bezier(.22,.61,.36,1)] motion-reduce:transition-none"
+          className="flex transition-transform duration-500 ease-[cubic-bezier(.22,.61,.36,1)] motion-reduce:transition-none"
           style={{ transform: `translate3d(-${index * 100}%, 0, 0)` }}
-          aria-live={paused || reducedMotion ? "polite" : "off"}
         >
           {slides.map((slide, slideIndex) => {
             const active = slideIndex === index;
             return (
-              <div
-                key={slide.id}
-                className="w-full shrink-0"
-                role="group"
-                aria-roledescription="slide"
-                aria-label={`${slideIndex + 1} of ${count}`}
-                aria-hidden={!active}
-                inert={!active ? true : undefined}
-              >
-                <div className="relative flex min-h-[340px] w-full items-end sm:min-h-[380px] sm:items-center lg:min-h-[420px] xl:min-h-[450px]">
+              <div key={slide.id} className="w-full shrink-0">
+                <Link
+                  href={slide.href}
+                  aria-label={slide.label}
+                  aria-hidden={!active}
+                  tabIndex={active ? 0 : -1}
+                  className="relative block aspect-[16/5] w-full overflow-hidden bg-[#F5F5F6] focus-visible:outline-none"
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={slide.image}
@@ -129,106 +121,62 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                     loading={slideIndex === 0 ? "eager" : "lazy"}
                     fetchPriority={slideIndex === 0 ? "high" : "auto"}
                     decoding="async"
-                    className="absolute inset-0 h-full w-full object-cover object-[62%_center] sm:object-[68%_center] lg:object-right"
+                    className="h-full w-full object-cover"
                   />
-                  <div
-                    className="absolute inset-0 bg-[linear-gradient(0deg,rgba(20,10,35,.97)_0%,rgba(24,12,42,.9)_52%,rgba(24,12,42,.55)_100%)] sm:bg-[linear-gradient(90deg,rgba(20,10,35,.96)_0%,rgba(24,12,42,.82)_42%,rgba(24,12,42,.28)_72%,rgba(24,12,42,.08)_100%)]"
-                    aria-hidden
-                  />
-                  <div
-                    className="absolute -right-24 -top-24 h-72 w-72 rounded-full border border-white/10 sm:h-96 sm:w-96"
-                    aria-hidden
-                  />
-                  <div className="relative z-10 w-full px-6 pb-20 pt-14 sm:px-10 sm:pb-16 sm:pt-14 lg:px-14 lg:pb-20 lg:pt-12 xl:px-[68px]">
-                    <div className="max-w-[560px]">
-                      <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[9px] font-bold uppercase tracking-[.18em] text-white/90 backdrop-blur sm:text-[10px]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#c9a6ff]" aria-hidden />
-                        {slide.eyebrow}
-                      </span>
-                      <h1 className="mt-3 text-[clamp(1.7rem,4.6vw,3.15rem)] font-extrabold leading-[1.06] tracking-[-0.03em] text-white sm:mt-5">
-                        {slide.title}{" "}
-                        <span className="font-serif font-medium italic text-[#d8bcff]">{slide.highlight}</span>
-                      </h1>
-                      <p className="mt-3 max-w-[430px] text-[12.5px] leading-6 text-white/72 sm:mt-4 sm:text-sm sm:leading-7">
-                        {slide.subtitle}
-                      </p>
-                      <div className="mt-5 flex flex-wrap items-center gap-2.5 sm:mt-6 sm:gap-3">
-                        <Link
-                          href={slide.cta.href}
-                          className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-[12px] font-extrabold text-[#2a1548] shadow-[0_10px_30px_rgba(0,0,0,.22)] transition hover:-translate-y-0.5 hover:bg-[#f3ebff] sm:h-12 sm:px-6 sm:text-[13px]"
-                        >
-                          {slide.cta.label}
-                          <ArrowRight size={16} aria-hidden />
-                        </Link>
-                        <Link
-                          href={slide.secondary.href}
-                          className="inline-flex h-11 items-center rounded-full border border-white/30 px-5 text-[12px] font-bold text-white transition hover:border-white/60 hover:bg-white/10 sm:h-12 sm:px-6 sm:text-[13px]"
-                        >
-                          {slide.secondary.label}
-                        </Link>
-                      </div>
-                      <p className="mt-4 text-[9.5px] font-semibold uppercase tracking-[.13em] text-white/50 sm:mt-6 sm:text-[10px]">
-                        {slide.footnote}
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                </Link>
               </div>
             );
           })}
         </div>
 
-        {/* Controls */}
-        <div className="absolute inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 px-5 pb-5 sm:px-8 sm:pb-6 lg:px-12">
-          <div className="flex items-center gap-2" role="tablist" aria-label="Choose a promotion">
-            {slides.map((slide, slideIndex) => (
-              <button
-                key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={slideIndex === index}
-                aria-label={`Go to slide ${slideIndex + 1}: ${slide.eyebrow}`}
-                onClick={() => go(slideIndex)}
-                className={`h-2 rounded-full transition-all duration-300 ${
-                  slideIndex === index ? "w-8 bg-white" : "w-2 bg-white/40 hover:bg-white/70"
-                }`}
-              >
-                <span className="sr-only">Slide {slideIndex + 1}</span>
-              </button>
-            ))}
-            <span className="ml-1 text-[10px] font-bold tabular-nums text-white/60 sm:ml-2">
-              {String(index + 1).padStart(2, "0")} / {String(count).padStart(2, "0")}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPaused((value) => !value)}
-              aria-label={paused ? "Resume automatic slide rotation" : "Pause automatic slide rotation"}
-              aria-pressed={paused}
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/25 bg-white/10 text-white backdrop-blur transition hover:bg-white/20 sm:h-10 sm:w-10"
-            >
-              {paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
-            </button>
+        {/* Desktop-only arrows, revealed on hover */}
+        {count > 1 ? (
+          <>
             <button
               type="button"
               onClick={() => go(index - 1)}
-              aria-label="Previous slide"
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/25 bg-white/10 text-white backdrop-blur transition hover:bg-white/20 sm:h-10 sm:w-10"
+              aria-label="Previous banner"
+              className="absolute left-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-[#282C3F] opacity-0 shadow-sm backdrop-blur transition hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 sm:grid"
             >
-              <ChevronLeft size={17} aria-hidden />
+              <ChevronLeft size={20} aria-hidden />
             </button>
             <button
               type="button"
               onClick={() => go(index + 1)}
-              aria-label="Next slide"
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/25 bg-white/10 text-white backdrop-blur transition hover:bg-white/20 sm:h-10 sm:w-10"
+              aria-label="Next banner"
+              className="absolute right-3 top-1/2 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white/80 text-[#282C3F] opacity-0 shadow-sm backdrop-blur transition hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 sm:grid"
             >
-              <ChevronRight size={17} aria-hidden />
+              <ChevronRight size={20} aria-hidden />
             </button>
-          </div>
-        </div>
+          </>
+        ) : null}
       </div>
+
+      {count > 1 ? (
+        <div className="mt-3 flex items-center justify-center gap-1.5">
+          {slides.map((slide, slideIndex) => {
+            const active = slideIndex === index;
+            return (
+              <button
+                key={slide.id}
+                type="button"
+                onClick={() => go(slideIndex)}
+                aria-label={`Go to banner ${slideIndex + 1}: ${slide.label}`}
+                aria-current={active ? "true" : undefined}
+                className={`h-1.5 rounded-full transition-all duration-300 ${
+                  active ? "w-4 bg-[#FF3F6C]" : "w-1.5 bg-[#D4D5D9] hover:bg-[#94969F]"
+                }`}
+              >
+                <span className="sr-only">Banner {slideIndex + 1}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      <p className="sr-only" aria-live="polite">
+        Banner {index + 1} of {count}: {slides[index]?.label}
+      </p>
     </section>
   );
 }

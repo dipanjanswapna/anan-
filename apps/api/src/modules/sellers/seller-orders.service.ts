@@ -102,7 +102,16 @@ export class SellerOrdersService {
     const courierName = input.courierName.trim();
     const trackingNumber = input.trackingNumber.trim();
     if (!courierName || !trackingNumber) throw new ConflictException("Courier name and tracking number are required.");
-    if (input.trackingUrl) { const parsed = new URL(input.trackingUrl); if (parsed.protocol !== "https:") throw new ConflictException("Tracking URL must use HTTPS."); }
+    if (input.trackingUrl) {
+      if (input.trackingUrl.length > 500) throw new ConflictException("Tracking URL must be 500 characters or fewer.");
+      let parsed: URL;
+      try {
+        parsed = new URL(input.trackingUrl);
+      } catch {
+        throw new ConflictException("Tracking URL is not a valid URL.");
+      }
+      if (parsed.protocol !== "https:") throw new ConflictException("Tracking URL must use HTTPS.");
+    }
     const estimatedDeliveryAt = input.estimatedDeliveryAt ? new Date(input.estimatedDeliveryAt) : undefined;
     if (estimatedDeliveryAt && Number.isNaN(estimatedDeliveryAt.getTime())) throw new ConflictException("Estimated delivery date is invalid.");
     return withSerializableRetry(this.prisma, async (tx) => {
@@ -225,7 +234,12 @@ export class SellerOrdersService {
         },
       },
     });
-    return { requests };
+    return {
+      requests: requests.map((request) => ({
+        ...request,
+        refundAmountPaisa: request.refundAmountPaisa?.toString() ?? null,
+      })),
+    };
   }
 
   async reviewReturnRequest(
@@ -276,7 +290,10 @@ export class SellerOrdersService {
           },
         });
       }
-      return { returnRequest: updated, message: input.decision === "APPROVED" ? "Return request approved. Refund and pickup are not initiated." : "Return request rejected and flagged for admin oversight." };
+      return {
+        returnRequest: { ...updated, refundAmountPaisa: updated.refundAmountPaisa?.toString() ?? null },
+        message: input.decision === "APPROVED" ? "Return request approved. Refund and pickup are not initiated." : "Return request rejected and flagged for admin oversight.",
+      };
     });
   }
 }

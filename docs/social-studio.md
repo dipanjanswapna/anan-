@@ -190,3 +190,21 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - Worker uses boto3's AWS default credential chain; use task roles/IRSA in production. Configure `AWS_REGION`, `AWS_S3_BUCKET`, `SOCIAL_MEDIA_WORKER_TOKEN`, `SOCIAL_MEDIA_WORKER_URL`, and `MEDIA_PUBLIC_BASE_URL`. Keep S3 Block Public Access enabled and configure CloudFront OAC (or equivalent private origin access) to serve only approved objects.
 - Start the optional worker with `docker compose --profile media up --build`. Without valid AWS configuration and a ClamAV signature database the worker must remain unavailable; processing and publication stay blocked.
 - Current worker limitations: no scheduled signature refresh after container startup, no asynchronous queue/retry/dead-letter workflow, no explicit source-object deletion/retention job, and no live AWS/CloudFront verification. Human moderation, copyright review, appeals, age assurance and abuse escalation remain separate requirements.
+
+## Reels, Explore ranking and Instagram-style UI (2026-11-29, uncommitted)
+
+- PostgreSQL was provisioned from scratch for local verification (user-space cluster on port 5433, database `anan_dev`) and the full append-only migration chain was replayed from an empty database; `prisma migrate diff --exit-code` reported no drift. This proves the migrations apply cleanly, not that any production database has been migrated.
+- New migration `20261129170000_social_reels_metrics` adds `SocialPost.viewCount` and `SocialPost.shareCount` (non-negative CHECK constraints) plus `(status, viewCount, createdAt)` for the trending window.
+- `GET /api/v1/social/reels` — published VIDEO posts only, cursor paged (`limit` 1-20, `cursor` post id), same block filtering as the feed.
+- `GET /api/v1/social/explore` — ranks the most recent 120 published posts from the last 30 days in application code: `likes*3 + approvedComments*2 + shares*2 + floor(views/25) + saves`. No paid placement; the window and weights are documented in the response.
+- `GET /api/v1/social/posts/:id` — public post detail with up to 100 approved comments and creator bio; still excludes quarantined/private media fields.
+- `POST /api/v1/social/posts/:id/view` and `/share` — atomic counter increments. Views count plays, **not** unique reach: no viewer identity is stored. Authenticated calls are rate limited (240 views/hour, 30 shares/hour); anonymous plays are allowed because the endpoint reveals nothing private.
+- Feed, following, shop-highlight, profile and detail selects now include counters so the web app can show plays/shares without extra requests. Creator analytics gains `content.totalViews` and `content.totalShares`, still explicitly not "reach" or "impressions".
+- Web: `/social` is an Instagram-style home (story/creator rail, For you / Following tabs, double-tap like, save/share, comment sheet, infinite scroll, desktop right rail), `/social/reels` is a vertical snap player with autoplay on visibility, play/pause, mute, keyboard navigation, per-play view counting and an action rail, `/social/explore` is a ranked grid, `/social/p/[id]` is a checkout of the post with creator/product context and reporting, and `/social/creators/[handle]` is a profile with stats, reels strip and post grid. Mobile uses a bottom tab bar; every surface is responsive down to 360px.
+- The Next.js catch-all proxy was extended for reels, explore, detail, view, share, block-status and follow/unfollow so session tokens never reach browser code.
+
+### Limits of this increment
+- Trending ranking is computed per request over a bounded candidate window; it is not a precomputed, personalized recommendation model.
+- View counts are per play and can be inflated by reloads; unique-view deduplication needs a privacy-reviewed design.
+- Reels use whatever media URL the moderation pipeline approved; S3/CloudFront are still unconfigured in this environment, so demo media uses external sample URLs.
+- Verified locally: API typecheck, Jest (8 suites / 38 tests), web typecheck, 45 API end-to-end checks against the local PostgreSQL instance, and HTTP 200 for the new routes. No browser interaction or visual review was performed, and no production deployment or migration is claimed.

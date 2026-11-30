@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
 import { CreateSocialPostDto } from "./dto/create-social-post.dto";
 import { UpsertCreatorProfileDto } from "./dto/upsert-creator-profile.dto";
 import { ReviewSocialPostDto } from "./dto/review-social-post.dto";
@@ -76,6 +76,33 @@ export class SocialStudioController {
 
   @Get("social/posts")
   publicFeed(@Query("limit") limit?: string, @Headers("authorization") auth?: string, @Query("cursor") cursor?: string) { return this.social.publicFeed(limit, auth, cursor); }
+
+  @Get("social/reels")
+  reelsFeed(@Query("limit") limit?: string, @Headers("authorization") auth?: string, @Query("cursor") cursor?: string) {
+    return this.social.reelsFeed(limit, auth, cursor);
+  }
+
+  @Get("social/explore")
+  exploreFeed(@Headers("authorization") auth?: string, @Query("limit") limit?: string) {
+    return this.social.exploreFeed(auth, limit);
+  }
+
+  @Get("social/posts/:id")
+  publicPost(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.publicPost(auth, id);
+  }
+
+  @Post("social/posts/:id/view")
+  @HttpCode(HttpStatus.OK)
+  recordView(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.recordView(auth, id);
+  }
+
+  @Post("social/posts/:id/share")
+  @HttpCode(HttpStatus.OK)
+  recordShare(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.recordShare(auth, id);
+  }
 
   @Get("social/feed/following")
   followingFeed(@Headers("authorization") auth: string | undefined, @Query("limit") limit?: string, @Query("cursor") cursor?: string) { return this.social.followingFeed(auth, limit, cursor); }

@@ -8,6 +8,8 @@ import { SellersModule } from "./modules/sellers/sellers.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { SocialStudioModule } from "./modules/social-studio/social-studio.module";
+import { OutboxModule } from "./modules/outbox/outbox.module";
+import { PlatformModule } from "./modules/platform/platform.module";
 
 @Module({
   imports: [
@@ -37,6 +39,11 @@ import { SocialStudioModule } from "./modules/social-studio/social-studio.module
         MEDIA_PUBLIC_BASE_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         SOCIAL_MEDIA_WORKER_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         SOCIAL_MEDIA_WORKER_TOKEN: Joi.string().allow("").optional(),
+        OUTBOX_DISPATCHER_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
+        OUTBOX_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).default(5000),
+        OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(25),
+        OUTBOX_LEASE_MS: Joi.number().integer().min(10000).max(3600000).default(120000),
+        OUTBOX_MAX_ATTEMPTS: Joi.number().integer().min(1).max(50).default(8),
       }),
     }),
     PrismaModule,
@@ -46,6 +53,8 @@ import { SocialStudioModule } from "./modules/social-studio/social-studio.module
     CatalogModule,
     AuthModule,
     SocialStudioModule,
+    OutboxModule,
+    PlatformModule,
   ],
 })
 export class AppModule {}

@@ -60,12 +60,21 @@ The current `sellers` module contains seller onboarding/orders/products, product
 - Never log secrets, OTPs, session tokens, payment credentials or unnecessary personal data.
 - Social quarantine media is never publishable. Media processing success is not human moderation approval.
 
-## UI
+## UI and brand
 
-- Mobile-first, accessible keyboard/focus behavior, ANAN brand direction, Bangla/English readiness.
-- Include loading, empty, error and success states.
+- Mobile-first, accessible keyboard/focus behavior, Bangla/English readiness.
+- The current design system is [brand guidelines v2](docs/brand/brand-guidelines.md): white canvas, pink/magenta accent `#FF3F6C`, charcoal text `#282C3F`, 4px radii, uppercase bold CTAs. The `brand` Tailwind scale and `--color-*`/`--anan-*` tokens are the only colour source; never add page-level hexes for brand colour.
+- Storefront, Social Studio, Seller Centre and Admin share those tokens. Do not reintroduce the retired purple v1 palette.
+- Include loading, empty, error and success states. Never invent ratings, review counts, delivery dates or urgency.
 - Do not claim success before server confirmation.
 - Validate external URLs and safely render user content.
+
+## Catalogue categories
+
+- Categories are a three-level tree (mother category → category → subcategory) stored in `Category` (`parentId`, `sortOrder`); see [category hierarchy](docs/catalog/category-hierarchy.md).
+- Never hardcode a category list in a page or component. Read `/api/v1/catalog/categories` through `apps/web/src/lib/category-tree.ts`.
+- Product listings must include descendants when filtering by a category slug; mother categories aggregate child counts.
+- There is no Admin category CRUD yet; category changes go through the seed or a reviewed migration task, never an ad-hoc second table or tag list.
 
 ## Git, CI and merge
 

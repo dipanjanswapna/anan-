@@ -1,5 +1,7 @@
 import { AuthLayout } from "@/components/auth-layout";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
+import { DemoSignIn } from "@/components/demo-signin";
+import { demoLoginEnabled } from "@/lib/demo";
 
 export const metadata = {
   title: "Sign in — ANAN",
@@ -16,6 +18,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <AuthLayout heading="Welcome back." subheading="Sign in with your ANAN mobile number. We will text you a one-time code.">
       <CustomerAuthForm mode="signin" nextPath={safeNext(params.next)} />
+      {demoLoginEnabled() ? (
+        <div className="mt-3">
+          <DemoSignIn nextPath={safeNext(params.next)} />
+        </div>
+      ) : null}
     </AuthLayout>
   );
 }

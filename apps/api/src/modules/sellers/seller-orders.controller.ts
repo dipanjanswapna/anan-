@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Headers, Param, Patch, Post } from "@nestjs/common";
+import { ReviewSellerReturnDto } from "./dto/return-review.dto";
+import { ShipmentStatusDto, UpsertShipmentDto } from "./dto/shipment.dto";
 import { SellerOrdersService } from "./seller-orders.service";
 
 @Controller("sellers/me")
@@ -9,7 +11,7 @@ export class SellerOrdersController {
   listReturnRequests(@Headers("authorization") authorization?: string) { return this.orders.listReturnRequests(authorization); }
 
   @Patch("returns/:id")
-  reviewReturnRequest(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: { decision: "APPROVED" | "REJECTED"; notes?: string }) { return this.orders.reviewReturnRequest(authorization, id, input); }
+  reviewReturnRequest(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: ReviewSellerReturnDto) { return this.orders.reviewReturnRequest(authorization, id, input); }
 
   @Get("dashboard")
   dashboard(@Headers("authorization") authorization?: string) {
@@ -17,12 +19,12 @@ export class SellerOrdersController {
   }
 
   @Post("orders/:id/shipment")
-  upsertShipment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: { courierName: string; trackingNumber: string; trackingUrl?: string; estimatedDeliveryAt?: string }) {
+  upsertShipment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: UpsertShipmentDto) {
     return this.orders.upsertShipment(authorization, id, input);
   }
 
   @Patch("orders/:id/shipment/status")
-  updateShipmentStatus(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: { status: "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"; description?: string }) {
+  updateShipmentStatus(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: ShipmentStatusDto) {
     return this.orders.updateShipmentStatus(authorization, id, input);
   }
 

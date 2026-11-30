@@ -3,18 +3,34 @@ import { ArrowRight, LayoutGrid } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 
-type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; productCount: number };
+type Category = {
+  id: string;
+  nameEn: string;
+  nameBn: string | null;
+  slug: string;
+  parentId: string | null;
+  level: number;
+  productCount: number;
+};
+
+/** Direct children of a mother category, used as the card's category preview. */
+function childNames(categories: Category[], parentId: string) {
+  return categories
+    .filter((category) => category.parentId === parentId)
+    .slice(0, 3)
+    .map((category) => category.nameEn);
+}
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 const art: Record<string, { tone: string; ink: string; glyph: string; blurb: string }> = {
-  electronics: { tone: "bg-[#efe8ff]", ink: "text-[#7144c5]", glyph: "⌁", blurb: "Phones, audio, accessories and everyday tech." },
-  fashion: { tone: "bg-[#ffece8]", ink: "text-[#d66b56]", glyph: "✳", blurb: "Wardrobe staples and pieces that feel like you." },
-  beauty: { tone: "bg-[#ffeaf3]", ink: "text-[#c65b8d]", glyph: "✿", blurb: "Skincare, makeup and small daily rituals." },
-  "home-kitchen": { tone: "bg-[#e8f3ed]", ink: "text-[#4f9670]", glyph: "⌂", blurb: "Make your space warmer, calmer and more useful." },
-  grocery: { tone: "bg-[#fff2dd]", ink: "text-[#c58a36]", glyph: "◉", blurb: "Pantry basics and daily essentials." },
-  books: { tone: "bg-[#e8f0ff]", ink: "text-[#5a7ec3]", glyph: "▤", blurb: "Stories, ideas and stationery for slower days." },
+  electronics: { tone: "bg-[#FFF0F4]", ink: "text-[#FF3F6C]", glyph: "⌁", blurb: "Phones, audio, accessories and everyday tech." },
+  fashion: { tone: "bg-[#FFF1EC]", ink: "text-[#E2643F]", glyph: "✳", blurb: "Wardrobe staples and pieces that feel like you." },
+  beauty: { tone: "bg-[#FFF0F7]", ink: "text-[#C2387A]", glyph: "✿", blurb: "Skincare, makeup and small daily rituals." },
+  "home-kitchen": { tone: "bg-[#EDF7F2]", ink: "text-[#03A685]", glyph: "⌂", blurb: "Make your space warmer, calmer and more useful." },
+  grocery: { tone: "bg-[#FFF6E8]", ink: "text-[#B3761C]", glyph: "◉", blurb: "Pantry basics and daily essentials." },
+  books: { tone: "bg-[#EEF3FF]", ink: "text-[#3D64B0]", glyph: "▤", blurb: "Stories, ideas and stationery for slower days." },
 };
-const fallback = { tone: "bg-[#f3eff9]", ink: "text-[#7a5fa0]", glyph: "✦", blurb: "A little something for every part of your day." };
+const fallback = { tone: "bg-[#F5F5F6]", ink: "text-[#535766]", glyph: "✦", blurb: "A little something for every part of your day." };
 
 async function getCategories(): Promise<Category[] | null> {
   try {
@@ -33,48 +49,70 @@ export const metadata = {
 };
 
 export default async function CategoriesPage() {
-  const categories = await getCategories();
+  const loaded = await getCategories();
+  const tree = loaded ?? [];
+  const categories = tree.filter((category) => category.parentId === null);
+  const unreachable = loaded === null;
 
   return (
-    <main className="min-h-screen bg-[#fcfbfe]">
+    <main className="min-h-screen bg-white">
       <SiteHeader />
-      <section className="border-b border-[#f0edf4] bg-white">
-        <div className="container-shell py-9 sm:py-12">
-          <nav aria-label="Breadcrumb" className="text-[11px] font-semibold text-[#a097ad]">
-            <Link href="/" className="hover:text-brand-600">Home</Link>
-            <span className="mx-1.5" aria-hidden>/</span>
-            <span className="text-[#655873]">Categories</span>
+      <section className="border-b border-[#EAEAEC]">
+        <div className="container-shell py-5 sm:py-6">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[11px] text-[#94969F]">
+            <Link href="/" className="hover:text-[#FF3F6C]">Home</Link>
+            <span aria-hidden>/</span>
+            <span className="text-[#282C3F]">Categories</span>
           </nav>
-          <p className="mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Explore the edit</p>
-          <h1 className="mt-2 max-w-2xl text-3xl font-extrabold tracking-[-1.2px] text-[#26183c] sm:text-[40px]">Find your something.</h1>
-          <p className="mt-3 max-w-xl text-sm leading-6 text-[#8f849e]">A little inspiration for every part of your day — curated from verified ANAN sellers.</p>
+          <h1 className="mt-2 text-[20px] font-bold text-[#282C3F] sm:text-[24px]">Shop by category</h1>
+          <p className="mt-1 text-[13px] font-bold text-[#535766]">Find your something</p>
+          <p className="mt-0.5 max-w-xl text-[12px] leading-5 text-[#94969F]">
+            A little inspiration for every part of your day.
+          </p>
         </div>
       </section>
 
-      <section className="container-shell py-9 sm:py-12">
-        {!categories ? (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
-            <LayoutGrid className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">Categories are loading soon</h2>
-            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#92889f]">The catalogue service is not reachable. Start the ANAN API and refresh.</p>
-            <Link href="/products" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Browse all products</Link>
+      <section className="container-shell py-7 sm:py-9">
+        {unreachable && !categories.length ? (
+          <div className="rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-16 text-center">
+            <LayoutGrid className="mx-auto text-[#BFC0C6]" size={32} aria-hidden />
+            <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">Categories are loading soon</h2>
+            <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#94969F]">
+              The catalogue service is not reachable. Start the ANAN API and refresh.
+            </p>
+            <Link href="/products" className="mt-4 inline-flex rounded-[4px] bg-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-white">
+              Browse all products
+            </Link>
           </div>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {categories.map((category) => {
               const style = art[category.slug] ?? fallback;
+              const children = childNames(tree, category.id);
               return (
-                <Link key={category.id} href={`/categories/${category.slug}`} className="group flex flex-col justify-between rounded-3xl border border-[#eeeaf3] bg-white p-6 transition hover:-translate-y-1 hover:border-brand-200 hover:shadow-soft">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className={`grid h-16 w-16 place-items-center rounded-2xl text-3xl ${style.tone} ${style.ink}`} aria-hidden>{style.glyph}</div>
-                    <span className="badge bg-[#faf8fd] text-[#8f849e]">{category.productCount} {category.productCount === 1 ? "product" : "products"}</span>
+                <Link
+                  key={category.id}
+                  href={`/categories/${category.slug}`}
+                  className="group flex flex-col justify-between rounded-[4px] border border-[#EAEAEC] bg-white p-3.5 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_12px_rgba(0,0,0,0.06)]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className={`grid h-10 w-10 place-items-center rounded-[4px] text-xl ${style.tone} ${style.ink}`} aria-hidden>{style.glyph}</div>
+                    <span className="rounded-[4px] bg-[#F5F5F6] px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[.04em] text-[#535766]">
+                      {category.productCount} {category.productCount === 1 ? "item" : "items"}
+                    </span>
                   </div>
-                  <div className="mt-6">
-                    <h2 className="text-lg font-extrabold tracking-tight text-[#302344]">{category.nameEn}</h2>
-                    {category.nameBn && <p className="mt-1 text-sm text-[#93889f]">{category.nameBn}</p>}
-                    <p className="mt-2 text-xs leading-5 text-[#8f849e]">{style.blurb}</p>
+                  <div className="mt-3">
+                    <h2 className="text-[13px] font-bold leading-5 text-[#282C3F] group-hover:text-[#FF3F6C]">{category.nameEn}</h2>
+                    {category.nameBn ? <p className="mt-0.5 text-[11px] text-[#94969F]">{category.nameBn}</p> : null}
+                    {children.length ? (
+                      <p className="mt-1 text-[10.5px] leading-4 text-[#535766]">{children.join(" · ")}</p>
+                    ) : (
+                      <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">{style.blurb}</p>
+                    )}
                   </div>
-                  <span className="mt-5 inline-flex items-center gap-1 text-xs font-bold text-brand-700 transition group-hover:gap-2">Browse category <ArrowRight size={14} aria-hidden /></span>
+                  <span className="mt-3 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition group-hover:gap-1.5">
+                    Browse <ArrowRight size={12} aria-hidden />
+                  </span>
                 </Link>
               );
             })}

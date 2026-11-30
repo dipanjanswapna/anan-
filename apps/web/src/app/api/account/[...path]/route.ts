@@ -10,6 +10,8 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     me: "/customers/me",
     "me/addresses": "/customers/me/addresses",
     "me/loyalty": "/customers/me/loyalty",
+    "me/coupons": "/customers/me/coupons",
+    "me/wallet": "/customers/me/wallet",
   };
   const addressId = path.length === 3 && path[0] === "me" && path[1] === "addresses" ? path[2] : null;
   const addressRoute = addressId && /^[a-zA-Z0-9_-]{1,64}$/.test(addressId) ? `/customers/me/addresses/${addressId}` : null;
@@ -26,9 +28,11 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   const orderId = path.length === 3 && path[0] === "me" && path[1] === "orders" ? path[2] : null;
   const orderRoute = orderId && /^[a-zA-Z0-9_-]{1,64}$/.test(orderId) ? `/customers/me/orders/${orderId}` : null;
   const allowed =
-    (key === "me" && ["GET", "PATCH"].includes(method)) ||
+    (key === "me" && ["GET", "PATCH", "DELETE"].includes(method)) ||
     (key === "me/addresses" && ["GET", "POST"].includes(method)) ||
     (key === "me/loyalty" && method === "GET") ||
+    (key === "me/coupons" && method === "GET") ||
+    (key === "me/wallet" && method === "GET") ||
     (addressRoute !== null && ["PATCH", "DELETE"].includes(method)) ||
     (key === "me/cart" && method === "GET") ||
     (cartItemRoute !== null && ["POST", "PATCH", "DELETE"].includes(method)) ||

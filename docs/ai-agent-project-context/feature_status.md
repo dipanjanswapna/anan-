@@ -19,12 +19,12 @@ This is a short orientation, not an independent source of truth. The canonical s
 - FastAPI social media safety worker.
 - Membership/loyalty earn and tier dashboard (PR #49), Admin retention segments (PR #50), Admin membership dashboard (PR #51).
 - Horizontal runtime hardening (PR #53) merged: PostgreSQL advisory lock for seller-order expiry scheduler and API liveness probe.
-- Transactional outbox foundation is proposed in PR #54; not yet merged in this snapshot and no dispatcher exists.
+- Transactional outbox has schema/migration, transactional enqueue, a `FOR UPDATE SKIP LOCKED` dispatcher with leases, exponential backoff, dead letters, a handler registry, an `ORDER_PLACED` handler and Admin inspect/replay routes. Only one producer is migrated and PostgreSQL integration tests are pending; delivery is at-least-once.
 
 ## Evidence discipline
 
 - PR #53 merged as `bf824351cfa64232303cf607d614e022d92848cf`; CI run `46252291265` completed successfully.
-- PR #54 is open on branch `feat/durable-outbox-foundation-20261129`; inspect current head/base and exact-head CI before action.
+- The outbox dispatcher increment is on a feature branch; inspect current head/base and exact-head CI before action. See [the outbox doc](../architecture/transactional-outbox.md).
 - No production deployment, live AWS/S3 verification, production migration, load test, broad browser E2E or UAT is established by this snapshot.
 
 For detailed feature states and next steps, use the canonical root ledger rather than copying this quick summary into code changes.

@@ -13,28 +13,92 @@ export class CatalogService {
     return base ? `${base}/${storageKey.split("/").map(encodeURIComponent).join("/")}` : null;
   }
 
+  /**
+   * Full active catalogue tree, flattened in depth-first display order.
+   *
+   * Each row carries `parentId` and a 1-based `level` so clients can render a
+   * menu, an indented filter list or a breadcrumb without another round trip.
+   * `productCount` includes descendants (a mother category is never "0 items"
+   * just because its leaves hold the stock); `ownProductCount` is the exact
+   * number of approved products attached to that node.
+   */
   async getCategories() {
+    const [categories, counts] = await Promise.all([
+      this.prisma.category.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
+        select: { id: true, nameEn: true, nameBn: true, slug: true, parentId: true, sortOrder: true },
+      }),
+      this.prisma.product.groupBy({
+        by: ["categoryId"],
+        where: {
+          status: "APPROVED",
+          seller: { status: "APPROVED" },
+          category: { isActive: true },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const ownCount = new Map(counts.map((item) => [item.categoryId, item._count._all]));
+    const childrenOf = new Map<string | null, typeof categories>();
+    for (const category of categories) {
+      const bucket = childrenOf.get(category.parentId) ?? [];
+      bucket.push(category);
+      childrenOf.set(category.parentId, bucket);
+    }
+
+    const totals = new Map<string, number>();
+    const aggregate = (id: string): number => {
+      const cached = totals.get(id);
+      if (cached !== undefined) return cached;
+      let total = ownCount.get(id) ?? 0;
+      for (const child of childrenOf.get(id) ?? []) total += aggregate(child.id);
+      totals.set(id, total);
+      return total;
+    };
+
+    type CategoryRow = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; sortOrder: number };
+    const ordered: (CategoryRow & { level: number })[] = [];
+    const walk = (parentId: string | null, level: number) => {
+      for (const category of childrenOf.get(parentId) ?? []) {
+        ordered.push({ ...category, level });
+        walk(category.id, level + 1);
+      }
+    };
+    walk(null, 1);
+
+    // Orphaned rows (parent deactivated) still appear so nothing silently vanishes.
+    const seen = new Set(ordered.map((category) => category.id));
+    for (const category of categories) {
+      if (!seen.has(category.id)) ordered.push({ ...category, level: 1 });
+    }
+
+    return ordered.map((category) => ({
+      ...category,
+      productCount: aggregate(category.id),
+      ownProductCount: ownCount.get(category.id) ?? 0,
+    }));
+  }
+
+  /** Resolves a category slug to itself plus every active descendant. */
+  private async categoryIdsForSlug(slug: string): Promise<string[]> {
     const categories = await this.prisma.category.findMany({
       where: { isActive: true },
-      orderBy: { nameEn: "asc" },
-      select: { id: true, nameEn: true, nameBn: true, slug: true },
+      select: { id: true, slug: true, parentId: true },
     });
-
-    const counts = await this.prisma.product.groupBy({
-      by: ["categoryId"],
-      where: {
-        status: "APPROVED",
-        seller: { status: "APPROVED" },
-        category: { isActive: true },
-      },
-      _count: { _all: true },
-    });
-    const countByCategory = new Map(counts.map((item) => [item.categoryId, item._count._all]));
-
-    return categories.map((category) => ({
-      ...category,
-      productCount: countByCategory.get(category.id) ?? 0,
-    }));
+    const root = categories.find((category) => category.slug === slug);
+    if (!root) return [];
+    const ids = [root.id];
+    let frontier = [root.id];
+    while (frontier.length) {
+      const next = categories
+        .filter((category) => category.parentId !== null && frontier.includes(category.parentId))
+        .map((category) => category.id);
+      ids.push(...next);
+      frontier = next;
+    }
+    return ids;
   }
 
   async getStores() {
@@ -80,7 +144,13 @@ export class CatalogService {
         createdAt: true,
         category: { select: { nameEn: true, nameBn: true, slug: true } },
         seller: { select: { storeName: true, storeSlug: true } },
-        images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, select: { storageKey: true, altText: true, isPrimary: true } },
+        images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, select: { storageKey: true, altText: true, isPrimary: true, colorName: true } },
+        // Colour × size identity: SKU and barcode are what the customer can
+        // verify against the tag on the delivered product.
+        variants: {
+          orderBy: [{ sortOrder: "asc" }, { size: "asc" }],
+          select: { id: true, colorName: true, colorHex: true, size: true, sku: true, barcode: true, stockOnHand: true },
+        },
         socialPosts: {
           where: { post: { status: "PUBLISHED", creator: { user: { isActive: true } } } },
           orderBy: { createdAt: "desc" }, take: 6,
@@ -145,12 +215,15 @@ export class CatalogService {
     const limit = query.limit ?? 12;
     const minPrice = typeof query.minPrice === "number" ? BigInt(query.minPrice) : undefined;
     const maxPrice = typeof query.maxPrice === "number" ? BigInt(query.maxPrice) : undefined;
+    // A mother category or mid-level category must also return its descendants'
+    // products, otherwise Fashion → Men → Punjabi leaves the parent empty.
+    const categoryIds = query.category ? await this.categoryIdsForSlug(query.category) : null;
     const where = {
       status: "APPROVED" as const,
       seller: { status: "APPROVED" as const },
       category: {
         isActive: true,
-        ...(query.category ? { slug: query.category } : {}),
+        ...(categoryIds ? { id: { in: categoryIds } } : {}),
       },
       ...(minPrice !== undefined || maxPrice !== undefined
         ? { pricePaisa: { ...(minPrice !== undefined ? { gte: minPrice } : {}), ...(maxPrice !== undefined ? { lte: maxPrice } : {}) } }

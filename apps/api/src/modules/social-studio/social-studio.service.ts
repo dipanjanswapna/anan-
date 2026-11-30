@@ -28,6 +28,12 @@ export class SocialStudioService {
   private async enforceSocialRateLimit(userId: string, action: string, maximum: number) {
     const now = new Date();
     const windowStart = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
+    // Buckets are only meaningful for the current minute, but the unique index
+    // means they are never reused. Prune this user's stale buckets so the table
+    // cannot grow without bound.
+    await this.prisma.socialRateLimitBucket.deleteMany({
+      where: { userId, action, windowStart: { lt: new Date(now.getTime() - 60 * 60 * 1000) } },
+    });
     const bucket = await this.prisma.socialRateLimitBucket.upsert({
       where: { userId_action_windowStart: { userId, action, windowStart } },
       create: { userId, action, windowStart, count: 1 },
@@ -78,10 +84,23 @@ export class SocialStudioService {
     if (match) {
       const session = await this.prisma.customerSession.findFirst({ where: { tokenHash: sha256(match[1]), revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } }, select: { userId: true } });
       if (session) {
-        const [blockedByViewer, blockedViewer] = await Promise.all([
-          this.prisma.creatorBlock.findFirst({ where: { blockerUserId: session.userId, creator: { handle: handle.toLowerCase() } }, select: { id: true } }),
-          this.prisma.creatorBlock.findFirst({ where: { blocker: { creatorProfile: { handle: handle.toLowerCase() } }, creator: { userId: session.userId } }, select: { id: true } }),
+        // Hide the profile when either side blocked the other: the viewer may
+        // have blocked this creator, or this creator may have blocked the
+        // viewer's own creator profile.
+        const [viewedCreator, viewerProfile] = await Promise.all([
+          this.prisma.creatorProfile.findUnique({ where: { handle: handle.toLowerCase() }, select: { userId: true } }),
+          this.prisma.creatorProfile.findUnique({ where: { userId: session.userId }, select: { id: true } }),
         ]);
+        const blockedByViewer = await this.prisma.creatorBlock.findFirst({
+          where: { blockerUserId: session.userId, creator: { handle: handle.toLowerCase() } },
+          select: { id: true },
+        });
+        const blockedViewer = viewedCreator && viewerProfile
+          ? await this.prisma.creatorBlock.findFirst({
+              where: { blockerUserId: viewedCreator.userId, creatorProfileId: viewerProfile.id },
+              select: { id: true },
+            })
+          : null;
         if (blockedByViewer || blockedViewer) throw new NotFoundException("Creator not found.");
       }
     }
@@ -91,14 +110,21 @@ export class SocialStudioService {
         handle: true, displayName: true, bio: true, avatarUrl: true, createdAt: true,
         user: { select: { isActive: true } },
         posts: {
-          where: { status: "PUBLISHED" }, orderBy: { createdAt: "desc" }, take: 30,
-          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+          where: { status: "PUBLISHED" }, orderBy: { createdAt: "desc" }, take: 60,
+          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
+            products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } } },
         },
       },
     });
     if (!profile || !profile.user.isActive) throw new NotFoundException("Creator not found.");
     const { user: _user, ...publicProfile } = profile;
-    return publicProfile;
+    return {
+      ...publicProfile,
+      posts: publicProfile.posts.map((post) => ({
+        ...post,
+        products: post.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
+      })),
+    };
   }
 
   async creatorPostPreview(authorization: string | undefined, postId: string) {
@@ -221,18 +247,17 @@ export class SocialStudioService {
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
+      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
         creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true } } } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
         _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
         likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
         saves: { where: { userId: viewerId ?? "" }, select: { id: true } } },
     });
-    return { items: items.slice(0, take).map((item) => ({
-      id: item.id, mediaType: item.mediaType, mediaUrl: item.mediaUrl, caption: item.caption, createdAt: item.createdAt,
-      creator: item.creator, products: item.products, likeCount: item._count.likes, commentCount: item._count.comments,
-      likedByMe: item.likes.length > 0, savedByMe: item.saves.length > 0,
-    })), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
+    return {
+      items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
+      nextCursor: items.length > take ? items[take - 1]?.id ?? null : null,
+    };
   }
 
   async followingFeed(authorization: string | undefined, limit?: string, cursor?: string) {
@@ -247,19 +272,44 @@ export class SocialStudioService {
       where: { status: "PUBLISHED", creatorProfileId: { in: followedIds }, creator: { user: { isActive: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
+      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
         creator: { select: { handle: true, displayName: true, avatarUrl: true } },
         products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true } } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
         _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
         likes: { where: { userId }, select: { id: true } },
         saves: { where: { userId }, select: { id: true } } },
     });
-    return { items: items.slice(0, take).map((item) => ({
-      id: item.id, mediaType: item.mediaType, mediaUrl: item.mediaUrl, caption: item.caption, createdAt: item.createdAt,
-      creator: item.creator, products: item.products, likeCount: item._count.likes, commentCount: item._count.comments,
-      likedByMe: item.likes.length > 0, savedByMe: item.saves.length > 0,
-    })), nextCursor: items.length > take ? items[take - 1]?.id ?? null : null };
+    return {
+      items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
+      nextCursor: items.length > take ? items[take - 1]?.id ?? null : null,
+    };
+  }
+
+  /** Normalizes a public feed row, keeping every money value a string. */
+  private mapFeedItem(item: {
+    id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; createdAt: Date;
+    viewCount: number; shareCount: number;
+    creator: { handle: string; displayName: string; avatarUrl: string | null };
+    products: Array<{ product: { id: string; nameEn: string; slug: string; pricePaisa: bigint } }>;
+    _count: { likes: number; comments: number };
+    likes: Array<{ id: string }>; saves: Array<{ id: string }>;
+  }) {
+    return {
+      id: item.id,
+      mediaType: item.mediaType,
+      mediaUrl: item.mediaUrl,
+      caption: item.caption,
+      createdAt: item.createdAt,
+      viewCount: item.viewCount,
+      shareCount: item.shareCount,
+      creator: item.creator,
+      products: item.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
+      likeCount: item._count.likes,
+      commentCount: item._count.comments,
+      likedByMe: item.likes.length > 0,
+      savedByMe: item.saves.length > 0,
+    };
   }
 
 
@@ -276,13 +326,151 @@ export class SocialStudioService {
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
       select: {
-        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true,
+        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
         creator: { select: { handle: true, displayName: true, avatarUrl: true } },
         products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true } } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
       },
     });
-    return { items };
+    return {
+      items: items.map((item) => ({
+        ...item,
+        products: item.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
+      })),
+    };
+  }
+
+  /** Single published post with its engagement state and approved comments. */
+  async publicPost(authorization: string | undefined, postId: string) {
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const post = await this.prisma.socialPost.findFirst({
+      where: {
+        id: postId, status: "PUBLISHED", creator: { user: { isActive: true } },
+        ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
+      },
+      select: {
+        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
+        creator: { select: { handle: true, displayName: true, avatarUrl: true, bio: true } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
+        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
+        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        comments: {
+          where: { status: "PUBLISHED", user: { isActive: true } },
+          orderBy: { createdAt: "asc" },
+          take: 100,
+          select: { id: true, body: true, createdAt: true, user: { select: { name: true } } },
+        },
+      },
+    });
+    if (!post) throw new NotFoundException("Published post not found.");
+    const { comments, ...feedItem } = post;
+    return { ...this.mapFeedItem(feedItem), comments };
+  }
+
+  /** Vertical Reels feed: published videos only, newest first, cursor paged. */
+  async reelsFeed(limit?: string, authorization?: string, cursor?: string) {
+    const parsed = Number(limit ?? 10);
+    const take = Number.isInteger(parsed) ? Math.min(20, Math.max(1, parsed)) : 10;
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const items = await this.prisma.socialPost.findMany({
+      where: {
+        status: "PUBLISHED", mediaType: "VIDEO", creator: { user: { isActive: true } },
+        ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: take + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
+        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
+        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
+        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
+      },
+    });
+    return {
+      items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
+      nextCursor: items.length > take ? items[take - 1]?.id ?? null : null,
+    };
+  }
+
+  /**
+   * Explore/trending grid. Ranks a bounded recent window in application code
+   * instead of running an expensive aggregate over the whole table.
+   */
+  async exploreFeed(authorization?: string, limit?: string) {
+    const parsed = Number(limit ?? 24);
+    const take = Number.isInteger(parsed) ? Math.min(48, Math.max(1, parsed)) : 24;
+    const windowDays = 30;
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const candidates = await this.prisma.socialPost.findMany({
+      where: {
+        status: "PUBLISHED", creator: { user: { isActive: true } },
+        createdAt: { gte: new Date(Date.now() - windowDays * 86_400_000) },
+        ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 120,
+      select: {
+        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
+        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
+        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
+          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
+        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
+        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
+      },
+    });
+    const score = (item: (typeof candidates)[number]) =>
+      item._count.likes * 3 + item._count.comments * 2 + item.shareCount * 2 + Math.floor(item.viewCount / 25) + item.saves.length;
+    const ranked = [...candidates].sort((a, b) => score(b) - score(a) || b.createdAt.getTime() - a.createdAt.getTime());
+    return {
+      items: ranked.slice(0, take).map((item) => this.mapFeedItem(item)),
+      windowDays,
+      candidatePool: candidates.length,
+      note: "Ranking uses recent likes, approved comments, saves, shares and views. No paid placement.",
+    };
+  }
+
+  /** Counts one play. Views are per play, not per unique viewer. */
+  async recordView(authorization: string | undefined, postId: string) {
+    const viewerId = await this.optionalUserId(authorization);
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
+      select: { id: true },
+    });
+    if (!post) throw new NotFoundException("Published post not found.");
+    if (viewerId) await this.enforceSocialRateLimit(viewerId, "VIEW", 240);
+    const updated = await this.prisma.socialPost.update({
+      where: { id: postId },
+      data: { viewCount: { increment: 1 } },
+      select: { viewCount: true },
+    });
+    return { id: postId, viewCount: updated.viewCount };
+  }
+
+  /** Counts one share action so trending ranking can use it. */
+  async recordShare(authorization: string | undefined, postId: string) {
+    const viewerId = await this.optionalUserId(authorization);
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
+      select: { id: true, mediaUrl: true, mediaType: true },
+    });
+    if (!post) throw new NotFoundException("Published post not found.");
+    if (viewerId) await this.enforceSocialRateLimit(viewerId, "SHARE", 30);
+    const updated = await this.prisma.socialPost.update({
+      where: { id: postId },
+      data: { shareCount: { increment: 1 } },
+      select: { shareCount: true },
+    });
+    return { id: postId, shareCount: updated.shareCount, mediaUrl: post.mediaUrl, mediaType: post.mediaType };
   }
 
   async moderationQueue(authorization: string | undefined, status?: string) {
@@ -503,7 +691,7 @@ export class SocialStudioService {
     if (!creator) throw new NotFoundException("Create your Creator Profile to view analytics.");
 
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [followers, newFollowers, publishedPosts, pendingPosts, rejectedPosts, likes, comments, topPosts] = await Promise.all([
+    const [followers, newFollowers, publishedPosts, pendingPosts, rejectedPosts, likes, comments, views, topPosts] = await Promise.all([
       this.prisma.creatorFollow.count({ where: { creatorProfileId: creator.id } }),
       this.prisma.creatorFollow.count({ where: { creatorProfileId: creator.id, createdAt: { gte: since } } }),
       this.prisma.socialPost.count({ where: { creatorProfileId: creator.id, status: "PUBLISHED" } }),
@@ -511,6 +699,10 @@ export class SocialStudioService {
       this.prisma.socialPost.count({ where: { creatorProfileId: creator.id, status: "REJECTED" } }),
       this.prisma.socialPostLike.count({ where: { post: { creatorProfileId: creator.id, status: "PUBLISHED" }, createdAt: { gte: since } } }),
       this.prisma.socialPostComment.count({ where: { post: { creatorProfileId: creator.id, status: "PUBLISHED" }, status: "PUBLISHED", createdAt: { gte: since } } }),
+      this.prisma.socialPost.aggregate({
+        where: { creatorProfileId: creator.id, status: "PUBLISHED" },
+        _sum: { viewCount: true, shareCount: true },
+      }),
       this.prisma.socialPost.findMany({
         where: { creatorProfileId: creator.id, status: "PUBLISHED" },
         orderBy: { createdAt: "desc" }, take: 10,
@@ -524,13 +716,13 @@ export class SocialStudioService {
       creator: { handle: creator.handle, displayName: creator.displayName, memberSince: creator.createdAt },
       period: { days: 30, since },
       audience: { followers, newFollowers30d: newFollowers },
-      content: { publishedPosts, pendingPosts, rejectedPosts },
+      content: { publishedPosts, pendingPosts, rejectedPosts, totalViews: views._sum.viewCount ?? 0, totalShares: views._sum.shareCount ?? 0 },
       engagement: { likes30d: likes, comments30d: comments, interactions30d },
       topPosts: topPosts.map((post) => ({
         id: post.id, caption: post.caption, mediaType: post.mediaType, createdAt: post.createdAt,
         likes: post._count.likes, comments: post._count.comments,
       })),
-      note: "Reach and impressions are not available because view tracking has not been implemented.",
+      note: "Views are counted per play of a post's media; unique reach and impressions are not available.",
     };
   }
 

@@ -2,13 +2,13 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; --brand: #7434df; --ink: #201936; }
+:root { color-scheme: light; --brand: #FF3F6C; --ink: #282C3F; }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body { margin: 0; background: #fff; color: var(--ink); font-family: var(--font-inter), var(--font-bengali), sans-serif; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
-::selection { background: #e9ddff; color: #431e7c; }
+::selection { background: #FFE1E9; color: #282C3F; }
 .container-shell { width: min(1240px, calc(100% - 40px)); margin-inline: auto; }
 .soft-scrollbar { scrollbar-width: none; }
 .soft-scrollbar::-webkit-scrollbar { display: none; }
@@ -17,17 +17,17 @@ button, a { -webkit-tap-highlight-color: transparent; }
 
 /* Keyboard focus is always visible, but never shown for pointer clicks. */
 :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
-  outline: 3px solid #a47aff;
+  outline: 3px solid #FF3F6C;
   outline-offset: 2px;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 .skip-link {
   position: absolute;
   left: 16px;
   top: -80px;
   z-index: 100;
-  border-radius: 12px;
-  background: #431e7c;
+  border-radius: 4px;
+  background: #282C3F;
   color: #fff;
   padding: 10px 16px;
   font-size: 12px;
@@ -38,8 +38,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 details > summary { cursor: pointer; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
 .field-label { display: block; font-size: 11px; font-weight: 700; color: #5e526d; }
-.field-input { margin-top: 6px; width: 100%; border-radius: 12px; border: 1px solid #e8e1f0; background: #fff; padding: 10px 12px; font-size: 14px; color: #302344; outline: none; }
-.field-input:focus { border-color: #a47aff; box-shadow: 0 0 0 4px #f0e7ff; }
+.field-input { margin-top: 6px; width: 100%; border-radius: 4px; border: 1px solid #D4D5D9; background: #fff; padding: 10px 12px; font-size: 14px; color: #282C3F; outline: none; }
+.field-input:focus { border-color: #FF3F6C; box-shadow: 0 0 0 3px #FFF0F4; }
 .field-hint { margin-top: 5px; font-size: 11px; color: #a097ad; }
 .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 4px 10px; font-size: 10px; font-weight: 700; }
 
@@ -70,42 +70,106 @@ body { overflow-x: clip; }
 .safe-bottom { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 
 
-/* ANAN brand system v2 — shared across storefront, Seller Centre and Admin. */
+/* ANAN workspace shell — Seller Centre and Admin share the storefront brand system. */
 :root {
   color-scheme: light;
-  --anan-brand-950: #211137;
-  --anan-brand-900: #2d1749;
-  --anan-brand-800: #45216f;
-  --anan-brand-700: #5d2ca3;
-  --anan-brand-600: #7434df;
-  --anan-brand-500: #8754e8;
-  --anan-brand-100: #eee6ff;
-  --anan-brand-50: #f7f3ff;
-  --anan-ink: #211a2d;
-  --anan-muted: #756b82;
-  --anan-line: #ece7f2;
-  --anan-canvas: #fbfaff;
-  --anan-radius-card: 20px;
-  --anan-shadow-card: 0 12px 36px -26px rgba(42, 21, 71, .28);
-  --anan-shadow-float: 0 24px 64px -34px rgba(42, 21, 71, .38);
+  --anan-brand-950: #282C3F;
+  --anan-brand-900: #282C3F;
+  --anan-brand-800: #3A3F55;
+  --anan-brand-700: #E6325C;
+  --anan-brand-600: #FF3F6C;
+  --anan-brand-500: #FF527B;
+  --anan-brand-100: #FFE1E9;
+  --anan-brand-50: #FFF0F4;
+  --anan-ink: #282C3F;
+  --anan-muted: #535766;
+  --anan-line: #EAEAEC;
+  --anan-canvas: #FFFFFF;
+  --anan-radius-card: 4px;
+  --anan-shadow-card: 0 4px 12px 0 rgba(0, 0, 0, .05);
+  --anan-shadow-float: 0 2px 16px 4px rgba(40, 44, 63, .07);
 }
 body { background: var(--anan-canvas); color: var(--anan-ink); }
-.container-shell { width: min(1320px, calc(100% - 48px)); }
+.container-shell { width: min(1366px, calc(100% - 80px)); }
 ::selection { background: var(--anan-brand-100); color: var(--anan-brand-900); }
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 3px solid #a987f4;
-  outline-offset: 3px;
-  border-radius: 10px;
+  outline: 3px solid #FF3F6C;
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .anan-surface { border: 1px solid var(--anan-line); border-radius: var(--anan-radius-card); background: #fff; box-shadow: var(--anan-shadow-card); }
-.anan-page-title { color: var(--anan-brand-950); font-weight: 800; letter-spacing: -.035em; }
+.anan-page-title { color: var(--anan-brand-950); font-weight: 800; letter-spacing: -.02em; }
 .anan-muted { color: var(--anan-muted); }
-.anan-sidebar { background: linear-gradient(180deg, #fff 0%, #fcfaff 100%); border-right: 1px solid var(--anan-line); }
-.anan-nav-link { display:flex; align-items:center; gap:.7rem; min-height:42px; padding:.65rem .85rem; border-radius:12px; color:#655a74; font-size:13px; font-weight:650; transition:background .18s ease,color .18s ease; }
+.anan-sidebar { background: #fff; border-right: 1px solid var(--anan-line); }
+.anan-nav-link { display:flex; align-items:center; gap:.7rem; min-height:42px; padding:.65rem .85rem; border-radius:4px; color:#535766; font-size:13px; font-weight:650; transition:background .18s ease,color .18s ease; }
 .anan-nav-link:hover { background:var(--anan-brand-50); color:var(--anan-brand-700); }
 .anan-nav-link[aria-current="page"] { background:var(--anan-brand-100); color:var(--anan-brand-800); box-shadow:inset 3px 0 0 var(--anan-brand-600); }
-.anan-panel { border:1px solid var(--anan-line); border-radius:18px; background:#fff; box-shadow:0 8px 28px -24px rgba(42,21,71,.28); }
-.anan-button-primary { display:inline-flex; align-items:center; justify-content:center; gap:.5rem; min-height:44px; border-radius:999px; padding:.7rem 1.2rem; background:var(--anan-brand-600); color:#fff; font-size:13px; font-weight:750; box-shadow:0 8px 20px -12px rgba(116,52,223,.8); transition:transform .18s ease,background .18s ease,box-shadow .18s ease; }
-.anan-button-primary:hover { background:var(--anan-brand-700); transform:translateY(-1px); box-shadow:0 12px 24px -12px rgba(116,52,223,.7); }
-@media (max-width: 640px) { .container-shell { width: min(100% - 28px, 1320px); } }
+.anan-panel { border:1px solid var(--anan-line); border-radius:4px; background:#fff; box-shadow:var(--anan-shadow-card); }
+.anan-button-primary { display:inline-flex; align-items:center; justify-content:center; gap:.5rem; min-height:44px; border-radius:4px; padding:.7rem 1.2rem; background:var(--anan-brand-600); color:#fff; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; transition:background .18s ease; }
+.anan-button-primary:hover { background:var(--anan-brand-700); }
+@media (max-width: 640px) { .container-shell { width: min(100% - 24px, 1366px); } }
 @media (prefers-reduced-motion: reduce) { .anan-button-primary:hover { transform:none; } }
+
+
+/* ── Storefront design tokens ────────────────────────────────────────────
+   White canvas, vibrant pink/magenta accent, charcoal text. Product photos
+   stay the loudest thing on the page; chrome stays quiet. */
+:root {
+  /* Brand */
+  --color-brand-primary: #FF3F6C;
+  --color-brand-hover: #E6325C;
+  --color-brand-tint: #FFF0F4;
+
+  /* Text */
+  --color-text-main: #282C3F;
+  --color-text-sub: #535766;
+  --color-text-muted: #94969F;
+
+  /* Semantic */
+  --color-offer: #FF905A;
+  --color-success: #03A685;
+  --color-error: #FF5722;
+
+  /* Surfaces & borders */
+  --color-bg-page: #FFFFFF;
+  --color-bg-subtle: #F5F5F6;
+  --color-border: #EAEAEC;
+  --color-border-dark: #D4D5D9;
+
+  --radius-sm: 4px;
+  --radius-pill: 9999px;
+  --shadow-nav: 0 4px 12px 0 rgba(0, 0, 0, 0.05);
+  --shadow-card-hover: 0 2px 16px 4px rgba(40, 44, 63, 0.07);
+}
+
+/* Primary CTA — Add to Bag, active tabs */
+.cta-primary {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  border-radius: var(--radius-sm); background: var(--color-brand-primary); color: #fff;
+  padding: .7rem 1.4rem; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+  text-transform: uppercase; transition: background .18s ease;
+}
+.cta-primary:hover { background: var(--color-brand-hover); }
+.cta-primary:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Secondary CTA — Wishlist / outline */
+.cta-outline {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+  border-radius: var(--radius-sm); border: 1px solid var(--color-border-dark);
+  background: #fff; color: var(--color-text-main); padding: .7rem 1.4rem;
+  font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  transition: border-color .18s ease, color .18s ease;
+}
+.cta-outline:hover { border-color: var(--color-text-main); }
+.cta-outline:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Missing-size nudge on the product page */
+@keyframes size-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+.shake { animation: size-shake .4s ease; }
+@media (prefers-reduced-motion: reduce) { .shake { animation: none; } }

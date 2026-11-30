@@ -47,6 +47,10 @@ type CartItem = {
   };
 };
 type Cart = { items: CartItem[]; subtotalPaisa: string; itemCount: number };
+type PlatformPayment = {
+  key: string; label: string; summary: string;
+  status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
+};
 
 const steps = ["Delivery", "Payment", "Review"] as const;
 const fieldClass =
@@ -78,6 +82,7 @@ export function CustomerCheckout() {
   const [addressForm, setAddressForm] = useState({ ...emptyAddress });
   const [error, setError] = useState("");
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [paymentOptions, setPaymentOptions] = useState<PlatformPayment[]>([]);
   // Stable for the lifetime of this checkout, so a double click or retry cannot create a second order.
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `anan-${Date.now()}-${Math.random().toString(36).slice(2)}`));
 
@@ -105,6 +110,21 @@ export function CustomerCheckout() {
         setError(cause instanceof Error ? cause.message : "Unable to load checkout.");
       } finally {
         setLoading(false);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    // Payment methods come from the platform ledger, so the checkout can never
+    // offer a wallet or card that the API cannot actually process.
+    void (async () => {
+      try {
+        const response = await fetch("/api/platform", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        setPaymentOptions((payload.payments ?? []) as PlatformPayment[]);
+      } catch {
+        // Keep the COD fallback below when the policy service is unreachable.
       }
     })();
   }, []);
@@ -184,6 +204,10 @@ export function CustomerCheckout() {
   const selectedAddress = addresses.find((address) => address.id === addressId) ?? null;
   const subtotal = cart?.subtotalPaisa ?? "0";
   const unavailable = cart?.items.some((item) => !item.available) ?? false;
+  const livePayment = paymentOptions.find((option) => option.status === "LIVE") ?? null;
+  const plannedPayments = paymentOptions.filter((option) => option.status !== "LIVE");
+  const paymentName = livePayment?.label ?? "Cash on Delivery (COD)";
+  const paymentDetail = livePayment?.summary ?? "Pay the courier in cash when your order arrives.";
 
   return (
     <div className="container-shell max-w-6xl py-6 sm:py-10">
@@ -395,16 +419,26 @@ export function CustomerCheckout() {
                       <Truck size={16} aria-hidden />
                     </span>
                     <div>
-                      <p className="text-[13px] font-extrabold text-[#302344]">Cash on Delivery (COD)</p>
-                      <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">
-                        Pay the courier in cash when your order arrives. This is the only payment method enabled on ANAN today.
-                      </p>
+                      <p className="text-[13px] font-extrabold text-[#302344]">{paymentName}</p>
+                      <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">{paymentDetail}</p>
                     </div>
                   </div>
                 </div>
-                <p className="mt-3 text-[10.5px] leading-5 text-[#9a90a5]">
-                  Card and mobile wallet payments are not available yet, so they are not offered here.
-                </p>
+                {plannedPayments.length ? (
+                  <div className="mt-3 rounded-xl border border-dashed border-[#D4D5D9] p-3">
+                    <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Not available yet</p>
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      {plannedPayments.map((option) => (
+                        <li key={option.key} className="rounded-full bg-[#F5F5F6] px-2.5 py-1 text-[10px] font-semibold text-[#535766]">
+                          {option.label}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1.5 text-[10px] leading-4 text-[#94969F]">Planned integrations are listed for transparency and cannot be selected at checkout.</p>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-[10.5px] leading-5 text-[#9a90a5]">Card and mobile wallet payments are not available yet, so they are not offered here.</p>
+                )}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <button type="button" onClick={() => setStep(0)} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#7b6d8c] hover:text-brand-700">
                     <ArrowLeft size={13} aria-hidden /> Back to delivery
@@ -455,7 +489,7 @@ export function CustomerCheckout() {
                     </div>
                     <div className="rounded-xl bg-[#faf8fd] p-3">
                       <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Payment</p>
-                      <p className="mt-1 text-[11.5px] font-bold text-[#3f2b5c]">Cash on Delivery</p>
+                      <p className="mt-1 text-[11.5px] font-bold text-[#3f2b5c]">{paymentName}</p>
                       <p className="mt-0.5 text-[10.5px] text-[#7b6d8c]">Pay when the courier arrives.</p>
                       <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-brand-700 underline">Edit</button>
                     </div>

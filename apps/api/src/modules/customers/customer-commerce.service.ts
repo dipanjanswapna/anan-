@@ -1,13 +1,14 @@
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { OutboxService } from "../../database/outbox.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CheckoutDto } from "./dto/checkout.dto";
 
 @Injectable()
 export class CustomerCommerceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly outbox: OutboxService) {}
 
   private imageUrl(storageKey: string) {
     const bucket = process.env.AWS_S3_BUCKET;
@@ -224,6 +225,23 @@ export class CustomerCommerceService {
         }
 
         await tx.cartItem.deleteMany({ where: { userId } });
+        // Enqueued inside the same transaction: the event and the order commit
+        // or roll back together, so no confirmed order can miss its event.
+        await this.outbox.enqueue(
+          {
+            eventType: "ORDER_PLACED",
+            aggregateType: "ORDER",
+            aggregateId: created.id,
+            dedupeKey: `order-placed:${created.id}`,
+            payload: {
+              orderId: created.id,
+              totalPaisa: (subtotalPaisa + deliveryFeePaisa).toString(),
+              sellerOrderCount: groups.size,
+              itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
+            },
+          },
+          tx,
+        );
         return tx.order.findUniqueOrThrow({
           where: { id: created.id },
           include: { sellerOrders: { include: { items: true } } },
@@ -337,9 +355,58 @@ export class CustomerCommerceService {
     const orders = await this.prisma.order.findMany({
       where: { userId },
       orderBy: { createdAt: "desc" },
-      include: { sellerOrders: { include: { items: true } } },
+      include: {
+        sellerOrders: {
+          include: {
+            seller: { select: { storeName: true, storeSlug: true } },
+            returnRequest: { select: { status: true } },
+            items: {
+              include: {
+                product: {
+                  select: {
+                    slug: true,
+                    images: {
+                      where: { status: "APPROVED" },
+                      orderBy: { sortOrder: "asc" },
+                      take: 1,
+                      select: { storageKey: true, altText: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
     });
-    return { orders: orders.map((order) => this.serializeOrder(order)) };
+    // Order items keep a product snapshot for the name and price, but the
+    // account portal also needs a thumbnail and the live product link.
+    return {
+      orders: orders.map((order) => ({
+        ...this.serializeOrder(order),
+        sellerOrders: order.sellerOrders.map((sellerOrder) => ({
+          id: sellerOrder.id,
+          status: sellerOrder.status,
+          storeName: sellerOrder.seller.storeName,
+          storeSlug: sellerOrder.seller.storeSlug,
+          subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
+          deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
+          acceptanceDeadlineAt: sellerOrder.acceptanceDeadlineAt,
+          returnStatus: sellerOrder.returnRequest?.status ?? null,
+          items: sellerOrder.items.map((item) => ({
+            id: item.id,
+            productId: item.productId,
+            productNameEn: item.productNameEn,
+            productNameBn: item.productNameBn,
+            quantity: item.quantity,
+            unitPricePaisa: item.unitPricePaisa.toString(),
+            lineTotalPaisa: item.lineTotalPaisa.toString(),
+            productSlug: item.product.slug,
+            image: this.primaryImage(item.product.images),
+          })),
+        })),
+      })),
+    };
   }
 
   async getOrder(authorization: string | undefined, id: string) {
@@ -349,6 +416,7 @@ export class CustomerCommerceService {
       include: {
         sellerOrders: {
           include: {
+            seller: { select: { storeName: true, storeSlug: true } },
             items: true,
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
             returnRequest: true,
@@ -357,7 +425,26 @@ export class CustomerCommerceService {
       },
     });
     if (!order) throw new NotFoundException("Order not found.");
-    return { order: this.serializeOrder(order) };
+    const serialized = this.serializeOrder(order);
+    return {
+      order: {
+        ...serialized,
+        // Return-request refund amounts are BigInt in PostgreSQL; convert them
+        // inside the nested relation too so the response keeps string money.
+        sellerOrders: serialized.sellerOrders.map((sellerOrder, index) => {
+          const detail = order.sellerOrders[index];
+          const source = detail?.returnRequest ?? null;
+          return {
+            ...sellerOrder,
+            storeName: detail?.seller.storeName ?? null,
+            storeSlug: detail?.seller.storeSlug ?? null,
+            returnRequest: source
+              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null }
+              : null,
+          };
+        }),
+      },
+    };
   }
 
 }

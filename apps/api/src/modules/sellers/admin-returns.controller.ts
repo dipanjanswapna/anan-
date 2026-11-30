@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Patch, Query } from "@nestjs/common";
+import { ReviewAdminReturnDto } from "./dto/return-review.dto";
 import { AdminNotificationsService } from "./admin-notifications.service";
 
 @Controller("admin/returns")
@@ -14,7 +15,7 @@ export class AdminReturnsController {
   review(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
-    @Body() input: { action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED"; notes?: string; refundReference?: string; refundMethod?: string; refundAmountPaisa?: string; confirmManualRefund?: boolean },
+    @Body() input: ReviewAdminReturnDto,
   ) {
     return this.admin.reviewReturn(authorization, id, input);
   }

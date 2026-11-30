@@ -99,12 +99,19 @@ export class AdminProductsService {
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
         where: { id: productId },
-        select: { id: true, status: true, nameEn: true, _count: { select: { images: true } } },
+        select: {
+          id: true,
+          status: true,
+          nameEn: true,
+          // Only APPROVED media is public, so approving a product whose images
+          // all await or failed review would publish an image-less listing.
+          _count: { select: { images: { where: { status: "APPROVED" } } } },
+        },
       });
       if (!product) throw new NotFoundException("Product not found.");
       if (product.status !== "PENDING_APPROVAL") throw new ConflictException("Only products awaiting approval can be reviewed.");
       if (input.action === "APPROVE" && product._count.images < 1) {
-        throw new ConflictException("Approve at least one product image and upload it before approving this product.");
+        throw new ConflictException("Approve at least one product image before approving this product.");
       }
       const updated = await tx.product.update({
         where: { id: product.id },

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { CompleteProductImageDto, PrepareProductImageDto, ReviewProductImageDto } from "./dto/product-image.dto";
 import { ProductImagesService } from "./product-images.service";
 
 @Controller()
@@ -9,7 +10,7 @@ export class ProductImagesController {
   createUpload(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
-    @Body() input: { contentType: string; sizeBytes: number; altText: string },
+    @Body() input: PrepareProductImageDto,
   ) {
     return this.images.createUpload(authorization, productId, input);
   }
@@ -18,7 +19,7 @@ export class ProductImagesController {
   completeUpload(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
-    @Body() input: { storageKey: string; contentType: string; sizeBytes: number; altText: string },
+    @Body() input: CompleteProductImageDto,
   ) {
     return this.images.completeUpload(authorization, productId, input);
   }
@@ -40,7 +41,7 @@ export class ProductImagesController {
   review(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
-    @Body() input: { action: "APPROVE" | "REJECT"; notes?: string },
+    @Body() input: ReviewProductImageDto,
   ) {
     return this.images.review(authorization, id, input);
   }

@@ -20,8 +20,9 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const fieldClass =
-  "h-12 w-full rounded-xl border border-[#e6dff0] bg-white px-4 text-sm text-[#302344] outline-none transition placeholder:text-[#b2a8bf] focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
-const labelClass = "mb-1.5 block text-[11.5px] font-bold text-[#5e526d]";
+  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
+const errorTextClass = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
 
 export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; nextPath?: string }) {
   const router = useRouter();
@@ -131,16 +132,28 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
     }
   }
 
+  const codeLabel = mode === "signup" ? "Verify & create account" : mode === "admin" ? "Verify & open admin console" : "Verify & sign in";
+
   return (
-    <div className="rounded-[24px] border border-[#eee7f6] bg-white p-5 shadow-[0_20px_60px_-30px_rgba(47,25,75,.35)] sm:p-7">
+    <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
       <div className="flex items-center gap-2" aria-hidden>
-        <span className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-extrabold ${step === "details" ? "bg-brand-600 text-white" : "bg-[#f0e9fb] text-brand-700"}`}>
-          {step === "code" ? <Check size={13} /> : "1"}
+        <span
+          className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
+            step === "details" ? "bg-[#FF3F6C] text-white" : "bg-[#FFF0F4] text-[#E6325C]"
+          }`}
+        >
+          {step === "code" ? <Check size={12} /> : "1"}
         </span>
-        <span className={`h-px flex-1 ${step === "code" ? "bg-brand-300" : "bg-[#eee7f6]"}`} />
-        <span className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-extrabold ${step === "code" ? "bg-brand-600 text-white" : "bg-[#f5f1fa] text-[#b2a8bf]"}`}>2</span>
+        <span className={`h-px flex-1 ${step === "code" ? "bg-[#FF3F6C]" : "bg-[#EAEAEC]"}`} />
+        <span
+          className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
+            step === "code" ? "bg-[#FF3F6C] text-white" : "bg-[#F5F5F6] text-[#94969F]"
+          }`}
+        >
+          2
+        </span>
       </div>
-      <p className="mt-2 text-[10px] font-bold uppercase tracking-[.14em] text-[#a096ad]">
+      <p className="mt-2 text-[10px] font-bold uppercase tracking-[.14em] text-[#94969F]">
         {step === "details" ? "Mobile verification" : "Enter your code"}
       </p>
 
@@ -161,7 +174,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
                   aria-describedby={fieldErrors.name ? "auth-name-error" : undefined}
                   maxLength={100}
                 />
-                {fieldErrors.name ? <p id="auth-name-error" className="mt-1.5 text-[11px] font-semibold text-rose-600">{fieldErrors.name}</p> : null}
+                {fieldErrors.name ? <p id="auth-name-error" className={errorTextClass}>{fieldErrors.name}</p> : null}
               </div>
               <div>
                 <label className={labelClass} htmlFor="auth-email">Email address</label>
@@ -177,7 +190,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
                   aria-describedby={fieldErrors.email ? "auth-email-error" : undefined}
                   maxLength={160}
                 />
-                {fieldErrors.email ? <p id="auth-email-error" className="mt-1.5 text-[11px] font-semibold text-rose-600">{fieldErrors.email}</p> : null}
+                {fieldErrors.email ? <p id="auth-email-error" className={errorTextClass}>{fieldErrors.email}</p> : null}
               </div>
             </>
           ) : null}
@@ -185,13 +198,16 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
           <div>
             <label className={labelClass} htmlFor="auth-phone">Mobile number</label>
             <div className="relative">
-              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[12px] font-bold text-[#8f849e]">BD</span>
+              <span className="pointer-events-none absolute left-3 top-1/2 flex -translate-y-1/2 items-center gap-2 text-[12px] font-bold text-[#535766]">
+                BD
+                <span className="h-4 w-px bg-[#EAEAEC]" aria-hidden />
+              </span>
               <input
                 id="auth-phone"
                 type="tel"
                 inputMode="tel"
                 autoComplete="tel"
-                className={`${fieldClass} pl-12`}
+                className={`${fieldClass} pl-14`}
                 value={phone}
                 onChange={(event) => setPhone(event.target.value)}
                 placeholder="01712345678"
@@ -201,9 +217,9 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
               />
             </div>
             {fieldErrors.phone ? (
-              <p id="auth-phone-error" className="mt-1.5 text-[11px] font-semibold text-rose-600">{fieldErrors.phone}</p>
+              <p id="auth-phone-error" className={errorTextClass}>{fieldErrors.phone}</p>
             ) : (
-              <p id="auth-phone-hint" className="mt-1.5 text-[10.5px] text-[#a096ad]">
+              <p id="auth-phone-hint" className="mt-1.5 text-[10.5px] leading-4 text-[#94969F]">
                 Bangladeshi numbers only. We will text a 6-digit code — no password needed.
               </p>
             )}
@@ -211,54 +227,56 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
 
           {mode === "signup" ? (
             <div>
-              <label className="flex items-start gap-2.5 text-[11px] leading-5 text-[#6f6380]">
+              <label className="flex items-start gap-2.5 text-[11px] leading-5 text-[#535766]">
                 <input
                   type="checkbox"
                   checked={accepted}
                   onChange={(event) => setAccepted(event.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-[#d9d1e5] text-brand-600"
+                  className="mt-0.5 h-4 w-4 rounded-[2px] border-[#D4D5D9] accent-[#FF3F6C]"
                   aria-invalid={Boolean(fieldErrors.terms)}
                 />
                 <span>
                   I agree to ANAN’s{" "}
-                  <Link href="/help#privacy" className="font-bold text-brand-700 underline decoration-[#ddd0f0] underline-offset-2">terms and privacy notice</Link>{" "}
+                  <Link href="/help#privacy" className="font-bold text-[#FF3F6C] underline decoration-[#FFD9E2] underline-offset-2">
+                    terms and privacy notice
+                  </Link>{" "}
                   and to receive my verification code by SMS.
                 </span>
               </label>
-              {fieldErrors.terms ? <p className="mt-1.5 text-[11px] font-semibold text-rose-600">{fieldErrors.terms}</p> : null}
+              {fieldErrors.terms ? <p className={errorTextClass}>{fieldErrors.terms}</p> : null}
             </div>
           ) : null}
 
           {error ? (
-            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11.5px] leading-5 text-rose-700">{error}</p>
+            <p role="alert" className="rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]">
+              {error}
+            </p>
           ) : null}
           {notice ? (
-            <p role="status" className="rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-[11.5px] leading-5 text-brand-800">{notice}</p>
+            <p role="status" className="rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#282C3F]">
+              {notice}
+            </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 text-[13px] font-extrabold text-white shadow-[0_12px_26px_-14px_rgba(116,52,223,.85)] transition hover:bg-brand-700 disabled:opacity-60"
-          >
+          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <MessageSquareText size={16} aria-hidden />}
             {busy ? "Sending code…" : "Send verification code"}
           </button>
 
-          <p className="pt-1 text-center text-[11.5px] text-[#8b7f9b]">
+          <p className="pt-1 text-center text-[11.5px] text-[#535766]">
             {mode === "signin" ? (
-              <>New to ANAN? <Link href="/signup" className="font-bold text-brand-700 hover:underline">Create an account</Link></>
+              <>New to ANAN? <Link href="/signup" className="font-bold text-[#FF3F6C] hover:underline">Create an account</Link></>
             ) : mode === "signup" ? (
-              <>Already have an account? <Link href="/login" className="font-bold text-brand-700 hover:underline">Sign in</Link></>
+              <>Already have an account? <Link href="/login" className="font-bold text-[#FF3F6C] hover:underline">Sign in</Link></>
             ) : (
-              <>Approved seller? <Link href="/seller/login" className="font-bold text-brand-700 hover:underline">Seller sign in</Link></>
+              <>Approved seller? <Link href="/seller/login" className="font-bold text-[#FF3F6C] hover:underline">Seller sign in</Link></>
             )}
           </p>
         </form>
       ) : (
         <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
-          <div className="rounded-xl bg-[#faf7ff] px-3.5 py-3 text-[11.5px] leading-5 text-[#6f6380]">
-            Code sent to <strong className="font-extrabold text-[#302344]">{phone}</strong>.
+          <div className="rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] px-3.5 py-3 text-[11.5px] leading-5 text-[#535766]">
+            Code sent to <strong className="font-bold text-[#282C3F]">{phone}</strong>.
           </div>
           <div>
             <label className={labelClass} htmlFor="auth-code">6-digit verification code</label>
@@ -273,25 +291,25 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
               placeholder="000000"
               aria-invalid={Boolean(fieldErrors.code)}
               aria-describedby={fieldErrors.code ? "auth-code-error" : undefined}
-              className="h-13 w-full rounded-xl border border-[#e6dff0] bg-white px-4 py-3.5 text-center text-xl font-extrabold tracking-[.5em] text-[#302344] outline-none transition placeholder:text-[#d5cddf] focus:border-brand-400 focus:ring-4 focus:ring-brand-100"
+              className="h-14 w-full rounded-[4px] border border-[#D4D5D9] bg-white text-center text-[20px] font-bold tracking-[.45em] text-[#282C3F] outline-none transition placeholder:text-[#D4D5D9] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]"
             />
-            {fieldErrors.code ? <p id="auth-code-error" className="mt-1.5 text-[11px] font-semibold text-rose-600">{fieldErrors.code}</p> : null}
+            {fieldErrors.code ? <p id="auth-code-error" className={errorTextClass}>{fieldErrors.code}</p> : null}
           </div>
 
           {error ? (
-            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-[11.5px] leading-5 text-rose-700">{error}</p>
+            <p role="alert" className="rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]">
+              {error}
+            </p>
           ) : null}
           {notice ? (
-            <p role="status" className="rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-[11.5px] leading-5 text-brand-800">{notice}</p>
+            <p role="status" className="rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#282C3F]">
+              {notice}
+            </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-600 text-[13px] font-extrabold text-white shadow-[0_12px_26px_-14px_rgba(116,52,223,.85)] transition hover:bg-brand-700 disabled:opacity-60"
-          >
+          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
-            {busy ? "Verifying…" : mode === "signup" ? "Verify & create account" : mode === "admin" ? "Verify & open admin console" : "Verify & sign in"}
+            {busy ? "Verifying…" : codeLabel}
           </button>
 
           <div className="flex items-center justify-between gap-2 pt-1">
@@ -303,7 +321,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
                 setError("");
                 setNotice("");
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#6f6380] hover:text-brand-700"
+              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#535766] hover:text-[#FF3F6C]"
             >
               <ArrowLeft size={13} aria-hidden /> Change number
             </button>
@@ -311,7 +329,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
               type="button"
               disabled={resendIn > 0 || busy}
               onClick={() => void requestCode()}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 disabled:text-[#b2a8bf]"
+              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C] disabled:text-[#94969F]"
             >
               <RefreshCw size={12} aria-hidden />
               {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
@@ -320,8 +338,8 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
         </form>
       )}
 
-      <p className="mt-5 flex items-start gap-2 border-t border-[#f3eff8] pt-4 text-[10px] leading-4 text-[#a096ad]">
-        <ShieldCheck size={13} className="mt-px shrink-0 text-brand-500" aria-hidden />
+      <p className="mt-5 flex items-start gap-2 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#94969F]">
+        <ShieldCheck size={13} className="mt-px shrink-0 text-[#03A685]" aria-hidden />
         Codes expire after 5 minutes. Requests are rate-limited to protect your number.
       </p>
     </div>

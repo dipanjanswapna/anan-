@@ -18,6 +18,41 @@
 - **Action:** Select provider; implement network/security, compute, managed DB, secrets, monitoring, backups, restore/DR and controlled migration release.
 - **State:** Open; production not verified.
 
+### P2 — Coupons and wallet are display-only
+- **Area:** Customer account portal/commerce.
+- **Evidence:** `Coupon` rows are listed by `GET /customers/me/coupons` but `Order` has no discount column and checkout accepts no code. `WalletTransaction` is an append-only ledger with no top-up or payment path.
+- **Impact:** Shoppers see codes and a balance that cannot yet change a price; the portal states this in both sections.
+- **Action:** Add coupon validation and a discount/total adjustment inside the checkout transaction, and a refund/credit writer that creates `WalletTransaction` rows.
+- **State:** Open; documented limitation.
+
+### P3 — Account portal not click-through tested
+- **Area:** Web/account UI.
+- **Evidence:** The new portal, the QR identity panel and the 5-per-row categories grid were verified by TypeScript typecheck, API smoke calls (coupons, wallet arithmetic, orders shape, delete conflict/close) and server-rendered HTML checks. No browser interaction, responsive or screen-reader pass has been recorded.
+- **Impact:** Modal, filter and mobile-tile behaviour may still need adjustment at 360/768/1280 px.
+- **Action:** Manual pass on sign-in, address modal, order filters, invoice print window and account closure before launch.
+- **State:** Open; not verified.
+
+### P3 — Social surfaces are not click-through tested
+- **Area:** Social Studio UI/UX.
+- **Evidence:** Brand token/radius sweep and structural fixes (post header, comment sheet, reels pause/play) were verified by TypeScript typecheck only. No browser interaction, mobile-width or screen-reader pass has been recorded.
+- **Impact:** Layout or interaction regressions may remain, particularly the reel overlay controls and the mobile Explore overlay.
+- **Action:** Manual pass at 360/768/1280 px with keyboard and screen-reader checks before launch.
+- **State:** Open; not verified.
+
+### P2 — Variant selection is not carried into the cart
+- **Area:** Storefront/catalogue.
+- **Evidence:** `ProductVariant` provides colour × size SKU/barcode, and the PDP identity card reflects the selection, but `CartItem` still references only `productId`. Selecting "Maroon / M" adds the product, not that variant.
+- **Impact:** The bag, order lines and stock cannot tell colours or sizes apart; the SKU shown on the PDP is not the SKU ordered.
+- **Action:** Add `variantId` to `CartItem` and `OrderItem` (append-only migration), validate variant stock in cart/checkout, and surface colour/size in bag, orders and seller fulfilment.
+- **State:** Open; documented limitation of the local increment.
+
+### P2 — Variants have no seller or Admin editor, and demo barcodes are placeholders
+- **Area:** Catalogue data integrity.
+- **Evidence:** Variants are created only by `prisma/seed.ts`. There is no product-form UI or API for sellers/Admins to add colours, sizes, SKU or barcode. Seeded barcodes are 12-digit `89` + hash + `0` placeholders, not retail GTIN/EAN-13 codes.
+- **Impact:** Real products would need direct database edits, and printed tags could not be scanned.
+- **Action:** Seller/Admin variant CRUD with SKU uniqueness conflict handling, EAN-13 check-digit validation/generation, and variant-level stock adjustments.
+- **State:** Open.
+
 ### P1 — Online payment integration absent
 - **Area:** Payments/finance.
 - **Evidence:** COD is the initial path; bKash/Nagad/SSLCommerz integration, signed webhooks, reconciliation and provider refunds are not verified.
@@ -62,18 +97,18 @@
 - **Action:** Define policy and add idempotent compensating ledger entries tied to return/refund transitions.
 - **State:** Open; points earn foundation merged.
 
-### P2 — Durable general-purpose event dispatcher absent
+### P2 — Outbox coverage and PostgreSQL integration tests incomplete
 - **Area:** Background processing.
-- **Evidence:** PR #53 protects the seller-order expiry sweep with a PostgreSQL advisory lock. PR #54 proposes an outbox table and enqueue service but is not merged at this snapshot and has no dispatcher/handlers.
-- **Impact:** Do not describe general asynchronous jobs as durable or claim exactly-once delivery.
-- **Action:** Merge reviewed foundation, then implement atomic claims, leases, retry/backoff, dead-letter handling, idempotent handlers and producer integration.
-- **State:** Open; outbox foundation under PR #54.
+- **Evidence:** The outbox now has schema, transactional enqueue, a `FOR UPDATE SKIP LOCKED` dispatcher with leases, exponential backoff, dead-letter handling, a handler registry, one producer/handler (`ORDER_PLACED`) and Admin inspect/replay routes. The claim SQL has only unit-level coverage with mocked Prisma; no PostgreSQL integration test exercises concurrency, rollback atomicity, lease reclaim or replay. Only one producer is migrated.
+- **Impact:** Delivery is at-least-once only. Do not describe general asynchronous jobs as durable, and do not claim exactly-once delivery or that every side effect is outbox-backed.
+- **Action:** Add disposable-PostgreSQL integration tests, then migrate external side effects (SMS/email, courier, payment) one at a time with provider idempotency keys and alerting on `DEAD_LETTER` growth.
+- **State:** Open; dispatcher implemented, integration coverage and producer migration pending.
 
 ### P2 — CI dependency installation is not frozen
 - **Area:** Reproducibility.
-- **Evidence:** Inspect `.github/workflows/ci.yml` and lockfile policy; frozen install is not yet recorded as enforced.
-- **Action:** Commit pnpm lockfile and use `pnpm install --frozen-lockfile`.
-- **State:** Open pending verification.
+- **Evidence:** A `pnpm-lock.yaml` (lockfileVersion 9.0, generated by the pinned pnpm 10.0.0) is now committed and `.github/workflows/ci.yml` installs with `pnpm install --frozen-lockfile`.
+- **Action:** Keep the lockfile updated in the same PR that changes dependencies; a frozen install failure means package.json and the lockfile diverged.
+- **State:** Resolved in code; confirm the next CI run installs successfully with the frozen lockfile.
 
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
@@ -99,6 +134,48 @@
 - **Area:** Catalog/media/SEO.
 - **Evidence:** Product media needs full safe processing and gallery workflow verification. SEO canonical domain/locale URLs must be checked against an owned production domain; current domain ownership is not verified.
 - **Action:** Complete seller product-media workflow, gallery controls, owned domain, localized URLs, sitemap/robots/structured-data checks.
+- **State:** Open.
+
+### P2 — Social reels metrics and Instagram-style UI need operational review
+- **Area:** Social Studio UI/metrics.
+- **Evidence:** Views are counted per play and shares per share action; neither is unique reach and reloads can inflate views. Trending ranking is recomputed per request over a bounded 30-day window, not a personalized recommendation model. The new Instagram-style feed/Reels UI was verified only by typecheck and HTTP responses, not by browser interaction or visual review.
+- **Impact:** Do not report views as reach or impressions, and do not treat the UI as UAT-approved.
+- **Action:** Add unique-view design with privacy review, precomputed trending if volume grows, and browser/accessibility review before launch.
+- **State:** Open; implementation present, verification partial.
+
+### P2 — Brand v2 restyle and category hierarchy are not click-through verified
+- **Area:** Storefront/Social UI, catalogue hierarchy.
+- **Evidence:** Web typecheck passes and every touched route returns HTTP 200 with the new markup; the API tree/filter contract was exercised against local PostgreSQL (`/catalog/categories` returns 47 nodes with levels and aggregated counts; `fashion`/`men`/`men-panjabi` all return the Punjabi product). No browser or screen-reader pass was performed, so hover mega menus, mobile drawer, bottom sheets, swipe gallery and autoplay behaviour are unverified.
+- **Impact:** Do not report the redesign as visually approved or accessibility-audited. Do not claim the migration is deployed anywhere beyond the local dev database.
+- **Action:** Browser review at mobile/tablet/desktop widths, keyboard and reduced-motion pass, then visual sign-off before launch.
+- **State:** Open; implementation present, verification partial.
+
+### P2 — No Admin UI for the category tree
+- **Area:** Catalogue administration.
+- **Evidence:** `Category` supports `parentId`/`sortOrder` and the storefront reads the tree, but there is no Admin create/edit/reorder endpoint or screen. Category changes currently require the seed or a reviewed SQL/Prisma task.
+- **Impact:** Operations cannot reorganise the catalogue without a developer.
+- **Action:** Add authenticated Admin category CRUD with cycle prevention and product-count guardrails before sellers depend on frequent reorganisation.
+- **State:** Open.
+
+### P2 — Capability registry covers only part of the platform's public claims
+- **Area:** Platform policy copy.
+- **Evidence:** 25 capabilities are seeded, but only 11 have a consumer: five on the product page, the four payment rows at checkout, and five on the Seller Centre dashboard (two overlap). The help centre, membership loyalty copy, Social Studio pages and home/footer trust copy still hardcode acceptance, return-window, loyalty, media and payment rules. Support targets and launch phases render from their own tables rather than the `support.sla` and `launch.path` rows.
+- **Impact:** The registry looks like a platform-wide source of truth while an Admin status change reaches only the integrated surfaces. Readers of the uncovered pages can be told something the ledger contradicts.
+- **Action:** Wire the listed surfaces to their keys, or remove the unconsumed rows, before the registry is described as the single source of truth. Treat the [coverage map](docs/platform/capability-registry.md#coverage-map) as the accurate scope until then.
+- **State:** Open.
+
+### P2 — Platform status can be changed without implementing the feature
+- **Area:** Admin platform readiness.
+- **Evidence:** `PATCH /admin/platform/capabilities/:key` changes the public status and summary, and the surfaces listed in [the coverage map](docs/platform/capability-registry.md#coverage-map) read the affected rows. Only the `AdminAuditLog` records the change; there is no approval workflow or automatic check that the underlying code exists.
+- **Impact:** An Admin could mark a planned payment or payout as live, and the product page, checkout or Seller Centre would immediately repeat the claim. Copy on surfaces outside the coverage map does not change, so the ledger and the UI can disagree.
+- **Action:** Keep policy edits with release sign-off, add a code-backed verification checklist per capability before beta, and review the audit log during QA.
+- **State:** Open.
+
+### P3 — New console shells are not click-through tested
+- **Area:** Admin console and Seller Centre UI.
+- **Evidence:** `tsc --noEmit` and `next build` pass for the new workspace shell, route groups, drawer and sign-in layouts, but no browser interaction (drawer, active nav, sign-out, mobile widths) was recorded.
+- **Impact:** A visual or focus regression could reach review unnoticed.
+- **Action:** Sign in as demo Admin and Seller and walk the sidebar, mobile drawer and one order action per role before merging.
 - **State:** Open.
 
 ## Not verified — do not claim

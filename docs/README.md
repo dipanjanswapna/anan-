@@ -16,7 +16,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Repository structure and ownership map](architecture/repository-map.md)
 - [Architecture overview](architecture/overview.md)
 - [Scaling and runtime](architecture/scaling-and-runtime.md)
-- [Transactional outbox PR #54](https://github.com/dipanjanswapna/anan-/pull/54) — proposal/foundation is not merged into main yet; no dispatcher exists.
+- [Transactional outbox](architecture/transactional-outbox.md) — enqueue contract, dispatcher with leases/retries/dead letters, registered handlers and Admin operations API.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
 - [Docker Compose development](development/docker-compose.md)
@@ -27,6 +27,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Customer sessions](auth/customer-sessions.md)
 - [Cart and wishlist](customers/cart-and-wishlist.md)
 - [Customer profile and address book](customers/profile-and-address-book.md)
+- [Customer account portal](customers/user-portal.md) — `/account` shell, orders, coupons, wallet, loyalty, profile, payments, addresses, account closure
 - [COD checkout and orders](commerce/cod-checkout-orders.md)
 - [Automatic order expiry and Admin notifications](orders/automatic-expiry-and-admin-notifications.md)
 - [Order cancellation and audit](orders/cancellation-and-audit.md)
@@ -40,7 +41,11 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Membership and loyalty](../feature_status.md#membership-and-retention)
 - [Social Studio](social-studio.md)
 - [Admin order management](admin/order-management-dashboard.md)
-- [Brand guidelines](brand/brand-guidelines.md), [UI/UX foundation](web/ui-ux-foundation.md)
+- [Admin console and Seller Centre shells](admin/workspace-shell.md) — separate app identities, route groups, navigation groups and responsive rules
+- [Platform capability registry](platform/capability-registry.md) — DB-driven ledger of live/partial/planned/target capabilities, read by the product page, checkout, Seller Centre and Admin readiness; coverage map and remaining hardcoded rules included
+- [Brand guidelines](brand/brand-guidelines.md) — current pink/white retail system (v2, supersedes the purple v1 palette), [UI/UX foundation](web/ui-ux-foundation.md)
+- [Catalogue category hierarchy](catalog/category-hierarchy.md) — mother category → category → subcategory model, API contract and consumers
+- [Product colour, size, SKU and QR code](catalog/product-variants.md) — variant model, API contract, scannable per-variant QR deep links and limitations
 - [Technical SEO](seo/technical-seo.md), [structured data](seo/structured-data.md)
 
 ## Which file should I read?

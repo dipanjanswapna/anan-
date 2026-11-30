@@ -8,30 +8,64 @@ export default function CreatorFollowButton({ handle }: { handle: string }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [signedIn, setSignedIn] = useState(true);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/social/creators/${encodeURIComponent(handle)}`)
-      .then((response) => response.ok ? response.json() : null)
-      .then((value: Stats | null) => { if (active && value) setStats(value); })
-      .catch(() => undefined);
-    return () => { active = false; };
+    fetch(`/api/social/creators/${encodeURIComponent(handle)}`, { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error("stats unavailable"))))
+      .then((value: Stats) => {
+        if (!active) return;
+        setStats(value);
+      })
+      .catch(() => {
+        if (active) setSignedIn(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [handle]);
 
   async function toggle() {
-    setBusy(true); setMessage("");
+    if (!stats) return;
+    setBusy(true);
+    setMessage("");
     try {
-      const response = await fetch(`/api/social/creators/${encodeURIComponent(handle)}/${stats?.following ? "unfollow" : "follow"}`, { method: stats?.following ? "PATCH" : "POST" });
+      const response = await fetch(`/api/social/creators/${encodeURIComponent(handle)}${stats.following ? "/unfollow" : "/follow"}`, {
+        method: stats.following ? "PATCH" : "POST",
+      });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message ?? "Sign in to follow this creator.");
-      setStats((current) => current ? { ...current, following: Boolean(data.following), followers: Math.max(0, current.followers + (data.following ? 1 : -1)) } : current);
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not update follow status."); }
-    finally { setBusy(false); }
+      if (response.status === 401) {
+        setMessage("Sign in to follow this creator.");
+        return;
+      }
+      if (!response.ok) throw new Error(data.message ?? "Could not update follow status.");
+      const following = Boolean(data.following);
+      setStats((current) => (current ? { ...current, following, followers: Math.max(0, current.followers + (following ? 1 : -1)) } : current));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not update follow status.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  return <div className="mt-5 flex flex-wrap items-center gap-3">
-    <button onClick={() => void toggle()} disabled={busy || !stats} className="rounded-xl bg-[#7434df] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{busy ? "Please wait…" : stats?.following ? "Following · Unfollow" : "Follow creator"}</button>
-    <span className="text-xs text-[#81758f]">{stats?.followers ?? "—"} followers · {stats?.publishedPosts ?? "—"} posts · {stats?.likes ?? "—"} likes</span>
-    {message ? <p role="status" className="w-full text-xs text-[#9a5368]">{message}</p> : null}
-  </div>;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        onClick={() => void toggle()}
+        disabled={busy || !stats}
+        className={`h-10 min-w-[132px] rounded-[4px] px-4 text-xs font-extrabold transition disabled:opacity-50 ${
+          stats?.following ? "bg-[#F5F5F6] text-brand-700" : "bg-brand-600 text-white hover:bg-brand-700"
+        }`}
+      >
+        {busy ? "Please wait…" : stats?.following ? "Following" : "Follow"}
+      </button>
+      <a href="/products" className="inline-flex h-10 items-center rounded-[4px] border border-[#D4D5D9] px-4 text-xs font-extrabold text-[#535766]">
+        Shop their picks
+      </a>
+      {!signedIn && !message ? <p className="w-full text-[11px] font-semibold text-[#94969F]">Sign in to follow this creator.</p> : null}
+      {message ? <p role="status" className="w-full text-[11px] font-semibold text-[#E6325C]">{message}</p> : null}
+    </div>
+  );
 }

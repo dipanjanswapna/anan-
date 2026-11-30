@@ -111,6 +111,114 @@ export class CustomersService {
     };
   }
 
+  /**
+   * Active promotion codes for the account portal. Redemption is not wired into
+   * checkout yet, so the response says so rather than implying a discount was
+   * applied to an order.
+   */
+  async coupons(authorization?: string) {
+    await this.customerId(authorization);
+    const coupons = await this.prisma.coupon.findMany({
+      where: { isActive: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      orderBy: [{ createdAt: "desc" }],
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        description: true,
+        discountType: true,
+        discountValue: true,
+        minSpendPaisa: true,
+        maxDiscountPaisa: true,
+        expiresAt: true,
+      },
+    });
+    return {
+      coupons: coupons.map((coupon) => ({
+        ...coupon,
+        minSpendPaisa: coupon.minSpendPaisa.toString(),
+        maxDiscountPaisa: coupon.maxDiscountPaisa?.toString() ?? null,
+        expiresAt: coupon.expiresAt?.toISOString() ?? null,
+      })),
+      checkoutRedemptionEnabled: false,
+      notice: "Codes are listed for reference. Discounts cannot be applied at checkout yet.",
+    };
+  }
+
+  /**
+   * Wallet balance is summed from the append-only ledger, never stored, so the
+   * headline figure always matches the transactions underneath it.
+   */
+  async wallet(authorization?: string) {
+    const userId = await this.customerId(authorization);
+    const [transactions, credited, debited] = await Promise.all([
+      this.prisma.walletTransaction.findMany({
+        where: { userId },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+        select: { id: true, type: true, amountPaisa: true, description: true, reference: true, createdAt: true },
+      }),
+      this.prisma.walletTransaction.aggregate({ where: { userId, type: "CREDIT" }, _sum: { amountPaisa: true } }),
+      this.prisma.walletTransaction.aggregate({ where: { userId, type: "DEBIT" }, _sum: { amountPaisa: true } }),
+    ]);
+    const creditedPaisa = credited._sum.amountPaisa ?? BigInt(0);
+    const debitedPaisa = debited._sum.amountPaisa ?? BigInt(0);
+    return {
+      balancePaisa: (creditedPaisa - debitedPaisa).toString(),
+      creditedPaisa: creditedPaisa.toString(),
+      debitedPaisa: debitedPaisa.toString(),
+      transactions: transactions.map((entry) => ({
+        ...entry,
+        amountPaisa: entry.amountPaisa.toString(),
+        createdAt: entry.createdAt.toISOString(),
+      })),
+      topUpEnabled: false,
+      notice: "Refunds and goodwill credits land here once issued. Wallet top-ups are not enabled yet.",
+    };
+  }
+
+  /**
+   * Orders hold the customer with ON DELETE RESTRICT, so the account is closed
+   * rather than erased: identity is anonymised, sessions and shopping state are
+   * cleared, and the order history stays intact for accounting.
+   */
+  async deleteAccount(authorization?: string) {
+    const userId = await this.customerId(authorization);
+    const openSellerOrders = await this.prisma.sellerOrder.count({
+      where: {
+        order: { userId },
+        status: { in: ["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING", "SHIPPED"] },
+      },
+    });
+    if (openSellerOrders > 0) {
+      throw new ConflictException(
+        "You still have orders in progress. Wait until they are delivered or cancelled before closing your account.",
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.customerSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.cartItem.deleteMany({ where: { userId } });
+      await tx.wishlistItem.deleteMany({ where: { userId } });
+      await tx.customerAddress.deleteMany({ where: { userId } });
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isActive: false,
+          name: "Closed ANAN account",
+          email: null,
+          phone: null,
+          emailVerifiedAt: null,
+          phoneVerifiedAt: null,
+        },
+      });
+    });
+    return {
+      deleted: true,
+      message:
+        "Your account is closed and you have been signed out. Order records are kept for accounting, without your name, phone or email.",
+    };
+  }
+
   async listAddresses(authorization?: string) {
     const userId = await this.customerId(authorization);
     const addresses = await this.prisma.customerAddress.findMany({
@@ -166,7 +274,13 @@ export class CustomersService {
         },
       });
       if (input.isDefault === false && existing.isDefault) {
-        const next = await tx.customerAddress.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+        // Exclude the address that was just un-defaulted, otherwise it can be
+        // selected again by the createdAt ordering and remain the default.
+        const next = await tx.customerAddress.findFirst({
+          where: { userId, id: { not: id } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        });
         if (next) await tx.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
       }
       return updated;
@@ -181,7 +295,11 @@ export class CustomersService {
     await this.prisma.$transaction(async (tx) => {
       await tx.customerAddress.delete({ where: { id } });
       if (existing.isDefault) {
-        const next = await tx.customerAddress.findFirst({ where: { userId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+        const next = await tx.customerAddress.findFirst({
+          where: { userId },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        });
         if (next) await tx.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
       }
     });

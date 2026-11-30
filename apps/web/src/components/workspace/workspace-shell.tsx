@@ -1,0 +1,304 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  Bell, ChevronRight, Crown, Image as ImageIcon, LayoutDashboard, LogOut, Menu,
+  Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
+  Store, X,
+} from "lucide-react";
+
+export type WorkspaceApp = "admin" | "seller";
+
+type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
+type NavGroup = { label: string; items: NavItem[] };
+
+const navigation: Record<WorkspaceApp, NavGroup[]> = {
+  admin: [
+    { label: "Overview", items: [{ href: "/admin", label: "Operations", icon: LayoutDashboard, exact: true }] },
+    {
+      label: "Marketplace",
+      items: [
+        { href: "/admin/products", label: "Product review", icon: PackageCheck },
+        { href: "/admin/product-images", label: "Image moderation", icon: ImageIcon },
+        { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+        { href: "/admin/returns", label: "Returns & disputes", icon: RotateCcw },
+      ],
+    },
+    {
+      label: "People & partners",
+      items: [
+        { href: "/admin/seller-applications", label: "Seller applications", icon: Store },
+        { href: "/admin/membership", label: "Membership", icon: Crown },
+        { href: "/admin/notifications", label: "Notifications", icon: Bell },
+      ],
+    },
+    { label: "Community", items: [{ href: "/admin/social", label: "Social moderation", icon: Sparkles }] },
+    { label: "Platform", items: [{ href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck }] },
+  ],
+  seller: [
+    { label: "Workspace", items: [{ href: "/seller/dashboard", label: "Overview", icon: LayoutDashboard, exact: true }] },
+    {
+      label: "Catalogue",
+      items: [
+        { href: "/seller/products", label: "Products", icon: Package, exact: true },
+        { href: "/seller/products/new", label: "Add a product", icon: Plus, exact: true },
+      ],
+    },
+    { label: "After-sales", items: [{ href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true }] },
+  ],
+};
+
+const apps: Record<
+  WorkspaceApp,
+  { name: string; suffix: string; eyebrow: string; home: string; login: string; mark: string }
+> = {
+  admin: {
+    name: "ANAN",
+    suffix: "Admin console",
+    eyebrow: "Marketplace operations",
+    home: "/admin",
+    login: "/admin/login",
+    mark: "bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)]",
+  },
+  seller: {
+    name: "ANAN",
+    suffix: "Seller Centre",
+    eyebrow: "Your seller workspace",
+    home: "/seller/dashboard",
+    login: "/seller/login",
+    mark: "bg-[#282C3F]",
+  },
+};
+
+function isActive(item: NavItem, pathname: string) {
+  return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+}
+
+export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children: ReactNode }) {
+  const pathname = usePathname();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const config = apps[app];
+  const admin = app === "admin";
+
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setDrawerOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
+
+  async function signOut() {
+    await fetch("/api/auth/otp/logout", { method: "POST" }).catch(() => undefined);
+    window.location.assign(config.login);
+  }
+
+  const groups = navigation[app];
+
+  return (
+    <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-white"}`}>
+      <div className="lg:flex">
+        <aside
+          className={`sticky top-0 hidden h-screen w-[252px] shrink-0 flex-col lg:flex ${
+            admin ? "bg-[#282C3F] text-white" : "border-r border-[#EAEAEC] bg-white"
+          }`}
+        >
+          <Link href={config.home} className="flex items-center gap-2.5 px-6 pb-5 pt-6" aria-label={`${config.name} ${config.suffix} home`}>
+            <span className={`grid h-9 w-9 place-items-center rounded-[4px] text-[15px] font-black leading-none text-white ${config.mark}`}>A</span>
+            <span className="min-w-0">
+              <span className={`block text-[15px] font-extrabold uppercase leading-none tracking-[.02em] ${admin ? "text-white" : "text-[#282C3F]"}`}>
+                {config.name}
+              </span>
+              <span className={`mt-1 block text-[9px] font-bold uppercase leading-none tracking-[.18em] ${admin ? "text-white/45" : "text-[#FF3F6C]"}`}>
+                {config.suffix}
+              </span>
+            </span>
+          </Link>
+
+          <nav aria-label={`${config.suffix} sections`} className="flex-1 overflow-y-auto px-3 pb-4 soft-scrollbar">
+            {groups.map((group) => (
+              <div key={group.label} className="mb-5">
+                <p className={`px-3 pb-2 text-[9px] font-bold uppercase tracking-[.18em] ${admin ? "text-white/35" : "text-[#94969F]"}`}>
+                  {group.label}
+                </p>
+                <ul className="grid gap-0.5">
+                  {group.items.map((item) => {
+                    const active = isActive(item, pathname);
+                    return (
+                      <li key={item.href}>
+                        <Link
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex min-h-[38px] items-center gap-2.5 rounded-[4px] px-3 text-[12.5px] font-semibold transition ${
+                            admin
+                              ? active
+                                ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]"
+                                : "text-white/65 hover:bg-white/5 hover:text-white"
+                              : active
+                                ? "bg-[#FFF0F4] text-[#282C3F] shadow-[inset_3px_0_0_#FF3F6C]"
+                                : "text-[#535766] hover:bg-[#F5F5F6] hover:text-[#282C3F]"
+                          }`}
+                        >
+                          <item.icon size={15} aria-hidden className={active ? "text-[#FF3F6C]" : undefined} />
+                          <span className="truncate">{item.label}</span>
+                          {active ? <ChevronRight size={13} className="ml-auto text-[#FF3F6C]" aria-hidden /> : null}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
+
+          <div className={`m-3 rounded-[4px] p-4 ${admin ? "border border-white/10 bg-white/5" : "border border-[#EAEAEC] bg-[#F5F5F6]"}`}>
+            <span className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-white text-[#FF3F6C]"}`}>
+              <ShieldCheck size={15} aria-hidden />
+            </span>
+            <p className={`mt-2.5 text-[11.5px] font-bold ${admin ? "text-white" : "text-[#282C3F]"}`}>
+              {admin ? "Trust & safety" : "Approval workflow"}
+            </p>
+            <p className={`mt-1 text-[10.5px] leading-[1.15rem] ${admin ? "text-white/55" : "text-[#535766]"}`}>
+              {admin
+                ? "Every listing and image is reviewed before it reaches shoppers."
+                : "New products go live only after ANAN Admin review."}
+            </p>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header
+            className={`sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-3 border-b px-4 backdrop-blur sm:px-6 lg:px-8 ${
+              admin ? "border-[#EAEAEC] bg-white/95" : "border-[#EAEAEC] bg-white/95"
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(true)}
+                aria-label={`Open ${config.suffix} menu`}
+                aria-expanded={drawerOpen}
+                className={`grid h-9 w-9 place-items-center rounded-[4px] border lg:hidden ${
+                  admin ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#EAEAEC] text-[#282C3F]"
+                }`}
+              >
+                <Menu size={16} aria-hidden />
+              </button>
+              <div className="min-w-0">
+                <p className="truncate text-[9px] font-bold uppercase tracking-[.18em] text-[#94969F]">{config.eyebrow}</p>
+                <p className="truncate text-[13px] font-bold text-[#282C3F]">{config.name} · {config.suffix}</p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {admin ? (
+                <Link href="/admin/notifications" aria-label="Notifications" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#535766] transition hover:border-[#D4D5D9] hover:text-[#282C3F]">
+                  <Bell size={15} aria-hidden />
+                </Link>
+              ) : null}
+              <Link href="/" className="hidden h-9 items-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F] sm:inline-flex">
+                <Store size={13} aria-hidden /> Storefront
+              </Link>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="hidden h-9 items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#3A3F55] sm:inline-flex"
+              >
+                <LogOut size={13} aria-hidden /> Sign out
+              </button>
+              <span
+                className={`grid h-9 w-9 place-items-center rounded-[4px] text-[11px] font-extrabold ${
+                  admin ? "bg-[#FF3F6C] text-white" : "bg-[#FFF0F4] text-[#FF3F6C]"
+                }`}
+                aria-hidden
+              >
+                {admin ? "AD" : "SE"}
+              </span>
+            </div>
+          </header>
+
+          <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+            <div className="mx-auto w-full max-w-[1240px]">{children}</div>
+          </main>
+
+          <footer className={`border-t px-4 py-3 text-[10px] sm:px-6 lg:px-8 ${admin ? "border-[#EAEAEC] text-[#94969F]" : "border-[#EAEAEC] text-[#94969F]"}`}>
+            <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-between gap-2">
+              <span>{config.name} {config.suffix} · Bangladesh</span>
+              <span>{admin ? "Only approved sellers and listings are shown to shoppers." : "Questions about review? Contact ANAN seller support."}</span>
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button
+            type="button"
+            aria-label="Close menu"
+            onClick={() => setDrawerOpen(false)}
+            className="absolute inset-0 bg-[#282C3F]/60"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${config.suffix} menu`}
+            className={`absolute inset-y-0 left-0 flex w-[86%] max-w-[320px] flex-col shadow-2xl ${admin ? "bg-[#282C3F] text-white" : "bg-white"}`}
+          >
+            <div className={`flex items-center justify-between border-b px-4 py-4 ${admin ? "border-white/10" : "border-[#EAEAEC]"}`}>
+              <Link href={config.home} className="flex items-center gap-2">
+                <span className={`grid h-8 w-8 place-items-center rounded-[4px] text-xs font-black text-white ${config.mark}`}>A</span>
+                <span className={`text-[11px] font-extrabold uppercase tracking-[.16em] ${admin ? "text-white" : "text-[#282C3F]"}`}>{config.suffix}</span>
+              </Link>
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close menu" className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "text-white/70" : "text-[#535766]"}`}>
+                <X size={16} aria-hidden />
+              </button>
+            </div>
+            <nav aria-label={`${config.suffix} sections`} className="flex-1 overflow-y-auto px-3 py-4">
+              {groups.map((group) => (
+                <div key={group.label} className="mb-4">
+                  <p className={`px-2 pb-1.5 text-[9px] font-bold uppercase tracking-[.18em] ${admin ? "text-white/35" : "text-[#94969F]"}`}>{group.label}</p>
+                  <ul className="grid gap-0.5">
+                    {group.items.map((item) => {
+                      const active = isActive(item, pathname);
+                      return (
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            aria-current={active ? "page" : undefined}
+                            className={`flex min-h-[42px] items-center gap-2.5 rounded-[4px] px-3 text-[13px] font-semibold ${
+                              admin
+                                ? active ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]" : "text-white/70"
+                                : active ? "bg-[#FFF0F4] text-[#282C3F] shadow-[inset_3px_0_0_#FF3F6C]" : "text-[#535766]"
+                            }`}
+                          >
+                            <item.icon size={16} aria-hidden className={active ? "text-[#FF3F6C]" : undefined} />
+                            {item.label}
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </nav>
+            <div className={`grid gap-2 border-t p-4 ${admin ? "border-white/10" : "border-[#EAEAEC]"}`}>
+              <Link href="/" className={`flex min-h-[42px] items-center justify-center gap-2 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.06em] ${admin ? "border-white/20 text-white" : "border-[#D4D5D9] text-[#282C3F]"}`}>
+                <Store size={14} aria-hidden /> Storefront
+              </Link>
+              <button type="button" onClick={() => void signOut()} className="flex min-h-[42px] items-center justify-center gap-2 rounded-[4px] bg-[#FF3F6C] text-[11px] font-bold uppercase tracking-[.06em] text-white">
+                <LogOut size={14} aria-hidden /> Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

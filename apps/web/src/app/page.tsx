@@ -1,7 +1,6 @@
 import Link from "next/link";
 import {
   ArrowRight,
-  ArrowUpRight,
   BookOpen,
   Headphones,
   RotateCcw,
@@ -16,52 +15,36 @@ import { SiteFooter } from "@/components/site-footer";
 import { HeroCarousel, type HeroSlide } from "@/components/hero-carousel";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { ProductRail } from "@/components/product-rail";
+import type { CatalogCategory } from "@/lib/category-tree";
 
-type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; productCount: number };
+type Category = CatalogCategory;
 type Store = { storeName: string; storeSlug: string; joinedAt: string; productCount: number };
 type CatalogPage = { items: CatalogProduct[]; pagination: { total: number } };
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
+// Banner art carries its own copy, so each slide is only a link plus a 16:5 image.
 const heroSlides: HeroSlide[] = [
   {
     id: "edit",
-    eyebrow: "The ANAN edit",
-    title: "Everyday things,",
-    highlight: "beautifully found.",
-    subtitle:
-      "Thoughtful products from verified sellers across Bangladesh — discovered in one calm, curated place and delivered to your door.",
-    cta: { label: "Shop the collection", href: "/products" },
-    secondary: { label: "Browse categories", href: "/categories" },
-    image: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1600&q=80",
+    href: "/products",
+    label: "The ANAN edit — shop the collection",
+    image: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1920&h=600&q=80",
     imageAlt: "Curated clothing in soft natural light",
-    footnote: "Cash on delivery · Delivered across all 64 districts",
   },
   {
     id: "deals",
-    eyebrow: "Deals worth catching",
-    title: "Better prices,",
-    highlight: "same good taste.",
-    subtitle:
-      "Fresh markdowns across electronics, home and everyday essentials from sellers we have reviewed ourselves. While stock lasts.",
-    cta: { label: "Shop today’s deals", href: "/deals" },
-    secondary: { label: "See what’s new", href: "/products?sort=newest" },
-    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1600&q=80",
+    href: "/deals",
+    label: "Deals worth catching — shop today’s deals",
+    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1920&h=600&q=80",
     imageAlt: "Wireless headphones on a warm background",
-    footnote: "Every listed seller is approved by ANAN",
   },
   {
     id: "sellers",
-    eyebrow: "Sell on ANAN",
-    title: "Your shop,",
-    highlight: "their next favourite.",
-    subtitle:
-      "Open a storefront built for growing Bangladeshi businesses. Add products, get approved, and reach shoppers nationwide.",
-    cta: { label: "Start selling", href: "/sell" },
-    secondary: { label: "How ANAN works", href: "/help#about" },
-    image: "https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?auto=format&fit=crop&w=1600&q=80",
+    href: "/sell",
+    label: "Sell on ANAN — open your storefront",
+    image: "https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?auto=format&fit=crop&w=1920&h=600&q=80",
     imageAlt: "Warm, thoughtfully styled home interior",
-    footnote: "Seller applications reviewed by the ANAN team",
   },
 ];
 
@@ -125,13 +108,13 @@ function SectionHeading({
   return (
     <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
       <div className="min-w-0">
-        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">{eyebrow}</p>
-        <h2 className="text-[22px] font-extrabold tracking-[-.8px] text-[#26183c] sm:text-[29px]">{title}</h2>
-        <p className="mt-1 text-xs text-[#958ba2] sm:text-sm">{detail}</p>
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">{eyebrow}</p>
+        <h2 className="text-[20px] font-bold tracking-[.01em] text-[#282C3F] sm:text-[24px]">{title}</h2>
+        <p className="mt-1 text-[12px] text-[#535766] sm:text-[13px]">{detail}</p>
       </div>
       <Link
         href={href}
-        className="flex shrink-0 items-center gap-1 pb-1 text-xs font-bold text-brand-700 transition hover:gap-2"
+        className="flex shrink-0 items-center gap-1 pb-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:gap-2"
       >
         {linkLabel} <ArrowRight size={15} aria-hidden />
       </Link>
@@ -147,7 +130,9 @@ export default async function HomePage() {
     getJson<{ stores: Store[] }>("/catalog/stores"),
   ]);
 
-  const activeCategories = categories ?? [];
+  // Only mother categories appear on the home page; their children power the
+  // mega menu, category pages and filters.
+  const activeCategories = (categories ?? []).filter((category) => category.parentId === null);
   const newestItems = newest?.items ?? [];
   const featured = newestItems.slice(0, 4);
   const moreToExplore = newestItems.slice(4, 14);
@@ -159,20 +144,20 @@ export default async function HomePage() {
     <main className="min-h-screen overflow-x-clip bg-white">
       <SiteHeader />
 
-      <section className="container-shell pt-3 sm:pt-5">
+      <section className="mx-auto w-full max-w-[1440px] px-3 pt-3 sm:px-0 sm:pt-0">
         <HeroCarousel slides={heroSlides} />
       </section>
 
       <section className="container-shell pt-6 sm:pt-8">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-5 rounded-2xl border border-[#f0edf4] bg-[#fdfcff] px-4 py-5 sm:grid-cols-4 sm:gap-3 sm:px-6">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-[#EAEAEC] py-4 sm:grid-cols-4 sm:gap-3">
           {trust.map((item) => (
             <div key={item.title} className="flex items-start gap-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#FF3F6C]">
                 <item.icon size={17} aria-hidden />
               </span>
               <div className="min-w-0">
-                <p className="text-[11px] font-extrabold leading-tight text-[#38294e] sm:text-xs">{item.title}</p>
-                <p className="mt-1 text-[10px] leading-4 text-[#a097ad]">{item.detail}</p>
+                <p className="text-[11px] font-bold uppercase tracking-[.03em] leading-tight text-[#282C3F] sm:text-xs">{item.title}</p>
+                <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">{item.detail}</p>
               </div>
             </div>
           ))}
@@ -188,36 +173,41 @@ export default async function HomePage() {
           linkLabel="All categories"
         />
         {activeCategories.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
             {activeCategories.slice(0, 6).map((category) => {
               const art = categoryArt[category.slug];
+              const childNames = (categories ?? [])
+                .filter((child) => child.parentId === category.id)
+                .slice(0, 3)
+                .map((child) => child.nameEn);
               return (
                 <Link
                   key={category.id}
                   href={`/categories/${encodeURIComponent(category.slug)}`}
-                  className="group relative isolate flex aspect-[4/4.2] flex-col justify-end overflow-hidden rounded-2xl border border-[#f0edf4] bg-[#f5f0ff] p-3.5 shadow-[0_1px_0_rgba(38,24,60,.03)] transition hover:-translate-y-1 hover:border-brand-200 hover:shadow-soft sm:aspect-[4/4.4] sm:p-4"
+                  className="group block overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]"
                 >
-                  {art ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={art.image}
-                      alt={art.alt}
-                      loading="lazy"
-                      className="absolute inset-0 -z-10 h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
-                    />
-                  ) : (
-                    <span className="absolute inset-0 -z-10 bg-[linear-gradient(145deg,#efe6ff,#f9f6ff)]" aria-hidden />
-                  )}
-                  <span
-                    className="absolute inset-0 -z-10 bg-[linear-gradient(0deg,rgba(24,12,40,.82)_0%,rgba(24,12,40,.28)_55%,rgba(24,12,40,.04)_100%)]"
-                    aria-hidden
-                  />
-                  <p className="text-[12px] font-extrabold leading-tight text-white sm:text-[13px]">{category.nameEn}</p>
-                  <p className="mt-1 text-[10px] font-medium text-white/70">
-                    {category.productCount} {category.productCount === 1 ? "product" : "products"}
-                  </p>
-                  <span className="mt-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-white opacity-0 backdrop-blur transition group-hover:opacity-100">
-                    <ArrowUpRight size={12} aria-hidden />
+                  <span className="relative block aspect-square w-full overflow-hidden bg-[#F5F5F6]">
+                    {art ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={art.image}
+                        alt={art.alt}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
+                      />
+                    ) : (
+                      <span className="flex h-full w-full items-center justify-center bg-[#FFF0F4] text-2xl font-bold text-[#FF3F6C]">
+                        {category.nameEn.charAt(0)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="block px-2 py-2.5 text-center">
+                    <span className="block truncate text-[12px] font-bold uppercase tracking-[.03em] text-[#282C3F] group-hover:text-[#FF3F6C] sm:text-[13px]">
+                      {category.nameEn}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[10px] text-[#94969F]">
+                      {childNames.length ? childNames.join(" · ") : `${category.productCount} items`}
+                    </span>
                   </span>
                 </Link>
               );
@@ -245,7 +235,7 @@ export default async function HomePage() {
 
       {catalogueReady ? (
         <>
-          <section className="border-y border-[#f2eef7] bg-[#fbf9fe] py-10 sm:py-14">
+          <section className="border-y border-[#EAEAEC] bg-[#F5F5F6] py-10 sm:py-12">
             <div className="container-shell">
               <SectionHeading
                 eyebrow="Handpicked for you"
@@ -279,28 +269,27 @@ export default async function HomePage() {
 
           <section className="container-shell pb-2">
             <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">
-              <div className="relative isolate overflow-hidden rounded-[22px] bg-[#261641] px-6 py-7 text-white sm:rounded-[26px] sm:px-8 sm:py-9">
+              <div className="relative isolate overflow-hidden rounded-[4px] bg-[#282C3F] px-6 py-7 text-white sm:px-8 sm:py-9">
                 <div className="absolute -right-10 -top-16 h-52 w-52 rounded-full border border-white/10" aria-hidden />
-                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#c7a9ff]">Grow with ANAN</p>
-                <h2 className="mt-2 max-w-[280px] text-[22px] font-extrabold leading-tight tracking-[-.6px] sm:text-2xl">
+                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF905A]">Grow with ANAN</p>
+                <h2 className="mt-2 max-w-[280px] text-[20px] font-bold leading-tight sm:text-[22px]">
                   Turn your products into a nationwide shop.
                 </h2>
                 <Link
                   href="/sell"
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-extrabold text-[#382054] transition hover:bg-[#eee5ff]"
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
                 >
                   Apply to sell <ArrowRight size={14} aria-hidden />
                 </Link>
               </div>
-              <div className="relative isolate overflow-hidden rounded-[22px] bg-[#fdf3e8] px-6 py-7 sm:rounded-[26px] sm:px-8 sm:py-9">
-                <div className="absolute -bottom-14 -right-10 h-44 w-44 rounded-full bg-[#f6dfc4]/70" aria-hidden />
-                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#b3742f]">Need a hand?</p>
-                <h2 className="mt-2 max-w-[300px] text-[22px] font-extrabold leading-tight tracking-[-.6px] text-[#402a17] sm:text-2xl">
+              <div className="relative isolate overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#FFF0F4] px-6 py-7 sm:px-8 sm:py-9">
+                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Need a hand?</p>
+                <h2 className="mt-2 max-w-[300px] text-[20px] font-bold leading-tight text-[#282C3F] sm:text-[22px]">
                   Delivery, returns and COD — answered plainly.
                 </h2>
                 <Link
                   href="/help"
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-full bg-[#402a17] px-5 text-xs font-extrabold text-white transition hover:bg-[#563a22]"
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-[4px] border border-[#D4D5D9] bg-white px-5 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F]"
                 >
                   Open help centre <ArrowRight size={14} aria-hidden />
                 </Link>

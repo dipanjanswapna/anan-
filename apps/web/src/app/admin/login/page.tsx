@@ -1,5 +1,7 @@
-import { AuthLayout } from "@/components/auth-layout";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
+import { DemoSignIn } from "@/components/demo-signin";
+import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
+import { demoLoginEnabled } from "@/lib/demo";
 
 export const metadata = {
   title: "Admin sign-in — ANAN",
@@ -15,8 +17,17 @@ const safeNext = (value: string | string[] | undefined) => {
 export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   return (
-    <AuthLayout heading="Admin sign-in." subheading="For approved ANAN staff only. We verify your number with a one-time code.">
+    <StaffAuthLayout
+      app="admin"
+      heading="Admin sign-in."
+      subheading="For approved ANAN staff only. We verify your number with a one-time code."
+    >
       <CustomerAuthForm mode="admin" nextPath={safeNext(params.next)} />
-    </AuthLayout>
+      {demoLoginEnabled() ? (
+        <div className="mt-3">
+          <DemoSignIn roles={["ADMIN"]} nextPath={safeNext(params.next)} />
+        </div>
+      ) : null}
+    </StaffAuthLayout>
   );
 }

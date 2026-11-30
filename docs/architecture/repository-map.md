@@ -48,6 +48,7 @@ Rule: pages compose UI and call typed server/API helpers. Do not access Prisma f
 - `modules/health/`: process liveness and database readiness.
 - `modules/sellers/`: seller applications and orders/expiry scheduler, seller products, product images, Admin seller/product/order/return/notification/membership operations. This is a known mixed ownership boundary; do not expand it casually.
 - `modules/social-studio/`: creator profiles, posts, feeds, engagement, reporting, blocks and moderation.
+- `modules/outbox/`: transactional-outbox dispatcher, handler registry, registered handlers and Admin inspect/replay API.
 - Feature folders generally contain controller/service/module/DTO files; the code is not yet fully split into clean-architecture subfolders.
 
 ## API persistence: `apps/api/prisma`
@@ -85,5 +86,6 @@ Never edit an applied migration. A schema change and its reviewed migration belo
 | Social Studio | `modules/social-studio`, `app/social`, `app/api/social` | Prisma schema, auth helpers, root layout |
 | Media safety | `services/social-media-worker` and Social Studio storage adapter | Docker Compose, API config, S3 policy |
 | Platform/health | `modules/health`, `database`, root config | `app.module.ts`, CI, Prisma schema |
+| Durable events | `modules/outbox`, `database/outbox.service.ts` | `app.module.ts`, `outbox.module.ts`, Prisma schema, every producer's transaction |
 
 The physical `sellers` and `customers` folders contain multiple logical domains. Treat this as existing technical debt, not a reason for a big-bang rewrite. Feature agents should declare owned paths, schema impact, acceptance criteria and out-of-scope work before coding. See [agents.md](../../agents.md).

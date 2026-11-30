@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import QRCode from "qrcode";
 import { notFound } from "next/navigation";
-import { ChevronRight, CircleSlash2, PackageCheck, RotateCcw, ShieldCheck, Store, Truck } from "lucide-react";
+import { ChevronRight, CircleSlash2, RotateCcw, ShieldCheck, Store, Truck } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
-import { ProductGallery } from "@/components/product-gallery";
+import { ProductVariantShop } from "@/components/product-variant-shop";
 import { ProductPurchaseActions } from "@/components/product-purchase-actions";
+import { DeliveryPincodeCheck } from "@/components/delivery-pincode-check";
 import { RecentlyViewed } from "@/components/recently-viewed";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { ProductRail } from "@/components/product-rail";
+import { categoryBreadcrumb, getCategoryTree } from "@/lib/category-tree";
 import { discountPercent, formatTaka } from "@/lib/format";
+import { findCapability, getPlatformOverview, statusLabel } from "@/lib/platform";
 
 type Product = {
   id: string;
@@ -24,7 +28,18 @@ type Product = {
   createdAt: string;
   category: { nameEn: string; nameBn: string | null; slug: string };
   seller: { storeName: string; storeSlug: string };
-  images: { url: string | null; altText: string; isPrimary?: boolean }[];
+  images: { url: string | null; altText: string; isPrimary?: boolean; colorName?: string | null }[];
+  variants?: {
+    id: string;
+    colorName: string;
+    colorHex: string;
+    size: string;
+    sku: string;
+    barcode: string;
+    stockOnHand: number;
+    /** Server-rendered QR deep link to this exact colour and size. */
+    qrSvg?: string;
+  }[];
   creatorPosts?: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; createdAt: string;
     creator: { handle: string; displayName: string; avatarUrl: string | null } }[];
 };
@@ -87,22 +102,59 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
-export default async function ProductDetailsPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  const product = await getProduct(slug);
+export default async function ProductDetailsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ colour?: string; size?: string }>;
+}) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const [product, categories, platform] = await Promise.all([getProduct(slug), getCategoryTree(), getPlatformOverview()]);
   if (!product) notFound();
+
+  // Buying terms are read from the platform ledger so the product page cannot
+  // promise a payment method or return path the API does not actually support.
+  const codPolicy = findCapability(platform, "payment.cod");
+  const returnsPolicy = findCapability(platform, "returns.foundation");
+  const approvalPolicy = findCapability(platform, "catalogue.product_approval");
+  const accountPolicy = findCapability(platform, "trust.customer_account_required");
+  const verificationPolicy = findCapability(platform, "trust.seller_verification");
 
   const related = await getRelated(product.category.slug, product.id);
   const discount = discountPercent(product.pricePaisa, product.compareAtPricePaisa);
-  const saving = product.compareAtPricePaisa
-    ? BigInt(product.compareAtPricePaisa) - BigInt(product.pricePaisa)
-    : null;
   const outOfStock = product.stockOnHand < 1;
   const lowStock = !outOfStock && product.stockOnHand <= 5;
   const primaryImage = product.images?.find((image) => image.isPrimary && image.url)?.url ?? product.images?.find((image) => image.url)?.url ?? null;
+  const trail = categoryBreadcrumb(categories, product.category.slug);
 
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://anan.com").replace(/\/$/, "");
   const productUrl = siteUrl + "/products/" + encodeURIComponent(product.slug);
+
+  // One QR per variant, generated on the server. Scanning it opens this product
+  // with that colour and size already selected, so the tag on the item and the
+  // page a shopper lands on always agree.
+  const variants = await Promise.all(
+    (product.variants ?? []).map(async (variant) => ({
+      ...variant,
+      qrSvg: await QRCode.toString(
+        `${productUrl}?colour=${encodeURIComponent(variant.colorName)}&size=${encodeURIComponent(variant.size)}`,
+        {
+          type: "svg",
+          margin: 0,
+          width: 240,
+          errorCorrectionLevel: "M",
+          color: { dark: "#282C3F", light: "#FFFFFF" },
+        },
+      ),
+    })),
+  );
+  const matchColour = (value?: string) =>
+    product.variants?.find((variant) => variant.colorName.toLowerCase() === value?.trim().toLowerCase())?.colorName ?? null;
+  const matchSize = (value?: string) =>
+    product.variants?.find((variant) => variant.size.toLowerCase() === value?.trim().toLowerCase())?.size ?? null;
+  const initialColour = matchColour(query.colour);
+  const initialSize = matchSize(query.size);
   const schemaPrice = (() => {
     const amount = BigInt(product.pricePaisa);
     return `${amount / 100n}.${(amount % 100n).toString().padStart(2, "0")}`;
@@ -145,94 +197,91 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
   };
   const safeJsonLd = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
 
-  const facts = [
+  const specs = [
     { label: "Category", value: product.category.nameEn },
     { label: "Sold by", value: product.seller.storeName },
     { label: "Product reference", value: product.id },
     { label: "Availability", value: outOfStock ? "Out of stock" : `${product.stockOnHand} in stock` },
-    { label: "Payment", value: "Cash on delivery" },
-    { label: "Returns", value: "Request within the return window after delivery" },
+    { label: "Payment", value: codPolicy?.status === "LIVE" ? codPolicy.label : codPolicy ? `${codPolicy.label} (${statusLabel[codPolicy.status]})` : "Cash on delivery" },
+    { label: "Returns", value: returnsPolicy ? `${returnsPolicy.label} (${statusLabel[returnsPolicy.status]})` : "Request within the return window after delivery" },
+    { label: "Seller verification", value: verificationPolicy ? statusLabel[verificationPolicy.status] : "Not verified yet" },
+    { label: "Checkout", value: accountPolicy?.summary ?? "An ANAN account is required." },
   ];
 
   return (
-    <main className="min-h-screen bg-[#fcfbfe] pb-24 lg:pb-0">
+    <main className="min-h-screen bg-white pb-24 lg:pb-0">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(productStructuredData) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbStructuredData) }} />
       <SiteHeader />
 
-      <div className="container-shell py-5 sm:py-8">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#a097ad]">
-          <Link href="/" className="transition hover:text-brand-600">Home</Link>
-          <ChevronRight size={12} aria-hidden />
-          <Link href={`/categories/${encodeURIComponent(product.category.slug)}`} className="transition hover:text-brand-600">
-            {product.category.nameEn}
-          </Link>
-          <ChevronRight size={12} aria-hidden />
-          <span className="max-w-[55vw] truncate text-[#655873]" aria-current="page">{product.nameEn}</span>
-        </nav>
-
-        <div className="mt-4 grid gap-7 lg:grid-cols-[minmax(0,1.02fr)_minmax(0,.98fr)] lg:gap-10">
-          <div className="min-w-0">
-            <ProductGallery
-              images={product.images ?? []}
-              name={product.nameEn}
-              fallbackClass="bg-gradient-to-br from-[#f5efff] to-[#fcfaff] text-brand-400"
-            />
-          </div>
-
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/products?category=${encodeURIComponent(product.category.slug)}`}
-                className="rounded-full bg-[#f4edff] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[.12em] text-brand-700"
-              >
+      <div className="container-shell py-3 sm:py-5">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#94969F]">
+          <Link href="/" className="transition hover:text-[#FF3F6C]">Home</Link>
+          {trail.length ? (
+            trail.map((node, index) => (
+              <span key={node.id} className="flex items-center gap-1">
+                <ChevronRight size={11} aria-hidden />
+                {index === trail.length - 1 ? (
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[#535766] hover:text-[#FF3F6C]">
+                    {node.nameEn}
+                  </Link>
+                ) : (
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#FF3F6C]">
+                    {node.nameEn}
+                  </Link>
+                )}
+              </span>
+            ))
+          ) : (
+            <span className="flex items-center gap-1">
+              <ChevronRight size={11} aria-hidden />
+              <Link href={`/categories/${encodeURIComponent(product.category.slug)}`} className="text-[#535766] hover:text-[#FF3F6C]">
                 {product.category.nameEn}
               </Link>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1.5 text-[10px] font-extrabold text-emerald-700">
-                <ShieldCheck size={12} aria-hidden /> Approved seller
-              </span>
-              {discount !== null ? (
-                <span className="rounded-full bg-[#fff1e6] px-2.5 py-1.5 text-[10px] font-extrabold text-[#b35c1e]">
-                  Save {discount}%
-                </span>
-              ) : null}
-            </div>
+            </span>
+          )}
+          <ChevronRight size={11} aria-hidden />
+          <span className="max-w-[45vw] truncate text-[#282C3F]" aria-current="page">{product.nameEn}</span>
+        </nav>
 
-            <h1 className="mt-3 text-[26px] font-extrabold leading-[1.15] tracking-[-.9px] text-[#24143f] sm:text-[34px]">
-              {product.nameEn}
-            </h1>
-            {product.nameBn ? <p className="mt-1.5 text-base text-[#82778f]">{product.nameBn}</p> : null}
-            <p className="mt-2 text-[11px] font-semibold text-[#8f849e]">
-              Sold by{" "}
-              <Link href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`} className="text-[#5c4d70] underline decoration-[#ddd2e9] underline-offset-4 hover:text-brand-700">
-                {product.seller.storeName}
-              </Link>
-            </p>
+        <ProductVariantShop
+          images={product.images ?? []}
+          variants={variants}
+          initialColour={initialColour}
+          initialSize={initialSize}
+          productUrl={productUrl}
+          name={product.nameEn}
+          fallbackClass="bg-[#F5F5F6] text-[#BFC0C6]"
+          header={
+            <>
+            <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
+            <h1 className="mt-1 text-[19px] font-normal leading-[1.35] text-[#535766] sm:text-[21px]">{product.nameEn}</h1>
+            {product.nameBn ? <p className="mt-1 text-[13px] text-[#94969F]">{product.nameBn}</p> : null}
 
-            <div className="mt-5 flex flex-wrap items-baseline gap-2.5">
-              <span className="text-[30px] font-black tracking-[-1px] text-[#24143f] sm:text-[34px]">{formatTaka(product.pricePaisa)}</span>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+              <span className="text-[22px] font-bold text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
               {product.compareAtPricePaisa ? (
-                <span className="text-base font-medium text-[#a79eaf] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
+                <span className="text-[14px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
               ) : null}
-              {saving !== null && saving > 0n ? (
-                <span className="rounded-full bg-[#f4edff] px-2.5 py-1 text-[11px] font-extrabold text-brand-700">
-                  You save {formatTaka(saving)}
-                </span>
-              ) : null}
+              {discount !== null ? <span className="text-[13px] font-bold text-[#FF905A]">({discount}% OFF)</span> : null}
             </div>
-            <p className="mt-1 text-[11px] text-[#9a90a5]">Price in Bangladeshi Taka · cash on delivery</p>
+            <p className="mt-0.5 text-[11px] text-[#03A685]">inclusive of all taxes</p>
 
-            <p className={`mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold ${
-              outOfStock ? "bg-rose-50 text-rose-700" : lowStock ? "bg-[#fff4e8] text-[#b35c1e]" : "bg-emerald-50 text-emerald-700"
-            }`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${outOfStock ? "bg-rose-500" : lowStock ? "bg-[#e08a3c]" : "bg-emerald-500"}`} aria-hidden />
-              {outOfStock ? "Currently out of stock" : lowStock ? `Only ${product.stockOnHand} left — order soon` : `In stock · ${product.stockOnHand} available`}
+            <p
+              className={`mt-2 inline-flex items-center gap-1.5 text-[12px] font-bold ${
+                outOfStock ? "text-[#FF5722]" : lowStock ? "text-[#FF905A]" : "text-[#03A685]"
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${outOfStock ? "bg-[#FF5722]" : lowStock ? "bg-[#FF905A]" : "bg-[#03A685]"}`} aria-hidden />
+              {outOfStock ? "Out of stock" : lowStock ? `Only ${product.stockOnHand} left` : "In stock"}
             </p>
-
+            </>
+          }
+        >
             {product.descriptionEn ? (
-              <p className="mt-4 line-clamp-3 text-[13px] leading-6 text-[#756987]">{product.descriptionEn}</p>
+              <p className="mt-3 line-clamp-3 text-[13px] leading-6 text-[#535766]">{product.descriptionEn}</p>
             ) : (
-              <p className="mt-4 text-[13px] leading-6 text-[#9a90a5]">The seller has not added a description yet.</p>
+              <p className="mt-3 text-[13px] leading-6 text-[#94969F]">The seller has not added a description yet.</p>
             )}
 
             <ProductPurchaseActions
@@ -242,99 +291,107 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
               pricePaisa={product.pricePaisa}
             />
 
-            <div className="mt-6 grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl border border-[#eeeaf3] bg-white p-3">
-                <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#3f2b5c]">
-                  <Truck size={14} className="text-brand-600" aria-hidden /> Delivery
+            <DeliveryPincodeCheck productName={product.nameEn} />
+
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+              <div className="rounded-[4px] border border-[#EAEAEC] p-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">
+                  <Truck size={14} className="text-[#FF3F6C]" aria-hidden /> Delivery
                 </p>
-                <p className="mt-1.5 text-[10.5px] leading-5 text-[#8f849e]">
-                  Cash on delivery across Bangladesh. Fee confirmed at checkout.
+                <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
+                  {codPolicy ? codPolicy.summary : "Cash on delivery across Bangladesh. Fee confirmed at checkout."}
                 </p>
               </div>
-              <div className="rounded-xl border border-[#eeeaf3] bg-white p-3">
-                <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#3f2b5c]">
-                  <RotateCcw size={14} className="text-brand-600" aria-hidden /> Returns
+              <div className="rounded-[4px] border border-[#EAEAEC] p-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">
+                  <RotateCcw size={14} className="text-[#FF3F6C]" aria-hidden /> Returns
                 </p>
-                <p className="mt-1.5 text-[10.5px] leading-5 text-[#8f849e]">
-                  Request a return from your order after delivery, within the return window.
+                <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
+                  {returnsPolicy ? returnsPolicy.summary : "Request a return from your order after delivery, within the return window."}
                 </p>
               </div>
             </div>
 
             <Link
               href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`}
-              className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[#eeeaf3] bg-white p-3.5 transition hover:border-brand-200 hover:bg-[#fdfbff]"
+              className="mt-3 flex items-center justify-between gap-3 rounded-[4px] border border-[#EAEAEC] p-3 transition hover:border-[#D4D5D9]"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4edff] text-sm font-black text-brand-700">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFF0F4] text-[13px] font-bold text-[#FF3F6C]">
                   {product.seller.storeName.trim().charAt(0).toUpperCase()}
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[9.5px] font-bold uppercase tracking-[.12em] text-[#a096ad]">Sold and fulfilled by</span>
-                  <span className="mt-0.5 block truncate text-[13px] font-extrabold text-[#302344]">{product.seller.storeName}</span>
+                  <span className="block text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Sold and fulfilled by</span>
+                  <span className="mt-0.5 block truncate text-[12.5px] font-bold text-[#282C3F]">{product.seller.storeName}</span>
                 </span>
               </span>
-              <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold text-brand-700">
+              <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-[.04em] text-[#FF3F6C]">
                 <Store size={13} aria-hidden /> Visit
               </span>
             </Link>
-          </div>
-        </div>
+        </ProductVariantShop>
 
-        <section id="description" className="mt-9 grid gap-4 sm:mt-12 lg:grid-cols-[1.15fr_.85fr]">
-          <div className="rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
-            <h2 className="text-[17px] font-extrabold tracking-[-.3px] text-[#24143f]">Product description</h2>
-            <div className="mt-3 space-y-3 text-[13px] leading-7 text-[#6f6280]">
+        <section id="description" className="mt-8 grid gap-3 border-t border-[#EAEAEC] pt-6 sm:mt-10 lg:grid-cols-[1.1fr_.9fr]">
+          <div className="rounded-[4px] border border-[#EAEAEC] p-4 sm:p-5">
+            <h2 className="text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Product description</h2>
+            <div className="mt-2.5 space-y-3 text-[13px] leading-6 text-[#535766]">
               <p className="whitespace-pre-line">
                 {product.descriptionEn || "The seller has not added an English description for this product yet."}
               </p>
               {product.descriptionBn ? <p className="whitespace-pre-line">{product.descriptionBn}</p> : null}
             </div>
-            <div className="mt-6 grid gap-2 sm:grid-cols-2">
-              <p className="flex items-center gap-2 rounded-xl bg-[#faf8fd] px-3 py-2.5 text-[11px] font-semibold text-[#6f6280]">
-                <PackageCheck size={14} className="text-brand-600" aria-hidden /> Checked against the ANAN catalogue
-              </p>
-              <p className="flex items-center gap-2 rounded-xl bg-[#faf8fd] px-3 py-2.5 text-[11px] font-semibold text-[#6f6280]">
-                <ShieldCheck size={14} className="text-brand-600" aria-hidden /> Seller approved by ANAN
-              </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
+                <ShieldCheck size={13} className={approvalPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#FF905A]"} aria-hidden />
+                {approvalPolicy?.status === "LIVE" ? "Listing approved by ANAN" : `Listing review: ${approvalPolicy ? statusLabel[approvalPolicy.status] : "not verified"}`}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
+                <ShieldCheck size={13} className={verificationPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#94969F]"} aria-hidden />
+                {verificationPolicy?.status === "LIVE" ? "Seller verified by ANAN" : `Seller verification: ${verificationPolicy ? statusLabel[verificationPolicy.status] : "not started"}`}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
+                <ShieldCheck size={13} className="text-[#03A685]" aria-hidden /> Account required at checkout
+              </span>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
-            <h2 className="text-[17px] font-extrabold tracking-[-.3px] text-[#24143f]">Product details</h2>
-            <dl className="mt-3 divide-y divide-[#f2eef7]">
-              {facts.map((fact) => (
-                <div key={fact.label} className="flex items-start justify-between gap-4 py-2.5">
-                  <dt className="shrink-0 text-[11px] font-semibold text-[#9a90a5]">{fact.label}</dt>
-                  <dd className="min-w-0 break-words text-right text-[11.5px] font-semibold text-[#4b3c5e]">{fact.value}</dd>
+          <div className="rounded-[4px] border border-[#EAEAEC] p-4 sm:p-5">
+            <h2 className="text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Product details</h2>
+            <dl className="mt-2 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
+              {specs.map((spec) => (
+                <div key={spec.label} className="border-b border-[#EAEAEC] py-2.5">
+                  <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#94969F]">{spec.label}</dt>
+                  <dd className="mt-0.5 break-words text-[12px] font-semibold text-[#282C3F]">{spec.value}</dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-[10px] leading-4 text-[#a39aaa]">
-              Colour, size and other variants are not offered by this seller in the current catalogue.
+            <p className="mt-2.5 text-[10.5px] leading-4 text-[#94969F]">
+              {product.variants?.length
+                ? `Offered in ${new Set(product.variants.map((variant) => variant.colorName)).size} colour${new Set(product.variants.map((variant) => variant.colorName)).size === 1 ? "" : "s"} and ${new Set(product.variants.map((variant) => variant.size)).size} size${new Set(product.variants.map((variant) => variant.size)).size === 1 ? "" : "s"}; pick both above for the exact SKU.`
+                : "Colour, size and other variants are not offered by this seller in the current catalogue."}
             </p>
           </div>
         </section>
 
         {product.creatorPosts?.length ? (
-          <section aria-labelledby="creator-content-heading" className="mt-8 rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
+          <section aria-labelledby="creator-content-heading" className="mt-4 rounded-[4px] border border-[#EAEAEC] p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-[10px] font-extrabold uppercase tracking-[.16em] text-brand-600">Real creator discoveries</p>
-                <h2 id="creator-content-heading" className="mt-1 text-[17px] font-extrabold tracking-[-.3px] text-[#24143f]">See this product in action</h2>
-                <p className="mt-1 text-[11.5px] leading-5 text-[#93889f]">Creator posts linked to this exact product and approved by ANAN moderation.</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#FF3F6C]">Real creator discoveries</p>
+                <h2 id="creator-content-heading" className="mt-1 text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">See this product in action</h2>
+                <p className="mt-1 text-[11.5px] leading-5 text-[#94969F]">Creator posts linked to this exact product and approved by ANAN moderation.</p>
               </div>
-              <Link href="/social" className="text-xs font-bold text-brand-700 hover:underline">Explore Social Studio</Link>
+              <Link href="/social" className="text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline">Explore Social Studio</Link>
             </div>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {product.creatorPosts.map((post) => (
-                <article key={post.id} className="overflow-hidden rounded-xl border border-[#eeeaf3] bg-[#fcfbfe]">
-                  <div className="aspect-[4/3] bg-[#f4edff]">
+                <article key={post.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
+                  <div className="aspect-[3/4] bg-[#F5F5F6]">
                     {post.mediaType === "IMAGE" ? <img src={post.mediaUrl} alt={post.caption || "Creator product demonstration"} className="h-full w-full object-cover" loading="lazy" /> : <video src={post.mediaUrl} controls playsInline preload="metadata" className="h-full w-full object-cover" />}
                   </div>
                   <div className="p-3">
-                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-extrabold text-brand-700 hover:underline">{post.creator.displayName} · @{post.creator.handle}</Link>
-                    {post.caption ? <p className="mt-1 line-clamp-3 text-xs leading-5 text-[#6f6280]">{post.caption}</p> : null}
+                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-bold text-[#FF3F6C] hover:underline">{post.creator.displayName} · @{post.creator.handle}</Link>
+                    {post.caption ? <p className="mt-1 line-clamp-3 text-xs leading-5 text-[#535766]">{post.caption}</p> : null}
                   </div>
                 </article>
               ))}
@@ -342,15 +399,15 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
           </section>
         ) : null}
 
-        <section aria-labelledby="reviews-heading" className="mt-4 rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-7">
+        <section aria-labelledby="reviews-heading" className="mt-4 rounded-[4px] border border-[#EAEAEC] p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="reviews-heading" className="text-[17px] font-extrabold tracking-[-.3px] text-[#24143f]">Ratings & reviews</h2>
-            <span className="rounded-full bg-[#f6f3fa] px-3 py-1 text-[10px] font-bold uppercase tracking-[.1em] text-[#8f849e]">Not yet available</span>
+            <h2 id="reviews-heading" className="text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Ratings & reviews</h2>
+            <span className="rounded-[4px] bg-[#F5F5F6] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Not yet available</span>
           </div>
-          <div className="mt-4 rounded-xl border border-dashed border-[#e4dbee] bg-[#fcfbfe] px-5 py-8 text-center">
-            <CircleSlash2 className="mx-auto text-[#b9aec7]" size={24} aria-hidden />
-            <p className="mt-3 text-[13px] font-bold text-[#4b3c5e]">Verified reviews are not live yet</p>
-            <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#93889f]">
+          <div className="mt-3 rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-7 text-center">
+            <CircleSlash2 className="mx-auto text-[#BFC0C6]" size={22} aria-hidden />
+            <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">Verified reviews are not live yet</p>
+            <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#94969F]">
               ANAN does not publish invented ratings or review counts. This space will show genuine buyer reviews once
               verified purchase reviews are enabled.
             </p>
@@ -358,11 +415,11 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
         </section>
 
         {related.length ? (
-          <div className="mt-10 sm:mt-14">
+          <div className="mt-8 border-t border-[#EAEAEC] pt-6 sm:mt-10">
             <ProductRail
               eyebrow="Handpicked for you"
               title="You might also like"
-              detail="Handpicked from the ANAN catalogue"
+              detail="More from the same part of the catalogue"
               href={`/products?category=${encodeURIComponent(product.category.slug)}`}
             >
               {related.map((item) => (

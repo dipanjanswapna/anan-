@@ -13,6 +13,8 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
 
   if (method === "GET") {
     if (key === "posts") upstreamPath = "/social/posts";
+    else if (key === "reels") upstreamPath = "/social/reels";
+    else if (key === "explore") upstreamPath = "/social/explore";
     else if (key === "following") { upstreamPath = "/social/feed/following"; protectedRoute = true; }
     else if (key === "shop/highlights") upstreamPath = "/social/shop/highlights";
     else if (key === "products") upstreamPath = "/catalog/products";
@@ -28,6 +30,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) upstreamPath = "/creators/" + path[1] + "/stats";
     else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "block-status") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "comments") upstreamPath = "/social/posts/" + path[1] + "/comments";
+    else if (path.length === 2 && path[0] === "posts" && safeSegment(path[1])) upstreamPath = "/social/posts/" + path[1];
   }
 
   if (method === "POST") {
@@ -41,6 +44,8 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "like") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "save") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "comments") { upstreamPath = "/social/posts/" + path[1] + "/comments"; protectedRoute = true; hasBody = true; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "view") { upstreamPath = "/social/posts/" + path[1] + "/view"; }
+    else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "share") { upstreamPath = "/social/posts/" + path[1] + "/share"; }
     else if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) { upstreamPath = "/creators/" + path[1] + "/block"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "follow") { upstreamPath = "/creators/" + path[1] + "/follow"; protectedRoute = true; }
   }
