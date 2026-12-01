@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-11-29. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-01. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 ## Severity
 
@@ -120,7 +120,7 @@
 
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
-- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `digital-advanced.e2e.mjs` needs a configured mock supplier and fails 6 checks (and one 403-vs-401 expectation) without it; `promotions` and `cms-workflow` additionally exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, provider integration, security, load and accessibility suites are not demonstrated.
+- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests, but never the three Python services' `social-ai`/`autopromotion-engine` suites. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `promotions` and `cms-workflow` exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, security, load and accessibility suites are not demonstrated.
 - **Action:** Disposable PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
 - **State:** Open; baseline CI exists.
 
@@ -206,6 +206,89 @@
 - **Impact:** The mandatory no-approval-no-publishing rule is enforced, but the dashboard cannot show the finer pending vs actively-reviewing distinction from the product brief, nor schedule a release.
 - **Action:** Add an explicit review-claim state/assignee, separate approved from published if release control is needed, then add scheduled publishing and bulk review with per-item audit.
 - **State:** Open by design; current approved-means-published mapping is documented.
+
+### P1 — A paid digital provider item can stall in `PROCESSING`
+- **Area:** Digital commerce/delivery durability.
+- **Evidence:** `digital-fulfillment.service.ts` commits `attempts + 1` and
+  `fulfillmentStatus = PROCESSING` inside a transaction, then calls the supplier
+  **outside** it and records the result in a second transaction. If the API
+  process exits between those two steps, the item stays `PROCESSING`.
+  `DigitalRetryWorker.tick()` selects only `FAILED`, and `retry()` resets only
+  `FAILED`/`MANUAL_REVIEW`, so nothing recovers a `PROCESSING` item automatically.
+- **Impact:** A customer who paid can be left without delivery until an operator
+  inspects the order by hand. No duplicate-supplier-call protection is lost, but
+  the retry guarantee does not cover a crash mid-call.
+- **Action:** Add a claim timestamp/lease to `DigitalOrderItem` (append-only
+  migration) and have the worker sweep `PROCESSING` rows older than the provider
+  timeout, with `attempts` still bounding the total.
+- **State:** Open; found by reading the code, not reproduced (a kill between the
+  two transactions is the repro).
+
+### P2 — Social AI and auto-promotion services are not connected to the app
+- **Area:** Creator Studio/growth.
+- **Evidence:** `services/social-ai` and `services/autopromotion-engine` are
+  standalone FastAPI apps with their own tests, but no file under `apps/api` or
+  `apps/web` references them: there is no client, queue, credential, quota or
+  route. Only `services/social-media-worker` is called from the API.
+- **Impact:** Do not describe Creator Studio caption/hashtag/auto-promotion
+  features as implemented; the code exists but no user can reach it.
+- **Action:** Add an authenticated server-side client with per-user quota and a
+  provider key, wire it into post composition behind a capability flag, add
+  moderation for generated text, and run both Python suites in CI.
+- **State:** Open; services exist, integration missing.
+
+### P2 — Social commerce records no attribution
+- **Area:** Social commerce/creator earnings.
+- **Evidence:** `SocialPostProduct` tagging is written by
+  `PATCH /social/posts/:id/products`, but `SocialProductClick` and
+  `SocialFeedEvent` have no reader or writer anywhere in `apps/api` or
+  `apps/web`, and `Order`/`OrderItem` carry no creator or post reference.
+- **Impact:** A creator cannot be credited for a sale, so affiliate payouts and
+  "creator revenue" reporting cannot be built on the current data.
+- **Action:** Record an attributed click on the tagged-product tap, carry an
+  attribution token into checkout, persist it on the order, and define the
+  commission rule before any creator payout is promised.
+- **State:** Open; tables exist unused.
+
+### P2 — Admin RBAC is role-only outside the digital module
+- **Area:** Authorization.
+- **Evidence:** `AdminPermission` is read only by `digital-auth.ts`
+  (`DIGITAL_MANAGE`). `admin-products`, `admin-membership`,
+  `admin-notifications`, `admin-seller-applications` and `product-images`
+  services compare `session.user.role !== "ADMIN"` directly, so a `STAFF` user
+  cannot be granted a narrow Admin scope there, and no staff 2FA exists.
+- **Impact:** Staff access is all-or-nothing: the only way to let a staff member
+  review products is to make them a full Admin.
+- **Action:** Introduce one shared Admin guard that checks a permission key per
+  route, backfill grants for existing Admins, and add 2FA before staff accounts
+  are issued.
+- **State:** Open.
+
+### P3 — The advanced digital E2E still is not part of CI
+- **Area:** QA.
+- **Evidence:** `digital-advanced.e2e.mjs` now fails fast (exit 2) when the API
+  under test has no `mock` provider adapter, and passes 29/29 with it, but CI
+  still does not start the API + mock supplier, so a regression in the provider
+  delivery, retry or authorization contract is only caught manually.
+- **Action:** Add a CI job that boots the API on a disposable PostgreSQL with the
+  documented `DIGITAL_PROVIDER_*` env, runs the five E2E scripts, and fails on a
+  non-zero exit (2 counts as blocked, not as a pass).
+- **State:** Open.
+
+## Resolved (2026-12-01, advanced E2E repair and feature audit)
+
+- **P2 — `digital-advanced.e2e.mjs` reported 6 misleading failures.** Root cause
+  was the API under test being started without `DIGITAL_PROVIDER_MOCK_URL`, so
+  the engine correctly parked every provider item in `MANUAL_REVIEW`. Proven on a
+  disposable PostgreSQL 16.16: 15/22 without the adapter, then 22/22 with it on
+  the same build and database. The script now verifies the adapter precondition,
+  prints the exact restart command and exits 2 instead of a cascade of failures.
+  The mock supplier additionally simulates an unanswered request and a hard
+  outage; the suite is now 29 checks and covers provider timeout and recovery,
+  retry exhaustion to review, operator retry, deduplicated delivery and the
+  401-vs-403 authorization contract. `digital-commerce` 26/26, `promotions` 24/24,
+  `cms-workflow` 8/8, Jest 50/50, `tsc`, `nest build`, `next build` and
+  `prisma validate` still pass.
 
 ## Resolved (2026-12-01, schema-drift follow-up review)
 

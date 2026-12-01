@@ -235,19 +235,35 @@ or edits the schema as JSON.
 # API (after building)
 cd apps/api && set -a && . ./.env && set +a && node dist/main.js
 
-# Provider path: restart the API with these env vars, then run the advanced test
-# (the test starts its own mock supplier on port 4555)
+# Provider path: restart the API with ALL of these env vars, then run the
+# advanced test (the test starts its own mock supplier on port 4555)
 DIGITAL_PROVIDER_MOCK_URL=http://127.0.0.1:4555/fulfill \
-DIGITAL_PROVIDER_MAX_ATTEMPTS=3 DIGITAL_RETRY_INTERVAL_MS=5000
+DIGITAL_PROVIDER_MAX_ATTEMPTS=3 \
+DIGITAL_PROVIDER_TIMEOUT_MS=1000 \
+DIGITAL_RETRY_INTERVAL_MS=5000 \
+node dist/main.js
 
 node apps/api/test/digital-commerce.e2e.mjs
 node apps/api/test/digital-advanced.e2e.mjs
 ```
 
+The adapter is selected by the product's `supplierKey`; `DIGITAL_PROVIDER_MOCK_URL`
+resolves the generic HTTP adapter for supplier key `mock`. **Without that variable
+the engine behaves correctly but differently:** every provider item is parked in
+`MANUAL_REVIEW`, so the advanced script cannot exercise delivery. It therefore
+checks `GET /admin/digital/suppliers` for the `mock` adapter first, prints the
+exact command above and exits with code **2** instead of reporting a cascade of
+unrelated failures. Exit codes: 0 all checks passed, 1 a check failed, 2 the API
+under test is not configured for provider delivery.
+
 The advanced script covers all six seeded types, supplier adapter configuration,
-provider success, cost snapshot, transient failure and automatic retry, fatal
-rejection to review, manual resolution, consent refusal, subscription
-create/renew/cancel, refund ledger and finance summary. Both scripts leave
+provider success, cost snapshot, transient 5xx and automatic retry, an unanswered
+request (provider timeout) and its recovery, retry exhaustion at
+`DIGITAL_PROVIDER_MAX_ATTEMPTS` to review, operator retry after an outage,
+dedupicated delivery (a delivered item is never sent to the supplier twice),
+fatal rejection to review, manual resolution, consent refusal, subscription
+create/renew/cancel, refund ledger, finance summary and the admin authorization
+matrix (401 unauthenticated, 403 authenticated seller). Both scripts leave
 generated test products and orders in the local database.
 
 ## Not included in this increment

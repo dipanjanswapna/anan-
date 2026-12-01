@@ -1,14 +1,21 @@
 /**
  * Advanced digital commerce end-to-end check: provider adapter, automatic
- * retry, recurring subscriptions, refund ledger, suppliers and the six seeded
- * product types.
+ * retry, retry exhaustion, recurring subscriptions, refund ledger, suppliers
+ * and the six seeded product types.
  *
- * Requires: API on http://127.0.0.1:4000 with
+ * Requires: API on http://127.0.0.1:4000 started with the provider adapter
+ * configured — without it every provider product correctly falls back to
+ * MANUAL_REVIEW and this script cannot exercise the delivery paths:
  *   DIGITAL_PROVIDER_MOCK_URL=http://127.0.0.1:4555/fulfill
  *   DIGITAL_PROVIDER_MAX_ATTEMPTS=3
+ *   DIGITAL_PROVIDER_TIMEOUT_MS=1000
  *   DIGITAL_RETRY_INTERVAL_MS=5000
- * and a migrated local PostgreSQL. This script hosts its own mock supplier on
- * port 4555. Run with `node apps/api/test/digital-advanced.e2e.mjs`.
+ * plus a migrated local PostgreSQL. This script hosts its own mock supplier on
+ * port 4555, so no real supplier and no provider credential is involved.
+ *
+ * Run with `node apps/api/test/digital-advanced.e2e.mjs`.
+ * Exit codes: 0 all checks passed, 1 a check failed, 2 the API under test is
+ * not configured for provider delivery (nothing was exercised).
  */
 import http from "node:http";
 
@@ -25,12 +32,45 @@ const check = (name, ok, detail = "") => {
   }
 };
 
+// The mock supplier simulates every outcome the delivery engine must handle:
+// success, a transient 5xx, a permanent rejection, and a response that never
+// arrives inside the configured provider timeout.
 let mode = "success";
 let failuresLeft = 0;
+const calls = [];
+const pending = new Set();
 const mock = http.createServer((request, response) => {
   let body = "";
   request.on("data", (chunk) => (body += chunk));
   request.on("end", () => {
+    let parsed = {};
+    try {
+      parsed = JSON.parse(body || "{}");
+    } catch {
+      parsed = {};
+    }
+    calls.push({ itemId: parsed.itemId ?? null, orderNumber: parsed.orderNumber ?? null, at: Date.now() });
+    if (mode === "hang") {
+      // Longer than DIGITAL_PROVIDER_TIMEOUT_MS, so the adapter aborts.
+      const timer = setTimeout(() => {
+        pending.delete(timer);
+        try {
+          if (!response.writableEnded && !response.destroyed) {
+            response.writeHead(200, { "content-type": "application/json" });
+            response.end(JSON.stringify({ status: "SUCCESS", reference: "MOCK-LATE" }));
+          }
+        } catch {
+          // The adapter already aborted the request; the late reply is discarded.
+        }
+      }, 4000);
+      pending.add(timer);
+      return;
+    }
+    if (mode === "down") {
+      response.writeHead(503, { "content-type": "application/json" });
+      response.end(JSON.stringify({ message: "Supplier unavailable" }));
+      return;
+    }
     if (failuresLeft > 0) {
       failuresLeft -= 1;
       response.writeHead(500, { "content-type": "application/json" });
@@ -42,7 +82,6 @@ const mock = http.createServer((request, response) => {
       response.end(JSON.stringify({ status: "REJECTED", message: "Player ID not found", retryable: false }));
       return;
     }
-    const parsed = JSON.parse(body || "{}");
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ status: "SUCCESS", reference: `MOCK-${parsed.itemId?.slice(-6)}`, deliveryNote: `Top-up sent for player ${parsed.input?.playerId ?? "unknown"}.` }));
   });
@@ -68,7 +107,29 @@ const admin = await login("ADMIN");
 const customer = await login("CUSTOMER");
 const stamp = Date.now().toString(36);
 
+const waitForOrder = async (orderId, predicate, { polls = 40, interval = 1500 } = {}) => {
+  let last = null;
+  for (let poll = 0; poll < polls; poll += 1) {
+    last = (await req(`/admin/digital/orders/${orderId}`, { token: admin })).payload?.order ?? null;
+    if (last && predicate(last)) return last;
+    await new Promise((resolve) => setTimeout(resolve, interval));
+  }
+  return last;
+};
+
 try {
+  // Precondition: the API under test must have the mock adapter configured.
+  // Without it the engine correctly parks provider items in MANUAL_REVIEW, and
+  // running the scenarios anyway would report a dozen misleading failures.
+  const adaptersAtStart = (await req("/admin/digital/suppliers", { token: admin })).payload?.adapters ?? [];
+  if (!adaptersAtStart.includes("mock")) {
+    console.log("BLOCKED: no provider adapter named \"mock\" is configured on the API under test.");
+    console.log("Restart the API with: DIGITAL_PROVIDER_MOCK_URL=http://127.0.0.1:4555/fulfill \\");
+    console.log("  DIGITAL_PROVIDER_MAX_ATTEMPTS=3 DIGITAL_PROVIDER_TIMEOUT_MS=1000 DIGITAL_RETRY_INTERVAL_MS=5000");
+    mock.close();
+    process.exit(2);
+  }
+
   const typeList = await req("/admin/digital/types", { token: admin });
   const typeByCode = Object.fromEntries((typeList.payload.types ?? []).map((type) => [type.code, type]));
   const expected = ["AI_SUBSCRIPTION", "GAME_TOPUP", "GIFT_CARD", "SOFTWARE_LICENSE", "CLOUD_SERVICE", "DIGITAL_DOWNLOAD"];
@@ -144,6 +205,61 @@ try {
   });
   check("admin can resolve a rejected provider order manually", manual.payload?.order?.status === "DELIVERED");
 
+  // A supplier that never answers must fail retryably, not hang the request or
+  // deliver on a late response after the adapter already timed out.
+  mode = "hang";
+  const timeoutBuy = await buy(topupPlan.id);
+  const timedOut = await req(`/admin/digital/orders/${timeoutBuy.payload.order.id}/mark-paid`, { method: "POST", token: admin, body: {} });
+  const timedOutItem = timedOut.payload?.order?.items?.[0];
+  check(
+    "an unanswered provider request is recorded as a retryable failure",
+    timedOut.payload?.order?.status === "FAILED" && /failed|timed out/i.test(timedOutItem?.lastError ?? ""),
+    `${timedOut.payload?.order?.status}; ${timedOutItem?.lastError}`,
+  );
+  mode = "success";
+  const timeoutRecovered = await waitForOrder(timeoutBuy.payload.order.id, (row) => row.status === "DELIVERED", { polls: 20, interval: 1500 });
+  check(
+    "a timed-out provider request is retried and delivered",
+    timeoutRecovered?.status === "DELIVERED" && timeoutRecovered?.items?.[0]?.attempts >= 2,
+    `${timeoutRecovered?.status}; attempts ${timeoutRecovered?.items?.[0]?.attempts}`,
+  );
+
+  // Retry budget: a supplier that stays down must stop at
+  // DIGITAL_PROVIDER_MAX_ATTEMPTS and move to human review, never loop forever.
+  mode = "down";
+  const downBuy = await buy(topupPlan.id);
+  const firstDown = await req(`/admin/digital/orders/${downBuy.payload.order.id}/mark-paid`, { method: "POST", token: admin, body: {} });
+  check("a hard supplier outage keeps the order out of DELIVERED", firstDown.payload?.order?.status === "FAILED", firstDown.payload?.order?.status);
+  const exhausted = await waitForOrder(
+    downBuy.payload.order.id,
+    (row) => row.status === "REQUIRES_REVIEW" && row.items?.[0]?.attempts >= 3,
+    { polls: 40, interval: 1500 },
+  );
+  check(
+    "retries stop at the configured maximum and go to review",
+    exhausted?.status === "REQUIRES_REVIEW" && exhausted?.items?.[0]?.attempts === 3,
+    `${exhausted?.status}; attempts ${exhausted?.items?.[0]?.attempts}`,
+  );
+  mode = "success";
+  const recoveredAfterOutage = await req(`/admin/digital/orders/${downBuy.payload.order.id}/retry`, { method: "POST", token: admin, body: {} });
+  check(
+    "an operator retry after an outage resets attempts and delivers",
+    recoveredAfterOutage.payload?.order?.status === "DELIVERED" && recoveredAfterOutage.payload?.order?.items?.[0]?.attempts === 1,
+    `${recoveredAfterOutage.payload?.order?.status}; attempts ${recoveredAfterOutage.payload?.order?.items?.[0]?.attempts}`,
+  );
+
+  // Idempotency: a delivered item is never sent to the supplier a second time
+  // and never receives a second delivery record, so a code cannot be issued twice.
+  const itemId = successOrder?.items?.[0]?.id;
+  const replayAttempt = await req(`/admin/digital/orders/${successOrder.id}/retry`, { method: "POST", token: admin, body: {} });
+  const replayOrder = (await req(`/admin/digital/orders/${successOrder.id}`, { token: admin })).payload?.order;
+  const providerCallsForItem = calls.filter((call) => call.itemId === itemId).length;
+  check(
+    "a delivered provider item is never charged to the supplier twice",
+    replayAttempt.status === 409 && replayOrder?.status === "DELIVERED" && replayOrder?.items?.[0]?.deliveries?.length === 1 && providerCallsForItem === 1,
+    `status ${replayAttempt.status}; deliveries ${replayOrder?.items?.[0]?.deliveries?.length}; provider calls ${providerCallsForItem}`,
+  );
+
   const subscription = await req("/admin/digital/products", {
     method: "POST",
     token: admin,
@@ -191,9 +307,15 @@ try {
 
   const summary = (await req("/admin/digital/summary", { token: admin })).payload;
   check("provider success rate is reported", summary.providers.delivered >= 2 && typeof summary.providers.successRate === "number", JSON.stringify(summary.providers));
+  // Authorization contract: no session is 401 (unauthenticated); a valid
+  // seller session is 403 (authenticated, not permitted). Neither may be 500
+  // and the seller must not be able to read the subscription manager.
+  const anonymousDenied = await req("/admin/digital/subscriptions");
+  check("admin console rejects an unauthenticated request with 401", anonymousDenied.status === 401, `status ${anonymousDenied.status}`);
   const sellerDenied = await req("/admin/digital/subscriptions", { token: await login("SELLER") });
-  check("subscription manager rejects non-admin sessions", sellerDenied.status === 403, `status ${sellerDenied.status}`);
+  check("admin console rejects an authenticated seller with 403", sellerDenied.status === 403, `status ${sellerDenied.status}`);
 } finally {
+  for (const timer of pending) clearTimeout(timer);
   mock.close();
 }
 

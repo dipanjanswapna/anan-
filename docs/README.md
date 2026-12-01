@@ -47,6 +47,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Admin order management](admin/order-management-dashboard.md)
 - [Seller finance and settlements](sellers/seller-finance-settlements.md) — delivered-order ledger, commission snapshots, refund adjustments, hold period and Admin payout review
 - [Admin console and Seller Centre shells](admin/workspace-shell.md) — separate app identities, route groups, navigation groups and responsive rules
+- [Prioritised development roadmap](platform/next-development-roadmap.md) — launch blockers, improvements, growth features and what deliberately waits, derived from the 2026-12-01 feature audit
 - [Platform capability registry](platform/capability-registry.md) — DB-driven ledger of live/partial/planned/target capabilities, read by the product page, checkout, Seller Centre and Admin readiness; coverage map and remaining hardcoded rules included
 - [Brand guidelines](brand/brand-guidelines.md) — current pink/white retail system (v2, supersedes the purple v1 palette), [UI/UX foundation](web/ui-ux-foundation.md)
 - [Catalogue category hierarchy](catalog/category-hierarchy.md) — mother category → category → subcategory model, API contract and consumers
