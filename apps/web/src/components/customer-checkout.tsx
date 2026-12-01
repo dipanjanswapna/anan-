@@ -47,6 +47,13 @@ type CartItem = {
   };
 };
 type Cart = { items: CartItem[]; subtotalPaisa: string; itemCount: number };
+type PromoQuote = {
+  subtotalPaisa: string;
+  discountPaisa: string;
+  totalPaisa: string;
+  promoCode: string | null;
+  discounts: { campaignId: string; code: string | null; label: string; amountPaisa: string; phase: string }[];
+};
 type PlatformPayment = {
   key: string; label: string; summary: string;
   status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
@@ -83,6 +90,10 @@ export function CustomerCheckout() {
   const [error, setError] = useState("");
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [paymentOptions, setPaymentOptions] = useState<PlatformPayment[]>([]);
+  const [promoInput, setPromoInput] = useState("");
+  const [quote, setQuote] = useState<PromoQuote | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoError, setPromoError] = useState("");
   // Stable for the lifetime of this checkout, so a double click or retry cannot create a second order.
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `anan-${Date.now()}-${Math.random().toString(36).slice(2)}`));
 
@@ -106,6 +117,7 @@ export function CustomerCheckout() {
         setAddressId(list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "");
         setCart(cartData);
         if (!list.length) setShowAddressForm(true);
+        void applyPromoCode("", true);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Unable to load checkout.");
       } finally {
@@ -113,6 +125,28 @@ export function CustomerCheckout() {
       }
     })();
   }, []);
+
+  async function applyPromoCode(code: string, quiet = false) {
+    if (!quiet) {
+      setPromoBusy(true);
+      setPromoError("");
+    }
+    try {
+      const response = await fetch("/api/promotions/quote", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ channel: "PHYSICAL", ...(code.trim() ? { promoCode: code.trim() } : {}) }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "This promo code could not be applied.");
+      setQuote(payload.quote as PromoQuote);
+      if (!quiet) setPromoInput((payload.quote as PromoQuote).promoCode ?? code.trim().toUpperCase());
+    } catch (cause) {
+      if (!quiet) setPromoError(cause instanceof Error ? cause.message : "This promo code could not be applied.");
+    } finally {
+      if (!quiet) setPromoBusy(false);
+    }
+  }
 
   useEffect(() => {
     // Payment methods come from the platform ledger, so the checkout can never
@@ -172,7 +206,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId, idempotencyKey }),
+        body: JSON.stringify({ addressId, idempotencyKey, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
@@ -185,6 +219,8 @@ export function CustomerCheckout() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to place your order.");
       setPlacing(false);
+      // Limits or eligibility may have changed since the preview; re-price the cart.
+      void applyPromoCode(quote?.promoCode ?? "", true);
     }
   }
 
@@ -202,7 +238,9 @@ export function CustomerCheckout() {
   }
 
   const selectedAddress = addresses.find((address) => address.id === addressId) ?? null;
-  const subtotal = cart?.subtotalPaisa ?? "0";
+  const subtotal = quote?.subtotalPaisa ?? cart?.subtotalPaisa ?? "0";
+  const discount = quote?.discountPaisa ?? "0";
+  const payable = quote?.totalPaisa ?? subtotal;
   const unavailable = cart?.items.some((item) => !item.available) ?? false;
   const livePayment = paymentOptions.find((option) => option.status === "LIVE") ?? null;
   const plannedPayments = paymentOptions.filter((option) => option.status !== "LIVE");
@@ -464,7 +502,6 @@ export function CustomerCheckout() {
                       <div key={item.id} className="flex items-center gap-3">
                         <span className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-[#f6f2fa]">
                           {item.product.image?.url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
                             <img src={item.product.image.url} alt={item.product.image.altText || item.product.nameEn} className="h-full w-full object-cover" />
                           ) : (
                             <span className="flex h-full w-full items-center justify-center text-brand-300"><ImageOff size={14} aria-hidden /></span>
@@ -506,7 +543,7 @@ export function CustomerCheckout() {
                     className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#24143f] text-[13px] font-extrabold text-white transition hover:bg-[#35215a] disabled:opacity-50"
                   >
                     {placing ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
-                    {placing ? "Placing your order…" : `Place COD order · ${formatTaka(subtotal)}`}
+                    {placing ? "Placing your order…" : `Place COD order · ${formatTaka(payable)}`}
                   </button>
                   <p className="mt-2 text-center text-[10px] leading-4 text-[#a096ad]">
                     One order only — the button is disabled while we confirm it. Stock is reserved atomically.
@@ -537,7 +574,6 @@ export function CustomerCheckout() {
                     <div key={item.id} className="flex items-center gap-2.5">
                       <span className="h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-[#f6f2fa]">
                         {item.product.image?.url ? (
-                          // eslint-disable-next-line @next/next/no-img-element
                           <img src={item.product.image.url} alt={item.product.image.altText || item.product.nameEn} className="h-full w-full object-cover" />
                         ) : (
                           <span className="flex h-full w-full items-center justify-center text-brand-300"><ImageOff size={13} aria-hidden /></span>
@@ -551,17 +587,65 @@ export function CustomerCheckout() {
                     </div>
                   ))}
                 </div>
-                <dl className="mt-4 space-y-2 border-t border-[#f2eef7] pt-3 text-[11.5px]">
+                <div className="mt-4 border-t border-[#f2eef7] pt-3">
+                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Promo code</label>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      id="checkout-promo"
+                      value={promoInput}
+                      onChange={(event) => setPromoInput(event.target.value.toUpperCase())}
+                      placeholder="e.g. AIWELCOME"
+                      maxLength={40}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-[#e8e1f0] px-2.5 font-mono text-[12px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void applyPromoCode(promoInput)}
+                      disabled={promoBusy || !promoInput.trim()}
+                      className="h-9 shrink-0 rounded-lg bg-[#24143f] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#35215a] disabled:opacity-50"
+                    >
+                      {promoBusy ? "Checking…" : "Apply"}
+                    </button>
+                  </div>
+                  {promoError ? <p className="mt-1.5 text-[10.5px] font-semibold text-rose-600">{promoError}</p> : null}
+                  {quote?.promoCode ? (
+                    <p className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] font-bold text-[#0b6b56]">
+                      <span className="inline-flex items-center gap-1"><Check size={11} aria-hidden /> {quote.promoCode} applied</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPromoInput("");
+                          setPromoError("");
+                          void applyPromoCode("");
+                        }}
+                        className="font-bold text-[#8b7f9b] underline"
+                      >
+                        Remove
+                      </button>
+                    </p>
+                  ) : null}
+                </div>
+                <dl className="mt-3 space-y-2 border-t border-[#f2eef7] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#8b7f9b]">Subtotal</dt><dd className="font-bold text-[#302344]">{formatTaka(subtotal)}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-[#8b7f9b]">Delivery fee</dt><dd className="font-semibold text-[#8b7f9b]">৳0</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-[#8b7f9b]">Discount</dt><dd className="font-semibold text-[#8b7f9b]">None applied</dd></div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-[#8b7f9b]">Discount</dt>
+                    {discount !== "0" ? <dd className="font-bold text-[#0b6b56]">−{formatTaka(discount)}</dd> : <dd className="font-semibold text-[#8b7f9b]">None applied</dd>}
+                  </div>
+                  {(quote?.discounts ?? []).map((row) => (
+                    <div key={`${row.campaignId}-${row.label}`} className="flex justify-between gap-2 pl-2 text-[10px]">
+                      <dt className="text-[#a096ad]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>
+                      <dd className="text-[#8b7f9b]">−{formatTaka(row.amountPaisa)}</dd>
+                    </div>
+                  ))}
                 </dl>
                 <div className="mt-3 flex items-baseline justify-between border-t border-[#f2eef7] pt-3">
                   <span className="text-[12px] font-extrabold text-[#24143f]">Total</span>
-                  <span className="text-lg font-black text-[#24143f]">{formatTaka(subtotal)}</span>
+                  <span className="text-lg font-black text-[#24143f]">{formatTaka(payable)}</span>
                 </div>
                 <p className="mt-2 text-[9.5px] leading-4 text-[#a096ad]">
-                  Delivery pricing is not configured yet in this release, so ৳0 is charged. Coupons are not enabled yet.
+                  Delivery pricing is not configured yet in this release, so ৳0 is charged. The server verifies every discount
+                  again when the order is placed.
                 </p>
                 <div className="mt-3 space-y-1.5 border-t border-[#f2eef7] pt-3 text-[10px] text-[#8b7f9b]">
                   <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-brand-600" aria-hidden /> Approved sellers · stock revalidated</p>

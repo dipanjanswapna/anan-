@@ -178,6 +178,27 @@
 - **Action:** Sign in as demo Admin and Seller and walk the sidebar, mobile drawer and one order action per role before merging.
 - **State:** Open.
 
+### P2 — Store profile system is a first release with deferred commerce controls
+- **Area:** Seller storefronts.
+- **Evidence:** Profile, public storefront, policies, verification, collections, announcements, replies, follows and Admin management are implemented and pass the local 22-check HTTP E2E. Seller store campaigns, seller-side digital authoring, follower notification limits/unsubscribe, product-view analytics, custom domains and a drag-and-drop builder are absent. The storefront data fetch revalidates every 60 seconds, so seller edits are not immediate.
+- **Impact:** Do not describe the store system as a complete storefront platform. A seller cannot yet launch a store-scoped promotion or create a digital product, and customers receive no follow notifications.
+- **Action:** Implement the deferred seller campaign and digital-authoring paths through the existing pricing and digital modules, then add notification preferences with frequency caps. Browser and visual review of `/seller/store`, `/admin/stores` and `/stores/<slug>` is still required.
+- **State:** Open; implementation present for the first release, verification partial.
+
+### P1 — Seller settlement records external transfers but does not move money
+- **Area:** Seller finance and payouts.
+- **Evidence:** Delivered-order ledger, hold, payout request and Admin approve/reject/mark-paid are implemented and exercised locally. `SellerPayout.payoutReference` is entered by Admin after an external transfer; there is no bKash disbursement, bank API, signed provider callback or reconciliation. Commission base and platform-funded-discount reimbursement are not final policy. Commission is snapshotted on `SellerOrder`; refunds reverse the seller net share including proportional commission.
+- **Impact:** A Seller can see and request a balance, but ANAN cannot pay it automatically. Do not describe payouts as automated or production-ready.
+- **Action:** Decide commission/reimbursement policy, integrate a disbursement provider with signed callbacks, add negative-balance and dispute-hold handling, then add duplicate-delivery/refund and concurrent-payout tests plus browser UAT.
+- **State:** Open; implementation present, providers and browser verification absent.
+
+### P2 — Product approval states are collapsed compared with the full publishing model
+- **Area:** Seller Product Studio / Admin review.
+- **Evidence:** `ProductStatus` has `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`, `SUSPENDED` and `ARCHIVED`. `APPROVED` is also the public/live state, so there is no separate `PUBLISHED` state, no Admin "start review" claim (`UNDER_REVIEW`), no scheduled publishing and no bulk approval. `CHANGES_REQUESTED` and revision history were added and verified by HTTP.
+- **Impact:** The mandatory no-approval-no-publishing rule is enforced, but the dashboard cannot show the finer pending vs actively-reviewing distinction from the product brief, nor schedule a release.
+- **Action:** Add an explicit review-claim state/assignee, separate approved from published if release control is needed, then add scheduled publishing and bulk review with per-item audit.
+- **State:** Open by design; current approved-means-published mapping is documented.
+
 ## Not verified — do not claim
 
 - Production AWS credentials, S3 bucket, CloudFront distribution, SMS provider or courier credentials are configured.

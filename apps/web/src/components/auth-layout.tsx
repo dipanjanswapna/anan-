@@ -25,7 +25,7 @@ export function AuthLayout({
     <main className="min-h-screen bg-white">
       <div className="grid min-h-screen lg:grid-cols-[1.02fr_1fr]">
         <aside className="relative isolate hidden overflow-hidden bg-[#282C3F] lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {/* intentionally: next/image rule suppressed */}
           <img
             src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1200&q=80"
             alt="Curated clothing in soft natural light"

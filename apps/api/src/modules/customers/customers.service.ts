@@ -4,10 +4,14 @@ import { PrismaService } from "../../database/prisma.service";
 import { CreateCustomerAddressDto } from "./dto/create-customer-address.dto";
 import { UpdateCustomerAddressDto } from "./dto/update-customer-address.dto";
 import { UpdateCustomerProfileDto } from "./dto/update-customer-profile.dto";
+import { PromotionsService } from "../promotions/promotions.service";
 
 @Injectable()
 export class CustomersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly promotions: PromotionsService,
+  ) {}
 
   private async customerId(authorization?: string): Promise<string> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -112,37 +116,13 @@ export class CustomersService {
   }
 
   /**
-   * Active promotion codes for the account portal. Redemption is not wired into
-   * checkout yet, so the response says so rather than implying a discount was
-   * applied to an order.
+   * Active promotion codes for the account portal. Kept at this path for the
+   * existing portal, but every code comes from the central promotion engine and
+   * is redeemable at checkout.
    */
   async coupons(authorization?: string) {
     await this.customerId(authorization);
-    const coupons = await this.prisma.coupon.findMany({
-      where: { isActive: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-      orderBy: [{ createdAt: "desc" }],
-      select: {
-        id: true,
-        code: true,
-        title: true,
-        description: true,
-        discountType: true,
-        discountValue: true,
-        minSpendPaisa: true,
-        maxDiscountPaisa: true,
-        expiresAt: true,
-      },
-    });
-    return {
-      coupons: coupons.map((coupon) => ({
-        ...coupon,
-        minSpendPaisa: coupon.minSpendPaisa.toString(),
-        maxDiscountPaisa: coupon.maxDiscountPaisa?.toString() ?? null,
-        expiresAt: coupon.expiresAt?.toISOString() ?? null,
-      })),
-      checkoutRedemptionEnabled: false,
-      notice: "Codes are listed for reference. Discounts cannot be applied at checkout yet.",
-    };
+    return this.promotions.offers(authorization);
   }
 
   /**
@@ -304,5 +284,56 @@ export class CustomersService {
       }
     });
     return { deleted: true, message: "Delivery address deleted." };
+  }
+
+  async followedStores(authorization?: string) {
+    const userId = await this.customerId(authorization);
+    const follows = await this.prisma.storeFollower.findMany({
+      where: { userId, seller: { status: "APPROVED", isPublished: true } },
+      orderBy: { createdAt: "desc" },
+      include: {
+        seller: {
+          select: {
+            id: true, storeName: true, storeSlug: true, logoUrl: true, tagline: true,
+            verifiedAt: true, businessCategory: true,
+            _count: { select: { followers: true } },
+          },
+        },
+      },
+    });
+    return {
+      stores: follows.map((follow) => ({
+        id: follow.seller.id,
+        storeName: follow.seller.storeName,
+        storeSlug: follow.seller.storeSlug,
+        logoUrl: follow.seller.logoUrl,
+        tagline: follow.seller.tagline,
+        businessCategory: follow.seller.businessCategory,
+        verified: Boolean(follow.seller.verifiedAt),
+        followerCount: follow.seller._count.followers,
+        followedAt: follow.createdAt,
+      })),
+    };
+  }
+
+  async followStore(authorization: string | undefined, sellerId: string) {
+    const userId = await this.customerId(authorization);
+    const seller = await this.prisma.sellerProfile.findFirst({
+      where: { id: sellerId, status: "APPROVED", isPublished: true },
+      select: { id: true, storeName: true },
+    });
+    if (!seller) throw new NotFoundException("Store not found.");
+    await this.prisma.storeFollower.upsert({
+      where: { sellerId_userId: { sellerId, userId } },
+      create: { sellerId, userId },
+      update: {},
+    });
+    return { following: true, message: `You are following ${seller.storeName}.` };
+  }
+
+  async unfollowStore(authorization: string | undefined, sellerId: string) {
+    const userId = await this.customerId(authorization);
+    await this.prisma.storeFollower.deleteMany({ where: { sellerId, userId } });
+    return { following: false, message: "Store unfollowed." };
   }
 }

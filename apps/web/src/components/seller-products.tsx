@@ -84,8 +84,7 @@ export function SellerProducts() {
   useEffect(() => {
     void load(filter, search);
     // Search is submitted explicitly, so only the filter triggers a reload here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filter, load]);
+    }, [filter, load]);
 
   async function act(product: SellerProduct, action: "submit" | "archive" | "restore") {
     setBusy(product.id);
@@ -177,7 +176,6 @@ export function SellerProducts() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                   <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-[#F5F5F6] text-brand-300">
                     {primary?.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={primary.url} alt={primary.altText} className="h-full w-full object-cover" />
                     ) : (
                       <ImageIcon size={22} strokeWidth={1.4} aria-hidden />

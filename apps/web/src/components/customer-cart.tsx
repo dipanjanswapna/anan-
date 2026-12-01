@@ -194,7 +194,6 @@ export function CustomerCart() {
                     className="relative h-[92px] w-[78px] shrink-0 overflow-hidden rounded-xl bg-[#f6f2fa] sm:h-[112px] sm:w-[94px]"
                   >
                     {item.product.image?.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={item.product.image.url}
                         alt={item.product.image.altText || item.product.nameEn}

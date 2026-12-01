@@ -17,7 +17,7 @@ type SeedCategory = {
 const categories: SeedCategory[] = [
   {
     slug: "fashion",
-    nameEn: "Fashion",
+    nameEn: "Fashion & Lifestyle",
     nameBn: "ফ্যাশন",
     children: [
       {
@@ -61,33 +61,141 @@ const categories: SeedCategory[] = [
     children: [
       {
         slug: "mobile-tablets",
-        nameEn: "Mobile & Tablets",
-        nameBn: "মোবাইল ও ট্যাবলেট",
+        nameEn: "Mobile & Accessories",
+        nameBn: "মোবাইল ও আনুষঙ্গিক সামগ্রী",
         children: [
           { slug: "smartphones", nameEn: "Smartphones", nameBn: "স্মার্টফোন" },
+          { slug: "feature-phones", nameEn: "Feature Phones", nameBn: "ফিচার ফোন" },
           { slug: "tablets", nameEn: "Tablets", nameBn: "ট্যাবলেট" },
+          { slug: "mobile-covers", nameEn: "Mobile Covers", nameBn: "মোবাইল কভার" },
+          { slug: "chargers-cables", nameEn: "Chargers & Cables", nameBn: "চার্জার ও কেবল" },
+          { slug: "power-banks", nameEn: "Power Banks", nameBn: "পাওয়ার ব্যাংক" },
         ],
       },
       {
         slug: "audio",
-        nameEn: "Audio",
-        nameBn: "অডিও",
+        nameEn: "Audio & Accessories",
+        nameBn: "অডিও ও অ্যাকসেসরিজ",
         children: [
-          { slug: "headphones-earbuds", nameEn: "Headphones & Earbuds", nameBn: "হেডফোন" },
+          { slug: "headphones-earbuds", nameEn: "Headphones & Earbuds", nameBn: "হেডফোন ও ইয়ারবাড" },
           { slug: "speakers", nameEn: "Speakers", nameBn: "স্পিকার" },
+          { slug: "microphones", nameEn: "Microphones", nameBn: "মাইক্রোফোন" },
         ],
       },
       {
         slug: "computers",
-        nameEn: "Computers & Accessories",
-        nameBn: "কম্পিউটার",
-        children: [{ slug: "computer-accessories", nameEn: "Accessories", nameBn: "অ্যাকসেসরিজ" }],
+        nameEn: "Computers & Laptops",
+        nameBn: "কম্পিউটার ও ল্যাপটপ",
+        children: [
+          { slug: "laptops", nameEn: "Laptops", nameBn: "ল্যাপটপ" },
+          { slug: "desktop-computers", nameEn: "Desktop Computers", nameBn: "ডেস্কটপ কম্পিউটার" },
+          { slug: "monitors", nameEn: "Monitors", nameBn: "মনিটর" },
+          { slug: "keyboards", nameEn: "Keyboards", nameBn: "কীবোর্ড" },
+          { slug: "computer-mouse", nameEn: "Mouse", nameBn: "মাউস" },
+          { slug: "computer-components", nameEn: "Computer Components", nameBn: "কম্পিউটার যন্ত্রাংশ" },
+          { slug: "computer-accessories", nameEn: "Accessories", nameBn: "অ্যাকসেসরিজ" },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "ai-software",
+    nameEn: "AI & Software",
+    nameBn: "এআই ও সফটওয়্যার",
+    children: [
+      {
+        slug: "ai-subscriptions",
+        nameEn: "AI Subscriptions",
+        nameBn: "এআই সাবস্ক্রিপশন",
+        children: [
+          { slug: "chatgpt-subscription", nameEn: "ChatGPT Subscription", nameBn: "চ্যাটজিপিটি সাবস্ক্রিপশন" },
+          { slug: "claude-subscription", nameEn: "Claude Subscription", nameBn: "ক্লড সাবস্ক্রিপশন" },
+          { slug: "gemini-subscription", nameEn: "Gemini Subscription", nameBn: "জেমিনি সাবস্ক্রিপশন" },
+          { slug: "perplexity-subscription", nameEn: "Perplexity Subscription", nameBn: "পারপ্লেক্সিটি সাবস্ক্রিপশন" },
+        ],
+      },
+      {
+        slug: "ai-tools",
+        nameEn: "AI Tools",
+        nameBn: "এআই টুলস",
+        children: [
+          { slug: "ai-image-generation", nameEn: "AI Image Generation", nameBn: "এআই ইমেজ জেনারেশন" },
+          { slug: "ai-video-generation", nameEn: "AI Video Generation", nameBn: "এআই ভিডিও জেনারেশন" },
+          { slug: "ai-writing-tools", nameEn: "AI Writing Tools", nameBn: "এআই রাইটিং টুলস" },
+          { slug: "ai-coding-tools", nameEn: "AI Coding Tools", nameBn: "এআই কোডিং টুলস" },
+          { slug: "ai-voice-tools", nameEn: "AI Voice Tools", nameBn: "এআই ভয়েস টুলস" },
+        ],
+      },
+      {
+        slug: "software-licenses",
+        nameEn: "Software & Licenses",
+        nameBn: "সফটওয়্যার ও লাইসেন্স",
+        children: [
+          { slug: "antivirus", nameEn: "Antivirus", nameBn: "অ্যান্টিভাইরাস" },
+          { slug: "office-software", nameEn: "Office Software", nameBn: "অফিস সফটওয়্যার" },
+          { slug: "design-software", nameEn: "Design Software", nameBn: "ডিজাইন সফটওয়্যার" },
+          { slug: "developer-software", nameEn: "Developer Software", nameBn: "ডেভেলপার সফটওয়্যার" },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "gaming",
+    nameEn: "Gaming",
+    nameBn: "গেমিং",
+    children: [
+      {
+        slug: "game-top-up",
+        nameEn: "Game Top-up",
+        nameBn: "গেম টপ-আপ",
+        children: [
+          { slug: "free-fire-diamonds", nameEn: "Free Fire Diamonds", nameBn: "ফ্রি ফায়ার ডায়মন্ড" },
+          { slug: "pubg-uc", nameEn: "PUBG UC", nameBn: "পাবজি ইউসি" },
+          { slug: "mobile-legends-diamonds", nameEn: "Mobile Legends Diamonds", nameBn: "মোবাইল লেজেন্ডস ডায়মন্ড" },
+          { slug: "other-game-credits", nameEn: "Other Game Credits", nameBn: "অন্যান্য গেম ক্রেডিট" },
+        ],
+      },
+      {
+        slug: "gaming-accessories",
+        nameEn: "Gaming Accessories",
+        nameBn: "গেমিং অ্যাকসেসরিজ",
+        children: [
+          { slug: "gaming-mouse", nameEn: "Gaming Mouse", nameBn: "গেমিং মাউস" },
+          { slug: "gaming-keyboard", nameEn: "Gaming Keyboard", nameBn: "গেমিং কীবোর্ড" },
+          { slug: "gaming-headset", nameEn: "Gaming Headset", nameBn: "গেমিং হেডসেট" },
+          { slug: "controllers", nameEn: "Controllers", nameBn: "কন্ট্রোলার" },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "gift-cards-vouchers",
+    nameEn: "Gift Cards & Vouchers",
+    nameBn: "গিফট কার্ড ও ভাউচার",
+    children: [
+      {
+        slug: "gift-cards",
+        nameEn: "Gift Cards",
+        nameBn: "গিফট কার্ড",
+        children: [
+          { slug: "digital-gift-cards", nameEn: "Digital Gift Cards", nameBn: "ডিজিটাল গিফট কার্ড" },
+          { slug: "store-gift-cards", nameEn: "Store Gift Cards", nameBn: "স্টোর গিফট কার্ড" },
+        ],
+      },
+      {
+        slug: "vouchers",
+        nameEn: "Vouchers",
+        nameBn: "ভাউচার",
+        children: [
+          { slug: "service-vouchers", nameEn: "Service Vouchers", nameBn: "সার্ভিস ভাউচার" },
+          { slug: "digital-credit", nameEn: "Digital Credit", nameBn: "ডিজিটাল ক্রেডিট" },
+        ],
       },
     ],
   },
   {
     slug: "beauty",
-    nameEn: "Beauty",
+    nameEn: "Beauty & Personal Care",
     nameBn: "বিউটি",
     children: [
       {
@@ -152,15 +260,179 @@ const categories: SeedCategory[] = [
   },
   {
     slug: "books",
-    nameEn: "Books",
-    nameBn: "বই",
+    nameEn: "Books & Education",
+    nameBn: "বই ও শিক্ষা",
     children: [
       { slug: "fiction", nameEn: "Fiction", nameBn: "কল্পকাহিনি" },
       { slug: "academic", nameEn: "Academic", nameBn: "শিক্ষামূলক" },
       { slug: "stationery", nameEn: "Stationery", nameBn: "স্টেশনারি" },
+      { slug: "courses", nameEn: "Courses", nameBn: "কোর্স" },
+      { slug: "learning-tools", nameEn: "Learning Tools", nameBn: "লার্নিং টুলস" },
     ],
   },
 ];
+
+type SeedAttribute = {
+  categorySlug: string;
+  key: string;
+  labelEn: string;
+  labelBn?: string;
+  type: "TEXT" | "NUMBER" | "DROPDOWN" | "MULTI_SELECT" | "BOOLEAN" | "COLOR" | "SIZE" | "DATE";
+  isRequired?: boolean;
+  isFilterable?: boolean;
+  options?: { value: string; labelEn: string; labelBn?: string }[];
+};
+
+/** A few Admin-defined fields so the seller form demonstrates dynamic attributes. */
+const categoryAttributes: SeedAttribute[] = [
+  {
+    categorySlug: "smartphones",
+    key: "ram",
+    labelEn: "RAM",
+    labelBn: "র‍্যাম",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["4GB", "6GB", "8GB", "12GB", "16GB"].map((value) => ({ value, labelEn: value })),
+  },
+  {
+    categorySlug: "smartphones",
+    key: "storage",
+    labelEn: "Storage",
+    labelBn: "স্টোরেজ",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["64GB", "128GB", "256GB", "512GB", "1TB"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "smartphones", key: "battery", labelEn: "Battery", type: "TEXT", isFilterable: true },
+  { categorySlug: "smartphones", key: "display", labelEn: "Display", type: "TEXT" },
+  {
+    categorySlug: "game-top-up",
+    key: "game",
+    labelEn: "Game",
+    labelBn: "গেম",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["Free Fire", "PUBG Mobile", "Mobile Legends"].map((value) => ({ value, labelEn: value })),
+  },
+  {
+    categorySlug: "game-top-up",
+    key: "region",
+    labelEn: "Region",
+    labelBn: "রিজিয়ন",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["Bangladesh", "Global"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "game-top-up", key: "player-id", labelEn: "Player ID", labelBn: "প্লেয়ার আইডি", type: "TEXT", isRequired: true },
+  {
+    categorySlug: "ai-subscriptions",
+    key: "provider",
+    labelEn: "Provider",
+    labelBn: "প্রোভাইডার",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["ChatGPT", "Claude", "Gemini", "Perplexity"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "ai-subscriptions", key: "plan", labelEn: "Plan", labelBn: "প্ল্যান", type: "TEXT", isRequired: true },
+  {
+    categorySlug: "ai-subscriptions",
+    key: "duration",
+    labelEn: "Duration",
+    labelBn: "মেয়াদ",
+    type: "DROPDOWN",
+    isFilterable: true,
+    options: ["1 Month", "3 Months", "6 Months", "12 Months"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "ai-subscriptions", key: "activation", labelEn: "Activation method", type: "TEXT" },
+  { categorySlug: "laptops", key: "processor", labelEn: "Processor", type: "TEXT", isRequired: true, isFilterable: true },
+  {
+    categorySlug: "laptops",
+    key: "ram",
+    labelEn: "RAM",
+    type: "DROPDOWN",
+    isFilterable: true,
+    options: ["8GB", "16GB", "32GB", "64GB"].map((value) => ({ value, labelEn: value })),
+  },
+  {
+    categorySlug: "laptops",
+    key: "ssd",
+    labelEn: "SSD",
+    type: "DROPDOWN",
+    isFilterable: true,
+    options: ["256GB", "512GB", "1TB", "2TB"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "laptops", key: "gpu", labelEn: "Graphics (GPU)", type: "TEXT" },
+  {
+    categorySlug: "software-licenses",
+    key: "license-type",
+    labelEn: "License type",
+    type: "DROPDOWN",
+    isRequired: true,
+    isFilterable: true,
+    options: ["Personal", "Business", "Education"].map((value) => ({ value, labelEn: value })),
+  },
+  { categorySlug: "software-licenses", key: "device-limit", labelEn: "Device limit", type: "NUMBER" },
+  { categorySlug: "gift-cards", key: "value", labelEn: "Card value", type: "NUMBER", isRequired: true, isFilterable: true },
+  {
+    categorySlug: "gift-cards",
+    key: "currency",
+    labelEn: "Currency",
+    type: "DROPDOWN",
+    isRequired: true,
+    options: ["BDT", "USD"].map((value) => ({ value, labelEn: value })),
+  },
+  {
+    categorySlug: "gift-cards",
+    key: "region",
+    labelEn: "Region",
+    type: "DROPDOWN",
+    isFilterable: true,
+    options: ["Bangladesh", "Global"].map((value) => ({ value, labelEn: value })),
+  },
+];
+
+async function seedCategoryAttributes() {
+  let count = 0;
+  for (const [index, attribute] of categoryAttributes.entries()) {
+    const category = await prisma.category.findUnique({ where: { slug: attribute.categorySlug }, select: { id: true } });
+    if (!category) continue;
+    const data = {
+      labelEn: attribute.labelEn,
+      labelBn: attribute.labelBn ?? null,
+      type: attribute.type,
+      isRequired: attribute.isRequired ?? false,
+      isFilterable: attribute.isFilterable ?? false,
+      isVisible: true,
+      isActive: true,
+      sortOrder: index,
+    };
+    const saved = await prisma.categoryAttribute.upsert({
+      where: { categoryId_key: { categoryId: category.id, key: attribute.key } },
+      update: data,
+      create: { categoryId: category.id, key: attribute.key, ...data },
+      select: { id: true },
+    });
+    await prisma.categoryAttributeOption.deleteMany({ where: { attributeId: saved.id } });
+    if (attribute.options?.length) {
+      await prisma.categoryAttributeOption.createMany({
+        data: attribute.options.map((option, sortOrder) => ({
+          attributeId: saved.id,
+          value: option.value,
+          labelEn: option.labelEn,
+          labelBn: option.labelBn ?? null,
+          sortOrder,
+        })),
+      });
+    }
+    count += 1;
+  }
+  console.log(`Seeded ${count} category attributes.`);
+}
 
 async function upsertCategory(category: SeedCategory, parentId: string | null, sortOrder: number) {
   const data = {
@@ -402,12 +674,16 @@ async function main() {
     total += await upsertCategory(category, null, index);
   }
   console.log(`Seeded ${total} ANAN categories across ${categories.length} mother categories.`);
+  await seedCategoryAttributes();
   await seedDemoAccounts();
   await seedDemoCoupons();
   await seedDemoVariants();
   await seedPlatformPolicies();
 }
 
+export { main };
+
+// Run directly when invoked as the entry point (e.g. `tsx prisma/seed.ts`).
 main()
   .catch((error: unknown) => {
     console.error(error);

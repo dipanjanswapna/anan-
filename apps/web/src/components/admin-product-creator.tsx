@@ -172,7 +172,6 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
               {images.map((image) => (
                 <div key={image.id} className="aspect-square overflow-hidden rounded-[4px] bg-[#F5F5F6]">
                   {image.publicUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={image.publicUrl} alt={image.altText} className="h-full w-full object-cover" />
                   )}
                 </div>

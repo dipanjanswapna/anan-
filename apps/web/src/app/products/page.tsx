@@ -12,6 +12,13 @@ type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; li
 type CreatorPick = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; creator: { handle: string; displayName: string }; products: { product: { id: string; nameEn: string; slug: string } }[] };
 type CreatorFeed = { items: CreatorPick[] };
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+type FilterAttribute = {
+  id: string;
+  labelEn: string;
+  labelBn: string | null;
+  type: string;
+  options: { id: string; value: string; labelEn: string; labelBn: string | null }[];
+};
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 const sorts = [
@@ -24,6 +31,18 @@ const first = (value: string | string[] | undefined) => (Array.isArray(value) ? 
 
 async function getCategories(): Promise<CatalogCategory[]> {
   return getCategoryTree();
+}
+
+async function getCategoryFilters(categoryId?: string): Promise<FilterAttribute[]> {
+  if (!categoryId) return [];
+  try {
+    const response = await fetch(`${apiUrl}/catalog/category-attributes?categoryId=${encodeURIComponent(categoryId)}`, { next: { revalidate: 300 } });
+    if (!response.ok) return [];
+    const attributes = (await response.json()) as FilterAttribute[];
+    return attributes.filter((attribute) => attribute.type === "DROPDOWN" && attribute.options.length);
+  } catch {
+    return [];
+  }
 }
 
 async function getCreatorPicks(): Promise<CreatorPick[]> {
@@ -58,6 +77,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const onSale = first(params.sale) === "true";
   const page = Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1);
 
+  const categories = await getCategories();
+  const activeCategory = categories.find((item) => item.slug === category);
+  const filters = await getCategoryFilters(activeCategory?.id);
+  const selectedFilters = filters
+    .map((attribute) => ({
+      id: attribute.id,
+      value: first(params[`attr_${attribute.id}`]) ?? "",
+    }))
+    .filter((entry) => entry.value);
+
   const query = new URLSearchParams({ page: String(page), limit: "24", sort });
   if (q) query.set("search", q);
   if (category) query.set("category", category);
@@ -67,13 +96,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   if (maxPaisa !== null) query.set("maxPrice", String(maxPaisa));
   if (inStock) query.set("inStock", "true");
   if (onSale) query.set("onSale", "true");
+  if (selectedFilters.length) {
+    query.set("attrs", JSON.stringify(Object.fromEntries(selectedFilters.map((entry) => [entry.id, [entry.value]]))));
+  }
 
-  const [data, categories, creatorPicks] = await Promise.all([
+  const [data, creatorPicks] = await Promise.all([
     getCatalog(query),
-    getCategories(),
     page === 1 && !q && !category ? getCreatorPicks() : Promise.resolve([]),
   ]);
-  const activeCategory = categories.find((item) => item.slug === category);
   const resultCount = data?.pagination.total ?? 0;
   const totalPages = data?.pagination.totalPages ?? 1;
 
@@ -88,6 +118,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
       stock: inStock ? "true" : undefined,
       sale: onSale ? "true" : undefined,
       page: page > 1 ? String(page) : undefined,
+      ...Object.fromEntries(selectedFilters.map((entry) => [`attr_${entry.id}`, entry.value])),
     };
     for (const [key, value] of Object.entries({ ...current, ...overrides })) {
       if (value) next.set(key, value);
@@ -96,7 +127,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     return queryString ? `/products?${queryString}` : "/products";
   };
 
-  const hasFilters = Boolean(q || category || min || max || inStock || onSale);
+  const hasFilters = Boolean(q || category || min || max || inStock || onSale || selectedFilters.length);
   const summaryTitle = q ? `Results for “${q}”` : activeCategory ? activeCategory.nameEn : onSale ? "Deals and markdowns" : "All products";
 
   return (
@@ -213,6 +244,22 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                   <CategoryCascade categories={categories} value={category} idPrefix="sidebar" />
                 </fieldset>
 
+                {filters.map((attribute) => (
+                  <fieldset key={attribute.id} className="border-b border-[#EAEAEC] py-3">
+                    <legend className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">{attribute.labelEn}</legend>
+                    <select
+                      name={`attr_${attribute.id}`}
+                      defaultValue={selectedFilters.find((entry) => entry.id === attribute.id)?.value ?? ""}
+                      className="mt-2 h-9 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+                    >
+                      <option value="">Any {attribute.labelEn.toLowerCase()}</option>
+                      {attribute.options.map((option) => (
+                        <option key={option.id} value={option.value}>{option.labelEn}</option>
+                      ))}
+                    </select>
+                  </fieldset>
+                ))}
+
                 <fieldset className="border-b border-[#EAEAEC] py-3">
                   <legend className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Price (৳)</legend>
                   <div className="mt-2 flex items-center gap-2">
@@ -308,7 +355,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
 
       <ProductFilterBar
         categories={categories}
-        current={{ q, category, sort, min, max, inStock, onSale }}
+        current={{ q, category, sort, min, max, inStock, onSale, attributes: Object.fromEntries(selectedFilters.map((entry) => [entry.id, entry.value])) }}
+        attributes={filters}
         resultCount={resultCount}
       />
 

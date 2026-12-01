@@ -1,13 +1,35 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException,
 } from "@nestjs/common";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateSocialPostDto } from "./dto/create-social-post.dto";
 import { UpsertCreatorProfileDto } from "./dto/upsert-creator-profile.dto";
+import {
+  ComposeSocialPostDto, CreateSocialAppealDto, CreateSocialCollaborationDto, CreateSocialCollectionDto,
+  CreateSocialStoryDto, CreateStoryHighlightDto, ReviewSocialAppealDto, ReviewSocialUserReportDto, SocialMediaInputDto,
+  SuspendSocialUserDto, UpdateSocialPostDto, VerifySocialCreatorDto,
+} from "./dto/social-platform.dto";
 import { SocialMediaStorageService } from "./social-media-storage.service";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const mediaPath = (id: string) => `/api/social/media/${encodeURIComponent(id)}`;
+const postStatuses = ["DRAFT", "PENDING_REVIEW", "PUBLISHED", "REJECTED", "HIDDEN"] as const;
+
+function hashtagsIn(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return [...new Set(Array.from(value.matchAll(/(?:^|\s)#([\p{L}\p{N}_]{1,50})/gu)).map((match) => match[1].toLowerCase()))].slice(0, 20);
+}
+
+function mentionsIn(value: string | null | undefined): string[] {
+  if (!value) return [];
+  return [...new Set(Array.from(value.matchAll(/(?:^|\s)@([a-z0-9_]{3,30})/gi)).map((match) => match[1].toLowerCase()))].slice(0, 20);
+}
+
+function cleanText(value: string | null | undefined, max: number): string | null {
+  const text = value?.trim();
+  return text ? text.slice(0, max) : null;
+}
 
 @Injectable()
 export class SocialStudioService {
@@ -60,19 +82,93 @@ export class SocialStudioService {
     return session.userId;
   }
 
+  private async creatorContext(authorization?: string) {
+    const userId = await this.userContext(authorization);
+    const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true, userId: true, handle: true, displayName: true } });
+    if (!creator) throw new BadRequestException("Create your Creator Profile before publishing.");
+    return creator;
+  }
+
+  private async logModeration(adminUserId: string, targetType: string, targetId: string, action: string, notes?: string | null, metadata?: Record<string, unknown>) {
+    await this.prisma.socialModerationAction.create({ data: { adminUserId, targetType, targetId, action, notes: notes?.trim() || null, metadata: (metadata ?? undefined) as never } });
+    await this.prisma.adminAuditLog.create({ data: { actorUserId: adminUserId, action: "SOCIAL_" + action, targetType, targetId, metadata: { notes: notes?.trim() || null, ...(metadata ?? {}) } } });
+  }
+
+  private async syncTaxonomy(postId: string, creatorUserId: string, caption: string | null) {
+    const tags = hashtagsIn(caption);
+    const handles = mentionsIn(caption);
+    await this.prisma.$transaction(async (tx) => {
+      const oldTags = await tx.socialPostHashtag.findMany({ where: { postId }, select: { hashtagId: true } });
+      if (oldTags.length) {
+        await tx.socialHashtag.updateMany({ where: { id: { in: oldTags.map((item) => item.hashtagId) } }, data: { postCount: { decrement: 1 } } });
+      }
+      await tx.socialPostHashtag.deleteMany({ where: { postId } });
+      await tx.socialMention.deleteMany({ where: { postId } });
+      for (const tag of tags) {
+        const hashtag = await tx.socialHashtag.upsert({ where: { tag }, create: { tag, postCount: 1 }, update: { postCount: { increment: 1 } } });
+        await tx.socialPostHashtag.create({ data: { postId, hashtagId: hashtag.id } });
+      }
+      if (handles.length) {
+        const creators = await tx.creatorProfile.findMany({
+          where: { handle: { in: handles }, user: { isActive: true } },
+          select: { userId: true }, take: 20,
+        });
+        for (const creator of creators) {
+          if (creator.userId === creatorUserId) continue;
+          await tx.socialMention.create({ data: { postId, mentionedUserId: creator.userId } }).catch(() => undefined);
+          await tx.socialNotification.create({ data: {
+            recipientUserId: creator.userId, actorUserId: creatorUserId, postId, type: "MENTION", message: "Someone mentioned you in a post.",
+          } }).catch(() => undefined);
+        }
+      }
+    });
+  }
+
   async myProfile(authorization?: string) {
     const userId = await this.userContext(authorization);
-    return this.prisma.creatorProfile.findUnique({ where: { userId }, include: { _count: { select: { posts: true } } } });
+    const profile = await this.prisma.creatorProfile.findUnique({
+      where: { userId },
+      include: {
+        _count: { select: { posts: { where: { deletedAt: null } }, followers: true, collections: true } },
+        user: { select: { sellerProfile: { select: { id: true, storeName: true, storeSlug: true, status: true } } } },
+      },
+    });
+    if (!profile) return null;
+    return {
+      ...profile,
+      verified: Boolean(profile.verifiedAt),
+      followers: profile._count.followers,
+      postsCount: profile._count.posts,
+      collectionsCount: profile._count.collections,
+      store: profile.user.sellerProfile ?? null,
+      user: undefined,
+    };
+  }
+
+  async getSocialPreference(authorization?: string) {
+    const userId = await this.userContext(authorization);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { socialThemePreference: true } });
+    const raw = user?.socialThemePreference ?? "SYSTEM";
+    return { theme: raw.toLowerCase() };
+  }
+
+  async updateSocialPreference(authorization: string | undefined, input: { theme: string }) {
+    const userId = await this.userContext(authorization);
+    const normalized = String(input?.theme ?? "").toUpperCase();
+    if (!["LIGHT", "DARK", "SYSTEM"].includes(normalized)) throw new BadRequestException("Theme must be light, dark or system.");
+    await this.prisma.user.update({ where: { id: userId }, data: { socialThemePreference: normalized } });
+    return { theme: normalized.toLowerCase() };
   }
 
   async saveProfile(authorization: string | undefined, input: UpsertCreatorProfileDto) {
     const userId = await this.userContext(authorization);
     try {
-      return await this.prisma.creatorProfile.upsert({
+      const profile = await this.prisma.creatorProfile.upsert({
         where: { userId },
-        create: { userId, handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl },
-        update: { handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl },
+        create: { userId, handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
+        update: { handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
       });
+      return { ...profile, verified: Boolean(profile.verifiedAt) };
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("That creator handle is already taken.");
       throw error;
@@ -107,21 +203,38 @@ export class SocialStudioService {
     const profile = await this.prisma.creatorProfile.findUnique({
       where: { handle: handle.toLowerCase() },
       select: {
-        handle: true, displayName: true, bio: true, avatarUrl: true, createdAt: true,
-        user: { select: { isActive: true } },
+        id: true, handle: true, displayName: true, bio: true, avatarUrl: true, coverUrl: true, verifiedAt: true, createdAt: true,
+        user: { select: { isActive: true, sellerProfile: { select: { id: true, storeName: true, storeSlug: true, logoUrl: true, status: true } } } },
+        _count: { select: { followers: true } },
+        collections: {
+          where: { isPublic: true }, orderBy: { createdAt: "desc" }, take: 20,
+          select: { id: true, name: true, description: true, items: { where: { post: { status: "PUBLISHED", audience: { in: ["PUBLIC", "UNLISTED"] }, deletedAt: null, archivedAt: null } }, orderBy: { sortOrder: "asc" }, take: 4, select: { post: { select: { id: true, mediaUrl: true, mediaType: true } } } } },
+        },
+        stories: {
+          where: { status: "ACTIVE", expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" }, take: 20,
+          select: { id: true, mediaType: true, mediaUrl: true, caption: true, expiresAt: true, createdAt: true },
+        },
         posts: {
-          where: { status: "PUBLISHED" }, orderBy: { createdAt: "desc" }, take: 60,
-          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-            products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } } },
+          where: { status: "PUBLISHED", audience: { in: ["PUBLIC", "UNLISTED"] }, deletedAt: null, archivedAt: null },
+          orderBy: { createdAt: "desc" }, take: 60,
+          select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true, contentType: true, audience: true, location: true, productClickCount: true,
+            media: { orderBy: { sortOrder: "asc" }, select: { id: true, mediaType: true, mediaUrl: true, altText: true, sortOrder: true } },
+            hashtags: { select: { hashtag: { select: { tag: true } } } },
+            products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true, stockOnHand: true, seller: { select: { storeName: true, storeSlug: true } } } } } } },
         },
       },
     });
     if (!profile || !profile.user.isActive) throw new NotFoundException("Creator not found.");
-    const { user: _user, ...publicProfile } = profile;
+    const { user, _count, ...publicProfile } = profile;
     return {
       ...publicProfile,
+      followers: _count.followers,
+      verified: Boolean(publicProfile.verifiedAt),
+      store: user.sellerProfile ?? null,
       posts: publicProfile.posts.map((post) => ({
         ...post,
+        media: post.media.map((item) => ({ ...item, mediaUrl: item.mediaUrl, altText: item.altText ?? null })),
+        hashtags: post.hashtags.map(({ hashtag }) => hashtag.tag),
         products: post.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
       })),
     };
@@ -151,13 +264,6 @@ export class SocialStudioService {
     if ((post.mediaType === "IMAGE") !== isImageKey) throw new ConflictException("Post media type does not match its quarantined upload.");
     const previewUrl = await this.mediaStorage.createQuarantinePreviewUrl(storageKey);
     return { id: post.id, mediaType: post.mediaType, previewUrl, expiresInSeconds: 60 };
-  }
-
-  async myPosts(authorization?: string) {
-    const userId = await this.userContext(authorization);
-    const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
-    if (!creator) return [];
-    return this.prisma.socialPost.findMany({ where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" }, take: 50, include: { products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } } });
   }
 
   async updatePostProducts(authorization: string | undefined, postId: string, productIds: string[]) {
@@ -201,16 +307,155 @@ export class SocialStudioService {
     throw new BadRequestException("External media URLs are disabled. Upload media through the controlled Creator Studio upload flow.");
   }
 
-  async submitPost(authorization: string | undefined, id: string) {
+  private async approvedProductIds(productIds: string[] | undefined) {
+    const unique = [...new Set(productIds ?? [])];
+    if (unique.length > 5) throw new BadRequestException("A post can tag up to five products.");
+    if (unique.length) {
+      const approved = await this.prisma.product.findMany({
+        where: { id: { in: unique }, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
+        select: { id: true },
+      });
+      if (approved.length !== unique.length) throw new BadRequestException("Only currently approved ANAN products can be tagged.");
+    }
+    return unique;
+  }
+
+  /** Creates a multi-media draft using the local development driver. */
+  async composePost(authorization: string | undefined, input: ComposeSocialPostDto) {
+    const creator = await this.creatorContext(authorization);
+    if (!input.media?.length) throw new BadRequestException("Add at least one image or video.");
+    const caption = cleanText(input.caption, 3000);
+    if (input.clientPostId) {
+      const existing = await this.prisma.socialPost.findFirst({
+        where: { creatorProfileId: creator.id, clientPostId: input.clientPostId, deletedAt: null },
+        select: { id: true },
+      });
+      if (existing) return this.publicPost(authorization, existing.id);
+    }
+    const productIds = await this.approvedProductIds(input.productIds);
+    const images = input.media.filter((item) => item.mediaType === "IMAGE");
+    const videos = input.media.filter((item) => item.mediaType === "VIDEO");
+    if (videos.length && (videos.length !== 1 || images.length)) throw new BadRequestException("A post can contain one video or up to ten images.");
+    if (images.length > 10) throw new BadRequestException("A post can contain up to ten images.");
+    if ((input.contentType === "VIDEO") !== Boolean(videos.length)) throw new BadRequestException("Content type and attached media do not match.");
+    const prepared: Array<{ id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; storageKey: string; altText: string | null; sortOrder: number }> = [];
+    for (const [index, item] of input.media.entries()) {
+      if (!item.dataBase64) throw new BadRequestException("Each attachment needs its media data.");
+      const saved = item.mediaType === "VIDEO"
+        ? await this.mediaStorage.saveLocalVideo(creator.id, item.dataBase64, item.altText)
+        : await this.mediaStorage.saveLocalImage(creator.id, item.dataBase64, item.altText);
+      const id = randomUUID();
+      prepared.push({ id, mediaType: item.mediaType, mediaUrl: mediaPath(id), storageKey: saved.storageKey, altText: saved.altText, sortOrder: index });
+    }
+    const postId = randomUUID();
+    const post = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.socialPost.create({
+        data: {
+          id: postId, creatorProfileId: creator.id, mediaType: prepared[0].mediaType, mediaUrl: prepared[0].mediaUrl,
+          caption, contentType: input.contentType as never, audience: input.audience as never,
+          location: cleanText(input.location, 160), language: input.language ?? "en", clientPostId: input.clientPostId ?? null,
+          status: "DRAFT",
+          ...(productIds.length ? { products: { create: productIds.map((productId) => ({ productId })) } } : {}),
+          media: { create: prepared.map((item) => ({ id: item.id, mediaType: item.mediaType, mediaUrl: item.mediaUrl, storageKey: item.storageKey, altText: item.altText, sortOrder: item.sortOrder, status: "READY" })) },
+        },
+        include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+      });
+      await tx.socialPostRevision.create({ data: { postId: created.id, editorUserId: creator.userId, snapshot: { caption, audience: input.audience, productIds, mediaCount: prepared.length } } });
+      return created;
+    });
+    await this.syncTaxonomy(post.id, creator.userId, caption);
+    return {
+      ...post,
+      media: post.media.map((item) => ({ ...item, mediaUrl: item.mediaUrl })),
+      hashtags: hashtagsIn(caption),
+      products: post.products.map(({ product }) => ({ product })),
+    };
+  }
+
+  async myPosts(authorization?: string) {
     const userId = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
-    if (!creator) throw new NotFoundException("Creator profile not found.");
-    const result = await this.prisma.socialPost.updateMany({
-      where: { id, creatorProfileId: creator.id, status: "DRAFT" },
-      data: { status: "PENDING_REVIEW" },
+    if (!creator) return [];
+    return this.prisma.socialPost.findMany({
+      where: { creatorProfileId: creator.id },
+      orderBy: { createdAt: "desc" }, take: 100,
+      include: {
+        products: { select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
+        media: { orderBy: { sortOrder: "asc" } },
+        hashtags: { select: { hashtag: { select: { tag: true } } } },
+      },
     });
-    if (!result.count) throw new ConflictException("Only your draft posts can be submitted for review.");
-    return this.prisma.socialPost.findUnique({ where: { id } });
+  }
+
+  async updatePost(authorization: string | undefined, id: string, input: UpdateSocialPostDto) {
+    const creator = await this.creatorContext(authorization);
+    const post = await this.prisma.socialPost.findFirst({ where: { id, creatorProfileId: creator.id, deletedAt: null }, include: { media: { orderBy: { sortOrder: "asc" } } } });
+    if (!post) throw new NotFoundException("Post not found.");
+    if (post.archivedAt) throw new ConflictException("Restore this post before editing it.");
+    if (input.contentType && ((input.contentType === "VIDEO") !== post.media.some((item) => item.mediaType === "VIDEO"))) {
+      throw new BadRequestException("Content type and attached media do not match.");
+    }
+    const productIds = input.productIds === undefined ? undefined : await this.approvedProductIds(input.productIds);
+    const caption = input.caption === undefined ? post.caption : cleanText(input.caption, 3000);
+    const nextStatus = post.status === "PUBLISHED" ? "PENDING_REVIEW" : post.status;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.socialPostRevision.create({ data: {
+        postId: id, editorUserId: creator.userId,
+        snapshot: { caption: post.caption, audience: post.audience, contentType: post.contentType, location: post.location, productIds: [] },
+      } });
+      if (productIds !== undefined) {
+        await tx.socialPostProduct.deleteMany({ where: { postId: id } });
+        if (productIds.length) await tx.socialPostProduct.createMany({ data: productIds.map((productId) => ({ postId: id, productId })) });
+      }
+      return tx.socialPost.update({
+        where: { id },
+        data: {
+          ...(input.caption !== undefined ? { caption } : {}),
+          ...(input.contentType ? { contentType: input.contentType as never } : {}),
+          ...(input.audience ? { audience: input.audience as never } : {}),
+          ...(input.location !== undefined ? { location: cleanText(input.location, 160) } : {}),
+          ...(input.language ? { language: input.language } : {}),
+          editedAt: new Date(),
+          ...(nextStatus !== post.status ? { status: nextStatus as never, moderationNotes: null, reviewedAt: null, reviewedByUserId: null, publishedAt: null } : {}),
+        },
+        include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } } },
+      });
+    });
+    await this.syncTaxonomy(id, creator.userId, updated.caption);
+    return { ...updated, hashtags: hashtagsIn(updated.caption), edited: true, republishedForReview: nextStatus === "PENDING_REVIEW" };
+  }
+
+  async archivePost(authorization: string | undefined, id: string, archived: boolean) {
+    const creator = await this.creatorContext(authorization);
+    const result = await this.prisma.socialPost.updateMany({
+      where: { id, creatorProfileId: creator.id, deletedAt: null }, data: { archivedAt: archived ? new Date() : null },
+    });
+    if (!result.count) throw new NotFoundException("Post not found.");
+    return { id, archived };
+  }
+
+  async deletePost(authorization: string | undefined, id: string) {
+    const creator = await this.creatorContext(authorization);
+    const result = await this.prisma.socialPost.updateMany({
+      where: { id, creatorProfileId: creator.id, deletedAt: null },
+      data: { deletedAt: new Date(), archivedAt: new Date(), status: "DRAFT" },
+    });
+    if (!result.count) throw new NotFoundException("Post not found.");
+    return { id, deleted: true };
+  }
+
+  async submitPost(authorization: string | undefined, id: string) {
+    const creator = await this.creatorContext(authorization);
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id, creatorProfileId: creator.id, deletedAt: null, archivedAt: null, status: { in: ["DRAFT", "REJECTED"] } },
+      include: { media: { select: { id: true } }, _count: { select: { products: true } } },
+    });
+    if (!post) throw new ConflictException("Only your draft or rejected posts can be submitted for review.");
+    if (!post.media.length && !post.mediaUrl) throw new ConflictException("Add media before submitting.");
+    return this.prisma.socialPost.update({
+      where: { id }, data: { status: "PENDING_REVIEW", moderationNotes: null, reviewedAt: null },
+      include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+    });
   }
 
   private async feedViewer(authorization?: string) {
@@ -237,22 +482,32 @@ export class SocialStudioService {
     return [...new Set([...blockedCreatorIds, ...blockerProfiles.map((item) => item.id)])];
   }
 
+  private feedSelect(viewerId: string | null) {
+    return {
+      id: true, creatorProfileId: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
+      contentType: true, audience: true, location: true, language: true, productClickCount: true,
+      creator: { select: { handle: true, displayName: true, avatarUrl: true, verifiedAt: true } },
+      media: { orderBy: { sortOrder: "asc" as const }, select: { id: true, mediaType: true, mediaUrl: true, altText: true, sortOrder: true } },
+      hashtags: { select: { hashtag: { select: { tag: true } } } },
+      products: { where: { product: { status: "APPROVED" as const, seller: { status: "APPROVED" as const }, category: { isActive: true } } },
+        select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true, stockOnHand: true, seller: { select: { storeName: true, storeSlug: true } } } } } },
+      _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" as const } } } },
+      likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
+      saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
+    };
+  }
+
   async publicFeed(limit?: string, authorization?: string, cursor?: string) {
     const parsed = Number(limit ?? 20);
     const take = Number.isInteger(parsed) ? Math.min(50, Math.max(1, parsed)) : 20;
     const viewerId = await this.feedViewer(authorization);
     const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const items = await this.prisma.socialPost.findMany({
-      where: { status: "PUBLISHED", creator: { user: { isActive: true } },
+      where: { status: "PUBLISHED", audience: "PUBLIC", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}) },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } }, select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
-        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
-        saves: { where: { userId: viewerId ?? "" }, select: { id: true } } },
+      select: this.feedSelect(viewerId),
     });
     return {
       items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
@@ -269,16 +524,11 @@ export class SocialStudioService {
     const followedIds = follows.map((item) => item.creatorProfileId).filter((id) => !blockedCreatorIds.includes(id));
     if (!followedIds.length) return { items: [], nextCursor: null };
     const items = await this.prisma.socialPost.findMany({
-      where: { status: "PUBLISHED", creatorProfileId: { in: followedIds }, creator: { user: { isActive: true } } },
+      where: { status: "PUBLISHED", audience: { in: ["PUBLIC", "FOLLOWERS"] }, deletedAt: null, archivedAt: null,
+        creatorProfileId: { in: followedIds }, creator: { user: { isActive: true } } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
-        likes: { where: { userId }, select: { id: true } },
-        saves: { where: { userId }, select: { id: true } } },
+      select: this.feedSelect(userId),
     });
     return {
       items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
@@ -290,20 +540,33 @@ export class SocialStudioService {
   private mapFeedItem(item: {
     id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; createdAt: Date;
     viewCount: number; shareCount: number;
-    creator: { handle: string; displayName: string; avatarUrl: string | null };
-    products: Array<{ product: { id: string; nameEn: string; slug: string; pricePaisa: bigint } }>;
+    contentType?: string; audience?: string; location?: string | null; language?: string; productClickCount?: number;
+    creator: { handle: string; displayName: string; avatarUrl: string | null; verifiedAt?: Date | null };
+    media?: Array<{ id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; altText: string | null; sortOrder: number }>;
+    hashtags?: Array<{ hashtag: { tag: string } }>;
+    products: Array<{ product: { id: string; nameEn: string; slug: string; pricePaisa: bigint; stockOnHand?: number; seller?: { storeName: string; storeSlug: string } } }>;
     _count: { likes: number; comments: number };
     likes: Array<{ id: string }>; saves: Array<{ id: string }>;
   }) {
+    const media = item.media?.length
+      ? item.media.map((entry) => ({ id: entry.id, mediaType: entry.mediaType, mediaUrl: entry.mediaUrl, altText: entry.altText, sortOrder: entry.sortOrder }))
+      : [{ id: item.id, mediaType: item.mediaType, mediaUrl: item.mediaUrl, altText: item.caption, sortOrder: 0 }];
     return {
       id: item.id,
       mediaType: item.mediaType,
       mediaUrl: item.mediaUrl,
+      media,
       caption: item.caption,
       createdAt: item.createdAt,
       viewCount: item.viewCount,
       shareCount: item.shareCount,
-      creator: item.creator,
+      contentType: item.contentType ?? "IMAGE",
+      audience: item.audience ?? "PUBLIC",
+      location: item.location ?? null,
+      language: item.language ?? "en",
+      productClickCount: item.productClickCount ?? 0,
+      hashtags: item.hashtags?.map(({ hashtag }) => hashtag.tag) ?? [],
+      creator: { ...item.creator, verified: Boolean(item.creator.verifiedAt) },
       products: item.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
       likeCount: item._count.likes,
       commentCount: item._count.comments,
@@ -320,23 +583,15 @@ export class SocialStudioService {
     const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const items = await this.prisma.socialPost.findMany({
       where: {
-        status: "PUBLISHED", creator: { user: { isActive: true } },
+        status: "PUBLISHED", audience: "PUBLIC", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
         products: { some: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } } },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
-      select: {
-        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-      },
+      select: this.feedSelect(viewerId),
     });
     return {
-      items: items.map((item) => ({
-        ...item,
-        products: item.products.map(({ product }) => ({ product: { ...product, pricePaisa: product.pricePaisa.toString() } })),
-      })),
+      items: items.map((item) => this.mapFeedItem(item)),
     };
   }
 
@@ -346,28 +601,35 @@ export class SocialStudioService {
     const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const post = await this.prisma.socialPost.findFirst({
       where: {
-        id: postId, status: "PUBLISHED", creator: { user: { isActive: true } },
+        id: postId, deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
       },
       select: {
-        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true, bio: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
-        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
-        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
+        ...this.feedSelect(viewerId),
+        status: true,
+        creator: { select: { userId: true, handle: true, displayName: true, avatarUrl: true, verifiedAt: true, bio: true } },
         comments: {
           where: { status: "PUBLISHED", user: { isActive: true } },
           orderBy: { createdAt: "asc" },
           take: 100,
-          select: { id: true, body: true, createdAt: true, user: { select: { name: true } } },
+          select: { id: true, body: true, parentId: true, createdAt: true, user: { select: { name: true } },
+            _count: { select: { likes: true, replies: true } },
+            likes: { where: { userId: viewerId ?? "" }, select: { id: true } } },
         },
       },
     });
-    if (!post) throw new NotFoundException("Published post not found.");
-    const { comments, ...feedItem } = post;
-    return { ...this.mapFeedItem(feedItem), comments };
+    if (!post) throw new NotFoundException("Post not found.");
+    const isOwner = Boolean(viewerId && post.creator.userId === viewerId);
+    const isPublished = post.status === "PUBLISHED";
+    let canView = isOwner || (isPublished && (post.audience === "PUBLIC" || post.audience === "UNLISTED"));
+    if (!canView && isPublished && post.audience === "FOLLOWERS" && viewerId) {
+      canView = Boolean(await this.prisma.creatorFollow.findUnique({
+        where: { followerUserId_creatorProfileId: { followerUserId: viewerId, creatorProfileId: post.creatorProfileId } }, select: { id: true },
+      }));
+    }
+    if (!canView) throw new NotFoundException("Post not found.");
+    const { comments, status: _status, ...feedItem } = post;
+    return { ...this.mapFeedItem(feedItem), status: post.status, comments };
   }
 
   /** Vertical Reels feed: published videos only, newest first, cursor paged. */
@@ -378,21 +640,13 @@ export class SocialStudioService {
     const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const items = await this.prisma.socialPost.findMany({
       where: {
-        status: "PUBLISHED", mediaType: "VIDEO", creator: { user: { isActive: true } },
+        status: "PUBLISHED", audience: "PUBLIC", mediaType: "VIDEO", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: {
-        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
-        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
-        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
-      },
+      select: this.feedSelect(viewerId),
     });
     return {
       items: items.slice(0, take).map((item) => this.mapFeedItem(item)),
@@ -412,24 +666,16 @@ export class SocialStudioService {
     const blockedCreatorIds = await this.feedBlockFilter(viewerId);
     const candidates = await this.prisma.socialPost.findMany({
       where: {
-        status: "PUBLISHED", creator: { user: { isActive: true } },
+        status: "PUBLISHED", audience: "PUBLIC", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
         createdAt: { gte: new Date(Date.now() - windowDays * 86_400_000) },
         ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 120,
-      select: {
-        id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, viewCount: true, shareCount: true,
-        creator: { select: { handle: true, displayName: true, avatarUrl: true } },
-        products: { where: { product: { status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } } },
-          select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } },
-        _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } },
-        likes: { where: { userId: viewerId ?? "" }, select: { id: true } },
-        saves: { where: { userId: viewerId ?? "" }, select: { id: true } },
-      },
+      select: this.feedSelect(viewerId),
     });
     const score = (item: (typeof candidates)[number]) =>
-      item._count.likes * 3 + item._count.comments * 2 + item.shareCount * 2 + Math.floor(item.viewCount / 25) + item.saves.length;
+      item._count.likes * 3 + item._count.comments * 2 + item.shareCount * 2 + Math.floor(item.viewCount / 25) + item.saves.length + item.productClickCount * 4;
     const ranked = [...candidates].sort((a, b) => score(b) - score(a) || b.createdAt.getTime() - a.createdAt.getTime());
     return {
       items: ranked.slice(0, take).map((item) => this.mapFeedItem(item)),
@@ -461,16 +707,32 @@ export class SocialStudioService {
     const viewerId = await this.optionalUserId(authorization);
     const post = await this.prisma.socialPost.findFirst({
       where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
-      select: { id: true, mediaUrl: true, mediaType: true },
+      select: { id: true, mediaUrl: true, mediaType: true, creator: { select: { userId: true } } },
     });
     if (!post) throw new NotFoundException("Published post not found.");
     if (viewerId) await this.enforceSocialRateLimit(viewerId, "SHARE", 30);
-    const updated = await this.prisma.socialPost.update({
-      where: { id: postId },
-      data: { shareCount: { increment: 1 } },
-      select: { shareCount: true },
-    });
+    const [updated] = await this.prisma.$transaction([
+      this.prisma.socialPost.update({ where: { id: postId }, data: { shareCount: { increment: 1 } }, select: { shareCount: true } }),
+      this.prisma.socialShare.create({ data: { postId, userId: viewerId ?? null, channel: "LINK" } }),
+      ...(post.creator.userId !== viewerId ? [this.prisma.socialNotification.create({ data: {
+        recipientUserId: post.creator.userId, actorUserId: viewerId ?? null, postId, type: "POST_SHARE", message: "Someone shared your post.",
+      } })] : []),
+    ]);
     return { id: postId, shareCount: updated.shareCount, mediaUrl: post.mediaUrl, mediaType: post.mediaType };
+  }
+
+  async recordProductClick(authorization: string | undefined, postId: string, productId: string) {
+    const viewerId = await this.optionalUserId(authorization);
+    if (viewerId) await this.enforceSocialRateLimit(viewerId, "PRODUCT_CLICK", 60);
+    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", deletedAt: null }, select: { id: true, creator: { select: { userId: true } } } });
+    if (!post) throw new NotFoundException("Published post not found.");
+    const tagged = await this.prisma.socialPostProduct.findUnique({ where: { postId_productId: { postId, productId } }, select: { id: true } });
+    if (!tagged) throw new NotFoundException("Product is not tagged in this post.");
+    await this.prisma.$transaction([
+      this.prisma.socialPost.update({ where: { id: postId }, data: { productClickCount: { increment: 1 } } }),
+      this.prisma.socialProductClick.create({ data: { postId, productId, userId: viewerId ?? null } }),
+    ]);
+    return { postId, productId, recorded: true };
   }
 
   async moderationQueue(authorization: string | undefined, status?: string) {
@@ -519,17 +781,25 @@ export class SocialStudioService {
     if (!["APPROVE", "REJECT"].includes(input.action) || (input.notes?.length ?? 0) > 1000) throw new BadRequestException("Invalid moderation decision.");
     return this.prisma.$transaction(async (tx) => {
       if (input.action === "APPROVE") {
-        const candidate = await tx.socialPost.findUnique({ where: { id }, select: { status: true, mediaUrl: true } });
+        const candidate = await tx.socialPost.findUnique({ where: { id }, select: { status: true, mediaUrl: true, creatorProfileId: true, creator: { select: { userId: true } } } });
         if (!candidate) throw new NotFoundException("Post not found.");
         if (candidate.status !== "PENDING_REVIEW") throw new ConflictException("Only pending posts can be reviewed.");
         if (candidate.mediaUrl.includes("/social/quarantine/")) {
           throw new ConflictException("This media is still quarantined. It must pass the media safety pipeline before publication.");
         }
+        const followers = await tx.creatorFollow.findMany({ where: { creatorProfileId: candidate.creatorProfileId }, select: { followerUserId: true }, take: 200 });
+        if (followers.length) {
+          await tx.socialNotification.createMany({ data: followers.map((follower) => ({
+            recipientUserId: follower.followerUserId, actorUserId: candidate.creator.userId, postId: id, type: "NEW_POST", message: "A creator you follow published something new.",
+          })), skipDuplicates: true });
+        }
+        await tx.socialFeedEvent.create({ data: { actorUserId: candidate.creator.userId, postId: id, type: "POST_PUBLISHED", metadata: { reviewedByUserId: adminUserId } } });
       }
       const result = await tx.socialPost.updateMany({
         where: { id, status: "PENDING_REVIEW" },
         data: {
           status: input.action === "APPROVE" ? "PUBLISHED" : "REJECTED",
+          publishedAt: input.action === "APPROVE" ? new Date() : null,
           moderationNotes: input.notes?.trim() || null, reviewedAt: new Date(), reviewedByUserId: adminUserId,
         },
       });
@@ -539,6 +809,9 @@ export class SocialStudioService {
         throw new ConflictException("Only pending posts can be reviewed.");
       }
       const updated = await tx.socialPost.findUniqueOrThrow({ where: { id } });
+      await tx.socialModerationAction.create({ data: {
+        adminUserId, targetType: "SocialPost", targetId: id, action: "POST_" + input.action, notes: input.notes?.trim() || null,
+      } });
       await tx.adminAuditLog.create({ data: {
         actorUserId: adminUserId, action: "SOCIAL_POST_" + input.action, targetType: "SocialPost", targetId: id,
         metadata: { notes: input.notes?.trim() || null },
@@ -691,7 +964,7 @@ export class SocialStudioService {
     if (!creator) throw new NotFoundException("Create your Creator Profile to view analytics.");
 
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const [followers, newFollowers, publishedPosts, pendingPosts, rejectedPosts, likes, comments, views, topPosts] = await Promise.all([
+    const [followers, newFollowers, publishedPosts, pendingPosts, rejectedPosts, likes, comments, views, topPosts, productClicks] = await Promise.all([
       this.prisma.creatorFollow.count({ where: { creatorProfileId: creator.id } }),
       this.prisma.creatorFollow.count({ where: { creatorProfileId: creator.id, createdAt: { gte: since } } }),
       this.prisma.socialPost.count({ where: { creatorProfileId: creator.id, status: "PUBLISHED" } }),
@@ -704,11 +977,12 @@ export class SocialStudioService {
         _sum: { viewCount: true, shareCount: true },
       }),
       this.prisma.socialPost.findMany({
-        where: { creatorProfileId: creator.id, status: "PUBLISHED" },
+        where: { creatorProfileId: creator.id, status: "PUBLISHED", deletedAt: null },
         orderBy: { createdAt: "desc" }, take: 10,
         select: { id: true, caption: true, mediaType: true, createdAt: true,
           _count: { select: { likes: true, comments: { where: { status: "PUBLISHED" } } } } },
       }),
+      this.prisma.socialProductClick.count({ where: { post: { creatorProfileId: creator.id }, createdAt: { gte: since } } }),
     ]);
 
     const interactions30d = likes + comments;
@@ -717,7 +991,8 @@ export class SocialStudioService {
       period: { days: 30, since },
       audience: { followers, newFollowers30d: newFollowers },
       content: { publishedPosts, pendingPosts, rejectedPosts, totalViews: views._sum.viewCount ?? 0, totalShares: views._sum.shareCount ?? 0 },
-      engagement: { likes30d: likes, comments30d: comments, interactions30d },
+      engagement: { likes30d: likes, comments30d: comments, interactions30d, productClicks },
+      commerce: { productClicks30d: productClicks },
       topPosts: topPosts.map((post) => ({
         id: post.id, caption: post.caption, mediaType: post.mediaType, createdAt: post.createdAt,
         likes: post._count.likes, comments: post._count.comments,
@@ -729,15 +1004,17 @@ export class SocialStudioService {
   async creatorStats(handle: string, authorization?: string) {
     const creator = await this.prisma.creatorProfile.findFirst({
       where: { handle: handle.toLowerCase(), user: { isActive: true } },
-      select: { id: true, userId: true, handle: true, displayName: true, _count: { select: { followers: true, posts: true } } },
+      select: { id: true, userId: true, handle: true, displayName: true, verifiedAt: true, coverUrl: true, _count: { select: { followers: true, posts: true } } },
     });
     if (!creator) throw new NotFoundException("Creator not found.");
-    const [publishedPosts, likes, following] = await Promise.all([
-      this.prisma.socialPost.count({ where: { creatorProfileId: creator.id, status: "PUBLISHED" } }),
+    const viewerId = await this.optionalUserId(authorization);
+    const [publishedPosts, likes, following, followingCount] = await Promise.all([
+      this.prisma.socialPost.count({ where: { creatorProfileId: creator.id, status: "PUBLISHED", deletedAt: null } }),
       this.prisma.socialPostLike.count({ where: { post: { creatorProfileId: creator.id, status: "PUBLISHED" } } }),
-      this.optionalUserId(authorization).then((userId) => userId ? this.prisma.creatorFollow.findUnique({ where: { followerUserId_creatorProfileId: { followerUserId: userId, creatorProfileId: creator.id } }, select: { id: true } }) : null),
+      viewerId ? this.prisma.creatorFollow.findUnique({ where: { followerUserId_creatorProfileId: { followerUserId: viewerId, creatorProfileId: creator.id } }, select: { id: true } }) : null,
+      this.prisma.creatorFollow.count({ where: { followerUserId: creator.userId } }),
     ]);
-    return { handle: creator.handle, displayName: creator.displayName, followers: creator._count.followers, publishedPosts, likes, following: Boolean(following) };
+    return { handle: creator.handle, displayName: creator.displayName, followers: creator._count.followers, followingCount, publishedPosts, likes, following: Boolean(following), verified: Boolean(creator.verifiedAt) };
   }
 
   private async optionalUserId(authorization?: string): Promise<string | null> {
@@ -769,28 +1046,110 @@ export class SocialStudioService {
     return { liked: true, likes: await this.prisma.socialPostLike.count({ where: { postId } }) };
   }
 
-  async createComment(authorization: string | undefined, postId: string, input: { body: string }) {
+  async createComment(authorization: string | undefined, postId: string, input: { body: string; parentId?: string }) {
     const userId = await this.userContext(authorization);
-    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } }, select: { id: true } });
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
+      select: { id: true, creator: { select: { userId: true } } },
+    });
     if (!post) throw new NotFoundException("Published post not found.");
-    await this.enforceSocialRateLimit(userId, "COMMENT", 8);
+    await this.enforceSocialRateLimit(userId, "COMMENT", 12);
     const body = input.body.trim();
     if (!body || body.length > 1000) throw new BadRequestException("Comment must be between 1 and 1000 characters.");
-    return this.prisma.socialPostComment.create({
-      data: { userId, postId, body, status: "PENDING_REVIEW" },
-      select: { id: true, body: true, status: true, createdAt: true },
+    if (input.parentId) {
+      const parent = await this.prisma.socialPostComment.findFirst({ where: { id: input.parentId, postId, status: "PUBLISHED" }, select: { id: true, userId: true } });
+      if (!parent) throw new BadRequestException("The comment being replied to is not in this post.");
+    }
+    const created = await this.prisma.$transaction(async (tx) => {
+      const comment = await tx.socialPostComment.create({
+        data: { userId, postId, parentId: input.parentId ?? null, body, status: "PUBLISHED" },
+        select: { id: true, body: true, parentId: true, status: true, createdAt: true, user: { select: { name: true } } },
+      });
+      const notify = new Set<string>();
+      if (post.creator.userId !== userId) notify.add(post.creator.userId);
+      if (input.parentId) {
+        const parent = await tx.socialPostComment.findUnique({ where: { id: input.parentId }, select: { userId: true } });
+        if (parent && parent.userId !== userId) notify.add(parent.userId);
+      }
+      const handles = mentionsIn(body);
+      if (handles.length) {
+        const mentioned = await tx.creatorProfile.findMany({ where: { handle: { in: handles }, user: { isActive: true } }, select: { userId: true }, take: 10 });
+        for (const creator of mentioned) if (creator.userId !== userId) notify.add(creator.userId);
+      }
+      if (notify.size) {
+        await tx.socialNotification.createMany({ data: [...notify].map((recipientUserId) => ({
+          recipientUserId, actorUserId: userId, postId, type: "NEW_COMMENT", message: input.parentId ? "Someone replied to a comment on your post." : "Someone commented on your post.",
+        })), skipDuplicates: true });
+      }
+      return comment;
     });
+    return { ...created, likeCount: 0, likedByMe: false, replyCount: 0 };
   }
 
   async publicComments(postId: string, limit?: string) {
     const parsed = Number(limit ?? 30);
-    const take = Number.isInteger(parsed) ? Math.min(50, Math.max(1, parsed)) : 30;
-    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } }, select: { id: true } });
+    const take = Number.isInteger(parsed) ? Math.min(100, Math.max(1, parsed)) : 30;
+    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", deletedAt: null }, select: { id: true } });
     if (!post) throw new NotFoundException("Published post not found.");
     return this.prisma.socialPostComment.findMany({
       where: { postId, status: "PUBLISHED", user: { isActive: true } }, orderBy: { createdAt: "asc" }, take,
-      select: { id: true, body: true, createdAt: true, user: { select: { name: true } } },
+      select: { id: true, body: true, parentId: true, createdAt: true, user: { select: { name: true } },
+        _count: { select: { likes: true, replies: true } },
+        likes: { where: { userId: "" }, select: { id: true } } },
     });
+  }
+
+  async toggleCommentLike(authorization: string | undefined, commentId: string) {
+    const userId = await this.userContext(authorization);
+    const comment = await this.prisma.socialPostComment.findFirst({ where: { id: commentId, status: "PUBLISHED" }, select: { id: true } });
+    if (!comment) throw new NotFoundException("Comment not found.");
+    const existing = await this.prisma.socialCommentLike.findUnique({ where: { commentId_userId: { commentId, userId } }, select: { id: true } });
+    if (existing) {
+      await this.prisma.socialCommentLike.delete({ where: { id: existing.id } });
+      return { liked: false, likeCount: await this.prisma.socialCommentLike.count({ where: { commentId } }) };
+    }
+    await this.prisma.socialCommentLike.create({ data: { commentId, userId } });
+    return { liked: true, likeCount: await this.prisma.socialCommentLike.count({ where: { commentId } }) };
+  }
+
+  async reportComment(authorization: string | undefined, commentId: string, input: { reason: string; details?: string }) {
+    const reporterUserId = await this.userContext(authorization);
+    const comment = await this.prisma.socialPostComment.findFirst({ where: { id: commentId, status: "PUBLISHED", user: { isActive: true } }, select: { id: true, userId: true } });
+    if (!comment) throw new NotFoundException("Comment not found.");
+    if (comment.userId === reporterUserId) throw new BadRequestException("You cannot report your own comment.");
+    await this.enforceSocialRateLimit(reporterUserId, "REPORT", 5);
+    try {
+      return await this.prisma.socialCommentReport.create({
+        data: { commentId, reporterUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
+        select: { id: true, reason: true, status: true, createdAt: true },
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You have already reported this comment.");
+      throw error;
+    }
+  }
+
+  async reportCreator(authorization: string | undefined, handle: string, input: { reason: string; details?: string }) {
+    const creator = await this.prisma.creatorProfile.findFirst({ where: { handle: handle.toLowerCase(), user: { isActive: true } }, select: { userId: true } });
+    if (!creator) throw new NotFoundException("Creator not found.");
+    return this.reportUser(authorization, creator.userId, input);
+  }
+
+  async reportUser(authorization: string | undefined, reportedUserId: string, input: { reason: string; details?: string }) {
+    const reporterUserId = await this.userContext(authorization);
+    if (reportedUserId === reporterUserId) throw new BadRequestException("You cannot report yourself.");
+    const target = await this.prisma.user.findFirst({ where: { id: reportedUserId, isActive: true }, select: { id: true } });
+    if (!target) throw new NotFoundException("User not found.");
+    await this.enforceSocialRateLimit(reporterUserId, "REPORT", 5);
+    try {
+      return await this.prisma.socialUserReport.create({
+        data: { reporterUserId, reportedUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
+        select: { id: true, reason: true, status: true, createdAt: true },
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You have already reported this user.");
+      throw error;
+    }
   }
 
   async reviewComment(authorization: string | undefined, id: string, input: { action: "APPROVE" | "HIDE" | "REMOVE"; notes?: string }) {
@@ -823,9 +1182,12 @@ export class SocialStudioService {
   async savedPosts(authorization: string | undefined) {
     const userId = await this.userContext(authorization);
     return this.prisma.socialPostSave.findMany({
-      where: { userId, post: { status: "PUBLISHED", creator: { user: { isActive: true } } } },
+      where: { userId, post: { status: "PUBLISHED", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } } } },
       orderBy: { createdAt: "desc" }, take: 100,
-      select: { createdAt: true, post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, creator: { select: { handle: true, displayName: true, avatarUrl: true } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } } } },
+      select: { createdAt: true, post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, createdAt: true, contentType: true, viewCount: true, shareCount: true,
+        media: { orderBy: { sortOrder: "asc" }, select: { id: true, mediaType: true, mediaUrl: true, altText: true, sortOrder: true } },
+        creator: { select: { handle: true, displayName: true, avatarUrl: true, verifiedAt: true } },
+        products: { select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } } } } },
     });
   }
 
@@ -850,9 +1212,483 @@ export class SocialStudioService {
   async adminCommentQueue(authorization: string | undefined) {
     await this.adminContext(authorization);
     return this.prisma.socialPostComment.findMany({
-      where: { status: "PENDING_REVIEW" }, orderBy: { createdAt: "asc" }, take: 100,
-      select: { id: true, body: true, createdAt: true, user: { select: { name: true } }, post: { select: { id: true, caption: true, creator: { select: { handle: true } } } } },
+      where: { status: { in: ["PENDING_REVIEW", "PUBLISHED"] } }, orderBy: { createdAt: "asc" }, take: 100,
+      select: { id: true, body: true, status: true, createdAt: true, user: { select: { name: true } }, post: { select: { id: true, caption: true, creator: { select: { handle: true } } } } },
     });
+  }
+
+  async search(authorization: string | undefined, query: string, limit?: number) {
+    const q = query.trim();
+    if (q.length < 1) return { posts: [], creators: [], hashtags: [] };
+    const take = Math.min(30, Math.max(1, limit ?? 12));
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const tag = q.replace(/^#/, "").toLowerCase();
+    const [posts, creators, hashtags] = await Promise.all([
+      this.prisma.socialPost.findMany({
+        where: { status: "PUBLISHED", audience: "PUBLIC", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } },
+          ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}),
+          OR: [{ caption: { contains: q, mode: "insensitive" } }, { hashtags: { some: { hashtag: { tag } } } }, { products: { some: { product: { nameEn: { contains: q, mode: "insensitive" } } } } }] },
+        orderBy: { createdAt: "desc" }, take, select: this.feedSelect(viewerId),
+      }),
+      this.prisma.creatorProfile.findMany({
+        where: { user: { isActive: true }, OR: [{ handle: { contains: q.replace(/^@/, ""), mode: "insensitive" } }, { displayName: { contains: q, mode: "insensitive" } }] },
+        orderBy: [{ verifiedAt: "desc" }, { createdAt: "asc" }], take: 8,
+        select: { handle: true, displayName: true, avatarUrl: true, verifiedAt: true, _count: { select: { followers: true, posts: true } } },
+      }),
+      this.prisma.socialHashtag.findMany({ where: { tag: { contains: tag } }, orderBy: { postCount: "desc" }, take: 8 }),
+    ]);
+    return {
+      posts: posts.map((post) => this.mapFeedItem(post)),
+      creators: creators.map((creator) => ({ ...creator, verified: Boolean(creator.verifiedAt), followers: creator._count.followers, posts: creator._count.posts, _count: undefined })),
+      hashtags,
+    };
+  }
+
+  async trendingHashtags(limit?: string) {
+    const parsed = Number(limit ?? 10);
+    const take = Number.isInteger(parsed) ? Math.min(30, Math.max(1, parsed)) : 10;
+    return this.prisma.socialHashtag.findMany({ where: { postCount: { gt: 0 } }, orderBy: [{ postCount: "desc" }, { updatedAt: "desc" }], take });
+  }
+
+  private storySelect() {
+    return {
+      id: true, mediaType: true, mediaUrl: true, caption: true, storyType: true, textContent: true,
+      backgroundColor: true, linkUrl: true, status: true, createdAt: true, expiresAt: true, archivedAt: true,
+      creator: { select: { handle: true, displayName: true, avatarUrl: true, verifiedAt: true } },
+      product: {
+        select: {
+          id: true, nameEn: true, slug: true, pricePaisa: true, compareAtPricePaisa: true, stockOnHand: true,
+          seller: { select: { storeName: true, storeSlug: true } },
+        },
+      },
+      _count: { select: { views: true, reactions: true } },
+    } as const;
+  }
+
+  /** Expiry is enforced in the database, not only by a viewer timer. */
+  private async expireStories() {
+    await this.prisma.socialStory.updateMany({
+      where: { status: "ACTIVE", expiresAt: { lte: new Date() } },
+      data: { status: "EXPIRED", archivedAt: new Date() },
+    }).catch(() => undefined);
+  }
+
+  async stories(authorization?: string) {
+    await this.expireStories();
+    const viewerId = await this.feedViewer(authorization);
+    const blockedCreatorIds = await this.feedBlockFilter(viewerId);
+    const stories = await this.prisma.socialStory.findMany({
+      where: { status: "ACTIVE", expiresAt: { gt: new Date() }, creator: { user: { isActive: true } },
+        ...(blockedCreatorIds.length ? { creatorProfileId: { notIn: blockedCreatorIds } } : {}) },
+      orderBy: { createdAt: "asc" }, take: 120,
+      select: this.storySelect(),
+    });
+    const groups = new Map<string, { creator: (typeof stories)[number]["creator"]; stories: Array<(typeof stories)[number]> }>();
+    for (const story of stories) {
+      const key = story.creator.handle;
+      const group = groups.get(key) ?? { creator: story.creator, stories: [] };
+      group.stories.push(story);
+      groups.set(key, group);
+    }
+    return { creators: [...groups.values()].map((group) => ({ ...group, creator: { ...group.creator, verified: Boolean(group.creator.verifiedAt) } })) };
+  }
+
+  async createStory(authorization: string | undefined, input: CreateSocialStoryDto) {
+    const creator = await this.creatorContext(authorization);
+    await this.expireStories();
+    const storyType = input.storyType === "TEXT" ? "TEXT" : "MEDIA";
+    const productId = input.productId?.trim() || null;
+    if (productId) {
+      const product = await this.prisma.product.findFirst({ where: { id: productId, status: "APPROVED" }, select: { id: true } });
+      if (!product) throw new BadRequestException("Tag an approved ANAN product.");
+    }
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    if (storyType === "TEXT") {
+      const textContent = cleanText(input.textContent, 600);
+      if (!textContent) throw new BadRequestException("Write something for this text story.");
+      const color = /^#[0-9a-f]{6}$/i.test(input.backgroundColor ?? "") ? input.backgroundColor! : "#282C3F";
+      const story = await this.prisma.socialStory.create({
+        data: {
+          creatorProfileId: creator.id, mediaType: "IMAGE", mediaUrl: "", storyType: "TEXT",
+          textContent, backgroundColor: color, caption: cleanText(input.caption, 300), productId, expiresAt,
+        },
+        select: this.storySelect(),
+      });
+      return story;
+    }
+
+    if (!input.mediaType || !input.dataBase64) throw new BadRequestException("Choose a photo or video for this story.");
+    const saved = input.mediaType === "VIDEO"
+      ? await this.mediaStorage.saveLocalVideo(creator.id, input.dataBase64, input.caption)
+      : await this.mediaStorage.saveLocalImage(creator.id, input.dataBase64, input.caption);
+    const mediaId = randomUUID();
+    const storyId = randomUUID();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.socialStory.create({
+        data: {
+          id: storyId, creatorProfileId: creator.id, mediaType: input.mediaType as never, mediaUrl: mediaPath(mediaId),
+          storyType: "MEDIA", caption: cleanText(input.caption, 300), productId, expiresAt,
+        },
+      });
+      await tx.socialMedia.create({ data: { id: mediaId, storyId, mediaType: input.mediaType as never, mediaUrl: mediaPath(mediaId), storageKey: saved.storageKey, altText: saved.altText, status: "READY" } });
+    });
+    return this.prisma.socialStory.findUnique({ where: { id: storyId }, select: this.storySelect() });
+  }
+
+  async recordStoryView(authorization: string | undefined, storyId: string) {
+    const viewerId = await this.optionalUserId(authorization);
+    const story = await this.prisma.socialStory.findFirst({ where: { id: storyId, status: "ACTIVE", expiresAt: { gt: new Date() } }, select: { id: true } });
+    if (!story) throw new NotFoundException("Story not found.");
+    if (!viewerId) return { recorded: false };
+    await this.prisma.socialStoryView.upsert({
+      where: { storyId_viewerUserId: { storyId, viewerUserId: viewerId } }, create: { storyId, viewerUserId: viewerId }, update: {},
+    });
+    return { recorded: true };
+  }
+
+  async deleteStory(authorization: string | undefined, storyId: string) {
+    const creator = await this.creatorContext(authorization);
+    const result = await this.prisma.socialStory.updateMany({ where: { id: storyId, creatorProfileId: creator.id }, data: { status: "REMOVED", archivedAt: new Date() } });
+    if (!result.count) throw new NotFoundException("Story not found.");
+    await this.prisma.socialStoryHighlightItem.deleteMany({ where: { storyId } }).catch(() => undefined);
+    return { id: storyId, removed: true };
+  }
+
+  async reactToStory(authorization: string | undefined, storyId: string, emoji: string) {
+    const userId = await this.userContext(authorization);
+    const allowed = ["❤️", "😍", "🔥", "👏", "😮", "😂"];
+    if (!allowed.includes(emoji)) throw new BadRequestException("Choose one of the story reactions.");
+    const story = await this.prisma.socialStory.findFirst({
+      where: { id: storyId, status: "ACTIVE", expiresAt: { gt: new Date() }, creator: { user: { isActive: true } } }, select: { id: true },
+    });
+    if (!story) throw new NotFoundException("Story not found.");
+    await this.prisma.socialStoryReaction.upsert({
+      where: { storyId_userId: { storyId, userId } }, create: { storyId, userId, emoji }, update: { emoji },
+    });
+    const counts = await this.prisma.socialStoryReaction.groupBy({ by: ["emoji"], where: { storyId }, _count: { id: true } });
+    return { reacted: true, emoji, counts: counts.map((row) => ({ emoji: row.emoji, count: row._count.id })) };
+  }
+
+  async storyViewers(authorization: string | undefined, storyId: string) {
+    const creator = await this.creatorContext(authorization);
+    const story = await this.prisma.socialStory.findFirst({ where: { id: storyId, creatorProfileId: creator.id }, select: { id: true, expiresAt: true, status: true } });
+    if (!story) throw new NotFoundException("Story not found.");
+    const views = await this.prisma.socialStoryView.findMany({ where: { storyId }, orderBy: { createdAt: "desc" }, take: 200 });
+    const viewers = await this.prisma.user.findMany({ where: { id: { in: views.map((view) => view.viewerUserId).filter((id): id is string => Boolean(id)) } }, select: { id: true, name: true } });
+    const names = new Map(viewers.map((user) => [user.id, user.name]));
+    return {
+      storyId, count: views.length, expired: story.status !== "ACTIVE" || story.expiresAt <= new Date(),
+      viewers: views.filter((view) => view.viewerUserId).map((view) => ({ userId: view.viewerUserId, name: names.get(view.viewerUserId!) ?? "ANAN member", viewedAt: view.createdAt })),
+    };
+  }
+
+  async storyArchive(authorization: string | undefined) {
+    const creator = await this.creatorContext(authorization);
+    await this.expireStories();
+    const stories = await this.prisma.socialStory.findMany({
+      where: { creatorProfileId: creator.id, status: { in: ["ACTIVE", "EXPIRED"] } },
+      orderBy: { createdAt: "desc" }, take: 100,
+      select: {
+        ...this.storySelect(),
+        highlightItems: { select: { highlight: { select: { id: true, title: true } } } },
+        reactions: { select: { emoji: true, userId: true }, take: 50 },
+      },
+    });
+    return stories.map((story) => ({
+      ...story,
+      expired: story.status !== "ACTIVE" || story.expiresAt <= new Date(),
+      highlights: story.highlightItems.map((item) => item.highlight),
+    }));
+  }
+
+  async publicStoryHighlights(handle: string) {
+    const creator = await this.prisma.creatorProfile.findUnique({ where: { handle: handle.toLowerCase() }, select: { id: true, user: { select: { isActive: true } } } });
+    if (!creator || !creator.user.isActive) throw new NotFoundException("Creator not found.");
+    const highlights = await this.prisma.socialStoryHighlight.findMany({
+      where: { creatorProfileId: creator.id }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      include: { items: { orderBy: { sortOrder: "asc" }, include: { story: { select: this.storySelect() } } } },
+    });
+    return highlights.map((highlight) => ({
+      id: highlight.id, title: highlight.title, coverUrl: highlight.coverUrl,
+      stories: highlight.items.map((item) => item.story).filter((story) => story.status !== "REMOVED"),
+    }));
+  }
+
+  async myStoryHighlights(authorization: string | undefined) {
+    const creator = await this.creatorContext(authorization);
+    return this.prisma.socialStoryHighlight.findMany({
+      where: { creatorProfileId: creator.id }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      include: { _count: { select: { items: true } } },
+    });
+  }
+
+  async createStoryHighlight(authorization: string | undefined, input: CreateStoryHighlightDto) {
+    const creator = await this.creatorContext(authorization);
+    const title = input.title.trim().slice(0, 40);
+    if (!title) throw new BadRequestException("Give this highlight a name.");
+    const storyIds = [...new Set((input.storyIds ?? []).filter((id) => /^[a-z0-9-]{10,64}$/i.test(id)))].slice(0, 30);
+    const stories = storyIds.length
+      ? await this.prisma.socialStory.findMany({ where: { id: { in: storyIds }, creatorProfileId: creator.id, status: { not: "REMOVED" } }, select: { id: true, mediaUrl: true }, orderBy: { createdAt: "asc" } })
+      : [];
+    if (storyIds.length && !stories.length) throw new BadRequestException("Choose stories from your own archive.");
+    const highlight = await this.prisma.socialStoryHighlight.create({
+      data: {
+        creatorProfileId: creator.id, title,
+        coverUrl: input.coverUrl?.trim() || stories[0]?.mediaUrl || null,
+        items: { create: stories.map((story, index) => ({ storyId: story.id, sortOrder: index })) },
+      },
+      include: { _count: { select: { items: true } } },
+    }).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002") throw new ConflictException("A highlight with that name already exists.");
+      throw error;
+    });
+    return highlight;
+  }
+
+  async addStoryToHighlight(authorization: string | undefined, highlightId: string, storyId: string) {
+    const creator = await this.creatorContext(authorization);
+    const highlight = await this.prisma.socialStoryHighlight.findFirst({ where: { id: highlightId, creatorProfileId: creator.id }, select: { id: true } });
+    if (!highlight) throw new NotFoundException("Highlight not found.");
+    const story = await this.prisma.socialStory.findFirst({ where: { id: storyId, creatorProfileId: creator.id, status: { not: "REMOVED" } }, select: { id: true, mediaUrl: true } });
+    if (!story) throw new NotFoundException("Story not found in your archive.");
+    const count = await this.prisma.socialStoryHighlightItem.count({ where: { highlightId } });
+    await this.prisma.socialStoryHighlightItem.upsert({
+      where: { highlightId_storyId: { highlightId, storyId } },
+      create: { highlightId, storyId, sortOrder: count }, update: {},
+    });
+    return { added: true };
+  }
+
+  async removeStoryFromHighlight(authorization: string | undefined, highlightId: string, storyId: string) {
+    const creator = await this.creatorContext(authorization);
+    const highlight = await this.prisma.socialStoryHighlight.findFirst({ where: { id: highlightId, creatorProfileId: creator.id }, select: { id: true } });
+    if (!highlight) throw new NotFoundException("Highlight not found.");
+    await this.prisma.socialStoryHighlightItem.deleteMany({ where: { highlightId, storyId } });
+    return { removed: true };
+  }
+
+  async deleteStoryHighlight(authorization: string | undefined, highlightId: string) {
+    const creator = await this.creatorContext(authorization);
+    const result = await this.prisma.socialStoryHighlight.deleteMany({ where: { id: highlightId, creatorProfileId: creator.id } });
+    if (!result.count) throw new NotFoundException("Highlight not found.");
+    return { deleted: true };
+  }
+
+  async myCollections(authorization: string | undefined) {
+    const creator = await this.creatorContext(authorization);
+    return this.prisma.socialCollection.findMany({
+      where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" },
+      include: { _count: { select: { items: true } }, items: { orderBy: { sortOrder: "asc" }, take: 4, select: { post: { select: { id: true, mediaUrl: true, mediaType: true } } } } },
+    });
+  }
+
+  async createCollection(authorization: string | undefined, input: CreateSocialCollectionDto) {
+    const creator = await this.creatorContext(authorization);
+    const name = input.name.trim();
+    if (!name) throw new BadRequestException("Collection name is required.");
+    try {
+      return await this.prisma.socialCollection.create({
+        data: { creatorProfileId: creator.id, name, description: cleanText(input.description, 300), isPublic: input.isPublic ?? true },
+      });
+    } catch (error) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You already have a collection with that name.");
+      throw error;
+    }
+  }
+
+  async addCollectionItem(authorization: string | undefined, collectionId: string, postId: string) {
+    const creator = await this.creatorContext(authorization);
+    const collection = await this.prisma.socialCollection.findFirst({ where: { id: collectionId, creatorProfileId: creator.id }, select: { id: true } });
+    if (!collection) throw new NotFoundException("Collection not found.");
+    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, creatorProfileId: creator.id, status: "PUBLISHED", deletedAt: null }, select: { id: true } });
+    if (!post) throw new BadRequestException("Only your published posts can be added.");
+    const count = await this.prisma.socialCollectionItem.count({ where: { collectionId } });
+    await this.prisma.socialCollectionItem.upsert({
+      where: { collectionId_postId: { collectionId, postId } },
+      create: { collectionId, postId, sortOrder: count }, update: {},
+    });
+    return { collectionId, postId, added: true };
+  }
+
+  async removeCollectionItem(authorization: string | undefined, collectionId: string, postId: string) {
+    const creator = await this.creatorContext(authorization);
+    const collection = await this.prisma.socialCollection.findFirst({ where: { id: collectionId, creatorProfileId: creator.id }, select: { id: true } });
+    if (!collection) throw new NotFoundException("Collection not found.");
+    await this.prisma.socialCollectionItem.deleteMany({ where: { collectionId, postId } });
+    return { collectionId, postId, removed: true };
+  }
+
+  async notificationsUnread(authorization: string | undefined) {
+    const userId = await this.userContext(authorization);
+    return { unread: await this.prisma.socialNotification.count({ where: { recipientUserId: userId, readAt: null } }) };
+  }
+
+  async markAllNotificationsRead(authorization: string | undefined) {
+    const userId = await this.userContext(authorization);
+    const result = await this.prisma.socialNotification.updateMany({ where: { recipientUserId: userId, readAt: null }, data: { readAt: new Date() } });
+    return { read: result.count };
+  }
+
+  async createAppeal(authorization: string | undefined, input: CreateSocialAppealDto) {
+    const userId = await this.userContext(authorization);
+    const target = input.targetType === "POST"
+      ? await this.prisma.socialPost.findFirst({ where: { id: input.targetId, creator: { userId } }, select: { id: true } })
+      : input.targetType === "COMMENT"
+        ? await this.prisma.socialPostComment.findFirst({ where: { id: input.targetId, userId }, select: { id: true } })
+        : await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+    if (!target) throw new NotFoundException("The content you are appealing was not found.");
+    const existing = await this.prisma.socialAppeal.findFirst({ where: { userId, targetType: input.targetType, targetId: input.targetId, status: "OPEN" }, select: { id: true } });
+    if (existing) throw new ConflictException("You already have an open appeal for this decision.");
+    return this.prisma.socialAppeal.create({ data: { userId, targetType: input.targetType, targetId: input.targetId, message: input.message.trim().slice(0, 2000) } });
+  }
+
+  async myAppeals(authorization: string | undefined) {
+    const userId = await this.userContext(authorization);
+    return this.prisma.socialAppeal.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 20 });
+  }
+
+  async listSellers() {
+    return this.prisma.sellerProfile.findMany({
+      where: { status: "APPROVED", isPublished: true }, orderBy: { storeName: "asc" }, take: 100,
+      select: { id: true, storeName: true, storeSlug: true, logoUrl: true, verifiedAt: true },
+    });
+  }
+
+  async myCollaborations(authorization: string | undefined) {
+    const creator = await this.creatorContext(authorization);
+    return this.prisma.socialCollaboration.findMany({ where: { creatorProfileId: creator.id }, orderBy: { createdAt: "desc" }, take: 30 });
+  }
+
+  async createCollaboration(authorization: string | undefined, input: CreateSocialCollaborationDto) {
+    const creator = await this.creatorContext(authorization);
+    const seller = await this.prisma.sellerProfile.findFirst({ where: { id: input.sellerId, status: "APPROVED", isPublished: true }, select: { id: true } });
+    if (!seller) throw new NotFoundException("Approved seller store not found.");
+    return this.prisma.socialCollaboration.create({ data: { creatorProfileId: creator.id, sellerId: seller.id, title: input.title.trim().slice(0, 120), brief: cleanText(input.brief, 2000) } });
+  }
+
+  async respondCollaboration(authorization: string | undefined, id: string, status: "ACCEPTED" | "DECLINED") {
+    const creator = await this.creatorContext(authorization);
+    const result = await this.prisma.socialCollaboration.updateMany({ where: { id, creatorProfileId: creator.id, status: "PENDING" }, data: { status } });
+    if (!result.count) throw new NotFoundException("Collaboration request not found.");
+    return { id, status };
+  }
+
+  async mediaAsset(id: string) {
+    const asset = await this.prisma.socialMedia.findUnique({
+      where: { id }, select: { mediaUrl: true, storageKey: true, mediaType: true },
+    });
+    if (!asset) throw new NotFoundException("Media not found.");
+    if (asset.storageKey?.startsWith("social/local/")) {
+      const buffer = await this.mediaStorage.readLocalMedia(asset.storageKey);
+      if (!buffer) throw new NotFoundException("Media file not found.");
+      const contentType = asset.storageKey.endsWith(".png") ? "image/png" : asset.storageKey.endsWith(".webp") ? "image/webp" : asset.storageKey.endsWith(".webm") ? "video/webm" : asset.mediaType === "VIDEO" ? "video/mp4" : "image/jpeg";
+      return { buffer, contentType, remoteUrl: null };
+    }
+    return { buffer: null, contentType: null, remoteUrl: asset.mediaUrl };
+  }
+
+  async adminOverview(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    const [pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions] = await Promise.all([
+      this.prisma.socialPost.count({ where: { status: "PENDING_REVIEW" } }),
+      this.prisma.socialPostReport.count({ where: { status: "OPEN" } }),
+      this.prisma.socialCommentReport.count({ where: { status: "OPEN" } }),
+      this.prisma.socialUserReport.count({ where: { status: "OPEN" } }),
+      this.prisma.socialAppeal.count({ where: { status: "OPEN" } }),
+      this.prisma.creatorProfile.count({ where: { verifiedAt: null, user: { isActive: true } } }),
+      this.prisma.socialModerationAction.findMany({ orderBy: { createdAt: "desc" }, take: 20 }),
+    ]);
+    return { pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions };
+  }
+
+  async adminCommentReports(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    return this.prisma.socialCommentReport.findMany({
+      where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100,
+      include: { comment: { select: { id: true, body: true, status: true, createdAt: true, user: { select: { name: true } }, post: { select: { id: true, creator: { select: { handle: true } } } } } } },
+    });
+  }
+
+  async reviewCommentReport(authorization: string | undefined, id: string, input: { action: "DISMISS" | "HIDE_COMMENT"; notes?: string }) {
+    const adminUserId = await this.adminContext(authorization);
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.socialCommentReport.findUnique({ where: { id }, select: { id: true, commentId: true, status: true } });
+      if (!report) throw new NotFoundException("Comment report not found.");
+      if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
+      if (input.action === "HIDE_COMMENT") await tx.socialPostComment.update({ where: { id: report.commentId }, data: { status: "HIDDEN" } });
+      const updated = await tx.socialCommentReport.update({
+        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() },
+      });
+      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialCommentReport", targetId: id, action: input.action, notes: cleanText(input.notes, 1000) } });
+      return updated;
+    });
+  }
+
+  async adminUserReports(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    return this.prisma.socialUserReport.findMany({ where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100 });
+  }
+
+  async reviewUserReport(authorization: string | undefined, id: string, input: ReviewSocialUserReportDto) {
+    const adminUserId = await this.adminContext(authorization);
+    return this.prisma.$transaction(async (tx) => {
+      const report = await tx.socialUserReport.findUnique({ where: { id } });
+      if (!report) throw new NotFoundException("User report not found.");
+      if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
+      if (input.action === "SUSPEND") await tx.user.update({ where: { id: report.reportedUserId }, data: { isActive: false } });
+      const updated = await tx.socialUserReport.update({
+        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() },
+      });
+      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialUserReport", targetId: id, action: input.action, notes: cleanText(input.notes, 1000), metadata: { reportedUserId: report.reportedUserId } } });
+      return updated;
+    });
+  }
+
+  async adminAppeals(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    return this.prisma.socialAppeal.findMany({ where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100 });
+  }
+
+  async reviewAppeal(authorization: string | undefined, id: string, input: ReviewSocialAppealDto) {
+    const adminUserId = await this.adminContext(authorization);
+    return this.prisma.$transaction(async (tx) => {
+      const appeal = await tx.socialAppeal.findUnique({ where: { id } });
+      if (!appeal) throw new NotFoundException("Appeal not found.");
+      if (appeal.status !== "OPEN") throw new ConflictException("This appeal has already been reviewed.");
+      if (input.action === "APPROVE") {
+        if (appeal.targetType === "POST") await tx.socialPost.updateMany({ where: { id: appeal.targetId }, data: { status: "DRAFT", deletedAt: null, moderationNotes: "Appeal approved; edit and resubmit." } });
+        if (appeal.targetType === "COMMENT") await tx.socialPostComment.updateMany({ where: { id: appeal.targetId }, data: { status: "PUBLISHED" } });
+        if (appeal.targetType === "ACCOUNT") await tx.user.updateMany({ where: { id: appeal.userId }, data: { isActive: true } });
+      }
+      const updated = await tx.socialAppeal.update({ where: { id }, data: { status: input.action === "APPROVE" ? "APPROVED" : "REJECTED", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() } });
+      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialAppeal", targetId: id, action: input.action, notes: cleanText(input.notes, 1000) } });
+      return updated;
+    });
+  }
+
+  async adminCreators(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    return this.prisma.creatorProfile.findMany({
+      orderBy: { createdAt: "desc" }, take: 100,
+      select: { id: true, userId: true, handle: true, displayName: true, avatarUrl: true, verifiedAt: true, createdAt: true, user: { select: { isActive: true, name: true } }, _count: { select: { posts: true, followers: true } } },
+    });
+  }
+
+  async verifyCreator(authorization: string | undefined, id: string, input: VerifySocialCreatorDto) {
+    const adminUserId = await this.adminContext(authorization);
+    const creator = await this.prisma.creatorProfile.update({ where: { id }, data: { verifiedAt: input.verified ? new Date() : null, verifiedByUserId: input.verified ? adminUserId : null }, select: { id: true, verifiedAt: true } });
+    await this.logModeration(adminUserId, "CreatorProfile", id, input.verified ? "CREATOR_VERIFIED" : "CREATOR_UNVERIFIED", input.notes);
+    return { ...creator, verified: Boolean(creator.verifiedAt) };
+  }
+
+  async adminSuspendUser(authorization: string | undefined, userId: string, input: SuspendSocialUserDto) {
+    const adminUserId = await this.adminContext(authorization);
+    if (userId === adminUserId) throw new BadRequestException("You cannot suspend your own account.");
+    const user = await this.prisma.user.update({ where: { id: userId }, data: { isActive: !input.suspended }, select: { id: true, isActive: true } });
+    await this.logModeration(adminUserId, "User", userId, input.suspended ? "USER_SUSPENDED" : "USER_REINSTATED", input.notes);
+    return user;
   }
 
 }

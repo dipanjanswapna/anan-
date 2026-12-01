@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { publicMediaUrl } from "../sellers/media-url";
 import { CatalogQueryDto } from "./dto/catalog-query.dto";
@@ -23,16 +23,29 @@ export class CatalogService {
   async getCategories() {
     const [categories, counts] = await Promise.all([
       this.prisma.category.findMany({
-        where: { isActive: true },
+        where: { isActive: true, archivedAt: null },
         orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
-        select: { id: true, nameEn: true, nameBn: true, slug: true, parentId: true, sortOrder: true },
+        select: {
+          id: true,
+          nameEn: true,
+          nameBn: true,
+          slug: true,
+          parentId: true,
+          sortOrder: true,
+          descriptionEn: true,
+          descriptionBn: true,
+          imageUrl: true,
+          icon: true,
+          seoTitle: true,
+          seoDescription: true,
+        },
       }),
       this.prisma.product.groupBy({
         by: ["categoryId"],
         where: {
           status: "APPROVED",
           seller: { status: "APPROVED" },
-          category: { isActive: true },
+          category: { isActive: true, archivedAt: null },
         },
         _count: { _all: true },
       }),
@@ -56,7 +69,7 @@ export class CatalogService {
       return total;
     };
 
-    type CategoryRow = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; sortOrder: number };
+    type CategoryRow = (typeof categories)[number];
     const ordered: (CategoryRow & { level: number })[] = [];
     const walk = (parentId: string | null, level: number) => {
       for (const category of childrenOf.get(parentId) ?? []) {
@@ -64,13 +77,9 @@ export class CatalogService {
         walk(category.id, level + 1);
       }
     };
+    // Only reachable roots are public. A child of an inactive parent disappears
+    // with its parent instead of reappearing as an orphan at the top level.
     walk(null, 1);
-
-    // Orphaned rows (parent deactivated) still appear so nothing silently vanishes.
-    const seen = new Set(ordered.map((category) => category.id));
-    for (const category of categories) {
-      if (!seen.has(category.id)) ordered.push({ ...category, level: 1 });
-    }
 
     return ordered.map((category) => ({
       ...category,
@@ -79,10 +88,33 @@ export class CatalogService {
     }));
   }
 
+  /** Every active category reachable from a public root, for product filters. */
+  private async visibleCategoryIds(): Promise<string[]> {
+    const categories = await this.prisma.category.findMany({
+      where: { isActive: true, archivedAt: null },
+      select: { id: true, parentId: true },
+    });
+    const children = new Map<string | null, string[]>();
+    for (const category of categories) {
+      const bucket = children.get(category.parentId) ?? [];
+      bucket.push(category.id);
+      children.set(category.parentId, bucket);
+    }
+    const visible: string[] = [];
+    const walk = (parentId: string | null) => {
+      for (const id of children.get(parentId) ?? []) {
+        visible.push(id);
+        walk(id);
+      }
+    };
+    walk(null);
+    return visible;
+  }
+
   /** Resolves a category slug to itself plus every active descendant. */
   private async categoryIdsForSlug(slug: string): Promise<string[]> {
     const categories = await this.prisma.category.findMany({
-      where: { isActive: true },
+      where: { isActive: true, archivedAt: null },
       select: { id: true, slug: true, parentId: true },
     });
     const root = categories.find((category) => category.slug === slug);
@@ -99,22 +131,51 @@ export class CatalogService {
     return ids;
   }
 
-  async getStores() {
+  async getStores(query: CatalogQueryDto = new CatalogQueryDto()) {
     const sellers = await this.prisma.sellerProfile.findMany({
-      where: { status: "APPROVED", products: { some: { status: "APPROVED" } } },
-      orderBy: { createdAt: "asc" },
+      where: {
+        status: "APPROVED",
+        isPublished: true,
+        products: { some: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } },
+        ...(query.search
+          ? {
+              OR: [
+                { storeName: { contains: query.search, mode: "insensitive" as const } },
+                { businessCategory: { contains: query.search, mode: "insensitive" as const } },
+                { tagline: { contains: query.search, mode: "insensitive" as const } },
+                { city: { contains: query.search, mode: "insensitive" as const } },
+              ],
+            }
+          : {}),
+        ...(query.category ? { businessCategory: { equals: query.category, mode: "insensitive" } } : {}),
+      },
+      orderBy: [{ featured: "desc" }, { createdAt: "asc" }],
       take: 48,
       select: {
         storeName: true,
         storeSlug: true,
+        tagline: true,
+        logoUrl: true,
+        bannerUrl: true,
+        businessCategory: true,
+        city: true,
+        featured: true,
+        verifiedAt: true,
         createdAt: true,
-        _count: { select: { products: { where: { status: "APPROVED" } } } },
+        _count: { select: { products: { where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } } } },
       },
     });
     return {
       stores: sellers.map((seller) => ({
         storeName: seller.storeName,
         storeSlug: seller.storeSlug,
+        tagline: seller.tagline,
+        logoUrl: seller.logoUrl,
+        bannerUrl: seller.bannerUrl,
+        businessCategory: seller.businessCategory,
+        city: seller.city,
+        featured: seller.featured,
+        verified: Boolean(seller.verifiedAt),
         joinedAt: seller.createdAt.toISOString(),
         productCount: seller._count.products,
       })),
@@ -122,13 +183,14 @@ export class CatalogService {
   }
 
   async getProductBySlug(slug: string) {
+    const visibleCategoryIds = await this.visibleCategoryIds();
     const product = await this.prisma.product.findFirst({
       where: {
         slug,
         status: "APPROVED",
         visibility: "PUBLIC",
         seller: { status: "APPROVED" },
-        category: { isActive: true },
+        categoryId: { in: visibleCategoryIds },
       },
       select: {
         id: true,
@@ -148,6 +210,11 @@ export class CatalogService {
         stockOnHand: true,
         lowStockAlert: true,
         attributes: true,
+        attributeValues: {
+          where: { attribute: { isVisible: true, isActive: true } },
+          orderBy: { attribute: { sortOrder: "asc" } },
+          select: { value: true, attribute: { select: { labelEn: true, labelBn: true, key: true, type: true } } },
+        },
         sizeChart: true,
         returnDays: true,
         returnEligible: true,
@@ -198,6 +265,13 @@ export class CatalogService {
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
+      categoryAttributes: product.attributeValues.map((entry) => ({
+        key: entry.attribute.key,
+        label: entry.attribute.labelEn,
+        labelBn: entry.attribute.labelBn,
+        type: entry.attribute.type,
+        value: entry.attribute.type === "BOOLEAN" ? (entry.value === "true" ? "Yes" : "No") : entry.value,
+      })),
       creatorPosts: socialPosts.map((entry) => entry.post),
       rating: {
         average: rating._avg.rating ? Math.round(rating._avg.rating * 10) / 10 : 0,
@@ -221,19 +295,22 @@ export class CatalogService {
   }
 
   async getStorefront(storeSlug: string, query: CatalogQueryDto) {
-    const seller = await this.prisma.sellerProfile.findFirst({
-      where: { storeSlug, status: "APPROVED" },
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 12;
+    const store = await this.prisma.sellerProfile.findFirst({
+      where: { storeSlug, status: "APPROVED", isPublished: true },
       select: {
-        storeName: true,
-        storeSlug: true,
-        createdAt: true,
+        id: true, storeName: true, storeSlug: true, tagline: true, description: true,
+        logoUrl: true, bannerUrl: true, businessCategory: true, contactEmail: true,
+        contactPhone: true, address: true, city: true, socialLinks: true, themeColor: true,
+        productLayout: true, sections: true, featured: true, verifiedAt: true, createdAt: true,
         products: {
           where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } },
           orderBy: { createdAt: "desc" },
-          skip: ((query.page ?? 1) - 1) * (query.limit ?? 12),
-          take: query.limit ?? 12,
+          skip: (page - 1) * limit,
+          take: limit,
           select: {
-            id: true, nameEn: true, nameBn: true, slug: true,
+            id: true, nameEn: true, nameBn: true, slug: true, brand: true,
             pricePaisa: true, compareAtPricePaisa: true, stockOnHand: true,
             category: { select: { nameEn: true, slug: true } },
             images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true, altText: true } },
@@ -242,22 +319,203 @@ export class CatalogService {
         _count: { select: { products: { where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } } } },
       },
     });
-    if (!seller) throw new NotFoundException("Store not found");
+    if (!store) {
+      // A renamed store keeps its old links alive with a canonical redirect.
+      const history = await this.prisma.storeSlugHistory.findUnique({
+        where: { oldSlug: storeSlug },
+        select: { seller: { select: { storeSlug: true, status: true, isPublished: true } } },
+      });
+      if (history?.seller.status === "APPROVED" && history.seller.isPublished) {
+        return { redirectTo: history.seller.storeSlug };
+      }
+      throw new NotFoundException("Store not found");
+    }
+
+    const [rating, distribution, followers, policies, collections, announcements, digitalProducts, reviews] = await Promise.all([
+      this.prisma.productReview.aggregate({
+        where: { product: { sellerId: store.id }, status: "PUBLISHED" },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+      this.prisma.productReview.groupBy({
+        by: ["rating"],
+        where: { product: { sellerId: store.id }, status: "PUBLISHED" },
+        _count: { _all: true },
+      }),
+      this.prisma.storeFollower.count({ where: { sellerId: store.id } }),
+      this.prisma.storePolicy.findMany({
+        where: { sellerId: store.id, isActive: true },
+        orderBy: { type: "asc" },
+        select: { type: true, content: true, updatedAt: true },
+      }),
+      this.prisma.storeCollection.findMany({
+        where: { sellerId: store.id, isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        take: 6,
+        select: {
+          id: true, title: true, slug: true, description: true,
+          items: {
+            where: { product: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } },
+            orderBy: { sortOrder: "asc" },
+            take: 8,
+            select: {
+              product: {
+                select: {
+                  id: true, nameEn: true, slug: true, pricePaisa: true,
+                  images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+                },
+              },
+            },
+          },
+          _count: { select: { items: { where: { product: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } } } } },
+        },
+      }),
+      this.prisma.storeAnnouncement.findMany({
+        where: {
+          sellerId: store.id,
+          status: "PUBLISHED",
+          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+        },
+        orderBy: { publishedAt: "desc" },
+        take: 3,
+        select: { id: true, title: true, body: true, publishedAt: true },
+      }),
+      this.prisma.digitalProduct.findMany({
+        where: { sellerId: store.id, status: "APPROVED", type: { isActive: true }, plans: { some: { isActive: true } } },
+        orderBy: [{ featured: "desc" }, { sortOrder: "asc" }],
+        take: 8,
+        select: {
+          id: true, nameEn: true, nameBn: true, slug: true, shortDescription: true,
+          imageUrl: true, pricePaisa: true, compareAtPricePaisa: true,
+          type: { select: { nameEn: true } },
+          plans: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, take: 1, select: { pricePaisa: true } },
+        },
+      }),
+      this.prisma.productReview.findMany({
+        where: { product: { sellerId: store.id }, status: "PUBLISHED" },
+        orderBy: { createdAt: "desc" },
+        take: 6,
+        select: {
+          id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true,
+          user: { select: { name: true } },
+          product: { select: { nameEn: true, slug: true } },
+          storeReply: { select: { body: true, createdAt: true } },
+        },
+      }),
+    ]);
+
     return {
-      store: { storeName: seller.storeName, storeSlug: seller.storeSlug, joinedAt: seller.createdAt },
-      products: seller.products.map((product) => ({
+      store: {
+        id: store.id,
+        storeName: store.storeName,
+        storeSlug: store.storeSlug,
+        tagline: store.tagline,
+        description: store.description,
+        logoUrl: store.logoUrl,
+        bannerUrl: store.bannerUrl,
+        businessCategory: store.businessCategory,
+        contactEmail: store.contactEmail,
+        contactPhone: store.contactPhone,
+        address: store.address,
+        city: store.city,
+        socialLinks: store.socialLinks,
+        themeColor: store.themeColor,
+        productLayout: store.productLayout,
+        sections: store.sections,
+        featured: store.featured,
+        verified: Boolean(store.verifiedAt),
+        verifiedAt: store.verifiedAt,
+        joinedAt: store.createdAt,
+      },
+      rating: {
+        average: rating._avg.rating ? Math.round(rating._avg.rating * 10) / 10 : 0,
+        count: rating._count._all,
+        distribution: [5, 4, 3, 2, 1].map((stars) => ({ rating: stars, count: distribution.find((row) => row.rating === stars)?._count._all ?? 0 })),
+      },
+      followerCount: followers,
+      products: store.products.map((product) => ({
         ...product,
         pricePaisa: product.pricePaisa.toString(),
         compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
         images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
       })),
+      digitalProducts: digitalProducts.map((product) => ({
+        id: product.id,
+        nameEn: product.nameEn,
+        nameBn: product.nameBn,
+        slug: product.slug,
+        shortDescription: product.shortDescription,
+        imageUrl: product.imageUrl,
+        pricePaisa: product.pricePaisa.toString(),
+        compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
+        typeName: product.type.nameEn,
+        fromPricePaisa: (product.plans[0]?.pricePaisa ?? product.pricePaisa).toString(),
+      })),
+      collections: collections.map((collection) => ({
+        id: collection.id,
+        title: collection.title,
+        slug: collection.slug,
+        description: collection.description,
+        productCount: collection._count.items,
+        items: collection.items.map((item) => ({
+          id: item.product.id,
+          nameEn: item.product.nameEn,
+          slug: item.product.slug,
+          pricePaisa: item.product.pricePaisa.toString(),
+          imageUrl: item.product.images[0] ? this.imageUrl(item.product.images[0].storageKey) : null,
+        })),
+      })),
+      policies,
+      announcements,
+      reviews: reviews.map((review) => ({
+        id: review.id,
+        rating: review.rating,
+        title: review.title,
+        body: review.body,
+        createdAt: review.createdAt,
+        customerName: review.user.name?.trim() || "ANAN customer",
+        product: review.product,
+        reply: review.storeReply,
+      })),
       pagination: {
-        page: query.page ?? 1,
-        limit: query.limit ?? 12,
-        total: seller._count.products,
-        totalPages: Math.ceil(seller._count.products / (query.limit ?? 12)),
+        page,
+        limit,
+        total: store._count.products,
+        totalPages: Math.ceil(store._count.products / limit),
       },
     };
+  }
+
+  /** Seller product forms load the selected category's dynamic fields here. */
+  async getCategoryAttributes(categoryId?: string) {
+    if (!categoryId) return [];
+    const visibleCategoryIds = await this.visibleCategoryIds();
+    if (!visibleCategoryIds.includes(categoryId)) return [];
+    return this.prisma.categoryAttribute.findMany({
+      where: { categoryId, isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { labelEn: "asc" }],
+      select: {
+        id: true,
+        categoryId: true,
+        key: true,
+        labelEn: true,
+        labelBn: true,
+        type: true,
+        isRequired: true,
+        isFilterable: true,
+        isVisible: true,
+        options: { orderBy: { sortOrder: "asc" }, select: { id: true, value: true, labelEn: true, labelBn: true } },
+      },
+    });
+  }
+
+  /** Public resolution for old category URLs after an Admin slug change. */
+  async getCategoryRedirect(slug: string) {
+    const redirect = await this.prisma.categoryRedirect.findUnique({
+      where: { fromSlug: slug },
+      select: { toSlug: true },
+    });
+    return redirect ? { toSlug: redirect.toSlug } : null;
   }
 
   async getProducts(query: CatalogQueryDto) {
@@ -267,20 +525,47 @@ export class CatalogService {
     const maxPrice = typeof query.maxPrice === "number" ? BigInt(query.maxPrice) : undefined;
     // A mother category or mid-level category must also return its descendants'
     // products, otherwise Fashion → Men → Punjabi leaves the parent empty.
-    const categoryIds = query.category ? await this.categoryIdsForSlug(query.category) : null;
+    const categoryIds = query.category ? await this.categoryIdsForSlug(query.category) : await this.visibleCategoryIds();
+    const attributeFilters: { id: string; values: string[] }[] = [];
+    if (query.attrs) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(query.attrs);
+      } catch {
+        throw new BadRequestException("Category filters are not valid.");
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new BadRequestException("Category filters are not valid.");
+      const entries = Object.entries(parsed as Record<string, unknown>).slice(0, 12);
+      for (const [id, raw] of entries) {
+        if (!id || id.length > 64) throw new BadRequestException("Category filters are not valid.");
+        const values = Array.isArray(raw) ? raw : [raw];
+        const clean = values
+          .filter((value): value is string => typeof value === "string")
+          .map((value) => value.trim())
+          .filter((value) => value.length > 0 && value.length <= 100)
+          .slice(0, 12);
+        if (clean.length) attributeFilters.push({ id, values: clean });
+      }
+    }
     const where = {
       status: "APPROVED" as const,
       visibility: "PUBLIC" as const,
       seller: { status: "APPROVED" as const },
-      category: {
-        isActive: true,
-        ...(categoryIds ? { id: { in: categoryIds } } : {}),
-      },
+      categoryId: { in: categoryIds },
+      ...(query.ids ? { id: { in: query.ids.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 24) } } : {}),
+      category: { archivedAt: null },
       ...(minPrice !== undefined || maxPrice !== undefined
         ? { pricePaisa: { ...(minPrice !== undefined ? { gte: minPrice } : {}), ...(maxPrice !== undefined ? { lte: maxPrice } : {}) } }
         : {}),
       ...(query.inStock === "true" ? { stockOnHand: { gt: 0 } } : {}),
       ...(query.onSale === "true" ? { compareAtPricePaisa: { not: null } } : {}),
+      ...(attributeFilters.length
+        ? {
+            AND: attributeFilters.map((filter) => ({
+              attributeValues: { some: { attributeId: filter.id, value: { in: filter.values } } },
+            })),
+          }
+        : {}),
       ...(query.search
         ? {
             OR: [

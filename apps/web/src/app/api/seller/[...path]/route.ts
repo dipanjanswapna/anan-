@@ -4,13 +4,15 @@ type Context = { params: Promise<{ path: string[] }> };
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
 const idPattern = /^[a-zA-Z0-9_-]{1,64}$/;
 
-async function forward(request: NextRequest, context: Context, method: "GET" | "POST" | "PATCH") {
+async function forward(request: NextRequest, context: Context, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE") {
   const { path } = await context.params;
   let upstreamPath: string | null = null;
   let search = "";
 
   if (path.length === 1 && path[0] === "dashboard" && method === "GET") upstreamPath = "/sellers/me/dashboard";
   if (path.length === 1 && path[0] === "returns" && method === "GET") upstreamPath = "/sellers/me/returns";
+  if (path.length === 1 && path[0] === "finance" && method === "GET") upstreamPath = "/sellers/me/finance";
+  if (path.length === 2 && path[0] === "finance" && path[1] === "payouts" && method === "POST") upstreamPath = "/sellers/me/finance/payouts";
   if (path.length === 2 && path[0] === "returns" && idPattern.test(path[1]) && method === "PATCH") upstreamPath = `/sellers/me/returns/${path[1]}`;
   if (path.length === 3 && path[0] === "orders" && idPattern.test(path[1]) && ["accept", "reject"].includes(path[2]) && method === "POST") {
     upstreamPath = `/sellers/me/orders/${path[1]}/${path[2]}`;
@@ -35,11 +37,23 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     upstreamPath = `/sellers/me/products/${path[1]}/${path[2]}`;
   }
 
+  if (path[0] === "store" && path.every((segment) => idPattern.test(segment))) {
+    const allowed =
+      (path.length === 1 && ["GET", "PATCH"].includes(method)) ||
+      (path.length === 2 && ["policies", "verification", "collections", "announcements"].includes(path[1]) && ["GET", "POST"].includes(method)) ||
+      (path.length === 2 && ["policies", "media"].includes(path[1]) && ["PUT", "POST"].includes(method)) ||
+      (path.length === 2 && ["reviews", "followers", "analytics"].includes(path[1]) && method === "GET") ||
+      (path.length === 3 && ["collections", "announcements"].includes(path[1]) && ["PATCH", "DELETE"].includes(method)) ||
+      (path.length === 4 && path[1] === "reviews" && path[3] === "reply" && ["POST", "DELETE"].includes(method));
+    if (!allowed) return NextResponse.json({ message: "Not allowed." }, { status: 405 });
+    upstreamPath = `/sellers/me/store/${path.slice(1).join("/")}`;
+  }
+
   if (!upstreamPath) return NextResponse.json({ message: "Not found." }, { status: 404 });
   const token = request.cookies.get("anan_session")?.value;
   if (!token) return NextResponse.json({ message: "Please sign in as a seller." }, { status: 401 });
   try {
-    const sendsBody = method === "PATCH" || (method === "POST" && path[0] === "products" && path.length === 1);
+    const sendsBody = method !== "GET";
     const body = sendsBody ? await request.json().catch(() => undefined) : undefined;
     const upstream = await fetch(`${apiBase()}${upstreamPath}${search}`, {
       method,
@@ -58,3 +72,5 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
 export const GET = (request: NextRequest, context: Context) => forward(request, context, "GET");
 export const POST = (request: NextRequest, context: Context) => forward(request, context, "POST");
 export const PATCH = (request: NextRequest, context: Context) => forward(request, context, "PATCH");
+export const PUT = (request: NextRequest, context: Context) => forward(request, context, "PUT");
+export const DELETE = (request: NextRequest, context: Context) => forward(request, context, "DELETE");

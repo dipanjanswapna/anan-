@@ -25,6 +25,7 @@ const quickLinks = [
   { href: "/seller/products/new", label: "Add a product", detail: "Create a draft listing", icon: Plus },
   { href: "/seller/products", label: "Manage products", detail: "Drafts, review, live", icon: Package },
   { href: "/seller/returns", label: "Return requests", detail: "After-sales decisions", icon: RotateCcw },
+  { href: "/seller/store", label: "Store profile", detail: "Branding, policies, reviews", icon: Store },
 ];
 
 export function SellerDashboard() {

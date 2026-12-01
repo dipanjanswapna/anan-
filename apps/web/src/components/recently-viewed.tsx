@@ -72,7 +72,6 @@ export function RecentlyViewed({ record, excludeSlug }: { record?: Snapshot; exc
           >
             <div className="aspect-square overflow-hidden rounded-xl bg-[#f6f2fa]">
               {item.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={item.image}
                   alt={item.nameEn}

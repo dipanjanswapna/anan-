@@ -3,10 +3,14 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
+import { SellerFinanceService } from "../finance/seller-finance.service";
 
 @Injectable()
 export class SellerOrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly finance: SellerFinanceService,
+  ) {}
 
   private async sellerContext(authorization?: string) {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -165,6 +169,7 @@ export class SellerOrdersService {
           data: { loyaltyCreditedAt: now },
         });
         if (credit.count === 1) {
+          await this.finance.recordDelivered(tx, sellerOrderId);
           const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
             where: { id: sellerOrderId },
             select: { subtotalPaisa: true, order: { select: { userId: true } } },

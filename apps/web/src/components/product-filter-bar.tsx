@@ -21,6 +21,13 @@ export type ListingFilters = {
   max: string;
   inStock: boolean;
   onSale: boolean;
+  attributes: Record<string, string>;
+};
+
+export type ListingFilterAttribute = {
+  id: string;
+  labelEn: string;
+  options: { id: string; value: string; labelEn: string }[];
 };
 
 function buildHref(current: ListingFilters, overrides: Partial<ListingFilters>) {
@@ -33,6 +40,9 @@ function buildHref(current: ListingFilters, overrides: Partial<ListingFilters>) 
   if (merged.max) params.set("max", merged.max);
   if (merged.inStock) params.set("stock", "true");
   if (merged.onSale) params.set("sale", "true");
+  for (const [id, value] of Object.entries(merged.attributes)) {
+    if (value) params.set(`attr_${id}`, value);
+  }
   const query = params.toString();
   return query ? `/products?${query}` : "/products";
 }
@@ -45,10 +55,12 @@ export function ProductFilterBar({
   categories,
   current,
   resultCount,
+  attributes = [],
 }: {
   categories: CatalogCategory[];
   current: ListingFilters;
   resultCount: number;
+  attributes?: ListingFilterAttribute[];
 }) {
   const [sheet, setSheet] = useState<"sort" | "filter" | null>(null);
 
@@ -131,6 +143,21 @@ export function ProductFilterBar({
                   <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Category</p>
                   <CategoryCascade categories={categories} value={current.category} idPrefix="sheet" />
                 </div>
+                {attributes.map((attribute) => (
+                  <label key={attribute.id} className="mt-3 block text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">
+                    {attribute.labelEn}
+                    <select
+                      name={`attr_${attribute.id}`}
+                      defaultValue={current.attributes[attribute.id] ?? ""}
+                      className="mt-1.5 h-10 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[13px] font-normal normal-case tracking-normal text-[#282C3F]"
+                    >
+                      <option value="">Any {attribute.labelEn.toLowerCase()}</option>
+                      {attribute.options.map((option) => (
+                        <option key={option.id} value={option.value}>{option.labelEn}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
                 <div className="mt-3 flex gap-2">
                   <label className="flex-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">
                     Min ৳

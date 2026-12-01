@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateDigitalOrderDto, DigitalProductQueryDto } from "./dto/digital.dto";
 import { DigitalAuth } from "./digital-auth";
+import { PromotionsService } from "../promotions/promotions.service";
 import { DIGITAL_PRODUCT_INCLUDE, ORDER_INCLUDE, orderView, productView, sanitizeInput } from "./digital-shared";
 
 function effectiveSubscriptionStatus(status: string, expiresAt: Date): string {
@@ -17,6 +18,7 @@ export class DigitalCatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: DigitalAuth,
+    private readonly promotions: PromotionsService,
   ) {}
 
   async list(query: DigitalProductQueryDto) {
@@ -120,12 +122,25 @@ export class DigitalCatalogService {
         unitCostPaisa: plan.costPaisa ?? plan.product.costPaisa,
       };
     });
-    const subtotal = prepared.reduce((sum, line) => sum + line.lineTotalPaisa, BigInt(0));
-
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
         const order = await this.prisma.$transaction(
           async (tx) => {
+            const quote = await this.promotions.quote(tx, {
+              userId: customer.userId,
+              channel: "DIGITAL",
+              promoCode: dto.promoCode,
+              lines: prepared.map((line) => ({
+                key: line.plan.id,
+                channel: "DIGITAL" as const,
+                productId: line.plan.productId,
+                planId: line.plan.id,
+                typeCode: line.plan.product.type.code,
+                name: `${line.plan.product.nameEn} — ${line.plan.name}`,
+                unitPricePaisa: line.plan.pricePaisa,
+                quantity: line.quantity,
+              })),
+            });
             const created = await tx.digitalOrder.create({
               data: {
                 orderNumber: this.orderNumber(),
@@ -133,11 +148,12 @@ export class DigitalCatalogService {
                 idempotencyKey: dto.idempotencyKey,
                 status: "PENDING_PAYMENT",
                 paymentMethod: dto.paymentMethod ?? "MANUAL",
-                subtotalPaisa: subtotal,
-                totalPaisa: subtotal,
+                subtotalPaisa: quote.price.subtotalPaisa,
+                discountPaisa: quote.price.discountPaisa,
+                totalPaisa: quote.price.totalPaisa,
                 autoRenew: dto.autoRenew ?? false,
                 autoRenewConsentAt: dto.autoRenew && dto.autoRenewConsent ? new Date() : null,
-                items: {
+                lines: {
                   create: prepared.map((line) => ({
                     productId: line.plan.productId,
                     planId: line.plan.id,
@@ -151,7 +167,7 @@ export class DigitalCatalogService {
                     input: line.input,
                   })),
                 },
-                events: {
+                digitalOrderEvents: {
                   create: {
                     actorUserId: customer.userId,
                     actorRole: "CUSTOMER",
@@ -162,13 +178,24 @@ export class DigitalCatalogService {
               },
               include: ORDER_INCLUDE,
             });
+            await this.promotions.applyToOrder(tx, {
+              quote,
+              userId: customer.userId,
+              channel: "DIGITAL",
+              orderKey: `DIGITAL:${created.id}`,
+              digitalOrderId: created.id,
+            });
             return created;
           },
           { isolationLevel: "Serializable" },
         );
         return { order: orderView(order, "customer"), duplicate: false };
       } catch (error) {
-        if (error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002") {
+        const prismaCode = error instanceof Error && "code" in error ? (error as { code?: string }).code : undefined;
+        // Two concurrent coupons can conflict at serializable isolation; retry
+        // so the loser re-reads the counter and gets a clear limit rejection.
+        if (prismaCode === "P2034") continue;
+        if (prismaCode === "P2002") {
           const target = String((error as { meta?: { target?: unknown } }).meta?.target ?? "");
           if (target.includes("orderNumber")) continue;
           const duplicate = await this.prisma.digitalOrder.findUnique({
@@ -187,7 +214,7 @@ export class DigitalCatalogService {
     const customer = await this.auth.customer(authorization);
     const orders = await this.prisma.digitalOrder.findMany({
       where: { userId: customer.userId },
-      include: { items: { select: { id: true, productNameEn: true, planName: true, quantity: true, fulfillmentStatus: true } } },
+      include: { lines: { select: { id: true, productNameEn: true, planName: true, quantity: true, fulfillmentStatus: true } } },
       orderBy: { createdAt: "desc" },
       take: 50,
     });
@@ -198,7 +225,7 @@ export class DigitalCatalogService {
         status: order.status,
         totalPaisa: Number(order.totalPaisa),
         createdAt: order.createdAt.toISOString(),
-        items: order.items,
+        items: order.lines,
       })),
     };
   }

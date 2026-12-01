@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, Instagram, RotateCcw, ShieldCheck, Youtube } from "lucide-react";
+import { getCmsNavigation } from "@/lib/cms";
 
 const groups = [
   {
@@ -42,7 +43,17 @@ const trust = [
   { icon: BadgeCheck, title: "Cash on delivery", detail: "Nationwide, all 64 districts, in BDT ৳." },
 ];
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const navigation = await getCmsNavigation();
+  const footerSettings = (navigation?.settings?.["site.footer"] ?? {}) as { aboutText?: string; copyright?: string };
+  const cmsGroups = new Map<string, Array<{ id: string; labelEn: string; href: string; openInNewTab: boolean }>>();
+  for (const item of navigation?.footer ?? []) {
+    const group = item.groupLabel?.trim() || "More from ANAN";
+    const list = cmsGroups.get(group) ?? [];
+    list.push({ id: item.id, labelEn: item.labelEn, href: item.href, openInNewTab: item.openInNewTab });
+    cmsGroups.set(group, list);
+  }
+
   return (
     <footer className="border-t border-[#EAEAEC] bg-[#FAFBFC]">
       <div className="container-shell grid gap-8 py-10 sm:grid-cols-2 sm:py-12 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1.1fr]">
@@ -57,8 +68,8 @@ export function SiteFooter() {
             <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-.5px] text-[#282C3F]">ANAN</span>
           </Link>
           <p className="mt-4 max-w-[260px] text-[12px] leading-5 text-[#535766]">
-            A happier way to shop. Thoughtful finds from approved sellers, honest prices and cash on delivery across
-            Bangladesh.
+            {footerSettings.aboutText ||
+              "A happier way to shop. Thoughtful finds from approved sellers, honest prices and cash on delivery across Bangladesh."}
           </p>
           <p className="mt-4 text-[11px] text-[#94969F]">Made with care in Bangladesh ♡</p>
         </div>
@@ -110,9 +121,48 @@ export function SiteFooter() {
         </div>
       </div>
 
+      {cmsGroups.size ? (
+        <div className="border-t border-[#EAEAEC]">
+          <div className="container-shell flex flex-wrap gap-x-12 gap-y-6 py-6">
+            {[...cmsGroups.entries()].map(([group, links]) => (
+              <nav key={group} aria-label={group} className="min-w-[140px]">
+                <h2 className="text-[11px] font-bold uppercase tracking-[.1em] text-[#282C3F]">{group}</h2>
+                <ul className="mt-2.5 space-y-2">
+                  {links.map((item) => (
+                    <li key={item.id}>
+                      <Link
+                        href={item.href}
+                        {...(item.openInNewTab ? { target: "_blank", rel: "noreferrer" } : {})}
+                        className="text-[12px] text-[#535766] transition hover:text-[#FF3F6C]"
+                      >
+                        {item.labelEn}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ))}
+            {(navigation?.footerLegal?.length ?? 0) > 0 ? (
+              <nav aria-label="Legal" className="min-w-[140px]">
+                <h2 className="text-[11px] font-bold uppercase tracking-[.1em] text-[#282C3F]">Legal</h2>
+                <ul className="mt-2.5 space-y-2">
+                  {navigation?.footerLegal.map((item) => (
+                    <li key={item.id}>
+                      <Link href={item.href} className="text-[12px] text-[#535766] transition hover:text-[#FF3F6C]">
+                        {item.labelEn}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="border-t border-[#EAEAEC]">
         <div className="container-shell flex flex-col gap-2 py-4 text-[10.5px] text-[#94969F] sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 ANAN. All rights reserved.</span>
+          <span>{footerSettings.copyright || "© 2026 ANAN. All rights reserved."}</span>
           <span>Bangladesh · BDT ৳ · English / বাংলা</span>
         </div>
       </div>

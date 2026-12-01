@@ -35,13 +35,16 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Seller return review](orders/seller-return-review.md)
 - [Admin returns and disputes](orders/admin-return-dispute-review.md)
 - [Seller onboarding](sellers/seller-application.md), [seller products](sellers/seller-product-management.md), [seller orders](sellers/seller-order-management.md)
+- [Seller store profiles](sellers/store-profile-system.md) — branded `/stores/<slug>` storefronts, profile/branding, physical and digital catalogues, policies, verification, collections, announcements, review replies, followers and Admin store management
 - [Admin seller review](sellers/admin-application-review.md)
 - [Product media](media/product-image-management.md)
+- [Pricing and promotion engine](commerce/pricing-promotion-engine.md) — one server-side discount engine for physical and digital orders: campaigns, eligibility, promo codes, reservation/redeem/release, coupon wallet, Admin campaign center, audit and abuse signals
 - [Digital commerce engine](digital/digital-commerce-engine.md) — configurable types/schemas, encrypted code stock, provider adapters and retries, subscriptions, finance ledger, Admin control center and customer delivery
 - [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
 - [Membership and loyalty](../feature_status.md#membership-and-retention)
 - [Social Studio](social-studio.md)
 - [Admin order management](admin/order-management-dashboard.md)
+- [Seller finance and settlements](sellers/seller-finance-settlements.md) — delivered-order ledger, commission snapshots, refund adjustments, hold period and Admin payout review
 - [Admin console and Seller Centre shells](admin/workspace-shell.md) — separate app identities, route groups, navigation groups and responsive rules
 - [Platform capability registry](platform/capability-registry.md) — DB-driven ledger of live/partial/planned/target capabilities, read by the product page, checkout, Seller Centre and Admin readiness; coverage map and remaining hardcoded rules included
 - [Brand guidelines](brand/brand-guidelines.md) — current pink/white retail system (v2, supersedes the purple v1 palette), [UI/UX foundation](web/ui-ux-foundation.md)

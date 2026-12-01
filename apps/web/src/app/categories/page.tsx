@@ -29,6 +29,9 @@ const art: Record<string, { tone: string; ink: string; glyph: string; blurb: str
   "home-kitchen": { tone: "bg-[#EDF7F2]", ink: "text-[#03A685]", glyph: "⌂", blurb: "Make your space warmer, calmer and more useful." },
   grocery: { tone: "bg-[#FFF6E8]", ink: "text-[#B3761C]", glyph: "◉", blurb: "Pantry basics and daily essentials." },
   books: { tone: "bg-[#EEF3FF]", ink: "text-[#3D64B0]", glyph: "▤", blurb: "Stories, ideas and stationery for slower days." },
+  "ai-software": { tone: "bg-[#EEF0FF]", ink: "text-[#5B4BC4]", glyph: "✧", blurb: "Subscriptions, creative tools and software licences." },
+  gaming: { tone: "bg-[#F1EDFF]", ink: "text-[#7A3BB5]", glyph: "◈", blurb: "Top-ups, credits and gear for every kind of player." },
+  "gift-cards-vouchers": { tone: "bg-[#FFF4E6]", ink: "text-[#B3761C]", glyph: "▣", blurb: "Digital gifts, vouchers and credit for someone special." },
 };
 const fallback = { tone: "bg-[#F5F5F6]", ink: "text-[#535766]", glyph: "✦", blurb: "A little something for every part of your day." };
 

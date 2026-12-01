@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { FinanceModule } from "../finance/finance.module";
 import { SellerApplicationsController } from "./seller-applications.controller";
 import { SellerApplicationsService } from "./seller-applications.service";
 import { SellerOrdersController } from "./seller-orders.controller";
@@ -20,6 +21,7 @@ import { AdminMembershipController } from "./admin-membership.controller";
 import { AdminMembershipService } from "./admin-membership.service";
 
 @Module({
+  imports: [FinanceModule],
   controllers: [
     SellerApplicationsController,
     SellerOrdersController,

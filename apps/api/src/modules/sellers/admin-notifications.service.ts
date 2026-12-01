@@ -1,10 +1,16 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { PromotionsService } from "../promotions/promotions.service";
+import { SellerFinanceService } from "../finance/seller-finance.service";
 
 @Injectable()
 export class AdminNotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly promotions: PromotionsService,
+    private readonly finance: SellerFinanceService,
+  ) {}
 
   private async authorize(authorization?: string) {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -135,6 +141,7 @@ export class AdminNotificationsService {
         const amount = BigInt(input.refundAmountPaisa!);
         if (amount > request.sellerOrder.subtotalPaisa) throw new ConflictException("Refund amount cannot exceed the seller order item subtotal.");
         status = "REFUNDED";
+        await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
       }
       const updated = await tx.returnRequest.update({
         where: { id },
@@ -151,6 +158,20 @@ export class AdminNotificationsService {
           metadata: { returnRequestId: id, sellerOrderId: request.sellerOrder.id, status, refundReference: action === "REFUNDED" ? input.refundReference!.trim() : null },
         },
       });
+      if (action === "REFUNDED") {
+        // Restore the coupon only once the whole order has been refunded, so a
+        // partial refund cannot be used to recycle the same promotion.
+        const siblings = await tx.sellerOrder.findMany({
+          where: { orderId: request.sellerOrder.orderId },
+          select: { id: true, status: true, returnRequest: { select: { status: true } } },
+        });
+        const fullyRefunded = siblings.every(
+          (row) => row.id === request.sellerOrder.id || row.status === "CANCELLED" || row.returnRequest?.status === "REFUNDED",
+        );
+        if (fullyRefunded) {
+          await this.promotions.release(tx, `PHYSICAL:${request.sellerOrder.orderId}`, { reason: "ORDER_REFUNDED", refund: true });
+        }
+      }
       await tx.adminAuditLog.create({
         data: { actorUserId: actor.userId, action: `RETURN_${action}`, targetType: "RETURN_REQUEST", targetId: id,
           metadata: { status, notesProvided: Boolean(notes), refundMethod: action === "REFUNDED" ? input.refundMethod : null, refundAmountPaisa: action === "REFUNDED" ? input.refundAmountPaisa : null, refundReference: action === "REFUNDED" ? input.refundReference!.trim() : null } },

@@ -11,14 +11,24 @@ export class CatalogController {
     return this.catalog.getCategories();
   }
 
+  @Get("category-attributes")
+  getCategoryAttributes(@Query("categoryId") categoryId?: string) {
+    return this.catalog.getCategoryAttributes(categoryId);
+  }
+
+  @Get("category-redirects/:slug")
+  getCategoryRedirect(@Param("slug") slug: string) {
+    return this.catalog.getCategoryRedirect(slug);
+  }
+
   @Get("products/:slug")
   getProduct(@Param("slug") slug: string) {
     return this.catalog.getProductBySlug(slug);
   }
 
   @Get("stores")
-  getStores() {
-    return this.catalog.getStores();
+  getStores(@Query() query: CatalogQueryDto) {
+    return this.catalog.getStores(query);
   }
 
   @Get("stores/:storeSlug")

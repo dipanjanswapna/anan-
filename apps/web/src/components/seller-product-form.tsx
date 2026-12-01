@@ -3,11 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, ImageIcon, RotateCcw, Send } from "lucide-react";
-import { prettyStatus } from "@/lib/format";
+import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
+import { formatDateTime, prettyStatus } from "@/lib/format";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
 
-type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
+type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
+type ChangeLog = { id: string; actorRole: string; action: string; summary: string; createdAt: string };
 type SellerProduct = Omit<BuilderProduct, "categoryId"> & {
   slug: string;
   reviewNotes: string | null;
@@ -23,6 +24,7 @@ const statusStyles: Record<ProductStatus, string> = {
   DRAFT: "bg-[#F5F5F6] text-[#282C3F]",
   PENDING_APPROVAL: "bg-amber-50 text-amber-700",
   APPROVED: "bg-emerald-50 text-emerald-700",
+  CHANGES_REQUESTED: "bg-amber-50 text-amber-800",
   REJECTED: "bg-rose-50 text-rose-700",
   SUSPENDED: "bg-rose-50 text-rose-700",
   ARCHIVED: "bg-[#F5F5F6] text-[#94969F]",
@@ -80,12 +82,20 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [lifecycleBusy, setLifecycleBusy] = useState<"submit" | "archive" | "restore" | "">("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState(created ? "Draft created. Add at least one image, then submit it for review." : "");
+  const [logs, setLogs] = useState<ChangeLog[]>([]);
+
+  const loadHistory = async () => {
+    const data = await api(`/api/seller/products/${productId}/changelog`);
+    setLogs((data.logs ?? []) as ChangeLog[]);
+  };
 
   useEffect(() => {
     void api(`/api/seller/products/${productId}`)
       .then((data) => setProduct(data.product as SellerProduct))
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load this product."))
       .finally(() => setLoading(false));
+    void loadHistory().catch(() => undefined);
+    // intentionally: react-hooks rule suppressed
   }, [productId]);
 
   async function save(payload: ProductPayload) {
@@ -101,6 +111,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       });
       setProduct(data.product as SellerProduct);
       setMessage(data.message || "Product saved.");
+      await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save changes.");
@@ -118,6 +129,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
       setProduct(data.product as SellerProduct);
       setMessage(data.message || "Product updated.");
+      await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Action failed.");
@@ -138,7 +150,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   }
 
   const imageCount = product.images.length;
-  const canSubmit = product.status === "DRAFT" || product.status === "REJECTED";
+  const canSubmit = product.status === "DRAFT" || product.status === "REJECTED" || product.status === "CHANGES_REQUESTED";
   const locked = product.status === "SUSPENDED";
 
   return (
@@ -174,12 +186,16 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             {product.status === "DRAFT" && "Only you can see this draft. Add an image, then submit it for Admin review."}
             {product.status === "PENDING_APPROVAL" && "Waiting for Admin review. It is not in the public catalogue yet."}
             {product.status === "APPROVED" && "Live in the public catalogue. Editing details pauses it and sends it back for approval."}
-            {product.status === "REJECTED" && "Admin asked for changes. Edit the listing, then submit it again."}
+            {product.status === "CHANGES_REQUESTED" && "Admin has reviewed the listing and asked for specific changes. Edit it, then resubmit."}
+            {product.status === "REJECTED" && "Admin rejected this listing. Edit it and resubmit if you believe it now meets ANAN policy."}
             {product.status === "SUSPENDED" && "Removed from the catalogue by Admin. Contact support to resolve it."}
             {product.status === "ARCHIVED" && "Archived and hidden from customers. Restore it to continue editing."}
           </p>
+          {product.status === "CHANGES_REQUESTED" && product.reviewNotes && (
+            <p className="mt-3 rounded-[4px] bg-amber-50 p-3 text-[11px] leading-5 text-amber-900"><strong>Admin requested:</strong> {product.reviewNotes}</p>
+          )}
           {product.status === "REJECTED" && product.reviewNotes && (
-            <p className="mt-3 rounded-[4px] bg-rose-50 p-3 text-[11px] leading-5 text-rose-700">Admin notes: {product.reviewNotes}</p>
+            <p className="mt-3 rounded-[4px] bg-rose-50 p-3 text-[11px] leading-5 text-rose-700"><strong>Rejection reason:</strong> {product.reviewNotes}</p>
           )}
           <div className="mt-4 space-y-2">
             {canSubmit && (
@@ -210,7 +226,6 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             {product.images.length ? product.images.slice(0, 4).map((image) => (
               <div key={image.id} className="h-14 w-14 overflow-hidden rounded-lg bg-[#F5F5F6]">
                 {image.url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={image.url} alt={image.altText} className="h-full w-full object-cover" />
                 ) : <ImageIcon size={18} className="m-auto mt-4 text-brand-300" aria-hidden />}
               </div>
@@ -227,6 +242,26 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             {product.variants.length ? `${product.variants.length} colour × size combinations` : "None — single stock listing"}
           </p>
           {product.variants[0] && <p className="mt-2 break-all font-mono text-[10px] text-[#94969F]">First SKU {product.variants[0].sku}</p>}
+        </section>
+
+        <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
+          <div className="flex items-center gap-2">
+            <Clock3 size={14} className="text-[#94969F]" aria-hidden />
+            <h2 className="text-sm font-extrabold text-[#282C3F">Revision history</h2>
+          </div>
+          {logs.length ? (
+            <ol className="mt-3 space-y-3">
+              {logs.slice(0, 8).map((log) => (
+                <li key={log.id} className="border-l-2 border-[#EAEAEC] pl-3">
+                  <p className="text-[11px] font-bold text-[#282C3F]">{prettyStatus(log.action)}</p>
+                  <p className="mt-0.5 text-[11px] leading-5 text-[#535766]">{log.summary}</p>
+                  <p className="mt-0.5 text-[10px] text-[#94969F]">{formatDateTime(log.createdAt)} · {prettyStatus(log.actorRole)}</p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-2 text-[11px] text-[#535766]">No saved changes yet.</p>
+          )}
         </section>
 
         <section className="rounded-[4px] bg-[#f4effb] p-5">

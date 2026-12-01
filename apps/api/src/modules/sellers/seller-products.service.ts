@@ -50,6 +50,7 @@ const productSelect = {
   seoTitle: true,
   seoDescription: true,
   attributes: true,
+  attributeValues: { select: { attributeId: true, value: true } },
   sizeChart: true,
   status: true,
   reviewNotes: true,
@@ -161,8 +162,89 @@ export class SellerProductsService {
   }
 
   private async requireActiveCategory(categoryId: string) {
-    const category = await this.prisma.category.findFirst({ where: { id: categoryId, isActive: true }, select: { id: true } });
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, isActive: true, archivedAt: null },
+      select: { id: true },
+    });
     if (!category) throw new ConflictException("Choose an active category for this product.");
+  }
+
+  /**
+   * Category attributes are Admin-owned. Validate values against the selected
+   * category so a required RAM, Storage or Region can never be skipped, and an
+   * option value cannot be invented by a seller.
+   */
+  private async validateAttributeValues(
+    categoryId: string,
+    raw: { attributeId: string; value: string }[],
+    enforceRequired: boolean,
+  ) {
+    const attributes = await this.prisma.categoryAttribute.findMany({
+      where: { categoryId, isActive: true },
+      orderBy: { sortOrder: "asc" },
+      select: {
+        id: true,
+        labelEn: true,
+        type: true,
+        isRequired: true,
+        options: { select: { value: true } },
+      },
+    });
+    if (!attributes.length) return [];
+    const provided = new Map<string, string>();
+    for (const item of raw) {
+      if (provided.has(item.attributeId)) throw new ConflictException("Each category attribute can only be submitted once.");
+      provided.set(item.attributeId, item.value.trim());
+    }
+    const known = new Set(attributes.map((attribute) => attribute.id));
+    for (const attributeId of provided.keys()) {
+      if (!known.has(attributeId)) throw new ConflictException("A submitted attribute does not belong to the selected category.");
+    }
+    const values: { attributeId: string; value: string }[] = [];
+    for (const attribute of attributes) {
+      const entry = provided.get(attribute.id)?.trim() ?? "";
+      if (!entry) {
+        if (attribute.isRequired && enforceRequired) throw new ConflictException(`${attribute.labelEn} is required for this category.`);
+        continue;
+      }
+      let value = entry;
+      switch (attribute.type) {
+        case "NUMBER":
+          if (!/^-?\d+(?:\.\d+)?$/.test(value)) throw new ConflictException(`${attribute.labelEn} must be a number.`);
+          break;
+        case "BOOLEAN":
+          if (!["true", "false", "yes", "no"].includes(value.toLowerCase())) {
+            throw new ConflictException(`${attribute.labelEn} must be Yes or No.`);
+          }
+          value = ["true", "yes"].includes(value.toLowerCase()) ? "true" : "false";
+          break;
+        case "COLOR":
+          if (!/^#[0-9a-fA-F]{6}$/.test(value)) throw new ConflictException(`${attribute.labelEn} must be a colour such as #1F3A5F.`);
+          value = value.toUpperCase();
+          break;
+        case "DATE":
+          if (Number.isNaN(Date.parse(value))) throw new ConflictException(`${attribute.labelEn} must be a valid date.`);
+          break;
+        case "DROPDOWN": {
+          const option = attribute.options.find((item) => item.value.toLowerCase() === value.toLowerCase());
+          if (!option) throw new ConflictException(`Choose a valid ${attribute.labelEn} option.`);
+          value = option.value;
+          break;
+        }
+        case "MULTI_SELECT": {
+          const chosen = value.split(",").map((item) => item.trim()).filter(Boolean);
+          if (!chosen.length) continue;
+          const matched = chosen.map((item) => attribute.options.find((option) => option.value.toLowerCase() === item.toLowerCase())?.value);
+          if (matched.some((item) => !item)) throw new ConflictException(`Choose valid ${attribute.labelEn} options.`);
+          value = [...new Set(matched)].join(", ");
+          break;
+        }
+        default:
+          if (value.length > 1000) throw new ConflictException(`${attribute.labelEn} is too long.`);
+      }
+      values.push({ attributeId: attribute.id, value });
+    }
+    return values;
   }
 
   /**
@@ -296,6 +378,7 @@ export class SellerProductsService {
     const slug = await this.uniqueSlug(input.nameEn);
     const variants = input.variants ? await this.planVariants(productCode, input.variants) : [];
     const attributes = normalizeAttributes(input.attributes);
+    const attributeValues = await this.validateAttributeValues(input.categoryId, input.attributeValues ?? [], true);
     const sizeChart = normalizeSizeChart(input.sizeChart);
     // Variant stock is the truth for a variable listing; the parent stock field
     // mirrors it so catalogue cards and checkout availability agree.
@@ -316,7 +399,7 @@ export class SellerProductsService {
           shortDescriptionBn: clean(input.shortDescriptionBn),
           descriptionEn: clean(input.descriptionEn),
           descriptionBn: clean(input.descriptionBn),
-          tags: (input.tags ?? []).map((tag) => tag.trim()).filter(Boolean).slice(0, 20),
+          tags: JSON.stringify((input.tags ?? []).map((tag) => tag.trim()).filter(Boolean).slice(0, 20)),
           searchKeywords: clean(input.searchKeywords),
           productType: input.productType ?? (variants.length ? "VARIABLE" : "PHYSICAL"),
           visibility: input.visibility ?? "PUBLIC",
@@ -347,6 +430,11 @@ export class SellerProductsService {
         },
         select: productSelect,
       });
+      if (attributeValues.length) {
+        await tx.productAttributeValue.createMany({
+          data: attributeValues.map((value) => ({ productId: created.id, ...value })),
+        });
+      }
       await tx.productChangeLog.create({
         data: {
           productId: created.id,
@@ -444,6 +532,13 @@ export class SellerProductsService {
 
     const variants = input.variants ? await this.planVariants(existing.productCode, input.variants) : undefined;
     const attributes = input.attributes !== undefined ? normalizeAttributes(input.attributes) : undefined;
+    const nextCategoryId = input.categoryId ?? existing.categoryId;
+    let attributeValues: { attributeId: string; value: string }[] | undefined;
+    if (input.attributeValues !== undefined) {
+      attributeValues = await this.validateAttributeValues(nextCategoryId, input.attributeValues, true);
+    } else if (input.categoryId && input.categoryId !== existing.categoryId) {
+      attributeValues = await this.validateAttributeValues(nextCategoryId, [], false);
+    }
     const sizeChart = input.sizeChart !== undefined ? normalizeSizeChart(input.sizeChart) : undefined;
 
     const data: Prisma.ProductUpdateInput = {
@@ -455,7 +550,7 @@ export class SellerProductsService {
       ...(input.shortDescriptionBn !== undefined ? { shortDescriptionBn: clean(input.shortDescriptionBn) } : {}),
       ...(input.descriptionEn !== undefined ? { descriptionEn: clean(input.descriptionEn) } : {}),
       ...(input.descriptionBn !== undefined ? { descriptionBn: clean(input.descriptionBn) } : {}),
-      ...(input.tags !== undefined ? { tags: input.tags.map((tag) => tag.trim()).filter(Boolean).slice(0, 20) } : {}),
+      ...(input.tags !== undefined ? { tags: JSON.stringify(input.tags.map((tag) => tag.trim()).filter(Boolean).slice(0, 20)) } : {}),
       ...(input.searchKeywords !== undefined ? { searchKeywords: clean(input.searchKeywords) } : {}),
       ...(input.productType !== undefined ? { productType: input.productType } : {}),
       ...(input.visibility !== undefined ? { visibility: input.visibility } : {}),
@@ -504,6 +599,7 @@ export class SellerProductsService {
       });
 
     const wasRejected = existing.status === "REJECTED";
+    const wasChangesRequested = existing.status === "CHANGES_REQUESTED";
     const needsReapproval = existing.status === "APPROVED" && contentTouched;
 
     if (needsReapproval) {
@@ -521,6 +617,12 @@ export class SellerProductsService {
       if (variants) {
         await tx.productVariant.deleteMany({ where: { productId } });
         for (const variant of variants) await tx.productVariant.create({ data: { productId, ...variant } });
+      }
+      if (attributeValues !== undefined) {
+        await tx.productAttributeValue.deleteMany({ where: { productId } });
+        if (attributeValues.length) {
+          await tx.productAttributeValue.createMany({ data: attributeValues.map((value) => ({ productId, ...value })) });
+        }
       }
       const saved = await tx.product.update({ where: { id: productId }, data, select: productSelect });
       await tx.productChangeLog.create({
@@ -546,7 +648,9 @@ export class SellerProductsService {
         ? "Changes saved and sent for Admin approval. The live page is paused until it is approved again."
         : wasRejected
           ? "Draft updated. Submit it again when it is ready for review."
-          : "Product saved.",
+          : wasChangesRequested
+            ? "Changes saved. Submit the listing again for Admin review."
+            : "Product saved.",
     };
   }
 
@@ -557,8 +661,8 @@ export class SellerProductsService {
       select: { id: true, status: true, _count: { select: { images: true } } },
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
-    if (product.status !== "DRAFT" && product.status !== "REJECTED") {
-      throw new ConflictException("Only draft or rejected products can be submitted for review.");
+    if (product.status !== "DRAFT" && product.status !== "REJECTED" && product.status !== "CHANGES_REQUESTED") {
+      throw new ConflictException("Only draft, changes-requested or rejected products can be submitted for review.");
     }
     if (product._count.images < 1) throw new ConflictException("Add at least one product image before submitting for review.");
     const updated = await this.prisma.$transaction(async (tx) => {

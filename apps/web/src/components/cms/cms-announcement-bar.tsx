@@ -1,0 +1,76 @@
+"use client";
+
+import { X } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import type { CmsAnnouncement } from "@/lib/cms";
+
+const storageKey = (id: string) => `anan-cms-announcement-${id}`;
+
+export function CmsAnnouncementBar() {
+  const pathname = usePathname();
+  const [announcement, setAnnouncement] = useState<CmsAnnouncement | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  const hiddenSection = pathname?.startsWith("/admin") || pathname?.startsWith("/seller") || pathname?.startsWith("/login") || pathname?.startsWith("/signup");
+
+  useEffect(() => {
+    if (hiddenSection) return;
+    let cancelled = false;
+    fetch("/api/cms/public/announcement", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: CmsAnnouncement | null) => {
+        if (cancelled || !data) return;
+        if (data.frequency === "ONCE" && window.localStorage.getItem(storageKey(data.id))) return;
+        if (data.frequency === "SESSION" && window.sessionStorage.getItem(storageKey(data.id))) return;
+        setAnnouncement(data);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [hiddenSection, pathname]);
+
+  if (hiddenSection || !announcement || dismissed) return null;
+
+  function dismiss() {
+    if (!announcement) return;
+    if (announcement.frequency === "ONCE") window.localStorage.setItem(storageKey(announcement.id), "1");
+    if (announcement.frequency === "SESSION") window.sessionStorage.setItem(storageKey(announcement.id), "1");
+    setDismissed(true);
+  }
+
+  const clickHref = announcement.ctaUrl
+    ? `/api/cms/click?type=announcement&id=${encodeURIComponent(announcement.id)}&to=${encodeURIComponent(announcement.ctaUrl)}`
+    : null;
+
+  return (
+    <div
+      role="region"
+      aria-label="Site announcement"
+      className="relative z-40 border-b border-black/5 px-3 py-2 text-center text-[11.5px] font-semibold leading-5 sm:text-[12px]"
+      style={{
+        backgroundColor: announcement.backgroundColor || "#282C3F",
+        color: announcement.textColor || "#FFFFFF",
+      }}
+    >
+      <p className="mx-auto flex max-w-[1100px] flex-wrap items-center justify-center gap-x-2 gap-y-1 pr-6">
+        <span className="font-extrabold uppercase tracking-[.08em]">{announcement.title}</span>
+        <span className="font-medium opacity-90">{announcement.message}</span>
+        {clickHref && announcement.ctaText ? (
+          <a href={clickHref} className="underline underline-offset-2 hover:opacity-80">
+            {announcement.ctaText}
+          </a>
+        ) : null}
+      </p>
+      {announcement.dismissible ? (
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss announcement"
+          className="absolute right-2 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full opacity-70 transition hover:bg-black/10 hover:opacity-100"
+        >
+          <X size={14} aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}

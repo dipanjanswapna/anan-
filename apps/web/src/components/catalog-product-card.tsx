@@ -42,7 +42,6 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
       <div className="relative aspect-square overflow-hidden bg-[#F5F5F6]">
         <Link href={productHref} className="block h-full w-full focus-visible:outline-none" aria-label={`View ${product.nameEn}`}>
           {image?.url ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={image.url}
               alt={image.altText || product.nameEn}

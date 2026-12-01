@@ -7,11 +7,17 @@ import { CustomersModule } from "./modules/customers/customers.module";
 import { SellersModule } from "./modules/sellers/sellers.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
+import { CategoriesModule } from "./modules/categories/categories.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { SocialStudioModule } from "./modules/social-studio/social-studio.module";
 import { OutboxModule } from "./modules/outbox/outbox.module";
 import { PlatformModule } from "./modules/platform/platform.module";
 import { DigitalModule } from "./modules/digital/digital.module";
+import { PromotionsModule } from "./modules/promotions/promotions.module";
+import { StoresModule } from "./modules/stores/stores.module";
+import { FinanceModule } from "./modules/finance/finance.module";
+import { ChatModule } from "./modules/chat/chat.module";
+import { CmsModule } from "./modules/cms/cms.module";
 
 @Module({
   imports: [
@@ -21,6 +27,7 @@ import { DigitalModule } from "./modules/digital/digital.module";
         NODE_ENV: Joi.string().valid("development", "test", "production").default("development"),
         PORT: Joi.number().port().default(4000),
         ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(10000).max(3600000).default(60000),
+        SELLER_SETTLEMENT_HOLD_DAYS: Joi.number().integer().min(0).max(90).default(7),
         RETURN_REQUEST_WINDOW_DAYS: Joi.number().integer().min(1).max(30).default(7),
         CORS_ORIGINS: Joi.string().default("http://localhost:3000"),
         DATABASE_URL: Joi.string().uri({ scheme: ["postgres", "postgresql"] }).default(
@@ -59,11 +66,17 @@ import { DigitalModule } from "./modules/digital/digital.module";
     SellersModule,
     ReviewsModule,
     CatalogModule,
+    CategoriesModule,
     AuthModule,
     SocialStudioModule,
     OutboxModule,
     PlatformModule,
+    PromotionsModule,
+    StoresModule,
+    FinanceModule,
     DigitalModule,
+    ChatModule,
+    CmsModule,
   ],
 })
 export class AppModule {}

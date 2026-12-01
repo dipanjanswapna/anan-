@@ -2,13 +2,18 @@ import { BadRequestException, Injectable, NotFoundException, UnauthorizedExcepti
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
+import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CheckoutDto } from "./dto/checkout.dto";
 
 @Injectable()
 export class CustomerCommerceService {
-  constructor(private readonly prisma: PrismaService, private readonly outbox: OutboxService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly promotions: PromotionsService,
+  ) {}
 
   private imageUrl(storageKey: string) {
     const bucket = process.env.AWS_S3_BUCKET;
@@ -152,7 +157,7 @@ export class CustomerCommerceService {
         if (!cart.length) throw new BadRequestException("Your cart is empty.");
 
         let subtotalPaisa = 0n;
-        const groups = new Map<string, { sellerId: string; subtotalPaisa: bigint; lines: Array<{ productId: string; productNameEn: string; productNameBn: string | null; quantity: number; unitPricePaisa: bigint; lineTotalPaisa: bigint }> }>();
+        const groups = new Map<string, { sellerId: string; commissionRateBps: number; subtotalPaisa: bigint; lines: Array<{ productId: string; productNameEn: string; productNameBn: string | null; quantity: number; unitPricePaisa: bigint; lineTotalPaisa: bigint; discountPaisa: bigint }> }>();
         for (const item of cart) {
           const product = item.product;
           if (product.status !== "APPROVED" || product.seller.status !== "APPROVED" || !product.category.isActive) {
@@ -163,17 +168,49 @@ export class CustomerCommerceService {
           }
           const lineTotalPaisa = product.pricePaisa * BigInt(item.quantity);
           subtotalPaisa += lineTotalPaisa;
-          const group = groups.get(product.sellerId) ?? { sellerId: product.sellerId, subtotalPaisa: 0n, lines: [] };
-          group.subtotalPaisa += lineTotalPaisa;
-          group.lines.push({
-            productId: product.id,
-            productNameEn: product.nameEn,
-            productNameBn: product.nameBn,
-            quantity: item.quantity,
-            unitPricePaisa: product.pricePaisa,
-            lineTotalPaisa,
+          groups.set(product.sellerId, {
+            sellerId: product.sellerId,
+            commissionRateBps: product.seller.commissionRateBps,
+            subtotalPaisa: 0n,
+            lines: (groups.get(product.sellerId)?.lines ?? []).concat({
+              productId: product.id,
+              productNameEn: product.nameEn,
+              productNameBn: product.nameBn,
+              quantity: item.quantity,
+              unitPricePaisa: product.pricePaisa,
+              lineTotalPaisa,
+              discountPaisa: 0n,
+            }),
           });
-          groups.set(product.sellerId, group);
+        }
+
+        // Price the whole cart through the shared engine. Product, campaign,
+        // promo and loyalty discounts are all resolved here, inside the same
+        // transaction that creates the order.
+        const quote = await this.promotions.quote(tx, {
+          userId,
+          channel: "PHYSICAL",
+          promoCode: input.promoCode,
+          lines: cart.map((item) => ({
+            key: item.productId,
+            channel: "PHYSICAL" as const,
+            productId: item.product.id,
+            categoryId: item.product.categoryId,
+            sellerId: item.product.sellerId,
+            name: item.product.nameEn,
+            unitPricePaisa: item.product.pricePaisa,
+            quantity: item.quantity,
+          })),
+        });
+        const priced = new Map(quote.price.lines.map((line) => [line.key, line]));
+        for (const group of groups.values()) {
+          group.subtotalPaisa = 0n;
+          for (const line of group.lines) {
+            const discountPaisa = priced.get(line.productId)?.discountPaisa ?? 0n;
+            line.discountPaisa = discountPaisa;
+            // Seller payouts follow the discounted line value, never the gross.
+            group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
+          }
         }
 
         const deliveryFeePaisa = 0n;
@@ -185,8 +222,10 @@ export class CustomerCommerceService {
             paymentMethod: "CASH_ON_DELIVERY",
             paymentStatus: "UNPAID",
             subtotalPaisa,
+            discountPaisa: quote.price.discountPaisa,
+            promoCode: quote.promoCode,
             deliveryFeePaisa,
-            totalPaisa: subtotalPaisa + deliveryFeePaisa,
+            totalPaisa: quote.price.totalPaisa + deliveryFeePaisa,
             addressSnapshot: {
               recipientName: address.recipientName,
               phone: address.phone,
@@ -203,12 +242,24 @@ export class CustomerCommerceService {
 
         for (const group of groups.values()) {
           const sellerOrder = await tx.sellerOrder.create({
-            data: { orderId: created.id, sellerId: group.sellerId, subtotalPaisa: group.subtotalPaisa, acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+            data: { orderId: created.id, sellerId: group.sellerId, commissionRateBps: group.commissionRateBps, subtotalPaisa: group.subtotalPaisa, acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
           });
           await tx.orderItem.createMany({
             data: group.lines.map((line) => ({ ...line, orderId: created.id, sellerOrderId: sellerOrder.id })),
           });
         }
+
+        await this.promotions.applyToOrder(tx, {
+          quote,
+          userId,
+          channel: "PHYSICAL",
+          orderKey: `PHYSICAL:${created.id}`,
+          orderId: created.id,
+          // Cash on delivery has no online payment step, so placement is the
+          // payment commitment; cancellation restores the redemption.
+          commitNow: true,
+          commitReason: "CASH_ON_DELIVERY",
+        });
 
         for (const item of cart) {
           const reserved = await tx.product.updateMany({
@@ -248,7 +299,11 @@ export class CustomerCommerceService {
         });
       });
 
-      return { order: this.serializeOrder(order), replayed: false, deliveryFeeNotice: "Delivery pricing is not configured yet; this release applies ৳0 delivery fee. Confirm delivery charges before production launch." };
+      return {
+        order: this.serializeOrder(order),
+        replayed: false,
+        deliveryFeeNotice: "Delivery pricing is not configured yet; this release applies ৳0 delivery fee. Confirm delivery charges before production launch.",
+      };
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
         const replay = await this.prisma.order.findUnique({
@@ -261,17 +316,23 @@ export class CustomerCommerceService {
     }
   }
 
-  private serializeOrder<T extends { subtotalPaisa: bigint; deliveryFeePaisa: bigint; totalPaisa?: bigint; sellerOrders: Array<{ subtotalPaisa: bigint; deliveryFeePaisa: bigint; items: Array<{ unitPricePaisa: bigint; lineTotalPaisa: bigint }> }> }>(order: T) {
+  private serializeOrder<T extends { subtotalPaisa: bigint; discountPaisa?: bigint; deliveryFeePaisa: bigint; totalPaisa?: bigint; sellerOrders: Array<{ subtotalPaisa: bigint; deliveryFeePaisa: bigint; items: Array<{ unitPricePaisa: bigint; lineTotalPaisa: bigint; discountPaisa?: bigint }> }> }>(order: T) {
     return {
       ...order,
       subtotalPaisa: order.subtotalPaisa.toString(),
+      ...("discountPaisa" in order ? { discountPaisa: order.discountPaisa?.toString() ?? "0" } : {}),
       deliveryFeePaisa: order.deliveryFeePaisa.toString(),
       ...("totalPaisa" in order ? { totalPaisa: order.totalPaisa?.toString() } : {}),
       sellerOrders: order.sellerOrders.map((sellerOrder) => ({
         ...sellerOrder,
         subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
         deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
-        items: sellerOrder.items.map((item) => ({ ...item, unitPricePaisa: item.unitPricePaisa.toString(), lineTotalPaisa: item.lineTotalPaisa.toString() })),
+        items: sellerOrder.items.map((item) => ({
+          ...item,
+          unitPricePaisa: item.unitPricePaisa.toString(),
+          lineTotalPaisa: item.lineTotalPaisa.toString(),
+          ...("discountPaisa" in item ? { discountPaisa: item.discountPaisa?.toString() ?? "0" } : {}),
+        })),
       })),
     };
   }
@@ -306,6 +367,7 @@ export class CustomerCommerceService {
         where: { id: order.id },
         data: { status: "CANCELLED" },
       });
+      await this.promotions.release(tx, `PHYSICAL:${order.id}`, { reason: "ORDER_CANCELLED" });
       await tx.orderEvent.create({
         data: {
           orderId: order.id,

@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Heart, MessageCircle, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { formatTaka } from "@/lib/format";
 import { useProductActions } from "@/lib/product-actions";
@@ -94,6 +95,12 @@ export function ProductPurchaseActions({
           >
             {buying ? "Opening…" : "Buy now"}
           </button>
+          <Link
+            href={`/chat?product=${encodeURIComponent(productId)}`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded border border-[#D4D5D9] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+          >
+            <MessageCircle size={14} aria-hidden /> Chat with Seller
+          </Link>
           <p aria-live="polite" className="min-h-[16px] text-[11px] font-semibold text-[#03A685]">
             {status || (outOfStock ? "" : "Cash on delivery available")}
           </p>

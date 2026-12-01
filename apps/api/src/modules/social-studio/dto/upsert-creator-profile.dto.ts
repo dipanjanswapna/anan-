@@ -5,4 +5,5 @@ export class UpsertCreatorProfileDto {
   @IsString() @MaxLength(80) displayName!: string;
   @IsOptional() @IsString() @MaxLength(500) bio?: string;
   @IsOptional() @IsString() @MaxLength(2048) @Matches(/^https:\/\//i) avatarUrl?: string;
+  @IsOptional() @IsString() @MaxLength(2048) @Matches(/^https:\/\//i) coverUrl?: string;
 }

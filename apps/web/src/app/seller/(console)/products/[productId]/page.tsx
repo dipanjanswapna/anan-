@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SellerProductEditor } from "@/components/seller-product-form";
 
-type Category = { id: string; nameEn: string; nameBn: string | null; slug: string };
+type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null };
 type Context = { params: Promise<{ productId: string }>; searchParams: Promise<{ created?: string }> };
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 

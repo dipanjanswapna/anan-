@@ -5,9 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  Bell, ChevronRight, Crown, Image as ImageIcon, LayoutDashboard, LogOut, Menu,
-  Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Store, Ticket, X,
+  BadgePercent, Bell, ChevronRight, Crown, FolderTree, Image as ImageIcon, LayoutDashboard, LogOut, Menu,
+  LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
+  Store, Ticket, Wallet, X,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -21,25 +21,33 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     {
       label: "Marketplace",
       items: [
+        { href: "/admin/categories", label: "Category management", icon: FolderTree },
         { href: "/admin/products", label: "Product review", icon: PackageCheck },
         { href: "/admin/product-images", label: "Image moderation", icon: ImageIcon },
+        { href: "/admin/chat", label: "Chat moderation", icon: MessageSquare },
         { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
         { href: "/admin/returns", label: "Returns & disputes", icon: RotateCcw },
       ],
     },
     {
       label: "Digital commerce",
-      items: [{ href: "/admin/digital", label: "Digital control center", icon: Ticket }],
+      items: [
+        { href: "/admin/digital", label: "Digital control center", icon: Ticket },
+        { href: "/admin/promotions", label: "Pricing & promotions", icon: BadgePercent },
+      ],
     },
     {
       label: "People & partners",
       items: [
         { href: "/admin/seller-applications", label: "Seller applications", icon: Store },
+        { href: "/admin/stores", label: "Store management", icon: Store },
+        { href: "/admin/settlements", label: "Seller settlements", icon: Wallet },
         { href: "/admin/membership", label: "Membership", icon: Crown },
         { href: "/admin/notifications", label: "Notifications", icon: Bell },
       ],
     },
     { label: "Community", items: [{ href: "/admin/social", label: "Social moderation", icon: Sparkles }] },
+    { label: "Content", items: [{ href: "/admin/cms", label: "Central CMS", icon: LayoutTemplate }] },
     { label: "Platform", items: [{ href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck }] },
   ],
   seller: [
@@ -51,6 +59,9 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/seller/products/new", label: "Add a product", icon: Plus, exact: true },
       ],
     },
+    { label: "Storefront", items: [{ href: "/seller/store", label: "Store profile", icon: Store, exact: true }] },
+    { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
+    { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
     { label: "After-sales", items: [{ href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true }] },
   ],
 };

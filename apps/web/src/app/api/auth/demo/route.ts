@@ -1,45 +1,192 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * Local/demo sign-in bridge. Issues the same HttpOnly session cookie as the
- * OTP flow so every screen behaves exactly as it does for a real customer.
- * Disabled in production unless ANAN_DEMO_LOGIN=true is set deliberately.
- */
-const demoEnabled = () =>
-  process.env.ANAN_DEMO_LOGIN === "true" ||
-  (process.env.NODE_ENV !== "production" && process.env.ANAN_DEMO_LOGIN !== "false");
+type DemoAccount = {
+  phone: string;
+  name: string;
+  role: string;
+  id: string;
+  store?: { name: string; slug: string };
+};
+
+const demoAccounts: Record<string, DemoAccount> = {
+  CUSTOMER: {
+    phone: "01700000000",
+    name: "ANAN Demo Shopper",
+    role: "CUSTOMER",
+    id: "demo-customer-001",
+  },
+  ADMIN: {
+    phone: "01700000001",
+    name: "ANAN Demo Admin",
+    role: "ADMIN",
+    id: "demo-admin-001",
+  },
+  SELLER: {
+    phone: "01700000002",
+    name: "ANAN Demo Seller",
+    role: "SELLER",
+    store: { name: "ANAN Demo Store", slug: "anan-demo-store" },
+    id: "demo-seller-001",
+  },
+};
+
+const DEMO_ROLES = Object.keys(demoAccounts) as ("CUSTOMER" | "ADMIN" | "SELLER")[];
+type DemoRole = ("CUSTOMER" | "ADMIN" | "SELLER");
+
+/** Demo login is available only when it is explicitly enabled, or when the app
+ * is running outside production and demo login has not been explicitly
+ * disabled. In production the endpoint always refuses sign-in unless an
+ * operator sets ANAN_DEMO_LOGIN=true on purpose. */
+function demoLoginEnabled(): boolean {
+  return (
+    process.env.ANAN_DEMO_LOGIN === "true" ||
+    (process.env.NODE_ENV !== "production" &&
+      process.env.ANAN_DEMO_LOGIN !== "false")
+  );
+}
+
+/** Reject anything that is not a known demo role.
+ *
+ * This is the same whitelist the API DTO enforces via `@IsIn(DEMO_ROLES)`, so
+ * a request that passes the web bridge cannot bypass role validation just by
+ * talking directly to the API. */
+function unsafeRole(value: unknown): DemoRole | null {
+  if (typeof value !== "string") return null;
+  if (!DEMO_ROLES.includes(value as DemoRole)) return null;
+  return value as DemoRole;
+}
 
 export async function GET() {
-  return NextResponse.json({ enabled: demoEnabled() });
+  return NextResponse.json({
+    enabled: demoLoginEnabled(),
+    demo: true,
+    accounts: DEMO_ROLES,
+    message:
+      demoLoginEnabled()
+        ? "Mock demo auth available (API unavailable)."
+        : "Mock demo auth disabled.",
+  });
 }
 
 export async function POST(request: NextRequest) {
-  if (!demoEnabled()) return NextResponse.json({ message: "Not found." }, { status: 404 });
+  if (!demoLoginEnabled()) {
+    return NextResponse.json(
+      {
+        authenticated: false,
+        demo: true,
+        message: "Mock demo sign-in is disabled in this environment.",
+      },
+      { status: 404 },
+    );
+  }
 
-  const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
     const body = await request.json().catch(() => ({}));
-    const upstream = await fetch(`${apiBase}/auth/demo`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ role: body?.role }),
-      cache: "no-store",
-    });
-    const payload = await upstream.json().catch(() => ({ message: "Demo sign-in is unavailable." }));
-    if (!upstream.ok || typeof payload.sessionToken !== "string") {
-      return NextResponse.json(payload, { status: upstream.status });
+
+    const role = unsafeRole(body.role);
+    if (!role) {
+      return NextResponse.json(
+        {
+          authenticated: false,
+          demo: true,
+          message:
+            "A valid role is required: " +
+            DEMO_ROLES.join(", ") +
+            ".",
+        },
+        { status: 400 },
+      );
     }
-    const { sessionToken, ...safePayload } = payload;
-    const response = NextResponse.json(safePayload, { status: upstream.status });
-    response.cookies.set("anan_session", sessionToken, {
+
+    const account = demoAccounts[role];
+    if (!account) {
+      return NextResponse.json(
+        {
+          authenticated: false,
+          demo: true,
+          message:
+            "A valid role is required: " +
+            DEMO_ROLES.join(", ") +
+            ".",
+        },
+        { status: 400 },
+      );
+    }
+
+    const sessionToken =
+      "demo_" +
+      role.toLowerCase() +
+      "_" +
+      account.id +
+      "_" +
+      Date.now().toString(36) +
+      "_" +
+      Math.random().toString(36).slice(2, 11);
+
+    const expiresAt = new Date(
+      Date.now() + 30 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+
+    const res = NextResponse.json({
+      authenticated: true,
+      demo: true,
+      sessionToken,
+      expiresAt,
+      user: {
+        id: account.id,
+        phone: account.phone,
+        name: account.name,
+        role: account.role,
+      },
+      message:
+        "Signed in with the shared demo account (" +
+        role +
+        "). No real payment, SMS, or order was created for this session.",
+    });
+    res.cookies.set("anan_session", sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      expires: new Date(payload.expiresAt),
+      expires: new Date(expiresAt),
     });
-    return response;
+
+    return res;
   } catch {
-    return NextResponse.json({ message: "The authentication service is temporarily unavailable." }, { status: 503 });
+    return NextResponse.json(
+      {
+        authenticated: false,
+        demo: true,
+        message: "Mock demo sign-in failed.",
+      },
+      { status: 500 },
+    );
   }
+}
+
+export async function DELETE() {
+  if (!demoLoginEnabled()) {
+    return NextResponse.json(
+      {
+        message: "Mock demo sign-in is disabled in this environment.",
+      },
+      { status: 404 },
+    );
+  }
+
+  const res = NextResponse.json({
+    demo: true,
+    message: "Logged out of the shared demo account.",
+  });
+  // The Next.js Response cookie API rejects a delete call carrying a path-only
+  // options object in this build. Prefer an already-expired cookie value so the
+  // browser receives an explicit expiry instead of relying on path-only delete.
+  res.cookies.set("anan_session", "", {
+    path: "/",
+    expires: new Date(0),
+    maxAge: 0,
+    httpOnly: true,
+    sameSite: "lax",
+  });
+  return res;
 }

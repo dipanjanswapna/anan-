@@ -92,6 +92,14 @@ type Coupon = {
   minSpendPaisa: string;
   maxDiscountPaisa: string | null;
   expiresAt: string | null;
+  collected?: boolean;
+  terms?: string | null;
+};
+
+type CouponWallet = {
+  available: Coupon[];
+  used: { id: string; code: string | null; label: string; discountPaisa: string; channel: string; usedAt: string }[];
+  expired: (Coupon & { reason: string })[];
 };
 
 type WalletEntry = { id: string; type: "CREDIT" | "DEBIT"; amountPaisa: string; description: string; createdAt: string };
@@ -797,7 +805,6 @@ function OrdersSection({
                         >
                           <span className="grid h-[80px] w-[60px] shrink-0 place-items-center overflow-hidden rounded-[2px] bg-[#F5F5F6]">
                             {item.image?.url ? (
-                              // eslint-disable-next-line @next/next/no-img-element
                               <img src={item.image.url} alt={item.image.altText} className="h-full w-full object-cover" loading="lazy" />
                             ) : (
                               <Package size={18} className="text-[#BFC0C6]" aria-hidden />
@@ -1004,7 +1011,6 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                 <li key={item.id} className="flex items-center gap-3 py-2.5">
                   <span className="grid h-[80px] w-[60px] shrink-0 place-items-center overflow-hidden rounded-[2px] bg-[#F5F5F6]">
                     {item.image?.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.image.url} alt={item.image.altText} className="h-full w-full object-cover" loading="lazy" />
                     ) : (
                       <Package size={18} className="text-[#BFC0C6]" aria-hidden />
@@ -1047,6 +1053,22 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
 
 function CouponsSection({ coupons }: { coupons: Coupon[] }) {
   const [copied, setCopied] = useState<string | null>(null);
+  const [collected, setCollected] = useState<Record<string, boolean>>({});
+  const [wallet, setWallet] = useState<CouponWallet | null>(null);
+  const [busyCode, setBusyCode] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/promotions/wallet", { cache: "no-store" });
+        if (!response.ok) return;
+        setWallet((await response.json()) as CouponWallet);
+      } catch {
+        // The offers list still works when the wallet read is unavailable.
+      }
+    })();
+  }, []);
 
   async function copy(code: string) {
     try {
@@ -1058,12 +1080,34 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
     }
   }
 
+  async function collect(coupon: Coupon) {
+    setBusyCode(coupon.code);
+    setNotice("");
+    try {
+      const response = await fetch("/api/promotions/wallet/collect", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: coupon.code }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Could not collect this coupon.");
+      setCollected((current) => ({ ...current, [coupon.code]: true }));
+      setNotice(payload.message || "Added to your coupon wallet.");
+      const refreshed = await fetch("/api/promotions/wallet", { cache: "no-store" });
+      if (refreshed.ok) setWallet((await refreshed.json()) as CouponWallet);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : "Could not collect this coupon.");
+    } finally {
+      setBusyCode(null);
+    }
+  }
+
   return (
     <div>
       <p className="rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#535766]">
-        Codes cannot be applied at checkout yet — this release lists the live promotion codes only. Nothing is deducted
-        automatically.
+        Apply a code at checkout — the server recalculates the discount and checks its limits, so the price you see is final.
       </p>
+      {notice ? <p className="mt-3 rounded-[4px] bg-[#E9F8F3] px-3 py-2 text-[11.5px] font-semibold text-[#0b6b56]">{notice}</p> : null}
 
       {!coupons.length ? (
         <div className="mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
@@ -1109,19 +1153,64 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#D4D5D9] px-3.5 py-2.5">
                 <code className="font-mono text-[12px] font-bold tracking-[.08em] text-[#282C3F]">{coupon.code}</code>
-                <button
-                  type="button"
-                  onClick={() => void copy(coupon.code)}
-                  className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:underline"
-                >
-                  {copied === coupon.code ? <Check size={12} aria-hidden /> : <BadgePercent size={12} aria-hidden />}
-                  {copied === coupon.code ? "Copied" : "Copy code"}
-                </button>
+                <span className="flex items-center gap-3">
+                  {coupon.collected || collected[coupon.code] ? (
+                    <span className="text-[10px] font-bold uppercase tracking-[.06em] text-[#03A685]">In your wallet</span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void collect(coupon)}
+                      disabled={busyCode === coupon.code}
+                      className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:underline disabled:opacity-50"
+                    >
+                      {busyCode === coupon.code ? "Collecting…" : "Collect"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void copy(coupon.code)}
+                    className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:underline"
+                  >
+                    {copied === coupon.code ? <Check size={12} aria-hidden /> : <BadgePercent size={12} aria-hidden />}
+                    {copied === coupon.code ? "Copied" : "Copy code"}
+                  </button>
+                </span>
               </div>
             </li>
           ))}
         </ul>
       )}
+
+      {wallet?.used?.length ? (
+        <div className="mt-6">
+          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Used coupons</p>
+          <ul className="mt-2 divide-y divide-[#F2F2F4] rounded-[4px] border border-[#EAEAEC]">
+            {wallet.used.map((row) => (
+              <li key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <span className="min-w-0">
+                  <span className="block truncate font-mono text-[11.5px] font-bold text-[#282C3F]">{row.code ?? "Promotion"}</span>
+                  <span className="block text-[10px] text-[#94969F]">{row.label} · {formatDate(row.usedAt)}</span>
+                </span>
+                <span className="shrink-0 text-[11px] font-bold text-[#03A685]">−{formatTaka(row.discountPaisa)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {wallet?.expired?.length ? (
+        <div className="mt-6">
+          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Expired coupons</p>
+          <ul className="mt-2 divide-y divide-[#F2F2F4] rounded-[4px] border border-[#EAEAEC]">
+            {wallet.expired.map((row) => (
+              <li key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <span className="font-mono text-[11.5px] font-bold text-[#94969F] line-through">{row.code}</span>
+                <span className="text-[10px] font-bold uppercase text-[#94969F]">{row.reason === "REVOKED" ? "Revoked" : "Expired"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }

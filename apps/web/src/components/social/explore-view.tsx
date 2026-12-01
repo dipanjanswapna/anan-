@@ -2,13 +2,21 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Clapperboard, Flame, Heart, MessageCircle, Play } from "lucide-react";
-import { Avatar, compactNumber, type FeedPost } from "./social-ui";
+import { Clapperboard, Flame, Hash, Heart, MessageCircle, Play } from "lucide-react";
+import { Avatar, compactNumber, postMedia, type FeedPost } from "./social-ui";
 
 export function ExploreView() {
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [tags, setTags] = useState<Array<{ id: string; tag: string; postCount: number }>>([]);
+
+  useEffect(() => {
+    fetch("/api/social/hashtags/trending?limit=12", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : [])
+      .then((data) => setTags(Array.isArray(data) ? data : []))
+      .catch(() => setTags([]));
+  }, []);
 
   useEffect(() => {
     fetch("/api/social/explore?limit=30", { cache: "no-store" })
@@ -51,10 +59,16 @@ export function ExploreView() {
         </div>
       ) : null}
 
+      {tags.length ? (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {tags.map((tag) => <Link key={tag.id} href={`/social/search?q=${encodeURIComponent(`#${tag.tag}`)}`} className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F6] px-2.5 py-1 text-[10.5px] font-extrabold text-[#535766]"><Hash size={10} /> {tag.tag} <span className="text-[#94969F]">{tag.postCount}</span></Link>)}
+        </div>
+      ) : null}
+
       {topReel ? (
         <Link href={`/social/p/${topReel.id}`} className="group mt-4 flex items-center gap-3 overflow-hidden rounded-[4px] border border-[#F5F5F6] bg-white p-2.5">
           <div className="relative h-[64px] w-[64px] shrink-0 overflow-hidden rounded-[4px] bg-[#14161F]">
-            <video src={topReel.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+            <video src={postMedia(topReel)[0]?.mediaUrl ?? topReel.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
             <span className="absolute bottom-1 right-1 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white"><Play size={10} /></span>
           </div>
           <div className="min-w-0 flex-1">
@@ -87,11 +101,10 @@ export function ExploreView() {
           {posts.map((post) => (
             <Link key={post.id} href={`/social/p/${post.id}`} className="group relative aspect-square overflow-hidden rounded-sm bg-[#14161F] sm:rounded-[4px]">
               {post.mediaType === "IMAGE" ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={post.mediaUrl} alt={post.caption ?? `Post by ${post.creator.displayName}`} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+                <img src={postMedia(post)[0]?.mediaUrl ?? post.mediaUrl} alt={post.caption ?? `Post by ${post.creator.displayName}`} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
               ) : (
                 <>
-                  <video src={post.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+                  <video src={postMedia(post)[0]?.mediaUrl ?? post.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                   <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/55 text-white"><Clapperboard size={11} /></span>
                 </>
               )}

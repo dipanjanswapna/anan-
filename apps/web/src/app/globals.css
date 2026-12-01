@@ -135,12 +135,111 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
   --color-bg-subtle: #F5F5F6;
   --color-border: #EAEAEC;
   --color-border-dark: #D4D5D9;
-
   --radius-sm: 4px;
   --radius-pill: 9999px;
   --shadow-nav: 0 4px 12px 0 rgba(0, 0, 0, 0.05);
   --shadow-card-hover: 0 2px 16px 4px rgba(40, 44, 63, 0.07);
 }
+
+/* ANAN Social-only dark mode — scoped under .social-scope so it never touches
+   the Storefront, CMS or Admin themes. Uploaded media keeps its original
+   colours; only the surrounding surfaces, text, borders and shadows change. */
+.social-scope {
+  color-scheme: light;
+  --social-bg: #ffffff;
+  --social-bg-subtle: #fbfbfb;
+  --social-surface: #ffffff;
+  --social-surface-2: #f5f5f6;
+  --social-ink: #282c3f;
+  --social-muted: #94969f;
+  --social-border: #eaeaec;
+  --social-border-strong: #d4d5d9;
+  --social-soft-shadow: 0 2px 16px 4px rgba(40, 44, 63, 0.07);
+  --social-card: #ffffff;
+  --social-card-hover: #fbfbfb;
+  --social-overlay: rgba(255, 255, 255, 0.55);
+  --social-input-bg: #ffffff;
+  --social-input-border: #d4d5d9;
+  --social-input-text: #282c3f;
+  --social-avatar-ring: #ffffff;
+  --social-text-field-bg: #ffffff;
+  --social-snack: #ffffff;
+  --social-snack-text: #282c3f;
+  --social-snack-border: #eaeaec;
+  --social-badge-bg: #f5f5f6;
+  --social-badge-text: #535766;
+}
+.social-scope.dark {
+  color-scheme: dark;
+  --social-bg: #0f1014;
+  --social-bg-subtle: #15161b;
+  --social-surface: #17181d;
+  --social-surface-2: #2a2c35;
+  --social-ink: #f5f5f6;
+  --social-muted: #9aa0ac;
+  --social-border: #2a2c35;
+  --social-border-strong: #3a3c46;
+  --social-soft-shadow: 0 2px 16px 4px rgba(0, 0, 0, 0.45);
+  --social-card: #1b1d23;
+  --social-card-hover: #23252c;
+  --social-overlay: rgba(0, 0, 0, 0.55);
+  --social-input-bg: #1b1d23;
+  --social-input-border: #3a3c46;
+  --social-input-text: #f5f5f6;
+  --social-avatar-ring: #2a2c35;
+  --social-text-field-bg: #1b1d23;
+  --social-snack: #23252c;
+  --social-snack-text: #f5f5f6;
+  --social-snack-border: #3a3c46;
+  --social-badge-bg: #2a2c35;
+  --social-badge-text: #c4c6cd;
+}
+.social-scope
+  .bg-white:not([data-media-preserve]) { background-color: var(--social-card) !important; }
+.social-scope .bg-[#F5F5F6] { background-color: var(--social-surface-2) !important; }
+.social-scope .bg-[#F5F5F5] { background-color: var(--social-surface-2) !important; }
+.social-scope .bg-[#fbfbfb] { background-color: var(--social-bg-subtle) !important; }
+.social-scope .bg-[#FFFFFF] { background-color: var(--social-card) !important; }
+.social-scope .bg-[#fff] { background-color: var(--social-card) !important; }
+.social-scope .border-[#F5F5F6] { border-color: var(--social-border) !important; }
+.social-scope .border-[#EAEAEC] { border-color: var(--social-border) !important; }
+.social-scope .border-[#d4d5d9] { border-color: var(--social-border-strong) !important; }
+.social-scope .border-white { border-color: var(--social-surface-2) !important; }
+.social-scope .text-[#282C3F] { color: var(--social-ink) !important; }
+.social-scope .text-[#535766] { color: var(--social-muted) !important; }
+.social-scope .text-[#94969F] { color: var(--social-muted) !important; }
+.social-scope .border-b-\[\#F5F5F6\] { border-color: var(--social-border) !important; }
+.social-scope .backdrop-blur-fallback { backdrop-filter: blur(12px); }
+.social-scope .backdrop-blur-xl { backdrop-filter: blur(12px); }
+
+.social-scope .ring-1 { --tw-ring-color: var(--social-surface-2); }
+.social-scope .ring-white { --tw-ring-color: var(--social-surface-2); }
+.social-scope .shadow-sm { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); }
+.social-scope .shadow-md { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45); }
+.social-scope .shadow-soft { box-shadow: var(--social-soft-shadow); }
+.social-scope .divide-fallback { border-color: var(--social-border) !important; }
+.social-scope .outline-none:focus-visible { outline: 2px solid #ff3f6c; outline-offset: 2px; }
+.social-scope .focus-visible\:outline { outline: 2px solid #ff3f6c; }
+.social-scope .btn-primary { background-color: var(--social-ink) !important; color: var(--social-card) !important; }
+.social-scope .btn-primary:not([data-ink-on-dark]) { background-color: var(--social-ink) !important; }
+.social-scope .placeholder\:text-[#94969F] { color: var(--social-muted) !important; }
+.social-scope .hover\:bg-\[\#F5F5F6\] { background-color: var(--social-card-hover) !important; }
+.social-scope .hover\:bg-white { background-color: var(--social-card-hover) !important; }
+.social-scope .hover\:bg-\[transparent\] { background-color: transparent !important; }
+.social-scope select, .social-scope input {
+  background-color: var(--social-input-bg) !important;
+  border-color: var(--social-input-border) !important;
+  color: var(--social-input-text) !important;
+}
+.social-scope .cursor-pointer:focus-visible { outline: 2px solid #ff3f6c; outline-offset: 2px; }
+.social-scope [data-story-card] { background-color: var(--social-card) !important; }
+.social-scope .tab-active { color: var(--social-ink) !important; }
+.social-scope .tab-inactive { color: var(--social-muted) !important; }
+.social-scope .toast { background-color: var(--social-snack); color: var(--social-snack-text); border: 1px solid var(--social-snack-border); }
+.social-scope .badge { background-color: var(--social-badge-bg); color: var(--social-badge-text); }
+.social-scope .headline-gradient { background: linear-gradient(135deg, #ff3f6c 0%, #ff905a 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
+.social-scope .mini-avatar-ring { background-color: var(--social-avatar-ring); }
+
 
 /* Primary CTA — Add to Bag, active tabs */
 .cta-primary {

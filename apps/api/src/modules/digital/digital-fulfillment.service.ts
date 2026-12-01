@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { ORDER_INCLUDE, orderView } from "./digital-shared";
 import { maxProviderAttempts, ProviderFulfillmentInput, ProviderFulfillmentResult, resolveProviderAdapter } from "./digital-provider";
+import { PromotionsService } from "../promotions/promotions.service";
 
 type Actor = { userId: string | null; role: string };
 
@@ -19,7 +20,10 @@ type ProviderClaim = {
  * exhausted or rejected order lands in the Admin review queue. */
 @Injectable()
 export class DigitalFulfillmentService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly promotions: PromotionsService,
+  ) {}
 
   async processOrder(orderId: string, actor: Actor) {
     const order = await this.prisma.digitalOrder.findUnique({ where: { id: orderId }, select: { status: true } });
@@ -282,7 +286,7 @@ export class DigitalFulfillmentService {
     await this.prisma.$transaction(async (tx) => {
       const order = await tx.digitalOrder.findUnique({
         where: { id: orderId },
-        include: { items: { select: { lineCostPaisa: true } } },
+        include: { lines: { select: { lineCostPaisa: true } } },
       });
       if (!order) throw new NotFoundException("Digital order not found.");
       if (order.status !== "PENDING_PAYMENT") throw new ConflictException("Only an unpaid digital order can be marked paid.");
@@ -291,7 +295,7 @@ export class DigitalFulfillmentService {
         where: { id: orderId },
         data: { status: "QUEUED", paidAt, paidByUserId: actor.userId, paymentReference: reference?.trim() || null },
       });
-      const costPaisa = order.items.reduce((sum, item) => sum + item.lineCostPaisa, BigInt(0));
+      const costPaisa = order.lines.reduce((sum, item) => sum + item.lineCostPaisa, BigInt(0));
       await tx.digitalLedgerEntry.upsert({
         where: { dedupeKey: `SALE:${orderId}` },
         update: {},
@@ -305,6 +309,8 @@ export class DigitalFulfillmentService {
         },
       });
       await this.event(tx, orderId, actor, "PAYMENT_VERIFIED", reference ? `Reference: ${reference}` : "Payment verified by ANAN.");
+      // A coupon reservation becomes a final redemption only with verified payment.
+      await this.promotions.commit(tx, `DIGITAL:${orderId}`);
     });
     return this.processOrder(orderId, actor);
   }
@@ -351,12 +357,12 @@ export class DigitalFulfillmentService {
 
   async refund(orderId: string, actor: Actor, note?: string) {
     await this.prisma.$transaction(async (tx) => {
-      const order = await tx.digitalOrder.findUnique({ where: { id: orderId }, include: { items: { select: { id: true, fulfillmentStatus: true } } } });
+      const order = await tx.digitalOrder.findUnique({ where: { id: orderId }, include: { lines: { select: { id: true, fulfillmentStatus: true } } } });
       if (!order) throw new NotFoundException("Digital order not found.");
       if (!["PAID", "QUEUED", "REQUIRES_REVIEW", "FAILED", "PARTIALLY_DELIVERED", "DELIVERED"].includes(order.status)) {
         throw new ConflictException("This order cannot be refunded from its current status.");
       }
-      const ids = order.items.map((item) => item.id);
+      const ids = order.lines.map((item) => item.id);
       const refund = await tx.digitalRefund.upsert({
         where: { orderId },
         update: {},
@@ -404,6 +410,7 @@ export class DigitalFulfillmentService {
           note: `${note?.trim() || "Refund recorded by ANAN."} A ledger reversal entry was created; no payment gateway is connected, so money movement is manual.`,
         },
       });
+      await this.promotions.release(tx, `DIGITAL:${orderId}`, { reason: "DIGITAL_REFUND", refund: true });
     });
     return this.load(orderId, "admin");
   }
