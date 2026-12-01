@@ -263,3 +263,37 @@ DATABASE_URL=… npx prisma migrate status
 DATABASE_URL=… npx prisma migrate diff --from-url "$DATABASE_URL" \
   --to-schema-datamodel prisma/schema.prisma --exit-code
 ```
+
+## Appendix A — `CmsHero` removal audit (2026-12-01)
+
+Searched the whole repository: API modules, web routes/components, Admin and Seller
+pages, seed scripts, tests, migrations and docs.
+
+| Question | Evidence |
+|---|---|
+| Any active code using a `CmsHero` model? | No. The only `CmsHero` identifiers left are a React component name and a local response type in `apps/web/src/components/cms/cms-hero.tsx`, which call `/api/cms/public/home` and read its `heroSlides` array. |
+| What does the CMS use instead? | `CmsHeroSlide` alone. `cms.service.ts` maps the `hero` entity to `prisma.cmsHeroSlide` (`model()`, admin CRUD, analytics) and `publicHome` queries `cmsHeroSlide` with status/window/device filters. |
+| Does any CMS feature depend on hero-group fields (`slug`, `type`, `productId`, `slides`)? | No. Slides carry `title`, `subtitle`, `desktopImageUrl`, `mobileImageUrl`, `backgroundVideoUrl`, CTA, device/locale/audience, schedule and counters; nothing reads a parent hero. |
+| Did a migration ever create a `CmsHero` table? | No. `grep -rn 'CREATE TABLE "CmsHero"' prisma/migrations` returns nothing; `20261130200249_cms_central` creates `CmsHeroSlide` with the flat columns. |
+| Does any API contract, seed, worker or deployment step expect it? | No. No DTO, seed, worker or workflow references it. |
+
+**Conclusion:** removal was correct. `CmsHero` existed only in `schema.prisma` as an
+unreleased redesign, so it never had a table or data to preserve. If hero grouping is
+wanted later it must ship as a feature (migration + service + storefront), not as
+schema-only drift. No table or row was deleted.
+
+## Appendix B — `DigitalOrder.promoCode` evidence
+
+| Layer | Evidence |
+|---|---|
+| Prisma model | `DigitalOrder.promoCode String?` — nullable, no default, no `@unique`. |
+| Migration-derived schema | Added by `20261130120000_pricing_promotion_engine`: `ALTER TABLE "DigitalOrder" ADD COLUMN "promoCode" TEXT;` (same statement adds `discountPaisa`). No later migration alters or drops it; the corrective migration does not touch it. |
+| PostgreSQL after replay | `information_schema.columns`: `data_type = text`, `is_nullable = YES`, `column_default = null`. |
+| Drift | `migrate diff` empty both from the replayed database and from the migration directory, so both schemas agree on the field. |
+| Writers | Physical checkout: `customer-commerce.service.ts` writes `quote.promoCode`. Digital checkout: `digital-catalog.service.ts` now also writes `quote.promoCode` (added 2026-12-01; before that only `OrderDiscount`/`PromoRedemption` recorded the code). |
+| Readers | `orderView` in `digital-shared.ts` returns it (customer and Admin views); promotions audit and support read `OrderDiscount`/`PromoRedemption` for the amounts. |
+| Stored values | After `promotions.e2e.mjs` (24/24), `DigitalOrder` rows hold e.g. `AI20…` with `discountPaisa = 42000`, matching the quoted discount. |
+
+**Conclusion:** the field exists in both schemas and is preserved rather than dropped.
+It is an informational snapshot; the authoritative discount data remains
+`OrderDiscount` + `PromoRedemption`.
