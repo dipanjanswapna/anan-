@@ -160,8 +160,6 @@ model User {
   chatReportsResolved    ChatReport[]              @relation("ChatResolver")
   chatNotifications      ChatNotification[]
   chatAuditLogs          ChatAuditLog[]
-  cmsHeroes              CmsHero[]                 @relation("CmsHeroApprovedBy")
-  cmsHeroSlides          CmsHeroSlide[]
   cmsBanners             CmsBanner[]               @relation("CmsBannerApprovedBy")
   cmsPages               CmsPage[]                 @relation("CmsPageApprovedBy")
   cmsPageSections        CmsPageSection[]          @relation("CmsPageSectionApprovedBy")
@@ -450,7 +448,7 @@ model Product {
   shortDescriptionBn   String?
   descriptionEn        String?
   descriptionBn        String?
-  tags                 String                  @default("[]")
+  tags                 String[]                @default([])
   searchKeywords       String?
   productType          ProductType             @default(PHYSICAL)
   visibility           ProductVisibility       @default(PUBLIC)
@@ -502,7 +500,6 @@ model Product {
   attributeValues      ProductAttributeValue[]
   chatConversations    Conversation[]
   chatMessages         ChatMessage[]
-  cmsHeros             CmsHero[]
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
@@ -1860,9 +1857,11 @@ model DigitalOrder {
   id                 String                @id @default(cuid())
   orderNumber        String                @unique
   userId             String
-  idempotencyKey     String                @unique
-  status             DigitalOrderStatus
-  paymentMethod      DigitalPaymentMethod
+  /// Unique per customer, not globally: two customers may reuse the same
+  /// client-generated key (see `@@unique([userId, idempotencyKey])`).
+  idempotencyKey     String
+  status             DigitalOrderStatus    @default(PENDING_PAYMENT)
+  paymentMethod      DigitalPaymentMethod  @default(MANUAL)
   paymentReference   String?
   paidAt             DateTime?
   paidByUserId       String?
@@ -1871,6 +1870,9 @@ model DigitalOrder {
   subtotalPaisa      BigInt
   discountPaisa      BigInt                @default(0)
   totalPaisa         BigInt
+  /// Code the customer typed at checkout. The applied discount itself lives in
+  /// `OrderDiscount`/`PromoRedemption`; this keeps the requested code for support.
+  promoCode          String?
   notes              String?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
@@ -2168,13 +2170,16 @@ enum DiscountAuditAction {
 // CMS content engine
 // ---------------------------------------------------------------------------
 
+/// Content workflow states. These names are the ones the CMS service and the
+/// review UI already use (`REVIEW` while awaiting a decision, `ARCHIVED` for a
+/// retired or auto-unpublished item).
 enum CmsStatus {
   DRAFT
-  PENDING_REVIEW
+  REVIEW
   APPROVED
-  REJECTED
   SCHEDULED
   PUBLISHED
+  ARCHIVED
 }
 
 /// A single CMS-managed carousel slide, rendered by the CMS hero component.
@@ -2182,12 +2187,9 @@ enum CmsStatus {
 /// separate translation surface for the hero itself.
 model CmsHeroSlide {
   id                 String    @id @default(cuid())
-  heroId             String
-  titleEn            String
-  titleBn            String?
-  subtitleEn         String?
-  subtitleBn         String?
-  imageUrl           String
+  title              String    @default("")
+  subtitle           String?
+  desktopImageUrl    String
   mobileImageUrl     String?
   backgroundVideoUrl String?
   ctaText            String?
@@ -2205,45 +2207,7 @@ model CmsHeroSlide {
   clickCount         Int       @default(0)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
-  hero               CmsHero   @relation(fields: [heroId], references: [id], onDelete: Cascade)
-  user               User?     @relation(fields: [userId], references: [id])
-  userId             String?
-
-  @@index([heroId, sortOrder])
-  @@index([status, sortOrder])
-  @@index([locale, device])
-}
-
-model CmsHero {
-  id                 String         @id @default(cuid())
-  name               String
-  slug               String         @unique
-  type               String         @default("CAROUSEL")
-  /// Optional product pins and the CMS hero carousel; when empty, the hero
-  /// falls back to the generic product rail.
-  productId          String?
-  product            Product?       @relation(fields: [productId], references: [id], onDelete: SetNull)
-  approvedById       String?
-  approvedBy         User?          @relation("CmsHeroApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  mobileImageUrl     String?
-  backgroundVideoUrl String?
-  ctaText            String?
-  ctaUrl             String?
-  sortOrder          Int            @default(0)
-  autoplayMs         Int            @default(4500)
-  device             String         @default("ALL")
-  locale             String         @default("en")
-  audience           String         @default("ALL")
-  status             CmsStatus      @default(DRAFT)
-  startAt            DateTime?
-  endAt              DateTime?
-  publishedAt        DateTime?
-  approvedByUserId   String?
-  viewCount          Int            @default(0)
-  clickCount         Int            @default(0)
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  slides             CmsHeroSlide[]
+  autoplayMs         Int       @default(4500)
 
   @@index([status, sortOrder])
   @@index([status, startAt, endAt])
@@ -2436,8 +2400,8 @@ model CmsCampaign {
   heroTitle           String?
   ctaText             String?
   ctaUrl              String?
-  featuredCategoryIds String    @default("[]")
-  featuredProductIds  String    @default("[]")
+  featuredCategoryIds String[]  @default([])
+  featuredProductIds  String[]  @default([])
   locale              String    @default("en")
   status              CmsStatus @default(DRAFT)
   isVisible           Boolean   @default(true)
@@ -2470,7 +2434,7 @@ model CmsBlogPost {
   authorAvatarUrl  String?
   authorBio        String?
   category         String?
-  tags             String    @default("[]")
+  tags             String[]  @default([])
   readingMinutes   Int       @default(3)
   seoTitle         String?
   seoDescription   String?
@@ -2865,7 +2829,7 @@ model StoreCollection {
   id          String   @id @default(cuid())
   sellerId    String
   title       String
-  slug        String   @unique
+  slug        String
   description String?
   isActive    Boolean  @default(true)
   sortOrder   Int      @default(0)
@@ -2940,7 +2904,7 @@ model DiscountCampaign {
   autoApply           Boolean                @default(false)
   walletVisible       Boolean                @default(false)
   newCustomersOnly    Boolean                @default(false)
-  loyaltyTiers        LoyaltyTier[]
+  loyaltyTiers        LoyaltyTier[]          @default([])
   status              DiscountCampaignStatus @default(DRAFT)
   startsAt            DateTime?
   endsAt              DateTime?
@@ -3069,7 +3033,9 @@ model DiscountAuditLog {
   id          String              @id @default(cuid())
   campaignId  String?
   promoCodeId String?
-  actorUserId String
+  /// Nullable so the audit row survives deletion of the operator's account
+  /// (`onDelete: SetNull`); the action and detail remain auditable.
+  actorUserId String?
   action      DiscountAuditAction
   detail      Json?
   createdAt   DateTime            @default(now())
@@ -3084,7 +3050,9 @@ model DiscountAuditLog {
 
 model OrderDiscount {
   id             String            @id @default(cuid())
-  orderKey       String            @unique
+  /// One discount row per applied campaign; an order can stack several, which
+  /// is why the identity is (`orderKey`, `sequence`) and not `orderKey` alone.
+  orderKey       String
   orderId        String?
   digitalOrderId String?
   campaignId     String?

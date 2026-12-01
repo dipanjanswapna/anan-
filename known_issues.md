@@ -93,10 +93,10 @@
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
-- **Evidence:** Local Compose runs `prisma db push`; no production migration execution is recorded. On 2026-12-01 the 43 committed migrations replayed cleanly onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 43/43 applied, `migrate status` reports up to date), **but** `prisma migrate diff --from-migrations … --to-schema-datamodel` still reports drift: missing unique indexes/FKs on `OrderDiscount`, `PlatformPolicy`, `PromoCode`, `PromoRedemption`, `StoreCollection`, `StoreVerification`, and `Product.tags` typed as a list in the schema versus `text` in the migration. The migration history therefore does not reproduce `schema.prisma`, and `db push` is the only thing that has produced a matching database so far.
-- **Impact:** A production database built from migrations will not match the Prisma schema; any later `db push` or a corrective migration risks damaging data. This must be resolved before staging/production migration of real data.
-- **Action:** Generate one reviewed additive corrective migration that closes the drift, validate it with `migrate diff` returning empty and a full migration replay on a disposable database, then use only `prisma migrate deploy` per release.
-- **State:** Migration replay verified; schema drift remains open.
+- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the 45-migration chain now replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 45/45), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no CI job replays the chain, and the local Compose profile still uses `prisma db push`.
+- **Impact:** A database built from migrations now matches the Prisma client, so this no longer blocks a first migration-based deployment. Without the CI guard and a rehearsed cut, drift can silently reappear and a production cut is untested.
+- **Action:** Add a CI job that runs `prisma migrate deploy` against a disposable PostgreSQL service and asserts an empty `migrate diff`; replace `db push` in the Compose profile with `migrate deploy`; rehearse the cut on a restored backup with the pre-flight orphan queries from the doc.
+- **State:** Drift closed and integration-verified on a disposable database; deployment workflow still open.
 
 ### P1 — Loyalty refund/return clawback and redemption rules incomplete
 - **Area:** Customer retention/finance.
