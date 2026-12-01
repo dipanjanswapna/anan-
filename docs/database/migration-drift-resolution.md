@@ -219,20 +219,37 @@ browser click-through.
 1. **The corrective migration has not been applied to any shared database.** A
    production cut needs a verified backup, the §5 pre-flight queries on a restored
    copy, and a maintenance window.
-2. **`DigitalOrder.promoCode` is kept in the schema but nothing writes it.** It is a
-   nullable legacy snapshot; a future cleanup may drop it after exporting the values.
+2. **`DigitalOrder.promoCode` is written again (2026-12-01 follow-up).** The digital
+   checkout now stores the applied code (`quote.promoCode`) and `orderView` returns
+   it, matching the physical checkout. Before that follow-up the column existed in
+   both schemas but only the physical `Order` writer populated it.
 3. **Prisma `migrate diff` cannot prove *semantic* equivalence.** It compares tables,
    columns, types, defaults, indexes, uniques and FKs; check-constraints or triggers
    added outside Prisma would not appear. None are known in this database.
 4. **`CmsHero` was removed from the schema.** If the hero-group redesign is still
    wanted, it must come back as a deliberate feature with its own migration, service
    code and storefront changes — not as schema-only drift.
-5. **`db push` is still used by the local Compose profile.** As long as that stays
-   true, schema edits can drift again. A CI job that replays
-   `prisma migrate deploy` and asserts an empty `migrate diff` is the durable guard
-   (recommended next step, not part of this change).
+5. **CI is now the durable guard.** `.github/workflows/ci.yml` replays the full chain
+   on an empty PostgreSQL service and asserts an empty `migrate diff`, both from the
+   replayed database and from `prisma/migrations` with a shadow database. `db push`
+   is still used by the local Compose profile only; the workflow is documented in
+   [migration-workflow.md](migration-workflow.md).
 
-## 10. Reproduction commands
+## 10. Post-commit review (2026-12-01)
+
+A review of `7e92ae5` and a re-run of every check on a disposable PostgreSQL 16.16
+found one real regression and two smaller gaps. All are fixed in the follow-up
+commit.
+
+| # | Severity | Finding | Resolution |
+|---|----------|---------|------------|
+| 1 | **P1** | `cms.service.ts` still wrote the pre-rename `approvedByUserId` for **all** CMS entities, and the update payload is passed as a dynamic record, so TypeScript could not catch it. After the rename, Admin approve/publish threw a Prisma "Unknown argument" error on pages, banners, sections, campaigns, blog posts and announcements. Conversely `CmsHeroSlide` never had its column renamed, so a blanket rename would have broken hero slides. | `publicationFields` now selects `approvedById` for the six renamed tables and `approvedByUserId` for hero slides; `cms.service.spec.ts` pins both columns and the navigation case. Verified through HTTP: page submit → approve → publish and hero approve, with DB rows showing `approvedById` and `approvedByUserId` respectively. |
+| 2 | P3 | `DigitalOrder.promoCode` existed in both schemas but no writer populated it for digital orders, so the schema comment and support story were only true for physical orders. | Digital checkout now writes `quote.promoCode` and `orderView` returns it. `promotions.e2e.mjs` (24/24) confirms the stored code. |
+| 3 | P2 | `prisma db seed` failed on a **fresh** database: `seed-all.ts` imports `seed.ts`, whose top-level `main()` ran a second, concurrent pass that raced the first on `CategoryAttributeOption(attributeId, value)`. | `seed.ts` only self-runs when it is the entry point (`require.main === module`); the full seed now succeeds on an empty database. |
+| 4 | P3 | The CMS models have no index on the new `approvedById` columns, so `ON DELETE SET NULL` and joins scan the table. | Left as an observation: CMS tables are small and Prisma would report a schema change; add `@@index([approvedById])` only if content volume grows. |
+| 5 | P3 | `ADD CONSTRAINT` takes `ACCESS EXCLUSIVE` and validates every row, and Prisma has no automatic rollback. | Documented in [migration-workflow.md](migration-workflow.md) §5–§7 with the `NOT VALID`/`CONCURRENTLY` guidance. |
+
+## 11. Reproduction commands
 
 ```bash
 # disposable cluster

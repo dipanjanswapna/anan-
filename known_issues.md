@@ -93,10 +93,10 @@
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
-- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the 45-migration chain now replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 45/45), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no CI job replays the chain, and the local Compose profile still uses `prisma db push`.
-- **Impact:** A database built from migrations now matches the Prisma client, so this no longer blocks a first migration-based deployment. Without the CI guard and a rehearsed cut, drift can silently reappear and a production cut is untested.
-- **Action:** Add a CI job that runs `prisma migrate deploy` against a disposable PostgreSQL service and asserts an empty `migrate diff`; replace `db push` in the Compose profile with `migrate deploy`; rehearse the cut on a restored backup with the pre-flight orphan queries from the doc.
-- **State:** Drift closed and integration-verified on a disposable database; deployment workflow still open.
+- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the 45-migration chain now replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 45/45), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. CI (`.github/workflows/ci.yml`) now replays the whole chain on an empty `postgres:16-alpine` service, asserts an empty `migrate diff` from the replayed database **and** from `prisma/migrations` with a shadow database, checks `migrate status` and the integrity constraints/indexes. The workflow is documented in `docs/database/migration-workflow.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no backup/restore rehearsal exists, and the local Compose profile still uses `prisma db push` (local-only, documented).
+- **Impact:** A database built from migrations matches the Prisma client, and CI now fails on new drift. A production cut is still untested because no restored backup has been migrated.
+- **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
+- **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
 
 ### P1 — Loyalty refund/return clawback and redemption rules incomplete
 - **Area:** Customer retention/finance.
@@ -120,7 +120,7 @@
 
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
-- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests. Broad customer/seller/Admin E2E, provider integration, security, load and accessibility suites are not demonstrated.
+- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `digital-advanced.e2e.mjs` needs a configured mock supplier and fails 6 checks (and one 403-vs-401 expectation) without it; `promotions` and `cms-workflow` additionally exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, provider integration, security, load and accessibility suites are not demonstrated.
 - **Action:** Disposable PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
 - **State:** Open; baseline CI exists.
 
@@ -206,6 +206,30 @@
 - **Impact:** The mandatory no-approval-no-publishing rule is enforced, but the dashboard cannot show the finer pending vs actively-reviewing distinction from the product brief, nor schedule a release.
 - **Action:** Add an explicit review-claim state/assignee, separate approved from published if release control is needed, then add scheduled publishing and bulk review with per-item audit.
 - **State:** Open by design; current approved-means-published mapping is documented.
+
+## Resolved (2026-12-01, schema-drift follow-up review)
+
+- **P1 — CMS approve/publish wrote a renamed column.** `cms.service.ts` built the
+  update payload as a dynamic record, so writing `approvedByUserId` after
+  `20261201140000_schema_drift_alignment` renamed it to `approvedById` compiled but
+  failed at runtime for pages, banners, sections, campaigns, blog posts and
+  announcements. `CmsHeroSlide`, which kept the old name, would have broken under a
+  blanket rename. Fixed per entity; pinned by `apps/api/src/modules/cms/cms.service.spec.ts`
+  and exercised end to end by `apps/api/test/cms-workflow.e2e.mjs` (8/8: page
+  submit → approve → publish, hero approve, public home), with the stored
+  `approvedById` / `approvedByUserId` values read back from PostgreSQL.
+- **P2 — `prisma db seed` failed on a fresh database.** `seed-all.ts` imports
+  `seed.ts`, whose top-level `main()` started a second concurrent pass that raced on
+  the `CategoryAttributeOption(attributeId, value)` unique index. `seed.ts` now
+  self-runs only as the entry point; the full seed completed on an empty database
+  and the API could be started from it.
+- **P3 — `DigitalOrder.promoCode` had no writer.** The digital checkout now stores
+  the applied code and the order view returns it; `promotions.e2e.mjs` passes 24/24
+  and the stored rows match the quoted discounts.
+
+Open, unchanged by the follow-up: the CMS tables have no index on the new
+`approvedById` columns (fine at current content volume), the corrective migration
+has not run on a shared database, and no browser/browser-cookie verification exists.
 
 ## Not verified — do not claim
 

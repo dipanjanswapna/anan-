@@ -684,9 +684,14 @@ async function main() {
 export { main };
 
 // Run directly when invoked as the entry point (e.g. `tsx prisma/seed.ts`).
-main()
-  .catch((error: unknown) => {
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(async () => prisma.$disconnect());
+// `seed-all.ts` imports `main` instead; without this guard the import starts a
+// second seed pass that races the first one and fails on the
+// CategoryAttributeOption (attributeId, value) unique index.
+if (require.main === module) {
+  main()
+    .catch((error: unknown) => {
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(async () => prisma.$disconnect());
+}

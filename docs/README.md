@@ -19,6 +19,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Transactional outbox](architecture/transactional-outbox.md) — enqueue contract, dispatcher with leases/retries/dead letters, registered handlers and Admin operations API.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
+- [Prisma migration workflow](database/migration-workflow.md) — create, test, CI drift gate, failed-migration handling, safe deploy and backup verification
 - [Docker Compose development](development/docker-compose.md)
 
 ## Feature documentation

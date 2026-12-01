@@ -433,8 +433,15 @@ export class CmsService {
 
   private publicationFields(entity: CmsEntity, status: CmsStatusValue, actorUserId: string): AnyRecord {
     if (entity === "navigation") return { status };
-    if (status === "PUBLISHED") return { status, publishedAt: new Date(), approvedByUserId: actorUserId };
-    if (status === "APPROVED") return { status, approvedByUserId: actorUserId };
+    // `CmsHeroSlide` keeps the original `approvedByUserId` column (it has no
+    // `User` relation); the other CMS tables were renamed to `approvedById` by
+    // 20261201140000_schema_drift_alignment. The caller passes this object to
+    // `update({ data })` through a dynamic record, so a wrong key here is a
+    // runtime Prisma error rather than a compile error — keep both in sync with
+    // the schema and cover them in cms.service.spec.ts.
+    const approvedByField = entity === "hero" ? "approvedByUserId" : "approvedById";
+    if (status === "PUBLISHED") return { status, publishedAt: new Date(), [approvedByField]: actorUserId };
+    if (status === "APPROVED") return { status, [approvedByField]: actorUserId };
     return { status };
   }
 
@@ -603,7 +610,7 @@ export class CmsService {
     const snapshot = target.snapshot as AnyRecord;
     const data: AnyRecord = {};
     for (const [key, value] of Object.entries(snapshot)) {
-      if (["id", "createdAt", "updatedAt", "publishedAt", "approvedByUserId"].includes(key)) continue;
+      if (["id", "createdAt", "updatedAt", "publishedAt", "approvedByUserId", "approvedById"].includes(key)) continue;
       if (value === null || typeof value !== "object" || Array.isArray(value)) data[key] = value;
     }
     if (entity === "navigation") {

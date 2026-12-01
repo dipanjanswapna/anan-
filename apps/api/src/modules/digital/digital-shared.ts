@@ -138,6 +138,9 @@ export function orderView(order: DigitalOrderWithRelations, viewer: "customer" |
     subtotalPaisa: Number(order.subtotalPaisa),
     discountPaisa: Number(order.discountPaisa),
     totalPaisa: Number(order.totalPaisa),
+    // The code the buyer typed, so the receipt and support can explain the
+    // discount without re-reading OrderDiscount/PromoRedemption.
+    promoCode: order.promoCode,
     autoRenew: order.autoRenew,
     autoRenewConsentAt: order.autoRenewConsentAt?.toISOString() ?? null,
     notes: order.notes,

@@ -151,6 +151,8 @@ export class DigitalCatalogService {
                 subtotalPaisa: quote.price.subtotalPaisa,
                 discountPaisa: quote.price.discountPaisa,
                 totalPaisa: quote.price.totalPaisa,
+                // Same support/audit snapshot the physical checkout writes.
+                promoCode: quote.promoCode,
                 autoRenew: dto.autoRenew ?? false,
                 autoRenewConsentAt: dto.autoRenew && dto.autoRenewConsent ? new Date() : null,
                 lines: {
