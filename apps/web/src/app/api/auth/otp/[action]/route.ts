@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 
 const allowedActions = new Set(["request", "verify", "logout"]);
+
+function json(body: unknown, status: number): NextResponse {
+  return NextResponse.json(body, { status, headers: noStoreHeaders() });
+}
 
 export async function POST(
   request: NextRequest,
@@ -8,7 +13,10 @@ export async function POST(
 ) {
   const { action } = await context.params;
   if (!allowedActions.has(action)) {
-    return NextResponse.json({ message: "Not found." }, { status: 404 });
+    return json({ message: "Not found." }, 404);
+  }
+  if (!isSameOriginRequest(request)) {
+    return json({ message: "Cross-site request rejected." }, 403);
   }
 
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -26,25 +34,23 @@ export async function POST(
     });
     const payload = await upstream.json().catch(() => ({ message: "Unable to process the request." }));
     if (!upstream.ok || action !== "verify" || typeof payload.sessionToken !== "string") {
-      const response = NextResponse.json(payload, { status: upstream.status });
-      if (action === "logout" && upstream.ok) response.cookies.delete("anan_session");
+      const response = json(payload, upstream.status);
+      if (action === "logout" && sessionToken) response.cookies.delete("anan_session");
       return response;
     }
     const { sessionToken: issuedToken, ...safePayload } = payload;
-    const response = NextResponse.json(safePayload, { status: upstream.status });
+    const response = json(safePayload, upstream.status);
+    const expiresAt = new Date(String(payload.expiresAt));
     response.cookies.set("anan_session", issuedToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      expires: new Date(payload.expiresAt),
+      ...(Number.isNaN(expiresAt.getTime()) ? {} : { expires: expiresAt }),
     });
     return response;
   } catch {
-    return NextResponse.json(
-      { message: "The authentication service is temporarily unavailable." },
-      { status: 503 },
-    );
+    return json({ message: "The authentication service is temporarily unavailable." }, 503);
   }
 }
 
@@ -53,9 +59,9 @@ export async function GET(
   context: { params: Promise<{ action: string }> },
 ) {
   const { action } = await context.params;
-  if (action !== "session") return NextResponse.json({ message: "Not found." }, { status: 404 });
+  if (action !== "session") return json({ message: "Not found." }, 404);
   const token = request.cookies.get("anan_session")?.value;
-  if (!token) return NextResponse.json({ authenticated: false }, { status: 401 });
+  if (!token) return json({ authenticated: false }, 401);
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
     const upstream = await fetch(`${apiBase}/auth/session`, {
@@ -63,10 +69,10 @@ export async function GET(
       cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({ authenticated: false }));
-    const response = NextResponse.json(payload, { status: upstream.status });
+    const response = json(payload, upstream.status);
     if (!upstream.ok) response.cookies.delete("anan_session");
     return response;
   } catch {
-    return NextResponse.json({ message: "The authentication service is temporarily unavailable." }, { status: 503 });
+    return json({ message: "The authentication service is temporarily unavailable." }, 503);
   }
 }

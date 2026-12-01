@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { demoLoginEnabled } from "@/lib/demo";
+import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 
 // Session responses are per-user and must never be cached by a browser, proxy
 // or CDN.
-const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+const NO_STORE = noStoreHeaders();
 
 type DemoAccount = {
   phone: string;
@@ -65,6 +66,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if (!isSameOriginRequest(request)) {
+    return NextResponse.json({ message: "Cross-site request rejected." }, { status: 403, headers: NO_STORE });
+  }
   if (!demoLoginEnabled()) {
     return NextResponse.json(
       {
@@ -146,7 +150,7 @@ export async function POST(request: NextRequest) {
       path: "/",
       expires: new Date(expiresAt),
     });
-    res.headers.set("Cache-Control", "no-store, max-age=0");
+    for (const [name, value] of Object.entries(NO_STORE)) res.headers.set(name, value);
 
     return res;
   } catch {
@@ -186,6 +190,6 @@ export async function DELETE() {
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
   });
-  res.headers.set("Cache-Control", "no-store, max-age=0");
+  for (const [name, value] of Object.entries(NO_STORE)) res.headers.set(name, value);
   return res;
 }

@@ -1232,6 +1232,25 @@ model SocialNotification {
   @@index([recipientUserId, readAt, createdAt])
 }
 
+/// Distributed authentication rate-limit counter.
+///
+/// Keyed by action scope, a hashed subject (never a raw IP address) and an
+/// absolute window start, so every API replica shares one counter and the
+/// `INSERT ... ON CONFLICT ... DO UPDATE` increment stays atomic.
+model AuthRateLimitBucket {
+  id          String   @id @default(cuid())
+  scope       String
+  subjectKey  String
+  windowStart DateTime
+  count       Int      @default(0)
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([scope, subjectKey, windowStart])
+  @@index([expiresAt])
+}
+
 model SocialRateLimitBucket {
   id          String   @id @default(cuid())
   userId      String

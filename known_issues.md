@@ -65,12 +65,12 @@
 - **Action:** Break-glass bootstrap, MFA, recovery, session/device revocation and audit.
 - **State:** Open.
 
-### P2 — Authentication hardening is verified only at unit/model level
+### P2 — Authentication security is verified on a disposable PostgreSQL, not in a deployed environment
 - **Area:** Identity/Auth.
-- **Evidence:** Demo sign-in is refused in production by default, enforces the shared role whitelist and now refuses to relabel an existing account, so a demo request can no longer promote a real account by phone collision. OTP keeps a 5-attempt cap per challenge, 3 requests per purpose and a new 6-per-15-minute cap per phone, HMAC-hashed codes, constant-time compare, hashed session tokens and revocation on logout. `/api/v1/auth` responses are `no-store`, CORS refuses a wildcard origin with credentials, and account mutations reject a foreign `Origin`. Auth events emit structured audit lines that drop token/code/hash/password keys and mask phone numbers. `apps/api/test/demo-auth.cjs` (9 cases) and `apps/api/test/auth-hardening.test.ts` (5 cases) pass; `nest build`, `tsc --noEmit -p tsconfig.build.json` and `next build` pass.
-- **Impact:** None of this ran against a real PostgreSQL instance or a browser, so cookie persistence, OTP delivery, revocation and cross-replica RBAC stay unverified. The web demo bridge issues stateless tokens: logout clears the cookie but cannot revoke a copied string, which is why demo login remains production-disabled. The repository has no password or Google OAuth flow, so password hashing/reset and OIDC validation have no implementation to assess yet.
-- **Action:** Run the suite on a disposable PostgreSQL; add login/OTP/session integration tests plus per-IP resend limits at the edge; add server-side revocation for demo tokens only if demo login is ever enabled outside local development.
-- **State:** Open; unit/model coverage only.
+- **Evidence:** Verified on a disposable PostgreSQL 16.16 (all 43 pre-existing migrations replayed, plus `20261201120000_auth_rate_limit_bucket`): OTP verify → session → `/auth/session` → logout → revoked token rejected; expired and malformed tokens rejected; seller sessions require `APPROVED`; seller context is scoped to the session owner; admin context requires ADMIN or an explicit permission; demo sign-in is refused in production by default, fails safe when `ANAN_DEMO_LOGIN` and `DEMO_LOGIN_ENABLED` disagree, and never relabels an account that owns a demo phone. Distributed IP limits (OTP request 10/IP/15 min, OTP verify 20/IP/15 min, demo 10/IP/15 min, phone 6/15 min) are PostgreSQL counters shared by independent Prisma clients; 40 concurrent requests against a limit of 10 yielded exactly 10 allowed with `count = 40` in one row. A real HTTP run of the built API returned `429` with `Retry-After: 640` and a generic message, including when the caller spoofed `X-Forwarded-For`.
+- **Impact:** Not verified in a deployed environment: no browser cookie test, no real SMS provider, no load balancer, no multi-host deployment. The web demo bridge still issues stateless tokens that logout cannot revoke server-side (production-disabled by design). The repository has no password or Google OAuth flow, so password hashing/reset and OIDC validation have no implementation to assess. Per-IP limits are per-address, so a large NAT/campus network can share one budget (configurable via `AUTH_OTP_REQUEST_IP_LIMIT`).
+- **Action:** Browser cookie/CSRF test on a staging origin, real SMS provider run, edge-level (WAF/CDN) limits in addition to application limits, and per-account login throttling once password auth exists.
+- **State:** Open; integration-verified on a disposable database only.
 
 ### P1 — Media safety and production storage configuration
 - **Area:** Product media/Social Studio.
@@ -93,9 +93,10 @@
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
-- **Evidence:** Local Compose runs `prisma db push`; CI now includes migration replay and schema/integrity checks, but no production migration execution is recorded. Confirm latest run and current migration baseline before launch.
-- **Action:** Maintain disposable PostgreSQL migration replay in CI; production uses reviewed `prisma migrate deploy` once per release, never `db push`.
-- **State:** CI foundation improved; production workflow remains open.
+- **Evidence:** Local Compose runs `prisma db push`; no production migration execution is recorded. On 2026-12-01 the 43 committed migrations replayed cleanly onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 43/43 applied, `migrate status` reports up to date), **but** `prisma migrate diff --from-migrations … --to-schema-datamodel` still reports drift: missing unique indexes/FKs on `OrderDiscount`, `PlatformPolicy`, `PromoCode`, `PromoRedemption`, `StoreCollection`, `StoreVerification`, and `Product.tags` typed as a list in the schema versus `text` in the migration. The migration history therefore does not reproduce `schema.prisma`, and `db push` is the only thing that has produced a matching database so far.
+- **Impact:** A production database built from migrations will not match the Prisma schema; any later `db push` or a corrective migration risks damaging data. This must be resolved before staging/production migration of real data.
+- **Action:** Generate one reviewed additive corrective migration that closes the drift, validate it with `migrate diff` returning empty and a full migration replay on a disposable database, then use only `prisma migrate deploy` per release.
+- **State:** Migration replay verified; schema drift remains open.
 
 ### P1 — Loyalty refund/return clawback and redemption rules incomplete
 - **Area:** Customer retention/finance.

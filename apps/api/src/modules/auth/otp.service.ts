@@ -9,7 +9,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OtpPurpose, UserRole } from "@prisma/client";
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
 import { OtpDeliveryService } from "./otp-delivery.service";
@@ -17,8 +17,10 @@ import { OtpDeliveryService } from "./otp-delivery.service";
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_WINDOW_MS = 15 * 60 * 1000;
-// Per purpose, and across every purpose for the same number, so an attacker
-// cannot multiply the resend budget by cycling through purposes.
+// Defaults only: every value is overridable through validated environment
+// variables (see app.module.ts). Per purpose, and across every purpose for the
+// same number, so an attacker cannot multiply the resend budget by cycling
+// through purposes.
 const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_REQUESTS_PER_PHONE = 6;
 const OTP_MAX_ATTEMPTS = 5;
@@ -33,6 +35,15 @@ export class OtpService {
     private readonly config: ConfigService,
     private readonly delivery: OtpDeliveryService,
   ) {}
+
+  private limit(envName: string, fallback: number): number {
+    const configured = Number(this.config.get<string | number>(envName));
+    return Number.isFinite(configured) && configured > 0 ? Math.trunc(configured) : fallback;
+  }
+
+  private get attemptsLimit(): number {
+    return this.limit("AUTH_OTP_MAX_ATTEMPTS", OTP_MAX_ATTEMPTS);
+  }
 
   private digest(challengeId: string, code: string): string {
     const secret = this.config.get<string>("OTP_HASH_SECRET");
@@ -57,6 +68,8 @@ export class OtpService {
       });
       if (!eligible) return { message: "If this number can receive messages, a verification code has been sent." };
     }
+    const maxPerPurpose = this.limit("AUTH_OTP_REQUEST_PURPOSE_LIMIT", OTP_MAX_REQUESTS);
+    const maxPerPhone = this.limit("AUTH_OTP_REQUEST_PHONE_LIMIT", OTP_MAX_REQUESTS_PER_PHONE);
     const now = new Date();
     const windowStart = new Date(now.getTime() - OTP_WINDOW_MS);
     const recentCount = await this.prisma.otpChallenge.count({
@@ -76,30 +89,31 @@ export class OtpService {
       auditAuth(this.logger, "otp.request", "denied", { reason: "cooldown", purpose, phone });
       throw new HttpException("Please wait before requesting another code.", HttpStatus.TOO_MANY_REQUESTS);
     }
-    if (recentCount >= OTP_MAX_REQUESTS || phoneCount >= OTP_MAX_REQUESTS_PER_PHONE) {
+    if (recentCount >= maxPerPurpose || phoneCount >= maxPerPhone) {
       auditAuth(this.logger, "otp.request", "denied", { reason: "rate-limited", purpose, phone });
       throw new HttpException("Too many verification requests. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const challenge = await this.prisma.otpChallenge.create({
+    // The id is generated up front so the challenge is written once, already
+    // carrying its final hash. A two-step create-then-hash left a short window
+    // where a concurrent verify could see an unhashable placeholder row.
+    const challengeId = randomUUID();
+    await this.prisma.otpChallenge.create({
       data: {
+        id: challengeId,
         phone,
         purpose,
-        codeHash: "pending",
+        codeHash: this.digest(challengeId, code),
         expiresAt: new Date(now.getTime() + OTP_TTL_MS),
       },
       select: { id: true },
     });
 
     try {
-      await this.prisma.otpChallenge.update({
-        where: { id: challenge.id },
-        data: { codeHash: this.digest(challenge.id, code) },
-      });
       await this.delivery.send(phone, code);
     } catch (error) {
-      await this.prisma.otpChallenge.delete({ where: { id: challenge.id } }).catch(() => undefined);
+      await this.prisma.otpChallenge.delete({ where: { id: challengeId } }).catch(() => undefined);
       auditAuth(this.logger, "otp.request", "failure", { reason: "delivery-failed", purpose, phone });
       throw error;
     }
@@ -118,13 +132,14 @@ export class OtpService {
       orderBy: { createdAt: "desc" },
     });
 
-    if (!challenge || challenge.attempts >= OTP_MAX_ATTEMPTS) {
+    const maxAttempts = this.attemptsLimit;
+    if (!challenge || challenge.attempts >= maxAttempts) {
       auditAuth(this.logger, "otp.verify", "failure", { reason: "missing-or-exhausted", purpose, phone });
       throw new UnauthorizedException("The verification code is invalid or expired.");
     }
 
     const attempt = await this.prisma.otpChallenge.updateMany({
-      where: { id: challenge.id, consumedAt: null, attempts: { lt: OTP_MAX_ATTEMPTS } },
+      where: { id: challenge.id, consumedAt: null, attempts: { lt: maxAttempts } },
       data: { attempts: { increment: 1 } },
     });
     if (attempt.count !== 1) {
@@ -143,7 +158,7 @@ export class OtpService {
         phone,
         attempts: challenge.attempts + 1,
       });
-      if (challenge.attempts + 1 >= OTP_MAX_ATTEMPTS) {
+      if (challenge.attempts + 1 >= maxAttempts) {
         await this.prisma.otpChallenge.updateMany({
           where: { id: challenge.id, consumedAt: null },
           data: { consumedAt: now },

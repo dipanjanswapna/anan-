@@ -50,10 +50,20 @@ export class DemoLoginService {
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * Demo sign-in follows the same rule as the web bridge: `ANAN_DEMO_LOGIN` is
+   * the shared switch, and the legacy API-only `DEMO_LOGIN_ENABLED` is still
+   * honored for existing deployments. A split configuration (web on, API off or
+   * the reverse) previously let the two tiers disagree about a security flag.
+   */
   private get enabled(): boolean {
-    const flag = (this.config.get<string>("DEMO_LOGIN_ENABLED") ?? "").trim().toLowerCase();
-    if (flag === "true") return true;
-    if (flag === "false") return false;
+    const flags = [this.config.get<string>("ANAN_DEMO_LOGIN"), this.config.get<string>("DEMO_LOGIN_ENABLED")]
+      .map((value) => (value ?? "").trim().toLowerCase())
+      .filter((value) => value === "true" || value === "false");
+    // Fail safe: one explicit "false" anywhere disables demo sign-in, so a
+    // half-migrated configuration can never leave the door open by accident.
+    if (flags.includes("false")) return false;
+    if (flags.includes("true")) return true;
     return this.config.get<string>("NODE_ENV") !== "production";
   }
 

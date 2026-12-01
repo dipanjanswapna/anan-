@@ -10,6 +10,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "jest --config jest.config.js --passWithNoTests",
+    "test:auth": "node --test test/demo-auth.cjs && tsx --test test/auth-hardening.test.ts test/client-ip.test.ts",
+    "test:auth:integration": "tsx --test test/auth-rate-limit.integration.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
