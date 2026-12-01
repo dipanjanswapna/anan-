@@ -4,23 +4,30 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OtpPurpose, UserRole } from "@prisma/client";
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { auditAuth } from "./auth-audit";
 import { OtpDeliveryService } from "./otp-delivery.service";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
 const OTP_WINDOW_MS = 15 * 60 * 1000;
+// Per purpose, and across every purpose for the same number, so an attacker
+// cannot multiply the resend budget by cycling through purposes.
 const OTP_MAX_REQUESTS = 3;
+const OTP_MAX_REQUESTS_PER_PHONE = 6;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class OtpService {
+  private readonly logger = new Logger(OtpService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -61,10 +68,16 @@ export class OtpService {
       select: { createdAt: true },
     });
 
+    const phoneCount = await this.prisma.otpChallenge.count({
+      where: { phone, createdAt: { gte: windowStart } },
+    });
+
     if (lastRequest && now.getTime() - lastRequest.createdAt.getTime() < OTP_COOLDOWN_MS) {
+      auditAuth(this.logger, "otp.request", "denied", { reason: "cooldown", purpose, phone });
       throw new HttpException("Please wait before requesting another code.", HttpStatus.TOO_MANY_REQUESTS);
     }
-    if (recentCount >= OTP_MAX_REQUESTS) {
+    if (recentCount >= OTP_MAX_REQUESTS || phoneCount >= OTP_MAX_REQUESTS_PER_PHONE) {
+      auditAuth(this.logger, "otp.request", "denied", { reason: "rate-limited", purpose, phone });
       throw new HttpException("Too many verification requests. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
     }
 
@@ -87,9 +100,11 @@ export class OtpService {
       await this.delivery.send(phone, code);
     } catch (error) {
       await this.prisma.otpChallenge.delete({ where: { id: challenge.id } }).catch(() => undefined);
+      auditAuth(this.logger, "otp.request", "failure", { reason: "delivery-failed", purpose, phone });
       throw error;
     }
 
+    auditAuth(this.logger, "otp.request", "success", { purpose, phone });
     return { message: "If this number can receive messages, a verification code has been sent." };
   }
 
@@ -104,6 +119,7 @@ export class OtpService {
     });
 
     if (!challenge || challenge.attempts >= OTP_MAX_ATTEMPTS) {
+      auditAuth(this.logger, "otp.verify", "failure", { reason: "missing-or-exhausted", purpose, phone });
       throw new UnauthorizedException("The verification code is invalid or expired.");
     }
 
@@ -112,6 +128,7 @@ export class OtpService {
       data: { attempts: { increment: 1 } },
     });
     if (attempt.count !== 1) {
+      auditAuth(this.logger, "otp.verify", "failure", { reason: "attempt-race", purpose, phone });
       throw new UnauthorizedException("The verification code is invalid or expired.");
     }
 
@@ -120,6 +137,12 @@ export class OtpService {
     const valid = expected.length === supplied.length && timingSafeEqual(expected, supplied);
 
     if (!valid) {
+      auditAuth(this.logger, "otp.verify", "failure", {
+        reason: "incorrect-code",
+        purpose,
+        phone,
+        attempts: challenge.attempts + 1,
+      });
       if (challenge.attempts + 1 >= OTP_MAX_ATTEMPTS) {
         await this.prisma.otpChallenge.updateMany({
           where: { id: challenge.id, consumedAt: null },
@@ -175,6 +198,11 @@ export class OtpService {
       await tx.user.update({ where: { id: accountId }, data: { phoneVerifiedAt: now } });
       await tx.customerSession.create({ data: { userId: accountId, tokenHash, expiresAt } });
       return { id: accountId, phone: accountPhone, role: accountRole };
+    });
+    auditAuth(this.logger, "otp.verify", "success", {
+      purpose,
+      role: user.role,
+      userId: user.id,
     });
     return {
       authenticated: true,

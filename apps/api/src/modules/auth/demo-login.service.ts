@@ -1,7 +1,9 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { createHash, randomBytes } from "node:crypto";
+import { auditAuth } from "./auth-audit";
+import { demoAccountDecision } from "./demo-account-guard";
 import type { DemoRole } from "./dto/demo-login.dto";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -41,6 +43,8 @@ const DEMO_ACCOUNTS: Record<DemoRole, {
  * and it never creates sessions for arbitrary phone numbers. */
 @Injectable()
 export class DemoLoginService {
+  private readonly logger = new Logger(DemoLoginService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -55,41 +59,58 @@ export class DemoLoginService {
 
   async signIn(role: DemoRole) {
     if (!this.enabled) {
+      auditAuth(this.logger, "demo.signin", "denied", { reason: "disabled", role });
       throw new NotFoundException("Not found.");
     }
     const account = DEMO_ACCOUNTS[role];
     if (!account) throw new NotFoundException("Not found.");
 
     const now = new Date();
-    const user = await this.prisma.user.upsert({
+    const existing = await this.prisma.user.findUnique({
       where: { phone: account.phone },
-      update: {
-        name: account.name,
-        // The Prisma `UserRole` enum only accepts one of the four fixed values,
-        // and the DTO already narrowed `role` to `DemoRole`. We assert the
-        // mapping here instead of widening the DTO, so the compiler can still
-        // see the enum-compatible shape.
-        role: role as "CUSTOMER" | "SELLER" | "ADMIN" | "STAFF",
-        isActive: true,
-        phoneVerifiedAt: now,
-      },
-      create: {
-        phone: account.phone,
-        name: account.name,
-        role: role as "CUSTOMER" | "SELLER" | "ADMIN" | "STAFF",
-        isActive: true,
-        phoneVerifiedAt: now,
-      },
-      select: { id: true, phone: true, role: true },
+      select: { id: true, role: true },
     });
+    const decision = demoAccountDecision(existing, account.role);
+    if (decision === "reject") {
+      // Do not rewrite an existing account's role: the demo phone number is
+      // reserved, and silently promoting a real account would be an escalation.
+      auditAuth(this.logger, "demo.signin", "denied", {
+        reason: "phone-owned-by-other-role",
+        role,
+        phone: account.phone,
+      });
+      throw new NotFoundException("Not found.");
+    }
+
+    // The Prisma `UserRole` enum only accepts one of the four fixed values, and
+    // the DTO already narrowed `role` to `DemoRole`. The role is only ever
+    // written when the account is created or already has the same role.
+    const demoRole = account.role as "CUSTOMER" | "SELLER" | "ADMIN" | "STAFF";
+    const user =
+      decision === "reuse" && existing
+        ? await this.prisma.user.update({
+            where: { id: existing.id },
+            data: { name: account.name, isActive: true, phoneVerifiedAt: now },
+            select: { id: true, phone: true, role: true },
+          })
+        : await this.prisma.user.create({
+            data: {
+              phone: account.phone,
+              name: account.name,
+              role: demoRole,
+              isActive: true,
+              phoneVerifiedAt: now,
+            },
+            select: { id: true, phone: true, role: true },
+          });
 
     if (account.store && account.role === "SELLER") {
       // Do not upsert a seller profile from a demo login if one already exists.
-      const existing = await this.prisma.sellerProfile.findUnique({
+      const existingProfile = await this.prisma.sellerProfile.findUnique({
         where: { userId: user.id },
         select: { id: true },
       });
-      if (!existing) {
+      if (!existingProfile) {
         await this.prisma.sellerProfile.create({
           data: {
             userId: user.id,
@@ -111,6 +132,7 @@ export class DemoLoginService {
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
     await this.prisma.customerSession.create({ data: { userId: user.id, tokenHash, expiresAt } });
+    auditAuth(this.logger, "demo.signin", "success", { role, userId: user.id });
 
     return {
       authenticated: true,

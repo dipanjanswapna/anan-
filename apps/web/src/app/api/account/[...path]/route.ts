@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { demoLoginEnabled } from "@/lib/demo";
 
 // Mock account data for development testing when API is unavailable
 type Context = { params: Promise<{ path: string[] }> };
@@ -16,18 +17,6 @@ const DEMO_ACCOUNTS: Record<string, {
 
 const DEMO_ROLES = Object.keys(DEMO_ACCOUNTS) as ("CUSTOMER" | "ADMIN" | "SELLER")[];
 type DemoRole = ("CUSTOMER" | "ADMIN" | "SELLER");
-
-/** Demo data is available only when it is explicitly enabled, or when the app
- * is running outside production and demo login has not been explicitly
- * disabled. In production the proxy always refuses requests unless an operator
- * sets ANAN_DEMO_LOGIN=true on purpose. */
-function demoLoginEnabled(): boolean {
-  return (
-    process.env.ANAN_DEMO_LOGIN === "true" ||
-    (process.env.NODE_ENV !== "production" &&
-      process.env.ANAN_DEMO_LOGIN !== "false")
-  );
-}
 
 const DEMO_BY_TOKEN = new Map<string, DemoRole>(
   Object.entries(DEMO_ACCOUNTS).map(([role, account]) => [
@@ -267,7 +256,7 @@ const mockAdminData = {
   },
 };
 
-export async function GET(request: NextRequest, context: Context) {
+async function getRoute(request: NextRequest, context: Context) {
   if (!demoLoginEnabled()) return demoDisabled();
 
   const { path } = await context.params;
@@ -319,7 +308,7 @@ export async function GET(request: NextRequest, context: Context) {
   return unknownRole();
 }
 
-export async function POST(request: NextRequest, context: Context) {
+async function postRoute(request: NextRequest, context: Context) {
   if (!demoLoginEnabled()) return demoDisabled();
 
   const { path } = await context.params;
@@ -356,7 +345,7 @@ export async function POST(request: NextRequest, context: Context) {
   return NextResponse.json({ message: "Not found." }, { status: 404 });
 }
 
-export async function PATCH(request: NextRequest, context: Context) {
+async function patchRoute(request: NextRequest, context: Context) {
   if (!demoLoginEnabled()) return demoDisabled();
 
   const { path } = await context.params;
@@ -383,7 +372,10 @@ export async function PATCH(request: NextRequest, context: Context) {
   return NextResponse.json({ message: "Not found." }, { status: 404 });
 }
 
-export async function DELETE(request: NextRequest, context: Context) {
+async function deleteRoute(request: NextRequest, context: Context) {
+  // Shared origin guard and no-store headers are applied by the exported
+  // wrappers below, so every method stays consistent.
+
   if (!demoLoginEnabled()) return demoDisabled();
 
   const { path } = await context.params;
@@ -410,3 +402,51 @@ export async function DELETE(request: NextRequest, context: Context) {
 
   return NextResponse.json({ message: "Not found." }, { status: 404 });
 }
+
+/** Cookie-authenticated writes must originate from this site. The browser sends
+ * an Origin header on cross-site requests; SameSite=Lax already blocks most of
+ * them, and this check closes the gap for any browser that forwards them. */
+function crossSiteMutation(request: NextRequest): NextResponse | null {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return null;
+  const origin = request.headers.get("origin");
+  if (!origin) return null;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return NextResponse.json({ message: "Cross-site request rejected." }, { status: 403 });
+  }
+  const host = request.headers.get("host");
+  if (!host || originHost !== host) {
+    return NextResponse.json({ message: "Cross-site request rejected." }, { status: 403 });
+  }
+  return null;
+}
+
+/** Account data is per-user: never let a cache store it. */
+function personal(response: NextResponse): NextResponse {
+  response.headers.set("Cache-Control", "no-store, max-age=0");
+  response.headers.set("Pragma", "no-cache");
+  response.headers.set("Vary", "Cookie");
+  return response;
+}
+
+async function respond(
+  request: NextRequest,
+  context: Context,
+  handler: (request: NextRequest, context: Context) => Promise<NextResponse>,
+): Promise<NextResponse> {
+  const blocked = crossSiteMutation(request);
+  if (blocked) return personal(blocked);
+  return personal(await handler(request, context));
+}
+
+export const GET = (request: NextRequest, context: Context) =>
+  respond(request, context, getRoute);
+export const POST = (request: NextRequest, context: Context) =>
+  respond(request, context, postRoute);
+export const PATCH = (request: NextRequest, context: Context) =>
+  respond(request, context, patchRoute);
+export const DELETE = (request: NextRequest, context: Context) =>
+  respond(request, context, deleteRoute);

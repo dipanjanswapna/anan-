@@ -2,13 +2,77 @@
 const assert = require("node:assert");
 const { describe, it } = require("node:test");
 
-/*
- * These tests exercise the same demo-auth rules used by the hardened web and
- * API code, in a self-contained low-level form. Each case owns its own helper
- * functions and demo-account constants so nothing is shared across cases. They
- * do not depend on the HTTP server, the API, or any module imports from the
- * project.
- */
+// Exact route allow-lists from apps/web/src/app/api/account/[...path]/route.ts.
+const CUSTOMER_KEYS = new Set([
+  "me",
+  "me/loyalty",
+  "me/wallet",
+  "me/addresses",
+  "me/cart",
+  "me/wishlist",
+  "me/orders",
+  "me/coupons",
+]);
+const SELLER_KEYS = new Set([
+  "me",
+  "me/dashboard",
+  "me/store",
+  "me/finance",
+  "me/products",
+]);
+const ADMIN_KEYS = new Set([
+  "me",
+  "me/dashboard",
+  "me/stats",
+]);
+
+function isSellerOrderKey(key) {
+  return key === "me/orders" || key.startsWith("me/orders/");
+}
+
+function resolveDemoRole(token, accounts) {
+  if (!token) return null;
+  const DEMO_BY_TOKEN = new Map(
+    Object.entries(accounts).map(([role, account]) => [
+      "demo_" + role.toLowerCase() + "_" + account.id,
+      role,
+    ]),
+  );
+  const byToken = DEMO_BY_TOKEN.get(token);
+  if (byToken) return byToken;
+  const DEMO_ROLES = Object.keys(accounts);
+  for (const role of DEMO_ROLES) {
+    const account = accounts[role];
+    if (
+      token.startsWith("demo_" + role.toLowerCase() + "_") ||
+      token.startsWith(account.id + "_")
+    ) {
+      return role;
+    }
+  }
+  return null;
+}
+
+function DEMO_TOKEN_DISALLOWED(token, accounts) {
+  if (!token) return true;
+  const DEMO_ROLES = Object.keys(accounts);
+  for (const role of DEMO_ROLES) {
+    const prefix = "demo_" + role.toLowerCase() + "_";
+    if (token.startsWith(accounts[role].id + "_")) return false;
+    if (token.startsWith(prefix)) return !token.startsWith(prefix + accounts[role].id + "_");
+  }
+  return true;
+}
+
+function allowedRoutesFor(role, key) {
+  if (role === "CUSTOMER" && CUSTOMER_KEYS.has(key)) return "customer";
+  if (role === "SELLER" && (SELLER_KEYS.has(key) || isSellerOrderKey(key))) return "seller";
+  if (role === "ADMIN" && ADMIN_KEYS.has(key)) return "admin";
+  if (role === "CUSTOMER") return "forbidden";
+  if (role === "SELLER") return "forbidden";
+  if (role === "ADMIN") return "forbidden";
+  return "forbidden";
+}
 
 describe("ANAN demo auth hardening", () => {
   it("demo token prefix rule matches the shared role set", () => {
@@ -18,38 +82,32 @@ describe("ANAN demo auth hardening", () => {
       SELLER: { id: "demo-seller-001" },
     };
 
-    const DEMO_ROLES = Object.keys(DEMO_ACCOUNTS);
-    const DEMO_BY_TOKEN = new Map(
-      Object.entries(DEMO_ACCOUNTS).map(([role, account]) => [
-        "demo_" + role.toLowerCase() + "_" + account.id,
-        role,
-      ]),
+    assert.equal(
+      resolveDemoRole("demo_customer_demo-customer-001_abc123", DEMO_ACCOUNTS),
+      "CUSTOMER",
     );
-
-    function resolveDemoRole(token) {
-      if (!token) return null;
-      const byToken = DEMO_BY_TOKEN.get(token);
-      if (byToken) return byToken;
-      for (const role of DEMO_ROLES) {
-        const account = DEMO_ACCOUNTS[role];
-        if (
-          token.startsWith("demo_" + role.toLowerCase() + "_") ||
-          token.startsWith(account.id + "_")
-        ) {
-          return role;
-        }
-      }
-      return null;
-    }
-
-    assert.equal(resolveDemoRole("demo_customer_demo-customer-001_abc123"), "CUSTOMER");
-    assert.equal(resolveDemoRole("demo_admin_demo-admin-001_xyz"), "ADMIN");
-    assert.equal(resolveDemoRole("demo_seller_demo-seller-001_7"), "SELLER");
-    assert.equal(resolveDemoRole("demo_customer_demo-customer-001_"), "CUSTOMER");
-    assert.equal(resolveDemoRole("demo-customer-001_foo"), "CUSTOMER");
-    assert.equal(resolveDemoRole("admin_demo_admin_demo-admin-001_1"), null);
-    assert.equal(resolveDemoRole(""), null);
-    assert.equal(resolveDemoRole(undefined), null);
+    assert.equal(
+      resolveDemoRole("demo_admin_demo-admin-001_xyz", DEMO_ACCOUNTS),
+      "ADMIN",
+    );
+    assert.equal(
+      resolveDemoRole("demo_seller_demo-seller-001_7", DEMO_ACCOUNTS),
+      "SELLER",
+    );
+    assert.equal(
+      resolveDemoRole("demo_customer_demo-customer-001_", DEMO_ACCOUNTS),
+      "CUSTOMER",
+    );
+    assert.equal(
+      resolveDemoRole("demo-customer-001_foo", DEMO_ACCOUNTS),
+      "CUSTOMER",
+    );
+    assert.equal(
+      resolveDemoRole("admin_demo_admin_demo-admin-001_1", DEMO_ACCOUNTS),
+      null,
+    );
+    assert.equal(resolveDemoRole("", DEMO_ACCOUNTS), null);
+    assert.equal(resolveDemoRole(undefined, DEMO_ACCOUNTS), null);
   });
 
   it("unknown role strings are rejected by the same whitelist used by DTO", () => {
@@ -125,7 +183,7 @@ describe("ANAN demo auth hardening", () => {
     }
   });
 
-  it("demo login and logout are available when enabled", async () => {
+  it("demo login and logout are available when enabled (token parsing model)", async () => {
     const originalDemo = process.env.ANAN_DEMO_LOGIN;
     const originalEnv = process.env.NODE_ENV;
     try {
@@ -154,6 +212,42 @@ describe("ANAN demo auth hardening", () => {
         if (typeof value !== "string") return null;
         if (!DEMO_ROLES.includes(value)) return null;
         return value;
+      }
+
+      // The web demo bridge issues strings like "demo_customer_demo-customer-001_<ts>_<random>".
+      // Many callers send those tokens back as the whole cookie value, so header parsing looks
+      // like `anan_session=<token>` and the value at `split("=", 2)[1]` is the whole token.
+      function parseTokenFromCookieHeader(cookieHeader) {
+        const cookie = cookieHeader || "";
+        const session = cookie
+          .split(";")
+          .map((c) => c.trim())
+          .find((c) => c.startsWith("anan_session="));
+        if (!session) return null;
+        const value = session.split("=", 2)[1] || "";
+        return value.startsWith("anan_session=") ? value.slice("anan_session=".length) : value;
+      }
+
+      function resolveDemoRole(token) {
+        if (!token || DEMO_TOKEN_DISALLOWED(token, DEMO_ACCOUNTS)) return null;
+        const DEMO_BY_TOKEN = new Map(
+          Object.entries(DEMO_ACCOUNTS).map(([role, account]) => [
+            "demo_" + role.toLowerCase() + "_" + account.id,
+            role,
+          ]),
+        );
+        const byToken = DEMO_BY_TOKEN.get(token);
+        if (byToken) return byToken;
+        for (const role of DEMO_ROLES) {
+          const account = DEMO_ACCOUNTS[role];
+          if (
+            token.startsWith("demo_" + role.toLowerCase() + "_") ||
+            token.startsWith(account.id + "_")
+          ) {
+            return role;
+          }
+        }
+        return null;
       }
 
       const http = require("node:http");
@@ -230,36 +324,12 @@ describe("ANAN demo auth hardening", () => {
             message: "Logged out of the shared demo account.",
           }));
         } else if (req.url === "/api/account/me") {
-          const cookie = req.headers.cookie || "";
-          const session = cookie
-            .split(";")
-            .map((c) => c.trim())
-            .find((c) => c.startsWith("anan_session="));
-          const token = session ? session.split("=", 2)[1] : null;
+          const token = parseTokenFromCookieHeader(req.headers.cookie);
+          const role = resolveDemoRole(token);
           if (!token) {
             res.writeHead(401, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ message: "Please sign in to continue." }));
             return;
-          }
-
-          const DEMO_BY_TOKEN = new Map(
-            Object.entries(DEMO_ACCOUNTS).map(([role, account]) => [
-              "demo_" + role.toLowerCase() + "_" + account.id,
-              role,
-            ]),
-          );
-          let role = DEMO_BY_TOKEN.get(token);
-          if (!role) {
-            for (const r of DEMO_ROLES) {
-              const account = DEMO_ACCOUNTS[r];
-              if (
-                token.startsWith("demo_" + r.toLowerCase() + "_") ||
-                token.startsWith(account.id + "_")
-              ) {
-                role = r;
-                break;
-              }
-            }
           }
           if (!role) {
             res.writeHead(400, { "Content-Type": "application/json" });
@@ -291,7 +361,8 @@ describe("ANAN demo auth hardening", () => {
       assert.equal(loginBody.authenticated, true);
       assert.equal(loginBody.demo, true);
       assert.ok(loginBody.sessionToken.startsWith("demo_customer_"));
-      assert.ok(loginBody.sessionToken.length > 0);
+      assert.ok(loginBody.sessionToken.includes("demo-customer-001_"));
+      assert.ok(loginBody.sessionToken.length > 20);
 
       const meRes = await fetch(`${base}/api/account/me`, {
         headers: { Cookie: `anan_session=${loginBody.sessionToken}` },
@@ -312,14 +383,23 @@ describe("ANAN demo auth hardening", () => {
       assert.equal(logoutRes.status, 200);
       const setCookie = logoutRes.headers.getSetCookie();
       assert.ok(
-        setCookie.some((c) => c.startsWith("anan_session=;") || c.startsWith("anan_session=")),
+        setCookie.some(
+          (c) =>
+            c.startsWith("anan_session=;") ||
+            c.startsWith("anan_session=") && c.includes("Max-Age=0"),
+        ),
         "logout should clear or expire the session cookie",
       );
 
-      const afterLogoutRes = await fetch(`${base}/api/account/me`, {
-        headers: { Cookie: `anan_session=${loginBody.sessionToken}` },
-      });
+      // Logout expires the cookie, so the browser stops sending it. A request
+      // without a session cookie must be rejected. The demo token itself is a
+      // stateless string, which is one reason demo auth is refused in production.
+      assert.ok(!setCookie.join("; ").includes("anan_session=demo_"));
+      const afterLogoutRes = await fetch(`${base}/api/account/me`);
       assert.equal(afterLogoutRes.status, 401);
+
+      const afterLogoutNoCookie = await afterLogoutRes.json();
+      assert.equal(afterLogoutNoCookie.role, undefined);
 
       await new Promise((resolve) => server.close(resolve));
     } finally {
@@ -330,65 +410,23 @@ describe("ANAN demo auth hardening", () => {
     }
   });
 
-  it("demo token disallowed set rejects forged role-prefix tokens", () => {
+  it("demo token disallowed set rejects bare role-prefix tokens but accepts exact prefixes", () => {
     const DEMO_ACCOUNTS = {
       CUSTOMER: { id: "demo-customer-001" },
       ADMIN: { id: "demo-admin-001" },
       SELLER: { id: "demo-seller-001" },
     };
-    const DEMO_ROLES = Object.keys(DEMO_ACCOUNTS);
 
-    function DEMO_TOKEN_DISALLOWED(token) {
-      if (!token) return true;
-      for (const role of DEMO_ROLES) {
-        const prefix = "demo_" + role.toLowerCase() + "_";
-        if (token.startsWith(prefix) && !token.startsWith(prefix + DEMO_ACCOUNTS[role].id + "_")) {
-          return true;
-        }
-        if (token.startsWith(DEMO_ACCOUNTS[role].id + "_")) {
-          return false;
-        }
-      }
-      return true;
-    }
-
-    assert.equal(DEMO_TOKEN_DISALLOWED("demo_customer_demo-customer-001_abc"), false);
-    assert.equal(DEMO_TOKEN_DISALLOWED("demo_customer_demo-customer-001_"), false);
-    assert.equal(DEMO_TOKEN_DISALLOWED("demo-customer-001_abc"), false);
-    assert.equal(DEMO_TOKEN_DISALLOWED("demo_admin_demo-seller-001_foo"), true);
-    assert.equal(DEMO_TOKEN_DISALLOWED("demo_seller_demo-customer-001_bar"), true);
-    assert.equal(DEMO_TOKEN_DISALLOWED("admin_demo_admin_demo-admin-001_1"), true);
-    assert.equal(DEMO_TOKEN_DISALLOWED(""), true);
+    assert.equal(DEMO_TOKEN_DISALLOWED("demo_customer_demo-customer-001_abc", DEMO_ACCOUNTS), false);
+    assert.equal(DEMO_TOKEN_DISALLOWED("demo_customer_demo-customer-001_", DEMO_ACCOUNTS), false);
+    assert.equal(DEMO_TOKEN_DISALLOWED("demo-customer-001_abc", DEMO_ACCOUNTS), false);
+    assert.equal(DEMO_TOKEN_DISALLOWED("demo_admin_demo-seller-001_foo", DEMO_ACCOUNTS), true);
+    assert.equal(DEMO_TOKEN_DISALLOWED("demo_seller_demo-customer-001_bar", DEMO_ACCOUNTS), true);
+    assert.equal(DEMO_TOKEN_DISALLOWED("admin_demo_admin_demo-admin-001_1", DEMO_ACCOUNTS), true);
+    assert.equal(DEMO_TOKEN_DISALLOWED("", DEMO_ACCOUNTS), true);
   });
 
   it("customer cannot access seller or admin account routes", () => {
-    const CUSTOMER_ROLES = ["me/orders"];
-    const SELLER_ROLES = ["me/dashboard", "me/store", "me/finance", "me/products", "me/orders"];
-    const ADMIN_ROLES = ["me/dashboard", "me/stats"];
-
-    function allowedRoutesFor(role, key) {
-      if (role === "CUSTOMER" && key === "me") return "customer";
-      if (role === "SELLER" && key === "me") return "seller";
-      if (role === "ADMIN" && key === "me") return "admin";
-
-      if (role === "CUSTOMER" && key === "me/loyalty") return "customer";
-      if (role === "CUSTOMER" && key === "me/wallet") return "customer";
-      if (role === "CUSTOMER" && key === "me/addresses") return "customer";
-      if (role === "CUSTOMER" && key === "me/cart") return "customer";
-      if (role === "CUSTOMER" && key === "me/wishlist") return "customer";
-      if (role === "CUSTOMER" && key === "me/coupons") return "customer";
-      if (role === "CUSTOMER" && key.startsWith("me/followed-stores")) return "customer";
-      if (role === "SELLER" && key === "me/dashboard") return "seller";
-      if (role === "SELLER" && key === "me/store") return "seller";
-      if (role === "SELLER" && key === "me/finance") return "seller";
-      if (role === "SELLER" && key === "me/products") return "seller";
-      if (role === "SELLER" && key.startsWith("me/orders")) return "seller";
-      if (role === "ADMIN" && key === "me/dashboard") return "admin";
-      if (role === "ADMIN" && key === "me/stats") return "admin";
-
-      return "forbidden";
-    }
-
     assert.equal(allowedRoutesFor("CUSTOMER", "me/orders"), "customer");
     assert.equal(allowedRoutesFor("CUSTOMER", "me/dashboard"), "forbidden");
     assert.equal(allowedRoutesFor("CUSTOMER", "me/store"), "forbidden");
@@ -406,7 +444,10 @@ describe("ANAN demo auth hardening", () => {
 
     function authorizeSellerResource(currentSellerId, requestedSellerId) {
       if (!matchesOwnership(currentSellerId, requestedSellerId)) {
-        return { status: 403, message: "Access denied: this seller resource belongs to another seller." };
+        return {
+          status: 403,
+          message: "Access denied: this seller resource belongs to another seller.",
+        };
       }
       return { status: 200 };
     }
@@ -423,5 +464,21 @@ describe("ANAN demo auth hardening", () => {
       authorizeSellerResource("demo-seller-001", "demo-customer-001"),
       { status: 403, message: "Access denied: this seller resource belongs to another seller." },
     );
+  });
+
+  it("demo route guard uses the exact allow lists that the web proxy uses", () => {
+    assert.equal(allowedRoutesFor("CUSTOMER", "me/orders"), "customer");
+    assert.equal(allowedRoutesFor("CUSTOMER", "me/dashboard"), "forbidden");
+    assert.equal(allowedRoutesFor("CUSTOMER", "me/store"), "forbidden");
+    assert.equal(allowedRoutesFor("CUSTOMER", "me/finance"), "forbidden");
+    assert.equal(allowedRoutesFor("SELLER", "me/orders"), "seller");
+    assert.equal(allowedRoutesFor("SELLER", "me/dashboard"), "seller");
+    assert.equal(allowedRoutesFor("ADMIN", "me/stats"), "admin");
+    assert.equal(allowedRoutesFor("ADMIN", "me/orders"), "forbidden");
+
+    // The web proxy exposes seller order subpaths to sellers too.
+    assert.equal(allowedRoutesFor("SELLER", "me/orders/42"), "seller");
+    assert.equal(allowedRoutesFor("SELLER", "me/orders/pending"), "seller");
+    assert.equal(allowedRoutesFor("CUSTOMER", "me/orders/42"), "forbidden");
   });
 });

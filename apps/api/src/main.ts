@@ -2,6 +2,7 @@ import { Logger, ValidationPipe } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
+import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
 
@@ -23,9 +24,33 @@ async function bootstrap(): Promise<void> {
   app.getHttpAdapter().getInstance().set("json replacer", (_key: string, value: unknown) =>
     typeof value === "bigint" ? value.toString() : value,
   );
+  const allowedOrigins = config
+    .get<string>("CORS_ORIGINS", "http://localhost:3000")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  // Credentialed CORS cannot be combined with a wildcard origin: the browser
+  // rejects that pair, and silently falling back to `*` would let any site read
+  // authenticated responses. Refuse to start instead of misconfiguring auth.
+  if (allowedOrigins.includes("*")) {
+    throw new Error(
+      "CORS_ORIGINS must list explicit origins because the API allows credentialed requests.",
+    );
+  }
   app.enableCors({
-    origin: config.get<string>("CORS_ORIGINS", "http://localhost:3000").split(",").map((value) => value.trim()),
+    origin: allowedOrigins,
     credentials: true,
+    methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
+  });
+  // Session and OTP responses are per-user. Never let a browser, proxy or CDN
+  // store one, and vary on the credentials that produced it.
+  app.use("/api/v1/auth", (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("Cache-Control", "no-store, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Vary", "Authorization, Origin");
+    next();
   });
   app.useGlobalPipes(
     new ValidationPipe({

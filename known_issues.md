@@ -65,6 +65,13 @@
 - **Action:** Break-glass bootstrap, MFA, recovery, session/device revocation and audit.
 - **State:** Open.
 
+### P2 — Authentication hardening is verified only at unit/model level
+- **Area:** Identity/Auth.
+- **Evidence:** Demo sign-in is refused in production by default, enforces the shared role whitelist and now refuses to relabel an existing account, so a demo request can no longer promote a real account by phone collision. OTP keeps a 5-attempt cap per challenge, 3 requests per purpose and a new 6-per-15-minute cap per phone, HMAC-hashed codes, constant-time compare, hashed session tokens and revocation on logout. `/api/v1/auth` responses are `no-store`, CORS refuses a wildcard origin with credentials, and account mutations reject a foreign `Origin`. Auth events emit structured audit lines that drop token/code/hash/password keys and mask phone numbers. `apps/api/test/demo-auth.cjs` (9 cases) and `apps/api/test/auth-hardening.test.ts` (5 cases) pass; `nest build`, `tsc --noEmit -p tsconfig.build.json` and `next build` pass.
+- **Impact:** None of this ran against a real PostgreSQL instance or a browser, so cookie persistence, OTP delivery, revocation and cross-replica RBAC stay unverified. The web demo bridge issues stateless tokens: logout clears the cookie but cannot revoke a copied string, which is why demo login remains production-disabled. The repository has no password or Google OAuth flow, so password hashing/reset and OIDC validation have no implementation to assess yet.
+- **Action:** Run the suite on a disposable PostgreSQL; add login/OTP/session integration tests plus per-IP resend limits at the edge; add server-side revocation for demo tokens only if demo login is ever enabled outside local development.
+- **State:** Open; unit/model coverage only.
+
 ### P1 — Media safety and production storage configuration
 - **Area:** Product media/Social Studio.
 - **Evidence:** Product image upload foundation verifies object metadata/size but does not by itself prove safe decoded content. Social worker scans/normalizes quarantine media; production S3/IAM/bucket/CDN configuration is not verified.

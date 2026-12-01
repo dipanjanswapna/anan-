@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { demoLoginEnabled } from "@/lib/demo";
+
+// Session responses are per-user and must never be cached by a browser, proxy
+// or CDN.
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
 
 type DemoAccount = {
   phone: string;
@@ -33,18 +38,6 @@ const demoAccounts: Record<string, DemoAccount> = {
 const DEMO_ROLES = Object.keys(demoAccounts) as ("CUSTOMER" | "ADMIN" | "SELLER")[];
 type DemoRole = ("CUSTOMER" | "ADMIN" | "SELLER");
 
-/** Demo login is available only when it is explicitly enabled, or when the app
- * is running outside production and demo login has not been explicitly
- * disabled. In production the endpoint always refuses sign-in unless an
- * operator sets ANAN_DEMO_LOGIN=true on purpose. */
-function demoLoginEnabled(): boolean {
-  return (
-    process.env.ANAN_DEMO_LOGIN === "true" ||
-    (process.env.NODE_ENV !== "production" &&
-      process.env.ANAN_DEMO_LOGIN !== "false")
-  );
-}
-
 /** Reject anything that is not a known demo role.
  *
  * This is the same whitelist the API DTO enforces via `@IsIn(DEMO_ROLES)`, so
@@ -57,15 +50,18 @@ function unsafeRole(value: unknown): DemoRole | null {
 }
 
 export async function GET() {
-  return NextResponse.json({
-    enabled: demoLoginEnabled(),
-    demo: true,
-    accounts: DEMO_ROLES,
-    message:
-      demoLoginEnabled()
-        ? "Mock demo auth available (API unavailable)."
-        : "Mock demo auth disabled.",
-  });
+  return NextResponse.json(
+    {
+      enabled: demoLoginEnabled(),
+      demo: true,
+      accounts: DEMO_ROLES,
+      message:
+        demoLoginEnabled()
+          ? "Mock demo auth available (API unavailable)."
+          : "Mock demo auth disabled.",
+    },
+    { headers: NO_STORE },
+  );
 }
 
 export async function POST(request: NextRequest) {
@@ -76,7 +72,7 @@ export async function POST(request: NextRequest) {
         demo: true,
         message: "Mock demo sign-in is disabled in this environment.",
       },
-      { status: 404 },
+      { status: 404, headers: NO_STORE },
     );
   }
 
@@ -150,6 +146,7 @@ export async function POST(request: NextRequest) {
       path: "/",
       expires: new Date(expiresAt),
     });
+    res.headers.set("Cache-Control", "no-store, max-age=0");
 
     return res;
   } catch {
@@ -187,6 +184,8 @@ export async function DELETE() {
     maxAge: 0,
     httpOnly: true,
     sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
   });
+  res.headers.set("Cache-Control", "no-store, max-age=0");
   return res;
 }
