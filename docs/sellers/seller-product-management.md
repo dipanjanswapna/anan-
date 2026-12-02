@@ -14,8 +14,9 @@
 
 ```
 (create) → DRAFT → submit → PENDING_APPROVAL → Admin approve → APPROVED (public)
+                                  ↘ Admin request changes → CHANGES_REQUESTED → edit → submit …
                                   ↘ Admin reject → REJECTED → edit → DRAFT → submit …
-DRAFT | APPROVED | REJECTED → archive → ARCHIVED → restore → DRAFT
+DRAFT | APPROVED | CHANGES_REQUESTED | REJECTED → archive → ARCHIVED → restore → DRAFT
 APPROVED → Admin suspend → SUSPENDED → Admin restore → APPROVED
 APPROVED → seller edits shopper-facing content → PENDING_APPROVAL (listing paused)
 ```
@@ -23,7 +24,8 @@ APPROVED → seller edits shopper-facing content → PENDING_APPROVAL (listing p
 Rules enforced in `seller-products.service.ts`:
 
 - Submitting requires at least one **approved** product image.
-- Only `DRAFT` and `REJECTED` products can be submitted; Admin may review `PENDING_APPROVAL` (and publish its own `DRAFT`).
+- Only `DRAFT`, `CHANGES_REQUESTED` and `REJECTED` products can be submitted; Admin may review `PENDING_APPROVAL` (and publish its own `DRAFT`).
+- `REQUEST_CHANGES` requires a written note. It moves a pending listing to `CHANGES_REQUESTED` without rejecting it; the seller can edit in place and resubmit. `REJECT` also requires a reason and is reserved for listings that should not return without a substantive correction.
 - Editing an `APPROVED` product's content (name, description, price, category, media, variants, specs, SEO) moves it back to `PENDING_APPROVAL`, clears `publishedAt` and pauses the public page until re-approval. This is the "no change without approval" rule.
 - Stock, low-stock alert, inventory tracking and warehouse are operational fields: editing them keeps the listing live and is only appended to the change log.
 - Archived products cannot be edited until restored.
@@ -50,7 +52,7 @@ Per product (server-generated, never trusted from the client):
 | `GET` | `/sellers/me/products/:productId` | Read own product with images and variants |
 | `GET` | `/sellers/me/products/:productId/changelog` | Price/stock/content change history |
 | `PATCH` | `/sellers/me/products/:productId` | Update own product (content edit re-enters review) |
-| `POST` | `/sellers/me/products/:productId/submit` | Submit a draft/rejected product for review |
+| `POST` | `/sellers/me/products/:productId/submit` | Submit a draft, changes-requested or rejected product for review |
 | `POST` | `/sellers/me/products/:productId/archive` | Archive a product (delists it) |
 | `POST` | `/sellers/me/products/:productId/restore` | Restore an archived product as a draft |
 | `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (pending review) |
@@ -58,7 +60,7 @@ Per product (server-generated, never trusted from the client):
 | `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue with per-status counts; defaults to `PENDING_APPROVAL` |
 | `GET` | `/admin/products/sellers` | Approved sellers the Admin can author listings for |
 | `POST` | `/admin/products` | Admin creates a product on a seller's behalf (`sellerId`, optional `publishNow`) |
-| `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }` |
+| `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REQUEST_CHANGES" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }`; `REQUEST_CHANGES` and `REJECT` require notes |
 | `POST` | `/admin/products/:productId/images/direct` | Admin image upload, auto-approved |
 | `PATCH` | `/admin/product-images/:id/review` | `{ action: "APPROVE" \| "REJECT", notes? }` |
 | `GET` | `/products/:productId/reviews` | Published reviews + rating summary |
@@ -98,11 +100,11 @@ Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`.
 
 ## Web surface
 
-- `/seller/products` — status counts, filters, search, submit/archive/restore, rejection notes.
+- `/seller/products` — status counts, filters, search, submit/archive/restore, Admin change-request and rejection notes.
 - `/seller/products/new` — full Product Studio, saves a private draft.
-- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, change-log-aware notes, images summary, public link.
+- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, images summary, public link.
 - `/seller/products/[productId]/images` — client-side downscale, direct upload, review status.
-- `/admin/products` — review queue with tabs (awaiting/live/suspended/rejected/drafts/archived), approve, reject-with-reason, suspend, restore, publish draft.
+- `/admin/products` — review queue with tabs (awaiting/changes requested/live/suspended/rejected/drafts/archived), approve, request-changes-with-note, reject-with-reason, suspend, restore, publish draft.
 - `/admin/products/new` — Admin authoring: seller picker, full studio, image upload (auto-approved), approve & publish.
 - `/admin/product-images` — image moderation.
 
@@ -114,7 +116,7 @@ Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`.
 - `ProductVariant.pricePaisa`.
 - `ProductReview` (rating, title, body, `verifiedPurchaseAt`, order/seller-order references, unique `productId + userId`, `HIDDEN`/`PUBLISHED` status, `adminNote`).
 - `ProductChangeLog` (field, previous/new value, actor, reason).
-- New enums `ProductType`, `ProductVisibility`, `ReviewStatus` and `ProductStatus.SUSPENDED`.
+- New enums `ProductType`, `ProductVisibility`, `ReviewStatus` and `ProductStatus.SUSPENDED`. Migration `20261130104919_product_changes_requested` adds `ProductStatus.CHANGES_REQUESTED`.
 
 The migration is append-only and was applied locally (`prisma migrate deploy`, 27 migrations) with `prisma generate` in this session. It has not been applied to staging/production.
 
@@ -146,4 +148,5 @@ The migration is append-only and was applied locally (`prisma migrate deploy`, 2
 - `pnpm --filter @anan/web typecheck` — passed.
 - `next build` — passed.
 - End-to-end HTTP run against local PostgreSQL + API: seller draft → image → submit → Admin image approve → product approve → public PDP (code, size chart, variants, rating) → non-buyer review refused → content edit re-enters review and delists → re-approve → stock-only edit stays live → suspend/restore → Admin-created product with auto-approved image published. All checks passed.
+- `CHANGES_REQUESTED` HTTP flow: seller create → image → submit → Admin request changes with note → seller sees note and status → seller edits → resubmit → Admin approve. Product and both audit rows were removed after the test.
 - Browser click-through of the new studio screens was **not** recorded.

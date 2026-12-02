@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Minus, Plus, ShoppingBag } from "lucide-react";
+import { Heart, MessageCircle, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { formatTaka } from "@/lib/format";
 import { useProductActions } from "@/lib/product-actions";
@@ -11,11 +12,16 @@ export function ProductPurchaseActions({
   slug,
   stockOnHand,
   pricePaisa,
+  variantId = null,
+  variantLabel = null,
 }: {
   productId: string;
   slug: string;
   stockOnHand: number;
   pricePaisa: string;
+  /** Selected colour/size variant; sent with every add-to-cart request. */
+  variantId?: string | null;
+  variantLabel?: string | null;
 }) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -23,7 +29,7 @@ export function ProductPurchaseActions({
   const max = Math.max(1, Math.min(stockOnHand, 99));
   const outOfStock = stockOnHand < 1;
   const href = `/products/${encodeURIComponent(slug)}`;
-  const { busy, saved, status, addToCart, toggleWishlist } = useProductActions(productId, href);
+  const { busy, saved, status, addToCart, toggleWishlist } = useProductActions(productId, href, variantId);
   const total = formatTaka(BigInt(pricePaisa) * BigInt(quantity));
 
   async function buyNow() {
@@ -94,8 +100,21 @@ export function ProductPurchaseActions({
           >
             {buying ? "Opening…" : "Buy now"}
           </button>
+          <Link
+            href={`/chat?product=${encodeURIComponent(productId)}`}
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded border border-[#D4D5D9] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+          >
+            <MessageCircle size={14} aria-hidden /> Chat with Seller
+          </Link>
           <p aria-live="polite" className="min-h-[16px] text-[11px] font-semibold text-[#03A685]">
-            {status || (outOfStock ? "" : "Cash on delivery available")}
+            {status ||
+              (outOfStock
+                ? variantLabel
+                  ? `${variantLabel} is out of stock — choose another option.`
+                  : "Out of stock"
+                : variantLabel
+                  ? `${variantLabel} · cash on delivery available`
+                  : "Cash on delivery available")}
           </p>
         </div>
         {buying ? (

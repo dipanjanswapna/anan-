@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, LoaderCircle, Package, PackageCheck, Truck } from "lucide-react";
+import { ArrowRight, LoaderCircle, MessageCircle, Package, PackageCheck, Truck } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
 
 type Order = {
@@ -16,7 +16,16 @@ type Order = {
     id: string;
     status: string;
     subtotalPaisa: string;
-    items: Array<{ id: string; productNameEn: string; quantity: number }>;
+    items: Array<{
+      id: string;
+      productId: string;
+      productNameEn: string;
+      productSlug: string;
+      quantity: number;
+      variantColorName?: string | null;
+      variantSize?: string | null;
+      variantSku?: string | null;
+    }>;
   }>;
 };
 
@@ -136,8 +145,27 @@ export function CustomerOrders() {
                         {prettyStatus(seller.status)}
                       </p>
                       <p className="mt-1 line-clamp-2 text-[11.5px] text-[#655873]">
-                        {seller.items.map((item) => `${item.productNameEn} × ${item.quantity}`).join(" · ")}
+                        {seller.items
+                          .map((item) =>
+                            [item.variantColorName, item.variantSize ? `Size ${item.variantSize}` : null]
+                              .filter(Boolean)
+                              .join(" / ")
+                              ? `${item.productNameEn} (${[item.variantColorName, item.variantSize ? `Size ${item.variantSize}` : null].filter(Boolean).join(" / ")}) × ${item.quantity}`
+                              : `${item.productNameEn} × ${item.quantity}`,
+                          )
+                          .join(" · ")}
                       </p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {seller.items.map((item) => (
+                          <Link
+                            key={item.id}
+                            href={`/chat?product=${encodeURIComponent(item.productId)}&order=${encodeURIComponent(order.id)}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#eeeaf3] px-2.5 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+                          >
+                            <MessageCircle size={10} aria-hidden /> Chat · {item.productNameEn}
+                          </Link>
+                        ))}
+                      </div>
                     </div>
                   ))}
                 </div>

@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, Compass, Heart, Home, PlusSquare, ShoppingBag, UserRound, Clapperboard } from "lucide-react";
+import { Bell, Clapperboard, Compass, Heart, Home, Moon, PlusSquare, Search, ShoppingBag, Sun, UserRound } from "lucide-react";
+import { useSocialTheme } from "@/components/social/social-theme";
 
 const topNav = [
   { href: "/social", label: "Home", icon: Home },
   { href: "/social/explore", label: "Explore", icon: Compass },
   { href: "/social/reels", label: "Reels", icon: Clapperboard },
+  { href: "/social/search", label: "Search", icon: Search },
   { href: "/social/notifications", label: "Notifications", icon: Bell },
   { href: "/social/saved", label: "Saved", icon: Heart },
 ];
@@ -60,6 +62,17 @@ export function SocialShell({ children, flush = false }: { children: React.React
               className="hidden items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-3 py-2 text-[11px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] transition hover:bg-[#FFE1E9] sm:inline-flex"
             >
               <ShoppingBag size={15} aria-hidden /> Shop
+            </Link>
+            <button
+              type="button"
+              onClick={() => { const t = useSocialTheme(); const next = t.theme === "dark" ? "light" : t.theme === "light" ? "system" : "dark"; t.setTheme(next); }}
+              aria-label="Switch theme"
+              className="grid h-10 w-10 place-items-center rounded-[4px] text-[#535766] transition hover:bg-[#F5F5F6] hover:text-[#FF3F6C]"
+            >
+              {useSocialTheme().resolvedTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}
+            </button>
+            <Link href="/social/search" aria-label="Search Social" className="grid h-10 w-10 place-items-center rounded-[4px] text-[#535766] transition hover:bg-[#F5F5F6] hover:text-[#FF3F6C] md:hidden">
+              <Search size={20} />
             </Link>
             <Link href="/social/notifications" aria-label="Notifications" className="grid h-10 w-10 place-items-center rounded-[4px] text-[#535766] transition hover:bg-[#F5F5F6] hover:text-[#FF3F6C] md:hidden">
               <Bell size={20} />

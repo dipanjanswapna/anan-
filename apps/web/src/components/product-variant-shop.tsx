@@ -3,6 +3,7 @@
 import { Check, Copy, PackageCheck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ProductGallery } from "@/components/product-gallery";
+import { ProductPurchaseActions } from "@/components/product-purchase-actions";
 
 export type ProductVariant = {
   id: string;
@@ -44,6 +45,10 @@ export function ProductVariantShop({
   name,
   fallbackClass,
   header,
+  productId,
+  slug,
+  pricePaisa,
+  stockOnHand,
   children,
 }: {
   images: ProductImage[];
@@ -54,6 +59,10 @@ export function ProductVariantShop({
   name: string;
   fallbackClass: string;
   header: React.ReactNode;
+  productId: string;
+  slug: string;
+  pricePaisa: string;
+  stockOnHand: number;
   children: React.ReactNode;
 }) {
   const colours = useMemo(() => {
@@ -312,6 +321,15 @@ export function ProductVariantShop({
             </p>
           </div>
         ) : null}
+
+        <ProductPurchaseActions
+          productId={productId}
+          slug={slug}
+          stockOnHand={selected ? selected.stockOnHand : stockOnHand}
+          pricePaisa={pricePaisa}
+          variantId={selected?.id ?? null}
+          variantLabel={selected ? `${selected.colorName} / ${selected.size}` : null}
+        />
 
         {children}
       </div>

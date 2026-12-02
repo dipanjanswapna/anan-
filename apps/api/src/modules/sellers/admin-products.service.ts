@@ -120,7 +120,9 @@ export class AdminProductsService {
     const actor = await this.adminContext(authorization);
     const notes = typeof input.notes === "string" ? input.notes.trim() : "";
     if (notes.length > 1000) throw new ConflictException("Review notes must be 1,000 characters or fewer.");
-    if (input.action === "REJECT" && !notes) throw new ConflictException("A rejection reason is required.");
+    if ((input.action === "REJECT" || input.action === "REQUEST_CHANGES") && !notes) {
+      throw new ConflictException(input.action === "REJECT" ? "A rejection reason is required." : "Describe the changes the seller must make.");
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
@@ -139,7 +141,7 @@ export class AdminProductsService {
       const approvedImages = product._count.images;
       const now = new Date();
 
-      let status: "APPROVED" | "REJECTED" | "SUSPENDED" | "PENDING_APPROVAL";
+      let status: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "SUSPENDED" | "PENDING_APPROVAL";
       let summary: string;
       let message: string;
       switch (input.action) {
@@ -151,6 +153,13 @@ export class AdminProductsService {
           status = "APPROVED";
           summary = "Approved and published to the catalogue.";
           message = "Product approved and published to the public catalogue.";
+          break;
+        }
+        case "REQUEST_CHANGES": {
+          if (product.status !== "PENDING_APPROVAL") throw new ConflictException("Only products awaiting approval can be sent back for changes.");
+          status = "CHANGES_REQUESTED";
+          summary = `Changes requested: ${notes}`;
+          message = "Changes requested. The seller can edit and resubmit this listing.";
           break;
         }
         case "REJECT": {

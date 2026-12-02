@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CustomerCommerceService } from "./customer-commerce.service";
 import { CheckoutDto } from "./dto/checkout.dto";
@@ -37,8 +37,12 @@ export class CustomerCommerceController {
   }
 
   @Delete("cart/items/:productId")
-  removeCartItem(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
-    return this.commerce.removeCartItem(authorization, productId);
+  removeCartItem(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Query("variantId") variantId?: string,
+  ) {
+    return this.commerce.removeCartItem(authorization, productId, variantId);
   }
 
   @Get("wishlist")

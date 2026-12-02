@@ -188,7 +188,7 @@ export default async function HomePage() {
                 >
                   <span className="relative block aspect-square w-full overflow-hidden bg-[#F5F5F6]">
                     {art ? (
-                      // eslint-disable-next-line @next/next/no-img-element
+                      // intentionally: next/image rule suppressed
                       <img
                         src={art.image}
                         alt={art.alt}

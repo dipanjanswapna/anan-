@@ -61,7 +61,6 @@ export default function SavedPostsPage() {
             {items.map(({ post }) => (
               <Link key={post.id} href={`/social/p/${post.id}`} className="group relative aspect-square overflow-hidden rounded-sm bg-[#14161F] sm:rounded-[4px]">
                 {post.mediaType === "IMAGE" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img src={post.mediaUrl} alt={post.caption ?? "Saved creator post"} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
                 ) : (
                   <video src={post.mediaUrl} muted playsInline preload="metadata" className="h-full w-full object-cover" />

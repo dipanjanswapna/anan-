@@ -10,5 +10,6 @@ import { DigitalRetryWorker } from "./digital-retry.worker";
 @Module({
   controllers: [DigitalController, DigitalAdminController],
   providers: [DigitalAuth, DigitalCatalogService, DigitalAdminService, DigitalFulfillmentService, DigitalRetryWorker],
+  exports: [DigitalAuth],
 })
 export class DigitalModule {}

@@ -69,8 +69,7 @@ export function AdminProducts() {
 
   useEffect(() => {
     void load(status, search);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, load]);
+    }, [status, load]);
 
   async function review(product: AdminProduct, action: "APPROVE" | "REJECT" | "SUSPEND" | "RESTORE") {
     const note = (notes[product.id] ?? "").trim();
@@ -154,7 +153,6 @@ export function AdminProducts() {
                   <div className="flex flex-col gap-4 lg:flex-row">
                     <div className="flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-[#F5F5F6] text-brand-300 lg:h-28 lg:w-28">
                       {pendingImage?.url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img src={pendingImage.url} alt={pendingImage.altText} className="h-full w-full object-cover" />
                       ) : (
                         <div className="p-2 text-center"><ImageOff size={22} className="mx-auto" aria-hidden /><span className="mt-1 block text-[9px] leading-4 text-[#94969F]">{pendingImage ? "Storage URL not configured" : "No image uploaded"}</span></div>

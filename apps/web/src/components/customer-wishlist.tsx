@@ -136,7 +136,6 @@ export function CustomerWishlist() {
                 <Link href={`/products/${encodeURIComponent(item.product.slug)}`} className="block bg-[#f6f2fa]">
                   <div className="aspect-[4/3.4] w-full overflow-hidden">
                     {item.product.image?.url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.product.image.url} alt={item.product.image.altText || item.product.nameEn} className="h-full w-full object-cover" />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center text-brand-300"><ImageOff size={26} aria-hidden /></span>

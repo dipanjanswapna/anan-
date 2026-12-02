@@ -131,7 +131,6 @@ export function FeedView() {
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                aria-selected={tab === item.id}
                 className={`relative flex items-center gap-1.5 pb-2 pt-1 text-[11.5px] font-extrabold uppercase tracking-[.1em] transition ${
                   tab === item.id ? "text-brand-700" : "text-[#94969F] hover:text-[#94969F]"
                 }`}
@@ -222,7 +221,7 @@ export function FeedView() {
                       </span>
                     </Link>
                     <Link href={`/social/p/${post.id}`} className="shrink-0">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {}
                       <img src={post.mediaUrl} alt="" className="h-11 w-11 rounded-[4px] object-cover" loading="lazy" />
                     </Link>
                   </li>

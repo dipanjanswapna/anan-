@@ -289,7 +289,6 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
 
       <div ref={mediaRef} className="relative bg-[#14161F]" onDoubleClick={doubleTapLike}>
         {post.mediaType === "IMAGE" ? (
-          // eslint-disable-next-line @next/next/no-img-element
           <img
             src={post.mediaUrl}
             alt={post.caption ?? `Post by ${post.creator.displayName}`}

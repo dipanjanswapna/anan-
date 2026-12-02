@@ -1,10 +1,14 @@
 import Link from "next/link";
-import { ArrowRight, Store } from "lucide-react";
+import { ArrowRight, BadgeCheck, Store } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { formatDate } from "@/lib/format";
 
-type StoreSummary = { storeName: string; storeSlug: string; joinedAt: string; productCount: number };
+type StoreSummary = {
+  storeName: string; storeSlug: string; joinedAt: string; productCount: number;
+  tagline: string | null; logoUrl: string | null; businessCategory: string | null;
+  city: string | null; featured: boolean; verified: boolean;
+};
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 async function getStores(): Promise<StoreSummary[] | null> {
@@ -56,13 +60,16 @@ export default async function StoresPage() {
             {stores.map((store) => (
               <Link key={store.storeSlug} href={`/stores/${encodeURIComponent(store.storeSlug)}`} className="group flex flex-col rounded-3xl border border-[#eeeaf3] bg-white p-6 transition hover:-translate-y-1 hover:border-brand-200 hover:shadow-soft">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-[#f4effb] text-lg font-black text-brand-700" aria-hidden>{store.storeName.slice(0, 1).toUpperCase()}</span>
+                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#f4effb] text-lg font-black text-brand-700" aria-hidden>
+                    {store.logoUrl ? <img src={store.logoUrl} alt="" className="h-full w-full object-cover" /> : store.storeName.slice(0, 1).toUpperCase()}
+                  </span>
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-extrabold text-[#302344]">{store.storeName}</h2>
-                    <p className="mt-0.5 text-[11px] text-[#958ba2]">On ANAN since {formatDate(store.joinedAt, { month: "long", year: "numeric" })}</p>
+                    <h2 className="flex items-center gap-1 truncate text-base font-extrabold text-[#302344]">{store.storeName}{store.verified ? <BadgeCheck size={14} className="shrink-0 text-[#078461]" aria-label="Verified store" /> : null}</h2>
+                    <p className="mt-0.5 text-[11px] text-[#958ba2]">{store.businessCategory || "ANAN store"}{store.city ? ` · ${store.city}` : ""} · since {formatDate(store.joinedAt, { month: "long", year: "numeric" })}</p>
                   </div>
                 </div>
-                <p className="mt-5 text-xs text-[#8f849e]">{store.productCount} approved {store.productCount === 1 ? "product" : "products"}</p>
+                <p className="mt-4 line-clamp-2 min-h-8 text-xs leading-4 text-[#8f849e]">{store.tagline || "Browse this seller’s approved products on ANAN."}</p>
+                <p className="mt-2 flex items-center gap-2 text-xs text-[#8f849e]">{store.productCount} approved {store.productCount === 1 ? "product" : "products"}{store.featured ? <span className="rounded-full bg-[#fff7df] px-2 py-0.5 text-[9px] font-bold text-[#946200]">Featured</span> : null}</p>
                 <span className="mt-4 inline-flex items-center gap-1 text-xs font-bold text-brand-700 transition group-hover:gap-2">Visit store <ArrowRight size={14} aria-hidden /></span>
               </Link>
             ))}

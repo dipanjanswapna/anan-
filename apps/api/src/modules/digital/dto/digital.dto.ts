@@ -504,6 +504,13 @@ export class CreateDigitalOrderDto {
   @IsIn(["MANUAL", "BKASH", "NAGAD", "SSLCOMMERZ", "WALLET"])
   paymentMethod?: "MANUAL" | "BKASH" | "NAGAD" | "SSLCOMMERZ" | "WALLET";
 
+  /** Optional promo code. The server re-prices the cart; no amount is trusted. */
+  @IsOptional()
+  @IsString()
+  @Length(2, 40)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: "A promo code may contain letters, numbers, hyphen and underscore." })
+  promoCode?: string;
+
   @IsOptional()
   @IsBoolean()
   autoRenew?: boolean;

@@ -11,7 +11,7 @@ export const CART_UPDATED_EVENT = "anan:cart-updated";
  * Shared add-to-cart / wishlist behaviour for product cards and quick view.
  * Signs the shopper in instead of failing silently when the session is missing.
  */
-export function useProductActions(productId: string, nextPath: string) {
+export function useProductActions(productId: string, nextPath: string, variantId?: string | null) {
   const router = useRouter();
   const [busy, setBusy] = useState<Busy>(null);
   const [saved, setSaved] = useState(false);
@@ -39,7 +39,7 @@ export function useProductActions(productId: string, nextPath: string) {
         const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ quantity }),
+          body: JSON.stringify({ quantity, ...(variantId ? { variantId } : {}) }),
         });
         const data = await response.json().catch(() => ({}));
         if (response.status === 401) {
@@ -58,7 +58,7 @@ export function useProductActions(productId: string, nextPath: string) {
         setBusy(null);
       }
     },
-    [announce, busy, nextPath, productId, router],
+    [announce, busy, nextPath, productId, router, variantId],
   );
 
   const toggleWishlist = useCallback(async () => {

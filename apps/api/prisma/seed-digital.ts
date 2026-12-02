@@ -98,6 +98,9 @@ async function main() {
   console.log(`Seeded ${types.length} digital product types and the manual supplier.`);
 }
 
+export { main };
+
+// Run directly when invoked as the entry point (e.g. `tsx prisma/seed-digital.ts`).
 main()
   .catch((error: unknown) => {
     console.error(error);

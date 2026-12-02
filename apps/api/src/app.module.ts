@@ -7,11 +7,17 @@ import { CustomersModule } from "./modules/customers/customers.module";
 import { SellersModule } from "./modules/sellers/sellers.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
+import { CategoriesModule } from "./modules/categories/categories.module";
 import { AuthModule } from "./modules/auth/auth.module";
 import { SocialStudioModule } from "./modules/social-studio/social-studio.module";
 import { OutboxModule } from "./modules/outbox/outbox.module";
 import { PlatformModule } from "./modules/platform/platform.module";
 import { DigitalModule } from "./modules/digital/digital.module";
+import { PromotionsModule } from "./modules/promotions/promotions.module";
+import { StoresModule } from "./modules/stores/stores.module";
+import { FinanceModule } from "./modules/finance/finance.module";
+import { ChatModule } from "./modules/chat/chat.module";
+import { CmsModule } from "./modules/cms/cms.module";
 
 @Module({
   imports: [
@@ -20,7 +26,8 @@ import { DigitalModule } from "./modules/digital/digital.module";
       validationSchema: Joi.object({
         NODE_ENV: Joi.string().valid("development", "test", "production").default("development"),
         PORT: Joi.number().port().default(4000),
-        ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(10000).max(3600000).default(60000),
+        ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).default(60000),
+        SELLER_SETTLEMENT_HOLD_DAYS: Joi.number().integer().min(0).max(90).default(7),
         RETURN_REQUEST_WINDOW_DAYS: Joi.number().integer().min(1).max(30).default(7),
         CORS_ORIGINS: Joi.string().default("http://localhost:3000"),
         DATABASE_URL: Joi.string().uri({ scheme: ["postgres", "postgresql"] }).default(
@@ -31,6 +38,21 @@ import { DigitalModule } from "./modules/digital/digital.module";
           then: Joi.required(),
           otherwise: Joi.optional(),
         }),
+        // Demo sign-in is shared between the API and the web bridge.
+        ANAN_DEMO_LOGIN: Joi.string().valid("true", "false").optional(),
+        DEMO_LOGIN_ENABLED: Joi.string().valid("true", "false").optional(),
+        // Authentication rate limiting (PostgreSQL-backed, safe across replicas).
+        AUTH_RATE_LIMIT_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
+        AUTH_RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(60000).max(3600000).default(900000),
+        AUTH_OTP_REQUEST_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        AUTH_OTP_REQUEST_PHONE_LIMIT: Joi.number().integer().min(1).max(1000).default(6),
+        AUTH_OTP_REQUEST_PURPOSE_LIMIT: Joi.number().integer().min(1).max(1000).default(3),
+        AUTH_OTP_VERIFY_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
+        AUTH_OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).default(5),
+        AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        // Client-IP trust policy: both must be set before X-Forwarded-For is read.
+        AUTH_TRUSTED_PROXY_CIDRS: Joi.string().allow("").optional(),
+        AUTH_TRUSTED_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
         OTP_DELIVERY_URL: Joi.string().uri().optional(),
         OTP_DELIVERY_TOKEN: Joi.string().optional(),
         AWS_REGION: Joi.string().allow("").optional(),
@@ -59,11 +81,17 @@ import { DigitalModule } from "./modules/digital/digital.module";
     SellersModule,
     ReviewsModule,
     CatalogModule,
+    CategoriesModule,
     AuthModule,
     SocialStudioModule,
     OutboxModule,
     PlatformModule,
+    PromotionsModule,
+    StoresModule,
+    FinanceModule,
     DigitalModule,
+    ChatModule,
+    CmsModule,
   ],
 })
 export class AppModule {}

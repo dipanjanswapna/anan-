@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { getCmsSitemap } from "@/lib/cms";
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://anan.com";
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -50,5 +51,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: new URL("/categories", siteUrl).toString(), changeFrequency: "weekly", priority: 0.8 },
     { url: new URL("/sell", siteUrl).toString(), changeFrequency: "monthly", priority: 0.6 },
   ];
-  return [...staticRoutes, ...(await getPublicCatalogEntries())];
+  const cmsEntries: MetadataRoute.Sitemap = (await getCmsSitemap() ?? []).map((entry) => ({
+    url: new URL(entry.path, siteUrl).toString(),
+    lastModified: new Date(entry.updatedAt),
+    changeFrequency: "weekly" as const,
+    priority: 0.5,
+  }));
+  return [...staticRoutes, ...cmsEntries, ...(await getPublicCatalogEntries())];
 }

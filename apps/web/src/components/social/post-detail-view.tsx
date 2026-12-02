@@ -53,7 +53,7 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
               <div className="min-w-0">
                 <p className="flex items-center gap-1 text-[13.5px] font-extrabold text-[#282C3F]">
                   <span className="truncate">{post.creator.displayName}</span>
-                  <BadgeCheck size={14} className="shrink-0 text-brand-600" aria-label="Verified creator" />
+                  {post.creator.verified ? <BadgeCheck size={14} className="shrink-0 text-brand-600" aria-label="Verified creator" /> : null}
                 </p>
                 <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-[11.5px] font-semibold text-brand-700">
                   @{post.creator.handle}
@@ -77,7 +77,7 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
               <ul className="mt-3 space-y-2">
                 {post.products.map(({ product }) => (
                   <li key={product.id}>
-                    <Link href={`/products/${encodeURIComponent(product.slug)}`} className="flex items-center justify-between gap-2 rounded-[4px] px-2 py-2 hover:bg-[#FFF7F9]">
+                    <Link href={`/products/${encodeURIComponent(product.slug)}?social=${encodeURIComponent(post.id)}&product=${encodeURIComponent(product.id)}`} onClick={() => fetch(`/api/social/posts/${encodeURIComponent(post.id)}/products/${encodeURIComponent(product.id)}/click`, { method: "POST" }).catch(() => undefined)} className="flex items-center justify-between gap-2 rounded-[4px] px-2 py-2 hover:bg-[#FFF7F9]">
                       <span className="min-w-0 truncate text-[12px] font-semibold text-[#282C3F]">{product.nameEn}</span>
                       <span className="shrink-0 text-[11.5px] font-extrabold text-brand-700">{formatPaisa(product.pricePaisa)}</span>
                     </Link>

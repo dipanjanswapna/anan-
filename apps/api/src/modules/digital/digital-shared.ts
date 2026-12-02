@@ -122,8 +122,8 @@ export function productView(product: DigitalProductWithRelations, admin = false)
 export type DigitalOrderWithRelations = Prisma.DigitalOrderGetPayload<{
   include: {
     user: { select: { name: true; phone: true; email: true } };
-    items: { include: { deliveries: { include: { code: true } }; product: { select: { slug: true; nameEn: true; deliveryMode: true; instructions: true; downloadUrl: true } }; plan: { select: { name: true } } } };
-    events: true;
+    lines: { include: { deliveries: { include: { code: true } }; product: { select: { slug: true; nameEn: true; deliveryMode: true; instructions: true; downloadUrl: true } }; plan: { select: { name: true } } } };
+    digitalOrderEvents: true;
   };
 }>;
 
@@ -136,14 +136,18 @@ export function orderView(order: DigitalOrderWithRelations, viewer: "customer" |
     paymentReference: order.paymentReference,
     paidAt: order.paidAt?.toISOString() ?? null,
     subtotalPaisa: Number(order.subtotalPaisa),
+    discountPaisa: Number(order.discountPaisa),
     totalPaisa: Number(order.totalPaisa),
+    // The code the buyer typed, so the receipt and support can explain the
+    // discount without re-reading OrderDiscount/PromoRedemption.
+    promoCode: order.promoCode,
     autoRenew: order.autoRenew,
     autoRenewConsentAt: order.autoRenewConsentAt?.toISOString() ?? null,
     notes: order.notes,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
     ...(viewer === "admin" ? { customer: order.user } : {}),
-    items: order.items.map((item) => ({
+    items: order.lines.map((item) => ({
       id: item.id,
       productId: item.productId,
       productSlug: item.product.slug,
@@ -179,9 +183,9 @@ export function orderView(order: DigitalOrderWithRelations, viewer: "customer" |
               createdAt: delivery.createdAt.toISOString(),
             })),
     })),
-    events:
+    digitalOrderEvents:
       viewer === "admin"
-        ? order.events.map((event) => ({
+        ? order.digitalOrderEvents.map((event) => ({
             id: event.id,
             eventType: event.eventType,
             note: event.note,
@@ -194,7 +198,7 @@ export function orderView(order: DigitalOrderWithRelations, viewer: "customer" |
 
 export const ORDER_INCLUDE = {
   user: { select: { name: true, phone: true, email: true } },
-  items: {
+  lines: {
     include: {
       deliveries: { include: { code: true }, orderBy: { createdAt: "asc" as const } },
       product: { select: { slug: true, nameEn: true, deliveryMode: true, instructions: true, downloadUrl: true } },
@@ -202,5 +206,5 @@ export const ORDER_INCLUDE = {
     },
     orderBy: { createdAt: "asc" as const },
   },
-  events: { orderBy: { createdAt: "asc" as const } },
+  digitalOrderEvents: { orderBy: { createdAt: "asc" as const } },
 } satisfies Prisma.DigitalOrderInclude;

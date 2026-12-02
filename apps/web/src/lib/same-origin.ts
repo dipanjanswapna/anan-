@@ -1,0 +1,77 @@
+import type { NextRequest } from "next/server";
+
+/**
+ * Cookie-authenticated writes must originate from this site.
+ *
+ * Browsers send `Origin` on cross-site requests; `SameSite=Lax` already blocks
+ * most of them, and this check closes the gap for anything that is forwarded.
+ * A missing header is accepted because same-origin fetches from non-browser
+ * callers may omit it, and those callers carry no ambient browser credentials.
+ *
+ * Trusted deployment origins can be allowlisted explicitly through
+ * `ANAN_TRUSTED_ORIGINS` (comma-separated) and `ANAN_APP_ORIGIN`. These are
+ * the only sources of trusted origin data: arbitrary `X-Forwarded-*` headers
+ * are never trusted, and no wildcard matching is performed.
+ */
+
+function parseOrigin(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (!url.hostname) return null;
+  // Normalise to origin (scheme + host + port) and strip any path/query.
+  const port = url.port ? `:${url.port}` : "";
+  return `${url.protocol}//${url.hostname}${port}`;
+}
+
+export function trustedOrigins(): string[] {
+  const raw = [process.env.ANAN_APP_ORIGIN ?? "", process.env.ANAN_TRUSTED_ORIGINS ?? ""]
+    .join(",")
+    .split(",")
+    .map((entry) => parseOrigin(entry))
+    .filter((value): value is string => Boolean(value));
+  return Array.from(new Set(raw));
+}
+
+export function isSameOriginRequest(request: NextRequest): boolean {
+  const method = request.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.pathname !== "/" || parsed.search || parsed.hash) return false;
+  const parsedOrigin = parsed.origin;
+
+  const host = request.headers.get("host");
+  if (host) {
+    try {
+      const originHost = new URL(parsedOrigin).host.toLowerCase();
+      if (originHost === host.trim().toLowerCase()) return true;
+    } catch {
+      // fall through to allowlist
+    }
+  }
+
+  const allowed = trustedOrigins();
+  if (allowed.includes(parsedOrigin)) return true;
+  return false;
+}
+
+/** Authentication and account payloads are per-user and must never be cached. */
+export function noStoreHeaders(): Record<string, string> {
+  return {
+    "Cache-Control": "no-store, max-age=0",
+    Pragma: "no-cache",
+  };
+}

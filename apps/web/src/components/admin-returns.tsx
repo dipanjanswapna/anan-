@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, RefreshCw, ShieldAlert, Wallet } from "lucide-react";
 
-type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number; lineTotalPaisa: string };
+type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number; lineTotalPaisa: string; variantColorName?: string | null; variantSize?: string | null };
 type ReturnRequest = {
   id: string; reason: string; details: string | null; status: string; sellerNotes: string | null; adminNotes: string | null;
   refundReference: string | null; refundMethod: string | null; refundAmountPaisa: string | null; createdAt: string;
@@ -63,7 +63,7 @@ export function AdminReturns() {
           <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-[11px] text-[#94969F]">Return · {item.id}</p><h2 className="mt-1 font-extrabold text-[#282C3F]">Order {item.sellerOrder.order.id}</h2></div><span className="rounded-full bg-[#F5F5F6] px-3 py-1 text-xs font-bold text-brand-700">{label(item.status)}</span></div>
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-[#535766]"><p>Seller: <b>{item.sellerOrder.seller.storeName}</b></p><p>Customer: <b>{item.customer.name || "Customer"}</b></p><p>Phone: {item.customer.phone || "—"}</p><p>Payment: {label(item.sellerOrder.order.paymentMethod)} / {label(item.sellerOrder.order.paymentStatus)}</p><p>Item subtotal: <b>{money(item.sellerOrder.subtotalPaisa)}</b></p><p>Reason: <b>{label(item.reason)}</b></p></div>
           {item.details && <p className="mt-3 rounded-lg bg-[#F5F5F6] p-3 text-xs text-[#535766]">{item.details}</p>}
-          <div className="mt-3 space-y-1 border-t border-[#EAEAEC] pt-3">{item.sellerOrder.items.map((line) => <p key={line.id} className="text-xs text-[#535766]">{line.productNameEn} × {line.quantity} · {money(line.lineTotalPaisa)}</p>)}</div>
+          <div className="mt-3 space-y-1 border-t border-[#EAEAEC] pt-3">{item.sellerOrder.items.map((line) => <p key={line.id} className="text-xs text-[#535766]">{line.productNameEn}{line.variantColorName || line.variantSize ? <span className="text-[#94969F]"> · {[line.variantColorName, line.variantSize ? `Size ${line.variantSize}` : null].filter(Boolean).join(" / ")}</span> : null} × {line.quantity} · {money(line.lineTotalPaisa)}</p>)}</div>
           {item.sellerNotes && <p className="mt-3 text-xs text-[#535766]">Seller decision: {item.sellerNotes}</p>}
           {item.refundReference && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">Refund recorded: {money(item.refundAmountPaisa || "0")} via {label(item.refundMethod || "")} · Ref {item.refundReference}</p>}
           <label className="mt-4 block text-xs font-semibold text-[#535766]">Admin decision / dispute notes<textarea rows={2} maxLength={1500} value={notes[item.id] ?? item.adminNotes ?? ""} onChange={(e) => setNotes((old) => ({ ...old, [item.id]: e.target.value }))} className="mt-1 w-full rounded-lg border border-[#EAEAEC] p-2 text-sm" placeholder="Record findings and decision rationale"/></label>

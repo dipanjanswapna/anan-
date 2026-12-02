@@ -36,6 +36,13 @@ export default function SocialNotificationsPage() {
       });
   }, []);
 
+  async function markAllRead() {
+    setBusyId("all");
+    const response = await fetch("/api/social/notifications/read-all", { method: "PATCH" });
+    if (response.ok) setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
+    setBusyId("");
+  }
+
   async function markRead(id: string) {
     setBusyId(id);
     const response = await fetch(`/api/social/notifications/${id}/read`, { method: "PATCH" });
@@ -54,6 +61,7 @@ export default function SocialNotificationsPage() {
           <Bell className="text-brand-600" size={20} aria-hidden />
           <h1 className="text-xl font-extrabold tracking-[-.4px] text-[#282C3F]">Notifications</h1>
           {unread ? <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-extrabold text-white">{unread} new</span> : null}
+          {unread ? <button type="button" disabled={busyId === "all"} onClick={() => void markAllRead()} className="ml-auto text-[11px] font-extrabold text-brand-700 disabled:opacity-50">{busyId === "all" ? "Marking…" : "Mark all read"}</button> : null}
         </header>
 
         {state === "loading" ? (

@@ -1,26 +1,61 @@
+export type SocialMediaItem = {
+  id: string;
+  mediaType: "IMAGE" | "VIDEO";
+  mediaUrl: string;
+  altText?: string | null;
+  sortOrder: number;
+};
+
+export type SocialProduct = {
+  id: string;
+  nameEn: string;
+  slug: string;
+  pricePaisa: string;
+  stockOnHand?: number;
+  seller?: { storeName: string; storeSlug: string } | null;
+};
+
 export type FeedPost = {
   id: string;
   mediaType: "IMAGE" | "VIDEO";
   mediaUrl: string;
+  media?: SocialMediaItem[];
   caption: string | null;
   createdAt: string;
   viewCount: number;
   shareCount: number;
-  creator: { handle: string; displayName: string; avatarUrl?: string | null };
-  products: Array<{ product: { id: string; nameEn: string; slug: string; pricePaisa: string } }>;
+  productClickCount?: number;
+  contentType?: string;
+  audience?: "PUBLIC" | "FOLLOWERS" | "PRIVATE" | "UNLISTED";
+  location?: string | null;
+  language?: string;
+  hashtags?: string[];
+  creator: { handle: string; displayName: string; avatarUrl?: string | null; verified?: boolean };
+  products: Array<{ product: SocialProduct }>;
   likeCount: number;
   commentCount: number;
   likedByMe: boolean;
   savedByMe: boolean;
 };
 
-export type PostComment = { id: string; body: string; createdAt: string; user: { name: string | null } };
+export type PostComment = {
+  id: string;
+  body: string;
+  parentId?: string | null;
+  createdAt: string;
+  user: { name: string | null };
+  likeCount?: number;
+  replyCount?: number;
+  likedByMe?: boolean;
+};
 
-export const compactNumber = (value: number): string => {
-  if (!Number.isFinite(value)) return "0";
-  if (value < 1_000) return String(value);
-  if (value < 1_000_000) return `${(value / 1_000).toFixed(value < 10_000 ? 1 : 0).replace(/\.0$/, "")}K`;
-  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+export const compactNumber = (value: number | string): string => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "0";
+  const numeric = n < 1_000 ? n : (n < 1_000_000 ? n / 1_000 : n / 1_000_000);
+  if (n < 1_000) return String(n);
+  if (n < 1_000_000) return `${numeric.toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}K`;
+  return `${numeric.toFixed(1).replace(/\.0$/, "")}M`;
 };
 
 export const timeAgo = (iso: string): string => {
@@ -42,4 +77,19 @@ export const formatPaisa = (paisa: string): string => {
   const whole = amount / 100n;
   const fraction = (amount % 100n).toString().padStart(2, "0");
   return `৳${whole.toLocaleString("en-US")}${fraction === "00" ? "" : `.${fraction}`}`;
+};
+
+export const postMedia = (post: Pick<FeedPost, "id" | "mediaType" | "mediaUrl" | "media">): SocialMediaItem[] =>
+  post.media?.length
+    ? post.media
+    : [{ id: post.id, mediaType: post.mediaType, mediaUrl: post.mediaUrl, sortOrder: 0, altText: null }];
+
+export const contentTypeLabel: Record<string, string> = {
+  IMAGE: "Photo",
+  VIDEO: "Video",
+  REVIEW: "Review",
+  TUTORIAL: "Tutorial",
+  UNBOXING: "Unboxing",
+  RECOMMENDATION: "Recommendation",
+  ANNOUNCEMENT: "Announcement",
 };

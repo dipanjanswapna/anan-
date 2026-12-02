@@ -20,6 +20,12 @@ export type CatalogCategory = {
   productCount: number;
   /** Approved products attached directly to this node. */
   ownProductCount: number;
+  descriptionEn?: string | null;
+  descriptionBn?: string | null;
+  imageUrl?: string | null;
+  icon?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
 };
 
 export type CategoryNode = CatalogCategory & { children: CategoryNode[] };

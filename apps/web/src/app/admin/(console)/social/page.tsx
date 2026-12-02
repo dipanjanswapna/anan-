@@ -1,66 +1,210 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { BadgeCheck, ChevronRight, Flag, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 
-type Item = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; creator: { handle: string; displayName: string } };
-type Report = { id: string; reason: string; details?: string | null; status: string; post: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; creator: { handle: string; displayName: string } } };
-type Comment = { id: string; body: string; createdAt: string; user: { name: string | null }; post: { id: string; caption: string | null; creator: { handle: string } } };
+type Overview = {
+  pendingPosts: number; openPostReports: number; openCommentReports: number; openUserReports: number; openAppeals: number; unverifiedCreators: number;
+  recentActions: Array<{ id: string; action: string; targetType: string; targetId: string; notes?: string | null; createdAt: string }>;
+};
+type Post = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; moderationNotes?: string | null; contentType?: string; audience?: string; location?: string | null; creator: { handle: string; displayName: string } };
+type Report = { id: string; reason: string; details?: string | null; status: string; createdAt: string; post: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; creator: { handle: string; displayName: string } } };
+type Comment = { id: string; body: string; status?: string; createdAt: string; user: { name: string | null }; post: { id: string; caption: string | null; creator: { handle: string } } };
+type CommentReport = { id: string; reason: string; details?: string | null; status: string; createdAt: string; comment: { id: string; body: string; status: string; user: { name: string | null }; post: { id: string; creator: { handle: string } } } };
+type UserReport = { id: string; reporterUserId: string; reportedUserId: string; reason: string; details?: string | null; status: string; createdAt: string };
+type Appeal = { id: string; userId: string; targetType: string; targetId: string; message: string; status: string; createdAt: string };
+type Creator = { id: string; userId: string; handle: string; displayName: string; avatarUrl?: string | null; verifiedAt?: string | null; createdAt: string; user: { isActive: boolean; name: string | null }; _count: { posts: number; followers: number } };
+
+const tabs = ["Overview", "Posts", "Comments", "Post reports", "Comment reports", "Users", "Appeals", "Creators"] as const;
+type Tab = (typeof tabs)[number];
 
 export default function SocialModerationPage() {
-  const [items, setItems] = useState<Item[]>([]);
+  const [tab, setTab] = useState<Tab>("Overview");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [posts, setPosts] = useState<Post[]>([]);
   const [reports, setReports] = useState<Report[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentReports, setCommentReports] = useState<CommentReport[]>([]);
+  const [userReports, setUserReports] = useState<UserReport[]>([]);
+  const [appeals, setAppeals] = useState<Appeal[]>([]);
+  const [creators, setCreators] = useState<Creator[]>([]);
+  const [notes, setNotes] = useState("");
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState("");
+
   async function load() {
-    const [response, reportResponse, commentResponse] = await Promise.all([fetch("/api/social/admin/posts"), fetch("/api/social/admin/reports"), fetch("/api/social/admin/comments")]);
-    if (response.ok) setItems(await response.json());
-    else setMessage(response.status === 401 || response.status === 403 ? "Admin moderation access is required." : "Could not load moderation queue.");
-    if (reportResponse.ok) setReports(await reportResponse.json());
-    if (commentResponse.ok) setComments(await commentResponse.json());
+    const responses = await Promise.all([
+      fetch("/api/social/admin/overview", { cache: "no-store" }),
+      fetch("/api/social/admin/posts", { cache: "no-store" }),
+      fetch("/api/social/admin/reports", { cache: "no-store" }),
+      fetch("/api/social/admin/comments", { cache: "no-store" }),
+      fetch("/api/social/admin/comment-reports", { cache: "no-store" }),
+      fetch("/api/social/admin/user-reports", { cache: "no-store" }),
+      fetch("/api/social/admin/appeals", { cache: "no-store" }),
+      fetch("/api/social/admin/creators", { cache: "no-store" }),
+    ]);
+    const [overviewResponse, postResponse, reportResponse, commentResponse, commentReportResponse, userReportResponse, appealResponse, creatorResponse] = responses;
+    if (overviewResponse.ok) setOverview(await overviewResponse.json() as Overview);
+    else if ([401, 403].includes(overviewResponse.status)) setMessage("Admin moderation access is required.");
+    else setMessage("Could not load moderation data.");
+    if (postResponse.ok) setPosts(await postResponse.json() as Post[]);
+    if (reportResponse.ok) setReports(await reportResponse.json() as Report[]);
+    if (commentResponse.ok) setComments(await commentResponse.json() as Comment[]);
+    if (commentReportResponse.ok) setCommentReports(await commentReportResponse.json() as CommentReport[]);
+    if (userReportResponse.ok) setUserReports(await userReportResponse.json() as UserReport[]);
+    if (appealResponse.ok) setAppeals(await appealResponse.json() as Appeal[]);
+    if (creatorResponse.ok) setCreators(await creatorResponse.json() as Creator[]);
   }
   useEffect(() => { void load(); }, []);
-  async function processMedia(id: string) {
-    setBusyId(id); setMessage("");
+
+  async function act(key: string, path: string, method: "POST" | "PATCH", body?: Record<string, unknown>, success = "Action recorded.") {
+    setBusyId(key); setMessage("");
     try {
-      const response = await fetch(`/api/social/admin/posts/${id}/process-media`, { method: "POST" });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message ?? "Media processing failed.");
-      setMessage("Media passed the processing pipeline. Review the processed post before approval.");
-      await load();
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Media processing failed."); }
+      const response = await fetch(path, { method, headers: body ? { "content-type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message ?? "Moderation action failed.");
+      setMessage(success); setNotes(""); await load();
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Moderation action failed."); }
     finally { setBusyId(""); }
   }
-  async function review(id: string, action: "APPROVE" | "REJECT") {
-    setBusyId(id); setMessage("");
-    const response = await fetch(`/api/social/admin/posts/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
-    const data = await response.json();
-    setMessage(response.ok ? `Post ${action.toLowerCase()}d.` : data.message ?? "Review failed.");
-    await load(); setBusyId("");
-  }
-  async function reviewReport(id: string, action: "DISMISS" | "HIDE_POST") {
-    setBusyId(id); setMessage("");
-    const response = await fetch(`/api/social/admin/reports/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
-    const data = await response.json();
-    setMessage(response.ok ? (action === "HIDE_POST" ? "Post hidden and report action recorded." : "Report dismissed.") : data.message ?? "Report review failed.");
-    await load(); setBusyId("");
-  }
-  async function reviewComment(id: string, action: "APPROVE" | "HIDE" | "REMOVE") {
-    setBusyId(id); setMessage("");
-    const response = await fetch(`/api/social/admin/comments/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
-    const data = await response.json().catch(() => ({}));
-    setMessage(response.ok ? `Comment ${action.toLowerCase()}d.` : data.message ?? "Comment review failed.");
-    await load(); setBusyId("");
-  }
-  return <div><section className="min-w-0"><div className="flex items-center gap-3"><div className="rounded-[4px] bg-[#F5F5F6] p-3 text-[#FF3F6C]"><ShieldCheck/></div><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Trust & safety</p><h1 className="mt-1 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Social moderation</h1></div></div><p className="mt-3 text-sm text-[#94969F]">Review every submitted post before it appears in the public feed.</p>{message && <p role="status" className="mt-5 rounded-[4px] bg-white p-3 text-sm">{message}</p>}<div className="mt-6 space-y-4">{items.map(item=><article key={item.id} className="grid gap-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:grid-cols-[220px_1fr]"><div className="aspect-video overflow-hidden rounded-[4px] bg-[#F5F5F6]">{item.mediaType==="IMAGE"?<img src={item.mediaUrl} alt="" className="h-full w-full object-cover"/>:<video src={item.mediaUrl} controls playsInline className="h-full w-full object-cover"/>}</div><div><p className="text-xs font-bold text-[#FF3F6C]">@{item.creator.handle} · {item.creator.displayName}</p><p className="mt-2 text-sm leading-6">{item.caption || "No caption"}</p><p className="mt-2 text-xs text-[#94969F]">{item.status}</p>{item.mediaUrl.includes("/social/quarantine/") ? <p className="mt-2 rounded-[4px] bg-amber-50 p-2 text-xs text-amber-800">Media is quarantined. Approval stays disabled until scanning, sanitization and approved-storage promotion are complete.</p> : null}<div className="mt-4 flex flex-wrap gap-2">{item.mediaUrl.includes("/social/quarantine/") ? <button disabled={busyId===item.id} onClick={()=>void processMedia(item.id)} className="rounded-[4px] border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Scan & process media</button> : null}<button disabled={busyId===item.id || item.mediaUrl.includes("/social/quarantine/")} onClick={()=>void review(item.id,"APPROVE")} className="rounded-[4px] bg-[#FF3F6C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button><button disabled={busyId===item.id} onClick={()=>void review(item.id,"REJECT")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-[#FF3F6C] disabled:opacity-50">Reject</button></div></div></article>)}{items.length===0 && <div className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-16 text-center text-sm text-[#94969F]">No posts are waiting for review.</div>}</div>
-    <section className="mt-12">
-      <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Community comments</p><h2 className="mt-1 text-[16px] font-extrabold text-[#282C3F]">Pending comments</h2><p className="mt-2 text-sm text-[#94969F]">Comments are private until a moderator approves them.</p></div>
-      <div className="mt-5 space-y-3">{comments.map(comment=><article key={comment.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4"><p className="text-sm leading-6">{comment.body}</p><p className="mt-2 text-xs text-[#94969F]">{comment.user.name || "ANAN member"} · @{comment.post.creator.handle} · {comment.post.caption || "Post without caption"}</p><div className="mt-3 flex flex-wrap gap-2"><button disabled={busyId===comment.id} onClick={()=>void reviewComment(comment.id,"APPROVE")} className="rounded-[4px] bg-[#FF3F6C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button><button disabled={busyId===comment.id} onClick={()=>void reviewComment(comment.id,"HIDE")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-[#FF3F6C] disabled:opacity-50">Hide</button><button disabled={busyId===comment.id} onClick={()=>void reviewComment(comment.id,"REMOVE")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-[#FF3F6C] disabled:opacity-50">Remove</button></div></article>)}{comments.length===0 && <div className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No comments are waiting for review.</div>}</div>
-    </section>
-    <section className="mt-12">
-      <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Community reports</p><h2 className="mt-1 text-[16px] font-extrabold text-[#282C3F]">Reported posts</h2><p className="mt-2 text-sm text-[#94969F]">Review user-submitted reports. Hiding a post removes it from public feed and creator storefront.</p></div>
-      <div className="mt-5 space-y-4">{reports.map(report=><article key={report.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-[#FF3F6C]">{report.reason.replaceAll("_"," ")}</p><span className="text-xs text-[#94969F]">{report.status}</span></div><p className="mt-2 text-xs text-[#FF3F6C]">@{report.post.creator.handle} · {report.post.creator.displayName}</p><p className="mt-2 text-sm">{report.post.caption || "No caption"}</p>{report.details && <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-3 text-sm text-[#94969F]">Reporter note: {report.details}</p>}<div className="mt-4 flex flex-wrap gap-2"><button disabled={busyId===report.id} onClick={()=>void reviewReport(report.id,"HIDE_POST")} className="rounded-[4px] bg-[#FF3F6C] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Hide post</button><button disabled={busyId===report.id} onClick={()=>void reviewReport(report.id,"DISMISS")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-[#FF3F6C] disabled:opacity-50">Dismiss report</button></div></article>)}{reports.length===0 && <div className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-12 text-center text-sm text-[#94969F]">No open reports.</div>}</div>
-    </section></section></div>;
+
+  const card = "rounded-[4px] border border-[#EAEAEC] bg-white p-4";
+
+  return (
+    <div>
+      <section className="min-w-0">
+        <div className="flex items-center gap-3">
+          <div className="rounded-[4px] bg-[#F5F5F6] p-3 text-brand-600"><ShieldCheck /></div>
+          <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-brand-600">Trust & safety</p><h1 className="mt-1 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Social moderation</h1></div>
+        </div>
+        <p className="mt-3 max-w-3xl text-sm text-[#94969F]">Review posts, comments, user reports, copyright complaints and appeals. Every decision is written to the Social moderation audit log; reports alone never issue a permanent ban.</p>
+        {message ? <p role="status" className="mt-4 rounded-[4px] bg-white p-3 text-sm text-brand-700">{message}</p> : null}
+
+        <div className="soft-scrollbar mt-6 flex gap-1 overflow-x-auto border-b border-[#EAEAEC] pb-2">
+          {tabs.map((item) => <button key={item} type="button" onClick={() => setTab(item)} className={`shrink-0 rounded-[4px] px-3 py-2 text-[10.5px] font-extrabold ${tab === item ? "bg-brand-600 text-white" : "bg-white text-[#535766]"}`}>{item}</button>)}
+        </div>
+
+        {tab === "Overview" ? (
+          <div className="mt-5 space-y-5">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
+              {[
+                ["Pending posts", overview?.pendingPosts ?? 0], ["Post reports", overview?.openPostReports ?? 0],
+                ["Comment reports", overview?.openCommentReports ?? 0], ["User reports", overview?.openUserReports ?? 0],
+                ["Open appeals", overview?.openAppeals ?? 0], ["Unverified creators", overview?.unverifiedCreators ?? 0],
+              ].map(([label, value]) => <div key={String(label)} className={card}><p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">{label}</p><p className="mt-2 text-2xl font-black">{value}</p></div>)}
+            </div>
+            <section className={card}>
+              <h2 className="flex items-center gap-2 font-extrabold"><ShieldAlert size={16} className="text-brand-600" /> Recent moderation actions</h2>
+              <ul className="mt-3 divide-y divide-[#F5F5F6]">
+                {(overview?.recentActions ?? []).map((action) => <li key={action.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px]"><span className="font-bold text-[#282C3F]">{action.action}</span><span className="text-[#94969F]">{action.targetType} · {action.targetId.slice(0, 12)} · {new Date(action.createdAt).toLocaleString("en-BD")}</span>{action.notes ? <span className="w-full text-[10px] text-[#94969F]">{action.notes}</span> : null}</li>)}
+                {!overview?.recentActions.length ? <li className="py-6 text-center text-xs text-[#94969F]">No moderation actions yet.</li> : null}
+              </ul>
+            </section>
+          </div>
+        ) : null}
+
+        {tab === "Posts" ? <div className="mt-5 space-y-4">
+          <label className="block text-xs font-bold">Decision note<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} placeholder="Reason shown to the creator / audit log" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-sm" /></label>
+          {posts.map((post) => <article key={post.id} className="grid gap-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:grid-cols-[220px_1fr]">
+            <div className="aspect-video overflow-hidden rounded-[4px] bg-[#F5F5F6]">{post.mediaType === "IMAGE" ? <img src={post.mediaUrl} alt="" className="h-full w-full object-cover" /> : <video src={post.mediaUrl} controls playsInline className="h-full w-full object-cover" />}</div>
+            <div>
+              <p className="text-xs font-bold text-brand-600">@{post.creator.handle} · {post.creator.displayName}</p>
+              <p className="mt-2 text-sm leading-6">{post.caption || "No caption"}</p>
+              <p className="mt-2 text-xs text-[#94969F]">{post.contentType ?? "IMAGE"} · {post.audience ?? "PUBLIC"} {post.location ? `· ${post.location}` : ""} · {post.status}</p>
+              {post.moderationNotes ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2 text-[11px] text-[#535766]">{post.moderationNotes}</p> : null}
+              {post.mediaUrl.includes("/social/quarantine/") ? <p className="mt-2 rounded-[4px] bg-amber-50 p-2 text-xs text-amber-800">Media is quarantined. Process it before approval.</p> : null}
+              <div className="mt-4 flex flex-wrap gap-2">
+                {post.mediaUrl.includes("/social/quarantine/") ? <button disabled={busyId === post.id} onClick={() => void act(post.id, `/api/social/admin/posts/${post.id}/process-media`, "POST", undefined, "Media processed.")} className="rounded-[4px] border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Scan & process</button> : null}
+                <button disabled={busyId === post.id || post.mediaUrl.includes("/social/quarantine/")} onClick={() => void act(post.id, `/api/social/admin/posts/${post.id}`, "PATCH", { action: "APPROVE", notes }, "Post approved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button>
+                <button disabled={busyId === post.id} onClick={() => void act(post.id, `/api/social/admin/posts/${post.id}`, "PATCH", { action: "REJECT", notes }, "Post rejected.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700 disabled:opacity-50">Reject</button>
+              </div>
+            </div>
+          </article>)}
+          {posts.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-14 text-center text-sm text-[#94969F]">No posts are waiting for review.</p> : null}
+        </div> : null}
+
+        {tab === "Comments" ? <div className="mt-5 space-y-3">
+          <label className="block text-xs font-bold">Decision note<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-sm" /></label>
+          {comments.map((comment) => <article key={comment.id} className={card}>
+            <p className="text-sm leading-6">{comment.body}</p>
+            <p className="mt-2 text-xs text-[#94969F]">{comment.user.name || "ANAN member"} · @{comment.post.creator.handle} · {comment.status ?? "PENDING_REVIEW"} · {comment.post.caption || "Post without caption"}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "APPROVE", notes }, "Comment approved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button>
+              <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "HIDE", notes }, "Comment hidden.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Hide</button>
+              <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "REMOVE", notes }, "Comment removed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Remove</button>
+            </div>
+          </article>)}
+          {comments.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No comments in the queue.</p> : null}
+        </div> : null}
+
+        {tab === "Post reports" ? <div className="mt-5 space-y-4">
+          {reports.map((report) => <article key={report.id} className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-1 text-sm font-bold text-brand-700"><Flag size={14} /> {report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#94969F]">{report.status}</span></div>
+            <p className="mt-2 text-xs text-brand-700">@{report.post.creator.handle} · {report.post.creator.displayName}</p>
+            <p className="mt-2 text-sm">{report.post.caption || "No caption"}</p>
+            {report.details ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-3 text-sm text-[#94969F]">Reporter note: {report.details}</p> : null}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/reports/${report.id}`, "PATCH", { action: "HIDE_POST", notes }, "Post hidden and report resolved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Hide post</button>
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "Report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
+            </div>
+          </article>)}
+          {reports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-12 text-center text-sm text-[#94969F]">No open post reports.</p> : null}
+        </div> : null}
+
+        {tab === "Comment reports" ? <div className="mt-5 space-y-3">
+          {commentReports.map((report) => <article key={report.id} className={card}>
+            <p className="text-xs font-bold text-brand-700">{report.reason.replaceAll("_", " ")} · {report.comment.post.creator.handle}</p>
+            <p className="mt-2 text-sm">{report.comment.body}</p>
+            {report.details ? <p className="mt-2 text-[11px] text-[#94969F]">Reporter: {report.details}</p> : null}
+            <div className="mt-3 flex gap-2">
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/comment-reports/${report.id}`, "PATCH", { action: "HIDE_COMMENT", notes }, "Comment hidden.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Hide comment</button>
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/comment-reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "Report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
+            </div>
+          </article>)}
+          {commentReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open comment reports.</p> : null}
+        </div> : null}
+
+        {tab === "Users" ? <div className="mt-5 space-y-3">
+          <p className="text-xs text-[#94969F]">User reports are reviewed individually. Suspension is reversible and logged; it is never automatic.</p>
+          {userReports.map((report) => <article key={report.id} className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-brand-700">{report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#94969F]">{report.status}</span></div>
+            <p className="mt-2 text-[11px] text-[#94969F]">Reported user: {report.reportedUserId} · Reporter: {report.reporterUserId}</p>
+            {report.details ? <p className="mt-2 text-sm">{report.details}</p> : null}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/user-reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "User report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/user-reports/${report.id}`, "PATCH", { action: "WARN", notes }, "Warning recorded.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Warn</button>
+              <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/user-reports/${report.id}`, "PATCH", { action: "SUSPEND", notes }, "User suspended.")} className="rounded-[4px] bg-[#282C3F] px-4 py-2 text-xs font-bold text-white">Suspend</button>
+            </div>
+          </article>)}
+          {userReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open user reports.</p> : null}
+        </div> : null}
+
+        {tab === "Appeals" ? <div className="mt-5 space-y-3">
+          {appeals.map((appeal) => <article key={appeal.id} className={card}>
+            <p className="text-xs font-bold text-brand-700">{appeal.targetType} appeal · {appeal.targetId}</p>
+            <p className="mt-2 whitespace-pre-line text-sm">{appeal.message}</p>
+            <p className="mt-1 text-[10.5px] text-[#94969F]">{new Date(appeal.createdAt).toLocaleString("en-BD")}</p>
+            <div className="mt-3 flex gap-2">
+              <button disabled={busyId === appeal.id} onClick={() => void act(appeal.id, `/api/social/admin/appeals/${appeal.id}`, "PATCH", { action: "APPROVE", notes }, "Appeal approved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Approve</button>
+              <button disabled={busyId === appeal.id} onClick={() => void act(appeal.id, `/api/social/admin/appeals/${appeal.id}`, "PATCH", { action: "REJECT", notes }, "Appeal rejected.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Reject</button>
+            </div>
+          </article>)}
+          {appeals.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open appeals.</p> : null}
+        </div> : null}
+
+        {tab === "Creators" ? <div className="mt-5 space-y-3">
+          <label className="block text-xs font-bold">Verification note<input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional audit note" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-sm" /></label>
+          {creators.map((creator) => <article key={creator.id} className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-[#F5F5F6] text-sm font-black">{creator.displayName.charAt(0)}</span>
+            <div className="min-w-0 flex-1"><p className="flex items-center gap-1 text-sm font-extrabold">{creator.displayName}{creator.verifiedAt ? <BadgeCheck size={14} className="text-brand-600" /> : null}</p><p className="text-[10.5px] text-[#94969F]">@{creator.handle} · {creator._count.posts} posts · {creator._count.followers} followers · {creator.user.isActive ? "active" : "suspended"}</p></div>
+            <div className="flex gap-2">
+              <button disabled={busyId === creator.id} onClick={() => void act(creator.id, `/api/social/admin/creators/${creator.id}`, "PATCH", { verified: !creator.verifiedAt, notes }, creator.verifiedAt ? "Creator unverified." : "Creator verified.")} className={`rounded-[4px] px-3 py-2 text-[10px] font-bold ${creator.verifiedAt ? "border border-[#EAEAEC] text-brand-700" : "bg-brand-600 text-white"}`}>{creator.verifiedAt ? "Unverify" : "Verify"}</button>
+              <button disabled={busyId === creator.id} onClick={() => void act(creator.id, `/api/social/admin/users/${creator.userId ?? ""}`, "PATCH", { suspended: creator.user.isActive, notes }, creator.user.isActive ? "User suspended." : "User reinstated.")} className="rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[10px] font-bold text-brand-700">{creator.user.isActive ? "Suspend" : "Reinstate"}</button>
+            </div>
+          </article>)}
+          {creators.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No creator profiles yet.</p> : null}
+        </div> : null}
+      </section>
+    </div>
+  );
 }

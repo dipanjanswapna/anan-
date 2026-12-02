@@ -81,6 +81,19 @@ jobs:
           echo "Verified all 4 query-performance indexes are valid."
       - name: Verify migration status
         run: pnpm --filter @anan/api exec prisma migrate status
+      - name: Create disposable shadow database for the migration diff
+        env:
+          PGPASSWORD: anan_local_dev
+        run: psql "host=localhost port=5432 dbname=anan_dev user=anan" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE anan_shadow'
+      - name: Verify the migration history alone reproduces schema.prisma
+        working-directory: apps/api
+        run: |
+          pnpm exec prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema-datamodel prisma/schema.prisma \
+            --shadow-database-url "postgresql://anan:anan_local_dev@localhost:5432/anan_shadow?schema=public" \
+            --exit-code
+          echo "Replaying prisma/migrations with a shadow database reproduces schema.prisma with no drift."
       - name: Run API unit tests
         run: pnpm --filter @anan/api test -- --runInBand
       - name: Build API

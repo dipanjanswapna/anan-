@@ -36,6 +36,18 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
     if (this.running) return;
     this.running = true;
     try {
+      // Recovery comes first: an abandoned claim is a stuck paid order, and it
+      // must be settled before the normal retry scan looks at the queue.
+      const recovery = await this.fulfillment.recoverExpiredClaims().catch((error: unknown) => {
+        this.logger.error(`Delivery claim recovery failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        return { recovered: [], reviewed: [] };
+      });
+      if (recovery.recovered.length || recovery.reviewed.length) {
+        this.logger.warn(
+          `Recovered ${recovery.recovered.length} abandoned delivery claim(s); ${recovery.reviewed.length} provider claim(s) need review.`,
+        );
+      }
+
       const failed = await this.prisma.digitalOrderItem.findMany({
         where: {
           fulfillmentStatus: "FAILED",

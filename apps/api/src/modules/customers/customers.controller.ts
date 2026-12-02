@@ -67,4 +67,19 @@ export class CustomersController {
   deleteAddress(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
     return this.customers.deleteAddress(authorization, id);
   }
+
+  @Get("followed-stores")
+  followedStores(@Headers("authorization") authorization?: string) {
+    return this.customers.followedStores(authorization);
+  }
+
+  @Post("followed-stores/:sellerId")
+  followStore(@Headers("authorization") authorization: string | undefined, @Param("sellerId") sellerId: string) {
+    return this.customers.followStore(authorization, sellerId);
+  }
+
+  @Delete("followed-stores/:sellerId")
+  unfollowStore(@Headers("authorization") authorization: string | undefined, @Param("sellerId") sellerId: string) {
+    return this.customers.unfollowStore(authorization, sellerId);
+  }
 }

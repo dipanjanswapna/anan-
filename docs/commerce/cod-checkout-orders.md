@@ -27,6 +27,25 @@ Delivery fee rules and courier integrations are not configured. This development
 
 The schema adds Order, SellerOrder and OrderItem, including foreign keys, idempotency uniqueness and seller/order indexes. A versioned SQL migration is included. Review it against a production backup and apply through the deployment migration process; do not use Prisma `db push` in production.
 
+## Variant-aware checkout (this increment)
+
+- `CartItem` carries `variantId` (cascade delete) and uniqueness is
+  `(userId, productId, variantId)`; null-variant legacy lines are preserved and
+  coalesced in service code (PostgreSQL treats NULLs as distinct in the unique
+  constraint).
+- `OrderItem` stores `variantId` (`onDelete: SetNull`) plus the purchase-time
+  snapshot `variantColorName`/`variantSize`/`variantSku`, so orders remain
+  readable even if the variant row is later removed.
+- Checkout validates that the selected variant belongs to the product and has
+  enough stock; promotion lines are keyed `productId:variantId`; stock is
+  decremented on both the variant and the product aggregate with a guarded
+  `updateMany`; cancellation, seller rejection and the 24h acceptance expiry
+  restore stock through `apps/api/src/database/stock-restore.ts`.
+- A cart line without a variant on a variant product is rejected with
+  "Choose a colour and size …"; non-variant products keep working unchanged.
+- `ProductVariant.pricePaisa` is **not** applied at checkout (not exposed on the
+  PDP); pricing stays on `Product.pricePaisa` — see `known_issues.md`.
+
 ## Not included
 
 Online payments, seller order dashboard/actions, Admin order monitoring, delivery fee calculation, courier labels, refunds, customer cancellation, inventory ledger/reservation expiry and production deployment remain follow-up work.

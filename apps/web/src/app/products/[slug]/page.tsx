@@ -33,6 +33,7 @@ type Product = {
   createdAt: string;
   productType: string;
   attributes: { label: string; value: string }[] | null;
+  categoryAttributes?: { key: string; label: string; labelBn: string | null; type: string; value: string }[];
   sizeChart: { unit: "cm" | "inch"; headers: string[]; rows: { size: string; cells: string[] }[] } | null;
   returnDays: number | null;
   returnEligible: boolean;
@@ -281,6 +282,10 @@ export default async function ProductDetailsPage({
           productUrl={productUrl}
           name={product.nameEn}
           fallbackClass="bg-[#F5F5F6] text-[#BFC0C6]"
+          productId={product.id}
+          slug={product.slug}
+          pricePaisa={product.pricePaisa}
+          stockOnHand={product.stockOnHand}
           header={
             <>
             <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
@@ -338,13 +343,6 @@ export default async function ProductDetailsPage({
             ) : (
               <p className="mt-3 text-[13px] leading-6 text-[#94969F]">The seller has not added a description yet.</p>
             )}
-
-            <ProductPurchaseActions
-              productId={product.id}
-              slug={product.slug}
-              stockOnHand={product.stockOnHand}
-              pricePaisa={product.pricePaisa}
-            />
 
             <DeliveryPincodeCheck productName={product.nameEn} />
 
@@ -425,14 +423,18 @@ export default async function ProductDetailsPage({
                 ? `Offered in ${new Set(product.variants.map((variant) => variant.colorName)).size} colour${new Set(product.variants.map((variant) => variant.colorName)).size === 1 ? "" : "s"} and ${new Set(product.variants.map((variant) => variant.size)).size} size${new Set(product.variants.map((variant) => variant.size)).size === 1 ? "" : "s"}; pick both above for the exact SKU.`
                 : "Colour, size and other variants are not offered by this seller in the current catalogue."}
             </p>
-            {product.attributes?.length ? (
+            {product.attributes?.length || product.categoryAttributes?.length ? (
               <div className="mt-4 border-t border-[#EAEAEC] pt-3">
                 <h3 className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Specifications</h3>
                 <dl className="mt-1 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
-                  {product.attributes.map((attribute) => (
+                  {[...(product.attributes ?? []), ...(product.categoryAttributes ?? []).map((attribute) => ({ label: attribute.label, value: attribute.value }))].map((attribute) => (
                     <div key={`${attribute.label}-${attribute.value}`} className="border-b border-[#EAEAEC] py-2">
                       <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#94969F]">{attribute.label}</dt>
-                      <dd className="mt-0.5 break-words text-[12px] font-semibold text-[#282C3F]">{attribute.value}</dd>
+                      <dd className="mt-0.5 break-words text-[12px] font-semibold text-[#282C3F]">
+                        {attribute.value.startsWith("#") && /^#[0-9a-fA-F]{6}$/.test(attribute.value) ? (
+                          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border border-[#D4D5D9]" style={{ backgroundColor: attribute.value }} />{attribute.value}</span>
+                        ) : attribute.value}
+                      </dd>
                     </div>
                   ))}
                 </dl>

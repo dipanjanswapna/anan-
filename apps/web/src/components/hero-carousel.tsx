@@ -114,7 +114,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                   tabIndex={active ? 0 : -1}
                   className="relative block aspect-[16/5] w-full overflow-hidden bg-[#F5F5F6] focus-visible:outline-none"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {/* intentionally: next/image rule suppressed */}
                   <img
                     src={slide.image}
                     alt={slide.imageAlt}

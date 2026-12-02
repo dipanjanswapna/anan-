@@ -165,7 +165,6 @@ export default async function CreatorPublicPage({ params }: Context) {
               {posts.map((post) => (
                 <Link key={post.id} href={`/social/p/${post.id}`} className="group relative aspect-square overflow-hidden rounded-sm bg-[#14161F] sm:rounded-[4px]">
                   {post.mediaType === "IMAGE" ? (
-                    // eslint-disable-next-line @next/next/no-img-element
                     <img src={post.mediaUrl} alt={post.caption ?? `Post by ${creator.displayName}`} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
                   ) : (
                     <>

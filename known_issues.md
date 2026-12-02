@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-11-29. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-01. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 ## Severity
 
@@ -65,6 +65,13 @@
 - **Action:** Break-glass bootstrap, MFA, recovery, session/device revocation and audit.
 - **State:** Open.
 
+### P2 — Authentication security is verified on a disposable PostgreSQL, not in a deployed environment
+- **Area:** Identity/Auth.
+- **Evidence:** Verified on a disposable PostgreSQL 16.16 (all 43 pre-existing migrations replayed, plus `20261201120000_auth_rate_limit_bucket`): OTP verify → session → `/auth/session` → logout → revoked token rejected; expired and malformed tokens rejected; seller sessions require `APPROVED`; seller context is scoped to the session owner; admin context requires ADMIN or an explicit permission; demo sign-in is refused in production by default, fails safe when `ANAN_DEMO_LOGIN` and `DEMO_LOGIN_ENABLED` disagree, and never relabels an account that owns a demo phone. Distributed IP limits (OTP request 10/IP/15 min, OTP verify 20/IP/15 min, demo 10/IP/15 min, phone 6/15 min) are PostgreSQL counters shared by independent Prisma clients; 40 concurrent requests against a limit of 10 yielded exactly 10 allowed with `count = 40` in one row. A real HTTP run of the built API returned `429` with `Retry-After: 640` and a generic message, including when the caller spoofed `X-Forwarded-For`.
+- **Impact:** Not verified in a deployed environment: no browser cookie test, no real SMS provider, no load balancer, no multi-host deployment. The web demo bridge now calls the real API demo endpoint and stores an API-issued hashed session in the HttpOnly `anan_session` cookie; logout via `/api/auth/otp/logout` revokes the API session. Verified by browser (authenticated /account render) and curl (login→session→revoke→401). The repository has no password or Google OAuth flow, so password hashing/reset and OIDC validation have no implementation to assess. Per-IP limits are per-address, so a large NAT/campus network can share one budget (configurable via `AUTH_OTP_REQUEST_IP_LIMIT`).
+- **Action:** Browser cookie/CSRF test on a staging origin, real SMS provider run, edge-level (WAF/CDN) limits in addition to application limits, and per-account login throttling once password auth exists.
+- **State:** Open; integration-verified on a disposable database only.
+
 ### P1 — Media safety and production storage configuration
 - **Area:** Product media/Social Studio.
 - **Evidence:** Product image upload foundation verifies object metadata/size but does not by itself prove safe decoded content. Social worker scans/normalizes quarantine media; production S3/IAM/bucket/CDN configuration is not verified.
@@ -86,9 +93,10 @@
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
-- **Evidence:** Local Compose runs `prisma db push`; CI now includes migration replay and schema/integrity checks, but no production migration execution is recorded. Confirm latest run and current migration baseline before launch.
-- **Action:** Maintain disposable PostgreSQL migration replay in CI; production uses reviewed `prisma migrate deploy` once per release, never `db push`.
-- **State:** CI foundation improved; production workflow remains open.
+- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the 45-migration chain now replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 45/45), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. CI (`.github/workflows/ci.yml`) now replays the whole chain on an empty `postgres:16-alpine` service, asserts an empty `migrate diff` from the replayed database **and** from `prisma/migrations` with a shadow database, checks `migrate status` and the integrity constraints/indexes. The workflow is documented in `docs/database/migration-workflow.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no backup/restore rehearsal exists, and the local Compose profile still uses `prisma db push` (local-only, documented).
+- **Impact:** A database built from migrations matches the Prisma client, and CI now fails on new drift. A production cut is still untested because no restored backup has been migrated.
+- **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
+- **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
 
 ### P1 — Loyalty refund/return clawback and redemption rules incomplete
 - **Area:** Customer retention/finance.
@@ -110,9 +118,15 @@
 - **Action:** Keep the lockfile updated in the same PR that changes dependencies; a frozen install failure means package.json and the lockfile diverged.
 - **State:** Resolved in code; confirm the next CI run installs successfully with the frozen lockfile.
 
+### P2 — Logout revocation was previously inconsistent (partially resolved 2026-12-02)
+- **Area:** Web auth/logout.
+- **Evidence:** OTP logout previously cleared the cookie on any upstream response (incl. 5xx) and demo DELETE cleared without revoking. Now both share `apps/web/src/lib/session-revoke.ts`; cookie cleared only on confirmed revocation (2xx or 401); 5xx/network/timeout → 502/503/504 with `retryable: true`, cookie retained. Mobile logout button added to `MobileOverview`. 17 vitest origin/CSRF tests pass; tsc 0; builds pass. 404 is no longer treated as success (may indicate a missing endpoint).
+- **Remaining:** Mobile logout not visually verified (cloud preview viewport is desktop-width; mobile layout hidden). Logout on network timeout retains cookie (honest failure + retry path). Failure-scenario UI not exercised against a mock server.
+- **State:** Partially resolved; not browser-verified on mobile.
+
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
-- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests. Broad customer/seller/Admin E2E, provider integration, security, load and accessibility suites are not demonstrated.
+- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests, but never the three Python services' `social-ai`/`autopromotion-engine` suites. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `promotions` and `cms-workflow` exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, security, load and accessibility suites are not demonstrated.
 - **Action:** Disposable PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
 - **State:** Open; baseline CI exists.
 
@@ -177,6 +191,160 @@
 - **Impact:** A visual or focus regression could reach review unnoticed.
 - **Action:** Sign in as demo Admin and Seller and walk the sidebar, mobile drawer and one order action per role before merging.
 - **State:** Open.
+
+### P2 — Store profile system is a first release with deferred commerce controls
+- **Area:** Seller storefronts.
+- **Evidence:** Profile, public storefront, policies, verification, collections, announcements, replies, follows and Admin management are implemented and pass the local 22-check HTTP E2E. Seller store campaigns, seller-side digital authoring, follower notification limits/unsubscribe, product-view analytics, custom domains and a drag-and-drop builder are absent. The storefront data fetch revalidates every 60 seconds, so seller edits are not immediate.
+- **Impact:** Do not describe the store system as a complete storefront platform. A seller cannot yet launch a store-scoped promotion or create a digital product, and customers receive no follow notifications.
+- **Action:** Implement the deferred seller campaign and digital-authoring paths through the existing pricing and digital modules, then add notification preferences with frequency caps. Browser and visual review of `/seller/store`, `/admin/stores` and `/stores/<slug>` is still required.
+- **State:** Open; implementation present for the first release, verification partial.
+
+### P1 — Seller settlement records external transfers but does not move money
+- **Area:** Seller finance and payouts.
+- **Evidence:** Delivered-order ledger, hold, payout request and Admin approve/reject/mark-paid are implemented and exercised locally. `SellerPayout.payoutReference` is entered by Admin after an external transfer; there is no bKash disbursement, bank API, signed provider callback or reconciliation. Commission base and platform-funded-discount reimbursement are not final policy. Commission is snapshotted on `SellerOrder`; refunds reverse the seller net share including proportional commission.
+- **Impact:** A Seller can see and request a balance, but ANAN cannot pay it automatically. Do not describe payouts as automated or production-ready.
+- **Action:** Decide commission/reimbursement policy, integrate a disbursement provider with signed callbacks, add negative-balance and dispute-hold handling, then add duplicate-delivery/refund and concurrent-payout tests plus browser UAT.
+- **State:** Open; implementation present, providers and browser verification absent.
+
+### P2 — Product approval states are collapsed compared with the full publishing model
+- **Area:** Seller Product Studio / Admin review.
+- **Evidence:** `ProductStatus` has `DRAFT`, `PENDING_APPROVAL`, `APPROVED`, `CHANGES_REQUESTED`, `REJECTED`, `SUSPENDED` and `ARCHIVED`. `APPROVED` is also the public/live state, so there is no separate `PUBLISHED` state, no Admin "start review" claim (`UNDER_REVIEW`), no scheduled publishing and no bulk approval. `CHANGES_REQUESTED` and revision history were added and verified by HTTP.
+- **Impact:** The mandatory no-approval-no-publishing rule is enforced, but the dashboard cannot show the finer pending vs actively-reviewing distinction from the product brief, nor schedule a release.
+- **Action:** Add an explicit review-claim state/assignee, separate approved from published if release control is needed, then add scheduled publishing and bulk review with per-item audit.
+- **State:** Open by design; current approved-means-published mapping is documented.
+
+### P1 — A paid digital provider item can stall in `PROCESSING`
+- **Area:** Digital commerce/delivery durability.
+- **Evidence:** `digital-fulfillment.service.ts` commits `attempts + 1` and
+  `fulfillmentStatus = PROCESSING` inside a transaction, then calls the supplier
+  **outside** it and records the result in a second transaction. If the API
+  process exits between those two steps, the item stays `PROCESSING`.
+  `DigitalRetryWorker.tick()` selects only `FAILED`, and `retry()` resets only
+  `FAILED`/`MANUAL_REVIEW`, so nothing recovers a `PROCESSING` item automatically.
+- **Impact:** A customer who paid can be left without delivery until an operator
+  inspects the order by hand. No duplicate-supplier-call protection is lost, but
+  the retry guarantee does not cover a crash mid-call.
+- **Action:** Add a claim timestamp/lease to `DigitalOrderItem` (append-only
+  migration) and have the worker sweep `PROCESSING` rows older than the provider
+  timeout, with `attempts` still bounding the total.
+- **State:** Open; found by reading the code, not reproduced (a kill between the
+  two transactions is the repro).
+
+### P2 — Social AI and auto-promotion services are not connected to the app
+- **Area:** Creator Studio/growth.
+- **Evidence:** `services/social-ai` and `services/autopromotion-engine` are
+  standalone FastAPI apps with their own tests, but no file under `apps/api` or
+  `apps/web` references them: there is no client, queue, credential, quota or
+  route. Only `services/social-media-worker` is called from the API.
+- **Impact:** Do not describe Creator Studio caption/hashtag/auto-promotion
+  features as implemented; the code exists but no user can reach it.
+- **Action:** Add an authenticated server-side client with per-user quota and a
+  provider key, wire it into post composition behind a capability flag, add
+  moderation for generated text, and run both Python suites in CI.
+- **State:** Open; services exist, integration missing.
+
+### P2 — Social commerce records no attribution
+- **Area:** Social commerce/creator earnings.
+- **Evidence:** `SocialPostProduct` tagging is written by
+  `PATCH /social/posts/:id/products`, but `SocialProductClick` and
+  `SocialFeedEvent` have no reader or writer anywhere in `apps/api` or
+  `apps/web`, and `Order`/`OrderItem` carry no creator or post reference.
+- **Impact:** A creator cannot be credited for a sale, so affiliate payouts and
+  "creator revenue" reporting cannot be built on the current data.
+- **Action:** Record an attributed click on the tagged-product tap, carry an
+  attribution token into checkout, persist it on the order, and define the
+  commission rule before any creator payout is promised.
+- **State:** Open; tables exist unused.
+
+### P2 — Admin RBAC is role-only outside the digital module
+- **Area:** Authorization.
+- **Evidence:** `AdminPermission` is read only by `digital-auth.ts`
+  (`DIGITAL_MANAGE`). `admin-products`, `admin-membership`,
+  `admin-notifications`, `admin-seller-applications` and `product-images`
+  services compare `session.user.role !== "ADMIN"` directly, so a `STAFF` user
+  cannot be granted a narrow Admin scope there, and no staff 2FA exists.
+- **Impact:** Staff access is all-or-nothing: the only way to let a staff member
+  review products is to make them a full Admin.
+- **Action:** Introduce one shared Admin guard that checks a permission key per
+  route, backfill grants for existing Admins, and add 2FA before staff accounts
+  are issued.
+- **State:** Open.
+
+### P3 — The advanced digital E2E still is not part of CI
+- **Area:** QA.
+- **Evidence:** `digital-advanced.e2e.mjs` now fails fast (exit 2) when the API
+  under test has no `mock` provider adapter, and passes 29/29 with it, but CI
+  still does not start the API + mock supplier, so a regression in the provider
+  delivery, retry or authorization contract is only caught manually.
+- **Action:** Add a CI job that boots the API on a disposable PostgreSQL with the
+  documented `DIGITAL_PROVIDER_*` env, runs the five E2E scripts, and fails on a
+  non-zero exit (2 counts as blocked, not as a pass).
+- **State:** Open.
+
+## Resolved (2026-12-01, advanced E2E repair and feature audit)
+
+- **P2 — `digital-advanced.e2e.mjs` reported 6 misleading failures.** Root cause
+  was the API under test being started without `DIGITAL_PROVIDER_MOCK_URL`, so
+  the engine correctly parked every provider item in `MANUAL_REVIEW`. Proven on a
+  disposable PostgreSQL 16.16: 15/22 without the adapter, then 22/22 with it on
+  the same build and database. The script now verifies the adapter precondition,
+  prints the exact restart command and exits 2 instead of a cascade of failures.
+  The mock supplier additionally simulates an unanswered request and a hard
+  outage; the suite is now 29 checks and covers provider timeout and recovery,
+  retry exhaustion to review, operator retry, deduplicated delivery and the
+  401-vs-403 authorization contract. `digital-commerce` 26/26, `promotions` 24/24,
+  `cms-workflow` 8/8, Jest 50/50, `tsc`, `nest build`, `next build` and
+  `prisma validate` still pass.
+
+## Resolved (2026-12-01, schema-drift follow-up review)
+
+- **P1 — CMS approve/publish wrote a renamed column.** `cms.service.ts` built the
+  update payload as a dynamic record, so writing `approvedByUserId` after
+  `20261201140000_schema_drift_alignment` renamed it to `approvedById` compiled but
+  failed at runtime for pages, banners, sections, campaigns, blog posts and
+  announcements. `CmsHeroSlide`, which kept the old name, would have broken under a
+  blanket rename. Fixed per entity; pinned by `apps/api/src/modules/cms/cms.service.spec.ts`
+  and exercised end to end by `apps/api/test/cms-workflow.e2e.mjs` (8/8: page
+  submit → approve → publish, hero approve, public home), with the stored
+  `approvedById` / `approvedByUserId` values read back from PostgreSQL.
+- **P2 — `prisma db seed` failed on a fresh database.** `seed-all.ts` imports
+  `seed.ts`, whose top-level `main()` started a second concurrent pass that raced on
+  the `CategoryAttributeOption(attributeId, value)` unique index. `seed.ts` now
+  self-runs only as the entry point; the full seed completed on an empty database
+  and the API could be started from it.
+- **P3 — `DigitalOrder.promoCode` had no writer.** The digital checkout now stores
+  the applied code and the order view returns it; `promotions.e2e.mjs` passes 24/24
+  and the stored rows match the quoted discounts.
+
+Open, unchanged by the follow-up: the CMS tables have no index on the new
+`approvedById` columns (fine at current content volume), the corrective migration
+has not run on a shared database, and no browser/browser-cookie verification exists.
+
+### P2 — Variant price override is not applied at checkout
+- **Area:** Catalogue/cart/checkout.
+- **Evidence:** `ProductVariant.pricePaisa` exists in the schema but checkout still prices on `Product.pricePaisa`; the PDP does not expose a variant price.
+- **Impact:** A variant with a different selling price cannot be charged correctly until the PDP and cart send the variant price.
+- **Action:** Expose `pricePaisa` on `ProductVariant` in the PDP and apply it as the line unit price in cart/checkout when set.
+- **State:** Open; documented limitation of this increment.
+
+### P2 — Web customer cart/checkout proxies (resolved in this increment)
+- **Area:** Storefront/web.
+- **Evidence:** `apps/web/src/app/api/account/[...path]/route.ts` now forwards to the real NestJS API with an explicit route/method allowlist, Bearer token from the HttpOnly `anan_session` cookie, CSRF origin checks, no-store headers and `variantId` query/body forwarding. Mock demo tokens are rejected (API session validation); real OTP/API-demo sessions work. Verified by curl: cart GET 200, anonymous 401, cross-origin mutation 403, method-not-allowed 404, backend errors propagated.
+- **Impact:** Browser add-to-cart/checkout can now reach the real API. The web demo-login bridge still issues stateless mock tokens that the API cannot validate, so demo-mode cart calls remain limited to development accounts signed in via the API demo endpoint; production uses OTP sessions.
+- **State:** Resolved for real sessions; demo-mode limitation documented.
+
+### P2 — Legacy cart/order lines without variant identity
+- **Area:** Data compatibility.
+- **Evidence:** Historical `CartItem`/`OrderItem` rows have null `variantId` and no variant snapshot. `resolveVariant()` rejects variant-less lines on variant products, so those shoppers are asked to remove and re-add the item.
+- **Impact:** Existing baskets for newly variant-enabled products need a re-add; historical orders remain readable as legacy non-variant lines.
+- **State:** Open; documented limitation, no data rewrite performed.
+
+### P3 — Digital recovery transaction timeout sensitivity
+- **Area:** Digital commerce/worker.
+- **Evidence:** `recoverExpiredClaims()` and `recompute()` run inside Prisma interactive transactions; under load the default 5s timeout expired (9310ms observed locally) and left the order in `QUEUED` while the item was `MANUAL_REVIEW`. Timeouts raised to 30s.
+- **Impact:** If recovery work grows, recompute may still need batching or a separate job.
+- **Action:** Monitor; split recompute into a follow-up if it exceeds 30s.
+- **State:** Mitigated; keep under observation.
 
 ## Not verified — do not claim
 

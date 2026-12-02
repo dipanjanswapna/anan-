@@ -1,10 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, LoaderCircle, Palette, Plus, Ruler, Save, Trash2 } from "lucide-react";
 import { formatTaka, paisaToTakaInput, takaToPaisa } from "@/lib/format";
 
-export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; level?: number };
+export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; level?: number };
+
+type CategoryAttributeDef = {
+  id: string;
+  categoryId: string;
+  key: string;
+  labelEn: string;
+  labelBn: string | null;
+  type: string;
+  isRequired: boolean;
+  isFilterable: boolean;
+  isVisible: boolean;
+  options: { id: string; value: string; labelEn: string; labelBn: string | null }[];
+};
 
 export type BuilderVariant = {
   id?: string;
@@ -55,6 +68,7 @@ export type BuilderProduct = {
   seoTitle: string | null;
   seoDescription: string | null;
   attributes: { label: string; value: string }[] | null;
+  attributeValues?: { attributeId: string; value: string }[] | null;
   sizeChart: BuilderSizeChart | null;
   variants: BuilderVariant[];
 };
@@ -74,6 +88,20 @@ const PRODUCT_TYPES = [
 
 let rowSeed = 0;
 const nextKey = () => `row-${(rowSeed += 1)}`;
+
+/** Root-to-node chain for a flat catalogue list, used to seed the cascade. */
+function categoryChain(categories: BuilderCategory[], id: string | undefined) {
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const chain: BuilderCategory[] = [];
+  let cursor = id ? byId.get(id) : undefined;
+  const seen = new Set<string>();
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id);
+    chain.unshift(cursor);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return chain;
+}
 
 function Section({
   step,
@@ -123,7 +151,15 @@ export function ProductBuilder({
   const [nameEn, setNameEn] = useState(product?.nameEn ?? "");
   const [nameBn, setNameBn] = useState(product?.nameBn ?? "");
   const [brand, setBrand] = useState(product?.brand ?? "");
-  const [categoryId, setCategoryId] = useState(product?.categoryId ?? categories[0]?.id ?? "");
+  const initialChain = categoryChain(categories, product?.categoryId);
+  const [motherId, setMotherId] = useState(initialChain[0]?.id ?? "");
+  const [branchId, setBranchId] = useState(initialChain[1]?.id ?? "");
+  const [categoryId, setCategoryId] = useState(product?.categoryId ?? "");
+  const [attributeDefs, setAttributeDefs] = useState<CategoryAttributeDef[]>([]);
+  const [attributeValues, setAttributeValues] = useState<Record<string, string>>(
+    Object.fromEntries((product?.attributeValues ?? []).map((entry) => [entry.attributeId, entry.value])),
+  );
+  const [attributeState, setAttributeState] = useState<"idle" | "loading" | "error">("idle");
   const [shortDescriptionEn, setShortDescriptionEn] = useState(product?.shortDescriptionEn ?? "");
   const [shortDescriptionBn, setShortDescriptionBn] = useState(product?.shortDescriptionBn ?? "");
   const [descriptionEn, setDescriptionEn] = useState(product?.descriptionEn ?? "");
@@ -180,6 +216,37 @@ export function ProductBuilder({
   const [colourDraft, setColourDraft] = useState("");
   const [sizeDraft, setSizeDraft] = useState("");
   const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    if (!categoryId) {
+      setAttributeDefs([]);
+      setAttributeState("idle");
+      return;
+    }
+    let cancelled = false;
+    setAttributeState("loading");
+    fetch(`/api/catalog/category-attributes?categoryId=${encodeURIComponent(categoryId)}`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("unavailable");
+        return (await response.json()) as CategoryAttributeDef[];
+      })
+      .then((definitions) => {
+        if (cancelled) return;
+        setAttributeDefs(definitions);
+        setAttributeState("idle");
+        const allowed = new Set(definitions.map((definition) => definition.id));
+        setAttributeValues((current) => Object.fromEntries(Object.entries(current).filter(([id]) => allowed.has(id))));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAttributeDefs([]);
+          setAttributeState("error");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [categoryId]);
 
   const pricePaisa = takaToPaisa(price);
   const comparePaisa = compareAt.trim() ? takaToPaisa(compareAt) : null;
@@ -243,7 +310,11 @@ export function ProductBuilder({
     event.preventDefault();
     setLocalError("");
     if (nameEn.trim().length < 3) return setLocalError("Enter a product name of at least 3 characters.");
-    if (!categoryId) return setLocalError("Choose a category.");
+    if (!categoryId) return setLocalError("Choose a Mother Category, then a Category.");
+    if (attributeState === "loading") return setLocalError("Category fields are still loading. Try saving again in a moment.");
+    if (attributeState === "error") return setLocalError("Category fields could not be loaded. Refresh the page before saving.");
+    const missingRequired = attributeDefs.find((definition) => definition.isRequired && !(attributeValues[definition.id] ?? "").trim());
+    if (missingRequired) return setLocalError(`${missingRequired.labelEn} is required for this category.`);
     if (pricePaisa === null || pricePaisa < 100) return setLocalError("Enter a price of at least ৳1.");
     if (compareAt.trim() && comparePaisa === null) return setLocalError("The compare-at price is not a valid amount.");
     if (comparePaisa !== null && comparePaisa <= pricePaisa) return setLocalError("The compare-at price must be higher than the selling price.");
@@ -286,6 +357,9 @@ export function ProductBuilder({
       nameBn: nameBn.trim() || undefined,
       brand: brand.trim() || undefined,
       categoryId,
+      attributeValues: attributeDefs
+        .map((definition) => ({ attributeId: definition.id, value: (attributeValues[definition.id] ?? "").trim() }))
+        .filter((entry) => entry.value),
       shortDescriptionEn: shortDescriptionEn.trim() || undefined,
       shortDescriptionBn: shortDescriptionBn.trim() || undefined,
       descriptionEn: descriptionEn.trim() || undefined,
@@ -345,19 +419,63 @@ export function ProductBuilder({
             <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className="field-input" />
             <span className="field-hint">Optional. Shown on the product page and used by brand filters.</span>
           </label>
-          <label className="field-label">
-            Category *
-            <select value={categoryId} onChange={(event) => setCategoryId(event.target.value)} required className="field-input">
-              {!categories.length && <option value="">No category available</option>}
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {"— ".repeat(Math.max(0, (category.level ?? 1) - 1))}
-                  {category.nameEn}
-                  {category.nameBn ? ` — ${category.nameBn}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="field-label">
+            Category path *
+            <div className="mt-1 grid gap-2 rounded-[4px] border border-[#EAEAEC] bg-[#FAFAFB] p-3 sm:grid-cols-3">
+              <select
+                value={motherId}
+                onChange={(event) => {
+                  setMotherId(event.target.value);
+                  setBranchId("");
+                  setCategoryId("");
+                  setAttributeValues({});
+                }}
+                aria-label="Mother Category"
+                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px]"
+              >
+                <option value="">1. Mother Category</option>
+                {categories.filter((category) => !category.parentId).map((category) => (
+                  <option key={category.id} value={category.id}>{category.nameEn}</option>
+                ))}
+              </select>
+              <select
+                value={branchId}
+                disabled={!motherId}
+                onChange={(event) => {
+                  setBranchId(event.target.value);
+                  setCategoryId(event.target.value);
+                  setAttributeValues({});
+                }}
+                aria-label="Category"
+                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#94969F]"
+              >
+                <option value="">2. Category</option>
+                {categories.filter((category) => category.parentId === motherId).map((category) => (
+                  <option key={category.id} value={category.id}>{category.nameEn}</option>
+                ))}
+              </select>
+              <select
+                value={categoryId && categoryId !== branchId ? categoryId : branchId}
+                disabled={!branchId}
+                onChange={(event) => setCategoryId(event.target.value)}
+                aria-label="Subcategory"
+                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#94969F]"
+              >
+                <option value="">3. Subcategory</option>
+                {branchId ? <option value={branchId}>Use this Category itself (no subcategory)</option> : null}
+                {categories.filter((category) => category.parentId === branchId).map((category) => (
+                  <option key={category.id} value={category.id}>{category.nameEn}</option>
+                ))}
+              </select>
+            </div>
+            {categoryId ? (
+              <span className="mt-1 block text-[10.5px] font-semibold text-[#03A685]">
+                Selected: {categoryChain(categories, categoryId).map((category) => category.nameEn).join(" → ")}
+              </span>
+            ) : (
+              <span className="field-hint">Choose a Mother Category, then a Category. Pick a Subcategory when one applies.</span>
+            )}
+          </div>
         </div>
         <label className="field-label">
           Short description (English)
@@ -388,6 +506,96 @@ export function ProductBuilder({
             <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className="field-input" />
           </label>
         </div>
+      </Section>
+
+      <Section step="A · 01b" title="Category fields" description="Fields defined by ANAN Admin for the selected category appear here automatically. Required fields must be completed before saving.">
+        {!categoryId ? (
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">Choose a category above to load its product fields.</p>
+        ) : attributeState === "loading" ? (
+          <p className="inline-flex items-center gap-2 text-[11.5px] text-[#535766]"><LoaderCircle size={14} className="animate-spin" aria-hidden /> Loading category fields…</p>
+        ) : attributeState === "error" ? (
+          <p className="rounded-[4px] bg-amber-50 p-3 text-[11.5px] text-amber-900">Category fields could not be loaded. Refresh this page before saving.</p>
+        ) : attributeDefs.length ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {attributeDefs.map((definition) => {
+              const value = attributeValues[definition.id] ?? "";
+              const update = (next: string) => setAttributeValues((current) => ({ ...current, [definition.id]: next }));
+              const label = (
+                <>
+                  {definition.labelEn}{definition.isRequired ? " *" : ""}
+                  {definition.isFilterable ? <span className="ml-1 text-[9px] font-bold uppercase tracking-[.04em] text-[#03A685]">Filter</span> : null}
+                </>
+              );
+              if (definition.type === "DROPDOWN") {
+                return (
+                  <label key={definition.id} className="field-label">
+                    {label}
+                    <select value={value} onChange={(event) => update(event.target.value)} required={definition.isRequired} className="field-input">
+                      <option value="">Choose {definition.labelEn.toLowerCase()}</option>
+                      {definition.options.map((option) => <option key={option.id} value={option.value}>{option.labelEn}</option>)}
+                    </select>
+                  </label>
+                );
+              }
+              if (definition.type === "MULTI_SELECT") {
+                const chosen = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+                return (
+                  <label key={definition.id} className="field-label">
+                    {label}
+                    <select
+                      multiple
+                      value={chosen}
+                      onChange={(event) => update([...event.target.selectedOptions].map((option) => option.value).join(", "))}
+                      required={definition.isRequired}
+                      className="field-input min-h-[94px]"
+                    >
+                      {definition.options.map((option) => <option key={option.id} value={option.value}>{option.labelEn}</option>)}
+                    </select>
+                    <span className="field-hint">Hold Ctrl / Cmd to choose more than one.</span>
+                  </label>
+                );
+              }
+              if (definition.type === "BOOLEAN") {
+                return (
+                  <label key={definition.id} className="field-label">
+                    {label}
+                    <select value={value} onChange={(event) => update(event.target.value)} required={definition.isRequired} className="field-input">
+                      <option value="">Choose yes or no</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  </label>
+                );
+              }
+              if (definition.type === "COLOR") {
+                return (
+                  <label key={definition.id} className="field-label">
+                    {label}
+                    <span className="flex items-center gap-2">
+                      <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#282C3F"} onChange={(event) => update(event.target.value.toUpperCase())} aria-label={`${definition.labelEn} colour`} className="h-9 w-12 rounded-[4px] border border-[#D4D5D9] bg-white p-1" />
+                      <input value={value} onChange={(event) => update(event.target.value)} maxLength={7} placeholder="#282C3F" className="field-input font-mono" />
+                    </span>
+                  </label>
+                );
+              }
+              return (
+                <label key={definition.id} className="field-label">
+                  {label}
+                  <input
+                    value={value}
+                    onChange={(event) => update(event.target.value)}
+                    type={definition.type === "NUMBER" ? "number" : definition.type === "DATE" ? "date" : "text"}
+                    required={definition.isRequired}
+                    maxLength={definition.type === "TEXT" ? 1000 : undefined}
+                    className="field-input"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">This category has no extra fields. You can save the product now.</p>
+        )}
       </Section>
 
       <Section step="A · 02" title="Pricing" description="All amounts are in taka. Money is stored as integer paisa on the server.">

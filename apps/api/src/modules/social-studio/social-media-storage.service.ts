@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
 import { hasValidMediaSignature } from "./social-media-validation";
 
@@ -19,6 +21,59 @@ const canonicalQuery = (values: Record<string, string>) => Object.entries(values
 @Injectable()
 export class SocialMediaStorageService {
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
+
+  isS3Configured(): boolean {
+    return Boolean(this.config.get<string>("AWS_REGION") && this.config.get<string>("AWS_S3_BUCKET") && this.config.get<string>("AWS_ACCESS_KEY_ID") && this.config.get<string>("AWS_SECRET_ACCESS_KEY"));
+  }
+
+  private localRoot() {
+    return path.resolve(this.config.get<string>("MEDIA_LOCAL_DIR") || path.resolve(process.cwd(), ".media"));
+  }
+
+  /** Development driver: a compressed image is stored outside the public web root. */
+  async saveLocalImage(creatorId: string, dataBase64: string, altText?: string) {
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataBase64.trim());
+    if (!match) throw new BadRequestException("Use a JPEG, PNG or WebP image data URL.");
+    const contentType = match[1];
+    const buffer = Buffer.from(match[2].replace(/\s/g, ""), "base64");
+    if (!buffer.length || buffer.length > IMAGE_LIMIT) throw new BadRequestException("Image must be between 1 byte and 10 MB after compression.");
+    if (!hasValidMediaSignature("IMAGE", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
+      throw new BadRequestException("Image content does not match its declared type.");
+    }
+    const extension = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+    const storageKey = `social/local/${creatorId}/${randomUUID()}.${extension}`;
+    const target = path.resolve(this.localRoot(), storageKey);
+    if (!target.startsWith(this.localRoot() + path.sep)) throw new BadRequestException("Invalid media path.");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, buffer);
+    return { storageKey, mediaType: "IMAGE" as const, contentType, sizeBytes: buffer.length, altText: altText?.trim() || null };
+  }
+
+  /** Development driver for short videos. Production keeps using the S3 quarantine + worker pipeline. */
+  async saveLocalVideo(creatorId: string, dataBase64: string, altText?: string) {
+    const match = /^data:(video\/(?:mp4|webm));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataBase64.trim());
+    if (!match) throw new BadRequestException("Use an MP4 or WebM video data URL.");
+    const contentType = match[1];
+    const buffer = Buffer.from(match[2].replace(/\s/g, ""), "base64");
+    if (!buffer.length || buffer.length > 12 * 1024 * 1024) throw new BadRequestException("Local development videos must be 12 MB or smaller.");
+    if (!hasValidMediaSignature("VIDEO", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
+      throw new BadRequestException("Video content does not match its declared type.");
+    }
+    const extension = contentType === "video/webm" ? "webm" : "mp4";
+    const storageKey = `social/local/${creatorId}/${randomUUID()}.${extension}`;
+    const target = path.resolve(this.localRoot(), storageKey);
+    if (!target.startsWith(this.localRoot() + path.sep)) throw new BadRequestException("Invalid media path.");
+    await mkdir(path.dirname(target), { recursive: true });
+    await writeFile(target, buffer);
+    return { storageKey, mediaType: "VIDEO" as const, contentType, sizeBytes: buffer.length, altText: altText?.trim() || null };
+  }
+
+  async readLocalMedia(storageKey: string): Promise<Buffer | null> {
+    const root = this.localRoot();
+    const target = path.resolve(root, storageKey);
+    if (!target.startsWith(root + path.sep)) return null;
+    try { return await readFile(target); } catch { return null; }
+  }
 
   private storage() {
     const region = this.config.get<string>("AWS_REGION");
@@ -113,6 +168,12 @@ export class SocialMediaStorageService {
     if (!allowed[input.contentType] || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > limit) {
       throw new BadRequestException(input.mediaType === "IMAGE" ? "Use JPEG, PNG or WebP up to 10 MB." : "Use MP4 or WebM up to 100 MB.");
     }
+    if (!this.isS3Configured()) {
+      if (input.mediaType === "VIDEO" && input.sizeBytes > 12 * 1024 * 1024) {
+        throw new BadRequestException("Local development videos must be 12 MB or smaller. Configure S3 for longer videos.");
+      }
+      return { mode: "LOCAL" as const, storageKey: null, contentType: input.contentType, sizeBytes: input.sizeBytes, maxBytes: input.mediaType === "VIDEO" ? 12 * 1024 * 1024 : IMAGE_LIMIT, expiresInSeconds: 0 };
+    }
     const cfg = this.storage();
     const storageKey = `social/quarantine/${creator.id}/${randomUUID()}.${allowed[input.contentType]}`;
     const now = new Date();
@@ -134,6 +195,7 @@ export class SocialMediaStorageService {
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
     return {
+      mode: "S3" as const,
       storageKey,
       uploadUrl: `https://${cfg.host}/${encodeKey(storageKey)}?${query}&X-Amz-Signature=${signature}`,
       contentType: input.contentType,
@@ -216,6 +278,7 @@ export class SocialMediaStorageService {
           creatorProfileId: creator.id, mediaType: input.mediaType, mediaUrl,
           caption: input.caption?.trim() || null, status: "DRAFT",
           ...(productIds.length ? { products: { create: productIds.map((productId) => ({ productId })) } } : {}),
+          media: { create: { mediaType: input.mediaType, mediaUrl, storageKey: input.storageKey, sortOrder: 0, status: "READY" } },
         },
         select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, createdAt: true,
           products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },

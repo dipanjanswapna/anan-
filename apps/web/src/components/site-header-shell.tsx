@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ChevronLeft,
   ChevronRight,
   Heart,
   HelpCircle,
   Menu,
+  MessageCircle,
   Package,
   Search,
   ShoppingBag,
@@ -18,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
+import { CHAT_UNREAD_EVENT } from "@/lib/chat-events";
 import { buildCategoryTree, type CatalogCategory, type CategoryNode } from "@/lib/category-tree";
 
 /** Shown only when the catalogue API cannot be reached, so the shop stays navigable. */
@@ -110,7 +113,33 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [cartCount, setCartCount] = useState<number | null>(null);
+  const [chatUnread, setChatUnread] = useState(0);
+  const categoryScrollRef = useRef<HTMLDivElement>(null);
+  const [categoryScroll, setCategoryScroll] = useState({ overflow: false, left: false, right: false });
   const tree = categories.length ? buildCategoryTree(categories) : fallbackTree;
+
+  const refreshCategoryScroll = useCallback(() => {
+    const element = categoryScrollRef.current;
+    if (!element) return;
+    const max = element.scrollWidth - element.clientWidth;
+    setCategoryScroll({
+      overflow: max > 4,
+      left: element.scrollLeft > 4,
+      right: element.scrollLeft < max - 4,
+    });
+  }, []);
+
+  useEffect(() => {
+    refreshCategoryScroll();
+    window.addEventListener("resize", refreshCategoryScroll);
+    return () => window.removeEventListener("resize", refreshCategoryScroll);
+  }, [refreshCategoryScroll, categories.length]);
+
+  const scrollCategories = (direction: -1 | 1) => {
+    const element = categoryScrollRef.current;
+    if (!element) return;
+    element.scrollBy({ left: direction * Math.max(260, element.clientWidth * 0.7), behavior: "smooth" });
+  };
 
   const refreshCart = useCallback(async () => {
     try {
@@ -135,6 +164,30 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
     window.addEventListener(CART_UPDATED_EVENT, handler);
     return () => window.removeEventListener(CART_UPDATED_EVENT, handler);
   }, [refreshCart]);
+
+  const refreshChatUnread = useCallback(async () => {
+    try {
+      const response = await fetch("/api/chat/unread", { cache: "no-store" });
+      if (!response.ok) {
+        setChatUnread(0);
+        return;
+      }
+      const payload = (await response.json()) as { unread?: number };
+      setChatUnread(typeof payload.unread === "number" ? payload.unread : 0);
+    } catch {
+      setChatUnread(0);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshChatUnread();
+  }, [refreshChatUnread, pathname]);
+
+  useEffect(() => {
+    const handler = () => void refreshChatUnread();
+    window.addEventListener(CHAT_UNREAD_EVENT, handler);
+    return () => window.removeEventListener(CHAT_UNREAD_EVENT, handler);
+  }, [refreshChatUnread]);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -242,6 +295,18 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
                 <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Profile</span>
               </Link>
               <Link
+                href="/chat"
+                aria-label={chatUnread ? `Messages, ${chatUnread} unread` : "Messages"}
+                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#FF3F6C]"
+              >
+                <MessageCircle size={19} />
+                {chatUnread > 0 ? (
+                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#FF3F6C] px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                    {chatUnread > 9 ? "9+" : chatUnread}
+                  </span>
+                ) : null}
+              </Link>
+              <Link
                 href="/cart"
                 aria-label={cartCount ? `Shopping bag, ${cartCount} items` : "Shopping bag"}
                 className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#FF3F6C]"
@@ -256,55 +321,99 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
             </div>
           </div>
 
-          <nav aria-label="Browse" className="hidden items-center border-t border-[#EAEAEC] lg:flex">
-            <ul className="flex min-w-0 items-center">
-              {tree.map((node) => (
-                <li key={node.id} className="group/menu static">
-                  <Link
-                    href={`/categories/${encodeURIComponent(node.slug)}`}
-                    aria-current={isActive(node.slug) ? "page" : undefined}
-                    className={`inline-flex h-10 shrink-0 items-center px-2 text-[11.5px] font-bold uppercase tracking-[.03em] transition ${
-                      isActive(node.slug)
-                        ? "border-b-2 border-[#FF3F6C] text-[#FF3F6C]"
-                        : "border-b-2 border-transparent text-[#282C3F] hover:text-[#FF3F6C]"
-                    }`}
-                  >
-                    {node.nameEn}
-                  </Link>
-                  <div className="invisible absolute inset-x-0 top-full z-40 opacity-0 transition-opacity duration-150 group-hover/menu:visible group-hover/menu:opacity-100 group-focus-within/menu:visible group-focus-within/menu:opacity-100">
-                    <MegaPanel node={node} />
+          <nav aria-label="Browse" className="hidden border-t border-[#EAEAEC] lg:block">
+            <div className="flex items-center">
+              <div className="relative min-w-0 flex-1">
+                <div
+                  ref={categoryScrollRef}
+                  onScroll={refreshCategoryScroll}
+                  className="overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  <div className="flex min-w-max items-center">
+                  <ul className="flex items-center">
+                    {tree.map((node) => (
+                      <li key={node.id} className="group/menu static">
+                        <Link
+                          href={`/categories/${encodeURIComponent(node.slug)}`}
+                          aria-current={isActive(node.slug) ? "page" : undefined}
+                          className={`inline-flex h-10 shrink-0 items-center px-2 text-[11.5px] font-bold uppercase tracking-[.03em] transition ${
+                            isActive(node.slug)
+                              ? "border-b-2 border-[#FF3F6C] text-[#FF3F6C]"
+                              : "border-b-2 border-transparent text-[#282C3F] hover:text-[#FF3F6C]"
+                          }`}
+                        >
+                          {node.nameEn}
+                        </Link>
+                        <div className="invisible absolute inset-x-0 top-full z-40 opacity-0 transition-opacity duration-150 group-hover/menu:visible group-hover/menu:opacity-100 group-focus-within/menu:visible group-focus-within/menu:opacity-100">
+                          <MegaPanel node={node} />
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <span className="mx-2.5 h-4 w-px shrink-0 bg-[#EAEAEC]" aria-hidden />
+
+                  <ul className="flex shrink-0 items-center gap-3.5 pr-2">
+                    {[
+                      { label: "New in", href: "/products" },
+                      { label: "Digital", href: "/digital" },
+                      { label: "Deals", href: "/deals" },
+                      { label: "Stores", href: "/stores" },
+                      { label: "Social", href: "/social" },
+                    ].map((link) => (
+                      <li key={link.href}>
+                        <Link
+                          href={link.href}
+                          className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#FF3F6C]"
+                        >
+                          {link.label}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
                   </div>
-                </li>
-              ))}
-            </ul>
+                </div>
+                <div
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-white to-transparent transition-opacity ${categoryScroll.left ? "opacity-100" : "opacity-0"}`}
+                />
+                <div
+                  aria-hidden
+                  className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-white to-transparent transition-opacity ${categoryScroll.right ? "opacity-100" : "opacity-0"}`}
+                />
+              </div>
 
-            <span className="mx-2.5 h-4 w-px shrink-0 bg-[#EAEAEC]" aria-hidden />
-
-            <ul className="flex items-center gap-3.5">
-              {[
-                { label: "New in", href: "/products" },
-                { label: "Digital", href: "/digital" },
-                { label: "Deals", href: "/deals" },
-                { label: "Stores", href: "/stores" },
-                { label: "Social", href: "/social" },
-              ].map((link) => (
-                <li key={link.href}>
-                  <Link
-                    href={link.href}
-                    className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#FF3F6C]"
-                  >
-                    {link.label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-
-            <Link
-              href="/categories"
-              className="ml-auto inline-flex h-10 shrink-0 items-center whitespace-nowrap pl-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline"
-            >
-              All categories
-            </Link>
+              <div className="flex shrink-0 items-center border-l border-[#EAEAEC] pl-2">
+                {categoryScroll.overflow ? (
+                  <div className="mr-1 flex items-center gap-0.5">
+                    <button
+                      type="button"
+                      onClick={() => scrollCategories(-1)}
+                      disabled={!categoryScroll.left}
+                      aria-label="Scroll categories left"
+                      className="grid h-7 w-7 place-items-center rounded-full border border-[#EAEAEC] text-[#535766] transition hover:border-[#D4D5D9] hover:bg-[#F5F5F6] disabled:cursor-default disabled:opacity-35"
+                    >
+                      <ChevronLeft size={14} aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => scrollCategories(1)}
+                      disabled={!categoryScroll.right}
+                      aria-label="Scroll categories right"
+                      className="grid h-7 w-7 place-items-center rounded-full border border-[#EAEAEC] text-[#535766] transition hover:border-[#D4D5D9] hover:bg-[#F5F5F6] disabled:cursor-default disabled:opacity-35"
+                    >
+                      <ChevronRight size={14} aria-hidden />
+                    </button>
+                  </div>
+                ) : null}
+                <Link
+                  href="/categories"
+                  className="inline-flex h-10 shrink-0 items-center whitespace-nowrap px-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline"
+                >
+                  All categories
+                </Link>
+              </div>
+            </div>
           </nav>
 
           {searchOpen ? (
@@ -391,6 +500,7 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
               <div className="border-t border-[#EAEAEC] px-2 py-3">
                 {[
                   { label: "My orders", href: "/orders", icon: Package },
+                  { label: "Messages", href: "/chat", icon: MessageCircle },
                   { label: "Wishlist", href: "/wishlist", icon: Heart },
                   { label: "Social Studio", href: "/social", icon: Sparkles },
                   { label: "Digital store", href: "/digital", icon: Ticket },

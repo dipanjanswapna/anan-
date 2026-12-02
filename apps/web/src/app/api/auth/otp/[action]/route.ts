@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { revokeSession } from "@/lib/session-revoke";
 
 const allowedActions = new Set(["request", "verify", "logout"]);
+
+function json(body: unknown, status: number): NextResponse {
+  return NextResponse.json(body, { status, headers: noStoreHeaders() });
+}
 
 export async function POST(
   request: NextRequest,
@@ -8,43 +14,102 @@ export async function POST(
 ) {
   const { action } = await context.params;
   if (!allowedActions.has(action)) {
-    return NextResponse.json({ message: "Not found." }, { status: 404 });
+    return json({ message: "Not found." }, 404);
+  }
+  if (!isSameOriginRequest(request)) {
+    return json({ message: "Cross-site request rejected." }, 403);
   }
 
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+
+  if (action === "logout") {
+    const sessionToken = request.cookies.get("anan_session")?.value;
+    if (!sessionToken) {
+      const res = json({ authenticated: false, revoked: true, message: "No active session." }, 200);
+      res.cookies.delete("anan_session");
+      return res;
+    }
+    const result = await revokeSession(apiBase, sessionToken);
+    if (!result.ok) {
+      const status = result.reason === "timeout" ? 504 : result.reason === "network" ? 503 : 502;
+      // Do not clear the cookie or claim success when revocation is unconfirmed.
+      return json(
+        {
+          authenticated: true,
+          revoked: false,
+          retryable: true,
+          message:
+            result.reason === "timeout"
+              ? "Sign-out timed out. Please retry."
+              : result.reason === "network"
+                ? "Sign-out could not reach the server. Please retry."
+                : "Sign-out could not be confirmed. Please retry.",
+        },
+        status,
+      );
+    }
+    const res = json(
+      { authenticated: false, revoked: true, alreadyInvalid: result.alreadyInvalid, message: "You have been signed out." },
+      200,
+    );
+    res.cookies.delete("anan_session");
+    return res;
+  }
+
   try {
     const sessionToken = request.cookies.get("anan_session")?.value;
-    const body = action === "logout" ? {} : await request.json();
-    const upstream = await fetch(`${apiBase}/auth/${action === "logout" ? "logout" : `otp/${action}`}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
-      },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
+    let body: unknown = {};
+    if (action !== "logout") {
+      const raw = await request.text();
+      if (raw.length > 1_000_000) {
+        return json({ message: "Request body too large." }, 413);
+      }
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        return json({ message: "Invalid JSON body." }, 400);
+      }
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase}/auth/${action === "logout" ? "logout" : `otp/${action}`}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
+        },
+        body: JSON.stringify(body),
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ message: "Upstream redirect not allowed." }, 502);
+    }
     const payload = await upstream.json().catch(() => ({ message: "Unable to process the request." }));
     if (!upstream.ok || action !== "verify" || typeof payload.sessionToken !== "string") {
-      const response = NextResponse.json(payload, { status: upstream.status });
-      if (action === "logout" && upstream.ok) response.cookies.delete("anan_session");
+      const response = json(payload, upstream.status);
+      if (action === "logout" && sessionToken) response.cookies.delete("anan_session");
       return response;
     }
     const { sessionToken: issuedToken, ...safePayload } = payload;
-    const response = NextResponse.json(safePayload, { status: upstream.status });
+    const response = json(safePayload, upstream.status);
+    const expiresAt = new Date(String(payload.expiresAt));
     response.cookies.set("anan_session", issuedToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      expires: new Date(payload.expiresAt),
+      ...(Number.isNaN(expiresAt.getTime()) ? {} : { expires: expiresAt }),
     });
     return response;
   } catch {
-    return NextResponse.json(
-      { message: "The authentication service is temporarily unavailable." },
-      { status: 503 },
-    );
+    return json({ message: "The authentication service is temporarily unavailable." }, 503);
   }
 }
 
@@ -53,20 +118,32 @@ export async function GET(
   context: { params: Promise<{ action: string }> },
 ) {
   const { action } = await context.params;
-  if (action !== "session") return NextResponse.json({ message: "Not found." }, { status: 404 });
+  if (action !== "session") return json({ message: "Not found." }, 404);
   const token = request.cookies.get("anan_session")?.value;
-  if (!token) return NextResponse.json({ authenticated: false }, { status: 401 });
+  if (!token) return json({ authenticated: false }, 401);
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
-    const upstream = await fetch(`${apiBase}/auth/session`, {
-      headers: { authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase}/auth/session`, {
+        headers: { authorization: `Bearer ${token}` },
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ message: "Upstream redirect not allowed." }, 502);
+    }
     const payload = await upstream.json().catch(() => ({ authenticated: false }));
-    const response = NextResponse.json(payload, { status: upstream.status });
+    const response = json(payload, upstream.status);
     if (!upstream.ok) response.cookies.delete("anan_session");
     return response;
   } catch {
-    return NextResponse.json({ message: "The authentication service is temporarily unavailable." }, { status: 503 });
+    return json({ message: "The authentication service is temporarily unavailable." }, 503);
   }
 }

@@ -390,7 +390,7 @@ export class DigitalAdminService {
         where,
         include: {
           user: { select: { name: true, phone: true } },
-          items: { select: { id: true, productNameEn: true, planName: true, quantity: true, fulfillmentStatus: true, lastError: true } },
+          lines: { select: { id: true, productNameEn: true, planName: true, quantity: true, fulfillmentStatus: true, lastError: true } },
         },
         orderBy: { createdAt: "desc" },
         skip: (query.page - 1) * query.limit,
@@ -406,7 +406,7 @@ export class DigitalAdminService {
         paymentMethod: order.paymentMethod,
         totalPaisa: Number(order.totalPaisa),
         customer: order.user,
-        items: order.items,
+        items: order.lines,
         createdAt: order.createdAt.toISOString(),
       })),
       total,

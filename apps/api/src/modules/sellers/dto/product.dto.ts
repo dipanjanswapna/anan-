@@ -15,7 +15,7 @@ import {
   ValidateNested,
 } from "class-validator";
 
-export const PRODUCT_STATUSES = ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED", "ARCHIVED"] as const;
+export const PRODUCT_STATUSES = ["DRAFT", "PENDING_APPROVAL", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "SUSPENDED", "ARCHIVED"] as const;
 export const PRODUCT_TYPES = ["SIMPLE", "VARIABLE", "DIGITAL", "PHYSICAL", "BUNDLE", "GROUPED"] as const;
 export const PRODUCT_VISIBILITIES = ["PUBLIC", "HIDDEN"] as const;
 
@@ -79,6 +79,16 @@ export class ProductVariantInputDto {
   @Min(0)
   @Max(1_000_000)
   stockOnHand!: number;
+}
+
+export class ProductAttributeValueInputDto {
+  @IsString()
+  @Length(1, 64)
+  attributeId!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  value!: string;
 }
 
 export class CreateProductDto {
@@ -251,6 +261,13 @@ export class CreateProductDto {
   @IsOptional()
   @IsArray()
   attributes?: unknown[] | null;
+
+  /// Admin-defined category fields. Validated against the selected category.
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductAttributeValueInputDto)
+  attributeValues?: ProductAttributeValueInputDto[];
 
   /// { unit, headers, rows:[{ size, cells }] }; validated in the service.
   @IsOptional()
@@ -437,6 +454,13 @@ export class UpdateProductDto {
   @IsArray()
   attributes?: unknown[] | null;
 
+  /// Admin-defined category fields. Sending this replaces the saved values.
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductAttributeValueInputDto)
+  attributeValues?: ProductAttributeValueInputDto[];
+
   @IsOptional()
   @IsObject()
   sizeChart?: Record<string, unknown> | null;
@@ -460,7 +484,7 @@ export class AdminCreateProductDto extends CreateProductDto {
   publishNow?: boolean;
 }
 
-export const REVIEW_ACTIONS = ["APPROVE", "REJECT", "SUSPEND", "RESTORE"] as const;
+export const REVIEW_ACTIONS = ["APPROVE", "REQUEST_CHANGES", "REJECT", "SUSPEND", "RESTORE"] as const;
 
 export class ReviewProductDto {
   @IsIn(REVIEW_ACTIONS)

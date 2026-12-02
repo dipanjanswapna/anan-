@@ -105,7 +105,6 @@ export function QuickViewDialog({
           <div className="relative overflow-hidden rounded-2xl bg-[#f6f2fa]">
             <div className="aspect-[4/4.4] w-full sm:aspect-[4/4.6]">
               {image?.url ? (
-                // eslint-disable-next-line @next/next/no-img-element
                 <img src={image.url} alt={image.altText || product.nameEn} className="h-full w-full object-cover" />
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-brand-300">

@@ -53,4 +53,16 @@ export class CatalogQueryDto {
   @IsOptional()
   @IsIn(["true", "false"])
   onSale?: "true" | "false";
+
+  /** JSON map of category attribute ID to selected values, e.g. {"attrId":["8GB"]}. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  attrs?: string;
+
+  /** Curated product IDs for CMS sections, comma separated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(600)
+  ids?: string;
 }

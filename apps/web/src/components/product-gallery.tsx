@@ -97,7 +97,7 @@ export function ProductGallery({
               aria-label={`Open photo ${index + 1} of ${usable.length} full screen`}
               className="relative w-full shrink-0 snap-center"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {/* intentionally: next/image rule suppressed */}
               <img
                 src={image.url}
                 alt={image.altText || `${name} photo ${index + 1}`}
@@ -144,7 +144,7 @@ export function ProductGallery({
             aria-label={`Open ${name} photo ${index + 1} full screen`}
                           className="group relative aspect-[3/4] overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6]"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {/* intentionally: next/image rule suppressed */}
               <img
                 src={image.url}
                 alt={image.altText || `${name} photo ${index + 1}`}
@@ -176,7 +176,7 @@ export function ProductGallery({
               >
                 <X size={20} aria-hidden />
               </button>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {/* intentionally: next/image rule suppressed */}
               <img
                 src={usable[active].url}
                 alt={usable[active].altText || name}
