@@ -604,7 +604,7 @@ const platformCapabilities = [
   { key: "payment.cod", area: "Payments", label: "Cash on delivery", status: "LIVE" as const, summary: "COD is the only implemented payment path today.", detail: "Pay the courier in cash when the order arrives. Stock is revalidated when the order is placed." },
   { key: "payment.bkash", area: "Payments", label: "bKash", status: "PLANNED" as const, summary: "Planned mobile wallet payment. Not integrated, not verified." },
   { key: "payment.nagad", area: "Payments", label: "Nagad", status: "PLANNED" as const, summary: "Planned mobile wallet payment. Not integrated, not verified." },
-  { key: "payment.sslcommerz", area: "Payments", label: "SSLCommerz cards", status: "PLANNED" as const, summary: "Planned card gateway. Not integrated, not verified." },
+  { key: "payment.sslcommerz", area: "Payments", label: "SSLCommerz cards", status: "PARTIAL" as const, summary: "Sandbox hosted checkout with card/bKash/bank redirect, server-side validation and an idempotent IPN inbox. A real sandbox transaction is not yet verified." },
   { key: "orders.parent_child", area: "Orders & fulfilment", label: "Parent and seller orders", status: "LIVE" as const, summary: "Every checkout creates a parent order plus one child order per seller." },
   { key: "orders.acceptance_deadline", area: "Orders & fulfilment", label: "24-hour acceptance", status: "LIVE" as const, summary: "Sellers must accept within 24 hours. Expiry and cancellation foundations plus Admin alerts exist." },
   { key: "fulfilment.seller_managed", area: "Orders & fulfilment", label: "Seller-managed fulfilment", status: "PARTIAL" as const, summary: "Sellers manage their own fulfilment. Multiple courier integrations are a goal, not live." },

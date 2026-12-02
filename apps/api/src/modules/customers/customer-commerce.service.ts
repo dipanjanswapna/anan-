@@ -253,6 +253,9 @@ export class CustomerCommerceService {
     });
     if (existing) return { order: this.serializeOrder(existing), replayed: true };
 
+    // Only the payment path is selectable; the amount is always priced here.
+    const paymentMethod = input.paymentMethod === "SSLCOMMERZ" ? "SSLCOMMERZ" : "CASH_ON_DELIVERY";
+
     try {
       const order = await withSerializableRetry(this.prisma, async (tx) => {
         const replay = await tx.order.findUnique({
@@ -375,7 +378,7 @@ export class CustomerCommerceService {
             userId,
             idempotencyKey: input.idempotencyKey,
             status: "PENDING_SELLER_ACCEPTANCE",
-            paymentMethod: "CASH_ON_DELIVERY",
+            paymentMethod,
             paymentStatus: "UNPAID",
             subtotalPaisa,
             discountPaisa: quote.price.discountPaisa,
@@ -412,9 +415,11 @@ export class CustomerCommerceService {
           orderKey: `PHYSICAL:${created.id}`,
           orderId: created.id,
           // Cash on delivery has no online payment step, so placement is the
-          // payment commitment; cancellation restores the redemption.
-          commitNow: true,
-          commitReason: "CASH_ON_DELIVERY",
+          // payment commitment; cancellation restores the redemption. An online
+          // order keeps the coupon RESERVED until the gateway validation commits
+          // it, and a failed payment releases it again.
+          commitNow: paymentMethod === "CASH_ON_DELIVERY",
+          commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "ONLINE_PAYMENT_PENDING",
         });
 
         for (const item of cart) {
@@ -469,6 +474,9 @@ export class CustomerCommerceService {
       return {
         order: this.serializeOrder(order),
         replayed: false,
+        // The browser starts the hosted checkout only after the order exists,
+        // so a cancelled gateway page still leaves a traceable order.
+        payment: { method: paymentMethod, requiresOnlinePayment: paymentMethod === "SSLCOMMERZ" },
         deliveryFeeNotice: "Delivery pricing is not configured yet; this release applies ৳0 delivery fee. Confirm delivery charges before production launch.",
       };
     } catch (error) {
@@ -514,6 +522,12 @@ export class CustomerCommerceService {
       });
       if (!order) throw new NotFoundException("Order not found.");
       if (order.status === "CANCELLED") return { cancelled: true, replayed: true, message: "This order was already cancelled." };
+      // A captured online payment cannot be released by cancelling the order:
+      // that would restore stock while the money stays with the gateway. Refund
+      // handling is a separate, audited workflow.
+      if (order.paymentStatus === "PAID") {
+        throw new BadRequestException("This order is already paid online. Please contact support to cancel and refund it.");
+      }
       if (order.status !== "PENDING_SELLER_ACCEPTANCE" || order.sellerOrders.some((item) => item.status !== "PENDING_ACCEPTANCE")) {
         throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
       }

@@ -1,0 +1,505 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import { createHash, randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
+import { PrismaService } from "../../database/prisma.service";
+import { OutboxService } from "../../database/outbox.service";
+import { restoreOrderItemStock } from "../../database/stock-restore";
+import { withSerializableRetry } from "../../database/serializable-retry";
+import { PromotionsService } from "../promotions/promotions.service";
+import { resolveCustomerId } from "../customers/customer-session";
+import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
+
+/**
+ * Online payment lifecycle for hosted checkout.
+ *
+ * Trust model:
+ * - The browser is never asked for an amount, a currency or a status.
+ * - A return to success_url proves nothing; only an IPN that has been validated
+ *   against the provider's order-validation API can move an order to PAID.
+ * - Initiation and callback handling are idempotent at the database level
+ *   (unique `tranId`, unique notification `fingerprint`, guarded updateMany).
+ * - Unpaid online orders that fail, cancel or expire are cancelled and their
+ *   reserved stock is put back exactly once.
+ */
+
+const TERMINAL_FAILURES: Record<string, "FAILED" | "CANCELLED" | "EXPIRED"> = {
+  FAILED: "FAILED",
+  CANCELLED: "CANCELLED",
+  EXPIRED: "EXPIRED",
+  UNATTEMPTED: "EXPIRED",
+};
+
+/** How long an initiated session may be reused before a fresh one is created. */
+const ATTEMPT_REUSE_WINDOW_MS = 30 * 60 * 1000;
+
+const IPN_MAX_FIELDS = 60;
+const IPN_MAX_BYTES = 16_000;
+
+export type NormalizedIpn = Record<string, string>;
+
+/**
+ * IPN bodies are provider-controlled form data. Keep only scalar fields of a
+ * bounded total size, so a hostile payload cannot bloat the inbox row.
+ */
+export function normalizeIpnPayload(raw: unknown): NormalizedIpn {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new BadRequestException("Invalid payment notification.");
+  }
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length > IPN_MAX_FIELDS) throw new BadRequestException("Payment notification has too many fields.");
+  const payload: NormalizedIpn = {};
+  let bytes = 0;
+  for (const [key, value] of entries) {
+    if (!/^[A-Za-z0-9_]{1,64}$/.test(key)) continue;
+    if (typeof value !== "string" && typeof value !== "number") continue;
+    const text = String(value).slice(0, 512);
+    bytes += key.length + text.length;
+    if (bytes > IPN_MAX_BYTES) throw new BadRequestException("Payment notification is too large.");
+    payload[key] = text;
+  }
+  if (!payload.tran_id || !payload.status) {
+    throw new BadRequestException("Payment notification is missing its transaction reference or status.");
+  }
+  return payload;
+}
+
+/**
+ * Stable fingerprint of the identifying callback fields. A provider retry
+ * produces the same fingerprint and therefore a no-op; a different transaction
+ * or validation id produces a new one and is processed on its own merits.
+ */
+export function ipnFingerprint(payload: NormalizedIpn): string {
+  const parts = ["tran_id", "val_id", "status", "amount", "currency", "bank_tran_id"].map((key) => payload[key] ?? "");
+  return createHash("sha256").update(parts.join("|")).digest("hex");
+}
+
+@Injectable()
+export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly promotions: PromotionsService,
+    private readonly client: SslCommerzClient,
+  ) {}
+
+  private newTranId(): string {
+    // <= 30 chars, alphanumeric: ANAN + base36 time + 8 random hex characters.
+    return `ANAN${Date.now().toString(36).toUpperCase()}${randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+  }
+
+  private unavailable(error: unknown): never {
+    if (error instanceof SslCommerzError) {
+      if (error.configuration) throw new ServiceUnavailableException(error.message);
+      throw new ServiceUnavailableException("Online payment is temporarily unavailable. Please try again.");
+    }
+    throw error;
+  }
+
+  /** Public capability probe used by checkout to avoid offering a dead method. */
+  availability() {
+    try {
+      const config = this.client.publicConfig();
+      return { available: true, environment: config.isLive ? "live" : "sandbox" };
+    } catch {
+      return { available: false, environment: null };
+    }
+  }
+
+  async initiate(authorization: string | undefined, orderId: string) {
+    const userId = await resolveCustomerId(this.prisma, authorization);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+      include: { user: { select: { name: true, email: true, phone: true } } },
+    });
+    if (!order) throw new NotFoundException("Order not found.");
+    if (order.paymentMethod !== "SSLCOMMERZ") {
+      throw new BadRequestException("This order is not set up for online payment.");
+    }
+    if (order.paymentStatus === "PAID") throw new BadRequestException("This order is already paid.");
+    if (order.status === "CANCELLED") throw new BadRequestException("This order was cancelled.");
+
+    let config: ReturnType<SslCommerzClient["publicConfig"]>;
+    try {
+      config = this.client.publicConfig();
+    } catch (error) {
+      this.unavailable(error);
+    }
+
+    // A double click or a page refresh must not create a second live session.
+    const active = await this.prisma.paymentAttempt.findFirst({
+      where: {
+        orderId: order.id,
+        status: "INITIATED",
+        gatewayUrl: { not: null },
+        createdAt: { gt: new Date(Date.now() - ATTEMPT_REUSE_WINDOW_MS) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (active?.gatewayUrl) {
+      return {
+        attemptId: active.id,
+        gatewayUrl: active.gatewayUrl,
+        amountPaisa: active.amountPaisa.toString(),
+        currency: active.currency,
+        replayed: true,
+      };
+    }
+
+    const amountPaisa = order.totalPaisa;
+    if (amountPaisa <= 0n) throw new BadRequestException("This order has nothing to pay.");
+    const address = (order.addressSnapshot ?? {}) as Record<string, unknown>;
+    const customerName =
+      (typeof address.recipientName === "string" && address.recipientName.trim()) || order.user.name || "ANAN customer";
+    const phone = (typeof address.phone === "string" && address.phone.trim()) || order.user.phone || "";
+    const email = order.user.email || "customer@anan.example";
+
+    const attempt = await this.prisma.paymentAttempt.create({
+      data: {
+        orderId: order.id,
+        userId,
+        amountPaisa,
+        currency: "BDT",
+        tranId: this.newTranId(),
+      },
+    });
+    const reference = encodeURIComponent(order.id);
+
+    try {
+      const session = await this.client.init({
+        tranId: attempt.tranId,
+        amountPaisa,
+        successUrl: `${config.webPublicUrl}/checkout/success?order=${reference}`,
+        failUrl: `${config.webPublicUrl}/checkout/fail?order=${reference}`,
+        cancelUrl: `${config.webPublicUrl}/checkout/cancel?order=${reference}`,
+        ipnUrl: `${config.apiPublicUrl}/api/v1/payments/sslcommerz/ipn`,
+        customer: {
+          name: customerName.slice(0, 50),
+          email: email.slice(0, 50),
+          phone: phone.slice(0, 20),
+          address1: [address.addressLine, address.area].filter((part) => typeof part === "string" && part).join(", ").slice(0, 50) || "Dhaka",
+          city: (typeof address.district === "string" && address.district) || "Dhaka",
+          postcode: (typeof address.postalCode === "string" && address.postalCode) || "1000",
+          country: "Bangladesh",
+        },
+        productName: "ANAN marketplace order",
+        productCategory: "marketplace",
+      });
+      const updated = await this.prisma.paymentAttempt.update({
+        where: { id: attempt.id },
+        data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+      });
+      this.logger.log(`Initiated SSLCommerz attempt ${updated.id} for order ${order.id} (${paisaToBdt(amountPaisa)} BDT).`);
+      return {
+        attemptId: updated.id,
+        gatewayUrl: session.gatewayUrl,
+        amountPaisa: amountPaisa.toString(),
+        currency: "BDT",
+        replayed: false,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The payment gateway did not accept the request.";
+      await this.prisma.paymentAttempt
+        .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
+        .catch(() => undefined);
+      this.unavailable(error);
+    }
+  }
+
+  /**
+   * Handle an SSLCommerz IPN. Returns normally (HTTP 200) for anything the
+   * provider must not retry — duplicates, ignored notifications and rejected
+   * mismatches — and throws 503 only for transient provider failures, so a
+   * legitimate payment is retried rather than lost.
+   */
+  async handleIpn(raw: unknown) {
+    const payload = normalizeIpnPayload(raw);
+    const status = payload.status.trim().toUpperCase();
+    const fingerprint = ipnFingerprint(payload);
+
+    const existing = await this.prisma.paymentNotification.findUnique({ where: { fingerprint } });
+    if (existing && existing.state !== "FAILED") {
+      return { received: true, duplicate: true };
+    }
+
+    let notification = existing;
+    if (!notification) {
+      try {
+        notification = await this.prisma.paymentNotification.create({
+          data: {
+            fingerprint,
+            tranId: payload.tran_id,
+            status,
+            valId: payload.val_id ?? null,
+            payload,
+          },
+        });
+      } catch (error) {
+        // Concurrent delivery of the same callback: the other request owns it.
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+          return { received: true, duplicate: true };
+        }
+        throw error;
+      }
+    }
+
+    const attempt = await this.prisma.paymentAttempt.findUnique({ where: { tranId: payload.tran_id } });
+    if (!attempt) {
+      await this.markNotification(notification.id, "IGNORED", "No payment attempt matches this transaction reference.");
+      return { received: true, ignored: true };
+    }
+    if (attempt.currency !== "BDT") {
+      await this.markNotification(notification.id, "IGNORED", "Unsupported attempt currency.", attempt.id);
+      return { received: true, ignored: true };
+    }
+
+    if (TERMINAL_FAILURES[status]) {
+      const terminal = TERMINAL_FAILURES[status];
+      const changed = await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: "INITIATED" },
+        data: { status: terminal, failureReason: payload.status.slice(0, 300) },
+      });
+      if (changed.count === 1) await this.releaseUnpaidOrder(attempt.orderId, `PAYMENT_${terminal}`);
+      await this.markNotification(notification.id, "PROCESSED", null, attempt.id);
+      return { received: true, status: terminal };
+    }
+
+    if (status !== "VALID") {
+      await this.markNotification(notification.id, "IGNORED", `Unhandled provider status ${status}.`, attempt.id);
+      return { received: true, ignored: true };
+    }
+
+    const valId = payload.val_id;
+    if (!valId) {
+      await this.markNotification(notification.id, "FAILED", "A VALID notification had no validation id.", attempt.id);
+      return { received: true, rejected: true };
+    }
+
+    let storeId: string;
+    let validation: Awaited<ReturnType<SslCommerzClient["validate"]>>;
+    try {
+      storeId = this.client.storeId();
+      if (payload.store_id && payload.store_id !== storeId) {
+        await this.markNotification(notification.id, "FAILED", "Notification store id does not match this merchant.", attempt.id);
+        return { received: true, rejected: true };
+      }
+      validation = await this.client.validate(valId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Validation failed.";
+      await this.markNotification(notification.id, "FAILED", message.slice(0, 300), attempt.id);
+      // Transient provider trouble: let SSLCommerz retry this IPN.
+      if (!(error instanceof SslCommerzError) || error.retryable) {
+        throw new ServiceUnavailableException("Payment validation is temporarily unavailable.");
+      }
+      return { received: true, rejected: true };
+    }
+
+    const validated = ["VALID", "VALIDATED"].includes(validation.status);
+    const amountMatches = validation.amountPaisa !== null && validation.amountPaisa === attempt.amountPaisa;
+    const currencyMatches = validation.currency === "BDT";
+    const tranMatches = validation.tranId === attempt.tranId;
+    if (!validated || !amountMatches || !currencyMatches || !tranMatches) {
+      const reason = !validated
+        ? `Provider validation returned ${validation.status || "an unknown status"}.`
+        : !tranMatches
+          ? "Provider transaction id did not match the stored attempt."
+          : !currencyMatches
+            ? "Provider currency was not BDT."
+            : `Provider amount ${validation.amountPaisa === null ? "was unreadable" : paisaToBdt(validation.amountPaisa) + " BDT"} did not match the order amount ${paisaToBdt(attempt.amountPaisa)} BDT.`;
+      // A mismatch on a transaction the provider calls VALID is never auto-paid:
+      // it needs a human, and the order stays UNPAID.
+      await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { notIn: ["PAID"] } },
+        data: { status: "REVIEW_REQUIRED", failureReason: reason.slice(0, 300) },
+      });
+      await this.markNotification(notification.id, "FAILED", reason.slice(0, 300), attempt.id);
+      await this.orderEvent(attempt.orderId, "PAYMENT_REVIEW_REQUIRED", "System", reason, {
+        tranId: attempt.tranId,
+        valId,
+      });
+      this.logger.warn(`Payment attempt ${attempt.id} requires review: ${reason}`);
+      return { received: true, rejected: true };
+    }
+
+    // Either source may flag risk; a "safe" validation never downgrades a
+    // risky notification. Anything risky waits for a human.
+    const validatedRisk = validation.riskLevel;
+    const notifiedRisk = Number.parseInt(payload.risk_level ?? "", 10);
+    const risk = validatedRisk === 1 || notifiedRisk === 1 ? 1 : validatedRisk ?? (Number.isFinite(notifiedRisk) ? notifiedRisk : 0);
+    if (risk === 1) {
+      await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { notIn: ["PAID"] } },
+        data: { status: "REVIEW_REQUIRED", riskLevel: 1, valId, bankTranId: validation.bankTranId, failureReason: "Provider flagged the transaction as risky." },
+      });
+      await this.markNotification(notification.id, "PROCESSED", "Risk review required; order not paid.", attempt.id);
+      await this.orderEvent(attempt.orderId, "PAYMENT_REVIEW_REQUIRED", "System", "The gateway flagged this payment as risky. It was not marked paid.", {
+        tranId: attempt.tranId,
+        valId,
+        riskLevel: 1,
+      });
+      return { received: true, review: true };
+    }
+
+    const outcome = await withSerializableRetry(this.prisma, async (tx) => {
+      // Guarded update is the idempotency gate: only the first validated callback
+      // for this attempt can flip it to PAID and therefore fulfil anything.
+      const marked = await tx.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { in: ["INITIATED", "FAILED"] } },
+        data: {
+          status: "PAID",
+          valId,
+          bankTranId: validation.bankTranId,
+          cardBrand: validation.cardBrand,
+          riskLevel: risk,
+          paidAt: new Date(),
+          validatedAt: new Date(),
+          failureReason: null,
+        },
+      });
+      if (marked.count !== 1) return { alreadyPaid: true };
+      await tx.order.updateMany({
+        where: { id: attempt.orderId, paymentStatus: { not: "PAID" } },
+        data: { paymentStatus: "PAID" },
+      });
+      // Promo capacity was reserved at checkout for an online order; the
+      // validated payment is what commits it.
+      await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
+      await tx.orderEvent.create({
+        data: {
+          orderId: attempt.orderId,
+          actorRole: "SYSTEM",
+          eventType: "PAYMENT_CONFIRMED",
+          note: "Online payment validated by the gateway.",
+          metadata: { tranId: attempt.tranId, valId, bankTranId: validation.bankTranId, amountPaisa: attempt.amountPaisa.toString() },
+        },
+      });
+      await this.outbox.enqueue(
+        {
+          eventType: "PAYMENT_CONFIRMED",
+          aggregateType: "ORDER",
+          aggregateId: attempt.orderId,
+          dedupeKey: `payment-confirmed:${attempt.orderId}`,
+          payload: {
+            orderId: attempt.orderId,
+            attemptId: attempt.id,
+            tranId: attempt.tranId,
+            amountPaisa: attempt.amountPaisa.toString(),
+            currency: "BDT",
+          },
+        },
+        tx,
+      );
+      return { alreadyPaid: false };
+    });
+
+    await this.markNotification(notification.id, "PROCESSED", null, attempt.id);
+    if (outcome.alreadyPaid) return { received: true, duplicate: true };
+    this.logger.log(`Payment attempt ${attempt.id} validated and order ${attempt.orderId} marked PAID.`);
+    return { received: true, paid: true };
+  }
+
+  /** Authoritative payment state for the checkout result pages. */
+  async statusForOrder(authorization: string | undefined, orderId: string) {
+    const userId = await resolveCustomerId(this.prisma, authorization);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+      select: { id: true, status: true, paymentMethod: true, paymentStatus: true, totalPaisa: true },
+    });
+    if (!order) throw new NotFoundException("Order not found.");
+    const attempt = await this.prisma.paymentAttempt.findFirst({
+      where: { orderId },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, status: true, amountPaisa: true, currency: true, createdAt: true, paidAt: true, failureReason: true },
+    });
+    return {
+      order: {
+        id: order.id,
+        status: order.status,
+        paymentMethod: order.paymentMethod,
+        paymentStatus: order.paymentStatus,
+        totalPaisa: order.totalPaisa.toString(),
+      },
+      payment: attempt
+        ? {
+            attemptId: attempt.id,
+            status: attempt.status,
+            amountPaisa: attempt.amountPaisa.toString(),
+            currency: attempt.currency,
+            createdAt: attempt.createdAt,
+            paidAt: attempt.paidAt,
+            failureReason: attempt.status === "REVIEW_REQUIRED" ? "This payment is under review." : null,
+          }
+        : null,
+    };
+  }
+
+  private async markNotification(
+    id: string,
+    state: "PROCESSED" | "IGNORED" | "FAILED",
+    failure: string | null,
+    attemptId?: string,
+  ): Promise<void> {
+    await this.prisma.paymentNotification.updateMany({
+      where: { id },
+      data: { state, failure, processedAt: new Date(), ...(attemptId ? { attemptId } : {}) },
+    });
+  }
+
+  private async orderEvent(
+    orderId: string,
+    eventType: string,
+    actorRole: string,
+    note: string,
+    metadata: Prisma.InputJsonValue,
+  ): Promise<void> {
+    await this.prisma.orderEvent
+      .create({ data: { orderId, actorRole, eventType, note: note.slice(0, 500), metadata } })
+      .catch(() => undefined);
+  }
+
+  /**
+   * Cancel an unpaid online order and put its reserved stock back exactly once.
+   * A paid order is never touched, and an order a seller already accepted is
+   * left to the existing operational flow.
+   */
+  private async releaseUnpaidOrder(orderId: string, reason: string): Promise<boolean> {
+    try {
+      return await withSerializableRetry(this.prisma, async (tx) => {
+        const order = await tx.order.findUnique({
+          where: { id: orderId },
+          include: { sellerOrders: { include: { items: true } } },
+        });
+        if (!order || order.paymentStatus === "PAID" || order.status !== "PENDING_SELLER_ACCEPTANCE") return false;
+        for (const sellerOrder of order.sellerOrders) {
+          for (const item of sellerOrder.items) await restoreOrderItemStock(tx, item);
+        }
+        await tx.sellerOrder.updateMany({
+          where: { orderId, status: "PENDING_ACCEPTANCE" },
+          data: { status: "CANCELLED" },
+        });
+        await tx.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+        await this.promotions.release(tx, `PHYSICAL:${orderId}`, { reason });
+        await tx.orderEvent.create({
+          data: {
+            orderId,
+            actorRole: "SYSTEM",
+            eventType: "ORDER_CANCELLED_UNPAID",
+            note: "The online payment did not complete, so the order was cancelled and its stock released.",
+            metadata: { reason },
+          },
+        });
+        return true;
+      });
+    } catch (error) {
+      this.logger.error(`Failed to release unpaid order ${orderId}: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+}

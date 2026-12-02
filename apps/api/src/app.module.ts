@@ -18,6 +18,7 @@ import { StoresModule } from "./modules/stores/stores.module";
 import { FinanceModule } from "./modules/finance/finance.module";
 import { ChatModule } from "./modules/chat/chat.module";
 import { CmsModule } from "./modules/cms/cms.module";
+import { PaymentsModule } from "./modules/payments/payments.module";
 
 @Module({
   imports: [
@@ -73,6 +74,15 @@ import { CmsModule } from "./modules/cms/cms.module";
         DIGITAL_PROVIDER_MAX_ATTEMPTS: Joi.number().integer().min(1).max(10).optional(),
         DIGITAL_RETRY_INTERVAL_MS: Joi.number().integer().min(5000).max(900000).optional(),
         DIGITAL_RETRY_ENABLED: Joi.string().valid("true", "false").optional(),
+        // SSLCommerz hosted checkout. Sandbox is the default and live mode is
+        // refused outside production inside the payment client.
+        SSLCOMMERZ_STORE_ID: Joi.string().allow("").max(60).optional(),
+        SSLCOMMERZ_STORE_PASSWORD: Joi.string().allow("").max(60).optional(),
+        SSLCOMMERZ_IS_LIVE: Joi.string().valid("true", "false").default("false"),
+        SSLCOMMERZ_API_TIMEOUT_MS: Joi.number().integer().min(2000).max(30000).default(12000),
+        // Public origins used for success/fail/cancel redirects and the IPN URL.
+        ANAN_PUBLIC_WEB_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        ANAN_PUBLIC_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
       }),
     }),
     PrismaModule,
@@ -92,6 +102,7 @@ import { CmsModule } from "./modules/cms/cms.module";
     DigitalModule,
     ChatModule,
     CmsModule,
+    PaymentsModule,
   ],
 })
 export class AppModule {}
