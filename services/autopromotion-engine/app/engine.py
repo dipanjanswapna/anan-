@@ -107,12 +107,15 @@ def _extract_brand_if_confident(keywords: list[str]) -> str | None:
         "nokia", "sony", "dell", "hp", "lenovo", "macbook", "google",
         "nike", "adidas", "puma", "li-ning", "patagonia", "levi's",
     }
-    present = {word for word in keywords if word in brands}
-    # A bare "Samsung" mention is not enough to identify the pictured device.
-    # Require a distinctive Galaxy family signal before attaching this brand.
-    if "samsung" in present and "galaxy" not in keywords:
-        present.remove("samsung")
-    return sorted(present)[0] if len(present) == 1 else None
+    present = [word for word in keywords if word in brands]
+    # A standalone "a Samsung" is ambiguous; require a nearby device/model cue.
+    if "samsung" in present:
+        samsung_index = keywords.index("samsung")
+        following = keywords[samsung_index + 1:samsung_index + 3]
+        samsung_cues = {"galaxy", "phone", "smartphone", "mobile", "tablet", "note", "fold", "flip"}
+        if not any(token in samsung_cues or re.fullmatch(r"s\d{1,2}", token) for token in following):
+            present.remove("samsung")
+    return sorted(set(present))[0] if len(set(present)) == 1 else None
 
 
 def _scene_change_hints(content_type: str, media: dict[str, Any] | None) -> list[dict[str, Any]]:
