@@ -44,6 +44,7 @@ export function ProductVariantShop({
   name,
   fallbackClass,
   header,
+  purchaseActions,
   children,
 }: {
   images: ProductImage[];
@@ -54,6 +55,8 @@ export function ProductVariantShop({
   name: string;
   fallbackClass: string;
   header: React.ReactNode;
+  /** Rendered with the currently selected variant so add-to-cart sends it. */
+  purchaseActions: (selected: ProductVariant | null) => React.ReactNode;
   children: React.ReactNode;
 }) {
   const colours = useMemo(() => {
@@ -312,6 +315,8 @@ export function ProductVariantShop({
             </p>
           </div>
         ) : null}
+
+        {purchaseActions(selected)}
 
         {children}
       </div>

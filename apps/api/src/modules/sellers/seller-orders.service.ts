@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException, UnauthorizedException
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
+import { restoreOrderItemStock } from "../../database/stock-restore";
 import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 
@@ -49,7 +50,20 @@ export class SellerOrdersService {
         acceptanceDeadlineAt: item.acceptanceDeadlineAt?.toISOString() ?? null,
         createdAt: item.createdAt.toISOString(),
         order: item.order,
-        items: item.items.map((line) => ({ id: line.id, productNameEn: line.productNameEn, productNameBn: line.productNameBn, quantity: line.quantity, unitPricePaisa: line.unitPricePaisa.toString(), lineTotalPaisa: line.lineTotalPaisa.toString() })),
+        items: item.items.map((line) => ({
+          id: line.id,
+          productNameEn: line.productNameEn,
+          productNameBn: line.productNameBn,
+          quantity: line.quantity,
+          unitPricePaisa: line.unitPricePaisa.toString(),
+          lineTotalPaisa: line.lineTotalPaisa.toString(),
+          // Colour/size are snapshotted on the order line, so fulfilment keeps
+          // identifying the exact SKU even if the variant row is later edited.
+          variantId: line.variantId,
+          variantColorName: line.variantColorName,
+          variantSize: line.variantSize,
+          variantSku: line.variantSku,
+        })),
       })),
     };
   }
@@ -69,7 +83,7 @@ export class SellerOrdersService {
       const nextStatus = expired ? "CANCELLED" : action === "accept" ? "ACCEPTED" : "REJECTED";
       if (action === "reject" || expired) {
         for (const line of item.items) {
-          await tx.product.update({ where: { id: line.productId }, data: { stockOnHand: { increment: line.quantity } } });
+          await restoreOrderItemStock(tx, line);
         }
       }
       await tx.sellerOrder.update({ where: { id: item.id }, data: { status: nextStatus } });

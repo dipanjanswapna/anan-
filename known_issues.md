@@ -314,6 +314,33 @@ Open, unchanged by the follow-up: the CMS tables have no index on the new
 `approvedById` columns (fine at current content volume), the corrective migration
 has not run on a shared database, and no browser/browser-cookie verification exists.
 
+### P2 — Variant price override is not applied at checkout
+- **Area:** Catalogue/cart/checkout.
+- **Evidence:** `ProductVariant.pricePaisa` exists in the schema but checkout still prices on `Product.pricePaisa`; the PDP does not expose a variant price.
+- **Impact:** A variant with a different selling price cannot be charged correctly until the PDP and cart send the variant price.
+- **Action:** Expose `pricePaisa` on `ProductVariant` in the PDP and apply it as the line unit price in cart/checkout when set.
+- **State:** Open; documented limitation of this increment.
+
+### P2 — Web customer cart/checkout proxies are mock only
+- **Area:** Storefront/web.
+- **Evidence:** `apps/web/src/app/api/account/[...path]/route.ts` serves mock data and returns 400/404 for real session tokens; the real cart/checkout APIs are reachable only through the API directly.
+- **Impact:** Browser add-to-cart cannot reach the real API in this environment; UI verification of cart/checkout is blocked. API E2E is authoritative.
+- **Action:** Implement same-origin proxy routes for `/customers/me/cart*` and `/customers/me/checkout` against the API, or move cart calls to the API base with auth forwarding.
+- **State:** Open; blocker for browser verification.
+
+### P2 — Legacy cart/order lines without variant identity
+- **Area:** Data compatibility.
+- **Evidence:** Historical `CartItem`/`OrderItem` rows have null `variantId` and no variant snapshot. `resolveVariant()` rejects variant-less lines on variant products, so those shoppers are asked to remove and re-add the item.
+- **Impact:** Existing baskets for newly variant-enabled products need a re-add; historical orders remain readable as legacy non-variant lines.
+- **State:** Open; documented limitation, no data rewrite performed.
+
+### P3 — Digital recovery transaction timeout sensitivity
+- **Area:** Digital commerce/worker.
+- **Evidence:** `recoverExpiredClaims()` and `recompute()` run inside Prisma interactive transactions; under load the default 5s timeout expired (9310ms observed locally) and left the order in `QUEUED` while the item was `MANUAL_REVIEW`. Timeouts raised to 30s.
+- **Impact:** If recovery work grows, recompute may still need batching or a separate job.
+- **Action:** Monitor; split recompute into a follow-up if it exceeds 30s.
+- **State:** Mitigated; keep under observation.
+
 ## Not verified — do not claim
 
 - Production AWS credentials, S3 bucket, CloudFront distribution, SMS provider or courier credentials are configured.

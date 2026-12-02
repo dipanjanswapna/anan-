@@ -114,3 +114,14 @@ export function providerStatus() {
 export function maxProviderAttempts(): number {
   return Math.min(Math.max(Number(process.env.DIGITAL_PROVIDER_MAX_ATTEMPTS ?? 3) || 3, 1), 10);
 }
+
+/**
+ * How long a worker may hold a delivery claim before the attempt is treated as
+ * abandoned. It must comfortably exceed the provider timeout, otherwise a slow
+ * but healthy supplier call would be recovered underneath itself.
+ */
+export function providerClaimLeaseMs(): number {
+  const configured = Number(process.env.DIGITAL_CLAIM_LEASE_MS ?? 120000);
+  const lease = Number.isFinite(configured) ? configured : 120000;
+  return Math.min(Math.max(lease, 10000), 15 * 60 * 1000);
+}

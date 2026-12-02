@@ -37,6 +37,7 @@ type CartItem = {
   id: string;
   quantity: number;
   available: boolean;
+  variant: { id: string; colorName: string; size: string; sku: string } | null;
   product: {
     id: string;
     nameEn: string;
@@ -509,6 +510,11 @@ export function CustomerCheckout() {
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[12px] font-bold text-[#302344]">{item.product.nameEn}</p>
+                          {item.variant ? (
+                            <p className="truncate text-[10px] font-semibold text-[#5c4d70]">
+                              {item.variant.colorName} · Size {item.variant.size}
+                            </p>
+                          ) : null}
                           <p className="text-[10.5px] text-[#9a90a5]">Qty {item.quantity} · {item.product.seller.storeName}</p>
                         </div>
                         <p className="shrink-0 text-[12px] font-extrabold text-[#302344]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
@@ -581,6 +587,11 @@ export function CustomerCheckout() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-[11px] font-semibold text-[#302344]">{item.product.nameEn}</p>
+                        {item.variant ? (
+                          <p className="truncate text-[9px] font-semibold text-[#5c4d70]">
+                            {item.variant.colorName} · {item.variant.size}
+                          </p>
+                        ) : null}
                         <p className="text-[9.5px] text-[#9a90a5]">Qty {item.quantity}</p>
                       </div>
                       <p className="shrink-0 text-[11px] font-bold text-[#302344]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>

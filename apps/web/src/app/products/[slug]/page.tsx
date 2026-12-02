@@ -282,6 +282,18 @@ export default async function ProductDetailsPage({
           productUrl={productUrl}
           name={product.nameEn}
           fallbackClass="bg-[#F5F5F6] text-[#BFC0C6]"
+          purchaseActions={(selectedVariant) => (
+            <ProductPurchaseActions
+              productId={product.id}
+              slug={product.slug}
+              stockOnHand={selectedVariant ? selectedVariant.stockOnHand : product.stockOnHand}
+              pricePaisa={product.pricePaisa}
+              variantId={selectedVariant?.id ?? null}
+              variantLabel={
+                selectedVariant ? `${selectedVariant.colorName} / ${selectedVariant.size}` : null
+              }
+            />
+          )}
           header={
             <>
             <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
@@ -339,13 +351,6 @@ export default async function ProductDetailsPage({
             ) : (
               <p className="mt-3 text-[13px] leading-6 text-[#94969F]">The seller has not added a description yet.</p>
             )}
-
-            <ProductPurchaseActions
-              productId={product.id}
-              slug={product.slug}
-              stockOnHand={product.stockOnHand}
-              pricePaisa={product.pricePaisa}
-            />
 
             <DeliveryPincodeCheck productName={product.nameEn} />
 

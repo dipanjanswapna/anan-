@@ -22,6 +22,8 @@ type CartItem = {
   quantity: number;
   available: boolean;
   maxQuantity: number;
+  /** Selected colour/size; null for a product without variants. */
+  variant: { id: string; colorName: string; size: string; sku: string } | null;
   product: {
     id: string;
     nameEn: string;
@@ -65,7 +67,7 @@ export function CustomerCart() {
     void load();
   }, [load]);
 
-  async function updateQuantity(productId: string, quantity: number) {
+  async function updateQuantity(productId: string, variantId: string | null, quantity: number) {
     setBusy(productId);
     setError("");
     setNotice("");
@@ -73,7 +75,7 @@ export function CustomerCart() {
       const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ quantity }),
+        body: JSON.stringify({ quantity, ...(variantId ? { variantId } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Unable to update this quantity.");
@@ -86,12 +88,13 @@ export function CustomerCart() {
     }
   }
 
-  async function removeItem(productId: string, name: string) {
+  async function removeItem(productId: string, variantId: string | null, name: string) {
     setBusy(productId);
     setError("");
     setNotice("");
     try {
-      const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, { method: "DELETE" });
+      const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : "";
+      const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}${query}`, { method: "DELETE" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Unable to remove this item.");
       await load();
@@ -104,7 +107,7 @@ export function CustomerCart() {
     }
   }
 
-  async function moveToWishlist(productId: string, name: string) {
+  async function moveToWishlist(productId: string, variantId: string | null, name: string) {
     setBusy(productId);
     setError("");
     setNotice("");
@@ -112,7 +115,8 @@ export function CustomerCart() {
       const saved = await fetch(`/api/account/me/wishlist/${encodeURIComponent(productId)}`, { method: "POST" });
       const savedData = await saved.json().catch(() => ({}));
       if (!saved.ok) throw new Error(savedData.message || "Unable to save this product.");
-      const removed = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, { method: "DELETE" });
+      const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : "";
+      const removed = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}${query}`, { method: "DELETE" });
       if (!removed.ok) throw new Error("Saved to your wishlist, but we could not remove it from the cart.");
       await load();
       setNotice(`${name} moved to your wishlist.`);
@@ -216,11 +220,16 @@ export function CustomerCart() {
                           {item.product.nameEn}
                         </Link>
                         {item.product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#9a90a5]">{item.product.nameBn}</p> : null}
+                        {item.variant ? (
+                          <p className="mt-1 text-[10.5px] font-semibold text-[#5c4d70]">
+                            {item.variant.colorName} · Size {item.variant.size} · SKU {item.variant.sku}
+                          </p>
+                        ) : null}
                         <p className="mt-1 text-[10.5px] text-[#9a90a5]">Sold by {item.product.seller.storeName}</p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => void removeItem(item.product.id, item.product.nameEn)}
+                        onClick={() => void removeItem(item.product.id, item.variant?.id ?? null, item.product.nameEn)}
                         disabled={busy === item.product.id}
                         aria-label={`Remove ${item.product.nameEn} from cart`}
                         className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[#a99cb8] transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
@@ -248,7 +257,7 @@ export function CustomerCart() {
                         <div className="flex h-9 items-center gap-0.5 rounded-lg border border-[#e9e3f2] px-0.5">
                           <button
                             type="button"
-                            onClick={() => void updateQuantity(item.product.id, item.quantity - 1)}
+                            onClick={() => void updateQuantity(item.product.id, item.variant?.id ?? null, item.quantity - 1)}
                             disabled={item.quantity <= 1 || busy === item.product.id}
                             aria-label={`Decrease quantity of ${item.product.nameEn}`}
                             className="grid h-8 w-7 place-items-center rounded-md text-[#5c4d70] hover:bg-[#f7f2fd] disabled:opacity-30"
@@ -260,7 +269,7 @@ export function CustomerCart() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => void updateQuantity(item.product.id, item.quantity + 1)}
+                            onClick={() => void updateQuantity(item.product.id, item.variant?.id ?? null, item.quantity + 1)}
                             disabled={item.quantity >= Math.min(item.maxQuantity, 99) || busy === item.product.id}
                             aria-label={`Increase quantity of ${item.product.nameEn}`}
                             className="grid h-8 w-7 place-items-center rounded-md text-[#5c4d70] hover:bg-[#f7f2fd] disabled:opacity-30"
@@ -283,7 +292,7 @@ export function CustomerCart() {
                 <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#f5f1f9] pt-2.5">
                   <button
                     type="button"
-                    onClick={() => void moveToWishlist(item.product.id, item.product.nameEn)}
+                    onClick={() => void moveToWishlist(item.product.id, item.variant?.id ?? null, item.product.nameEn)}
                     disabled={busy === item.product.id}
                     className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#7b6d8c] transition hover:text-brand-700 disabled:opacity-40"
                   >

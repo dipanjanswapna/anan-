@@ -7,7 +7,15 @@ import { Check, Clock3, ImageIcon, LoaderCircle, Package, Plus, RotateCcw, Store
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
   order: { id: string; createdAt: string; addressSnapshot: { recipientName?: string; phone?: string; district?: string; upazila?: string; addressLine?: string } };
-  items: Array<{ id: string; productNameEn: string; quantity: number; lineTotalPaisa: string }>;
+  items: Array<{
+    id: string;
+    productNameEn: string;
+    quantity: number;
+    lineTotalPaisa: string;
+    variantColorName?: string | null;
+    variantSize?: string | null;
+    variantSku?: string | null;
+  }>;
 };
 type Payload = { seller: { storeName: string; storeSlug: string }; stats: { pending: number; active: number; completed: number }; orders: SellerOrder[] };
 type Policy = { key: string; label: string; status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET"; summary: string };
@@ -201,7 +209,16 @@ export function SellerDashboard() {
                   <div>
                     <p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#94969F]">Items</p>
                     {order.items.map((item) => (
-                      <p key={item.id} className="mt-1 text-[11.5px] text-[#535766]">{item.productNameEn} × {item.quantity} · {money(item.lineTotalPaisa)}</p>
+                      <p key={item.id} className="mt-1 text-[11.5px] text-[#535766]">
+                        {item.productNameEn}
+                        {item.variantColorName || item.variantSize ? (
+                          <span className="text-[#94969F]">
+                            {" "}· {[item.variantColorName, item.variantSize ? `Size ${item.variantSize}` : null].filter(Boolean).join(" / ")}
+                            {item.variantSku ? ` · ${item.variantSku}` : ""}
+                          </span>
+                        ) : null}{" "}
+                        × {item.quantity} · {money(item.lineTotalPaisa)}
+                      </p>
                     ))}
                   </div>
                   <div>

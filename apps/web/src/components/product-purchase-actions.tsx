@@ -12,11 +12,16 @@ export function ProductPurchaseActions({
   slug,
   stockOnHand,
   pricePaisa,
+  variantId = null,
+  variantLabel = null,
 }: {
   productId: string;
   slug: string;
   stockOnHand: number;
   pricePaisa: string;
+  /** Selected colour/size variant; sent with every add-to-cart request. */
+  variantId?: string | null;
+  variantLabel?: string | null;
 }) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -24,7 +29,7 @@ export function ProductPurchaseActions({
   const max = Math.max(1, Math.min(stockOnHand, 99));
   const outOfStock = stockOnHand < 1;
   const href = `/products/${encodeURIComponent(slug)}`;
-  const { busy, saved, status, addToCart, toggleWishlist } = useProductActions(productId, href);
+  const { busy, saved, status, addToCart, toggleWishlist } = useProductActions(productId, href, variantId);
   const total = formatTaka(BigInt(pricePaisa) * BigInt(quantity));
 
   async function buyNow() {
@@ -102,7 +107,14 @@ export function ProductPurchaseActions({
             <MessageCircle size={14} aria-hidden /> Chat with Seller
           </Link>
           <p aria-live="polite" className="min-h-[16px] text-[11px] font-semibold text-[#03A685]">
-            {status || (outOfStock ? "" : "Cash on delivery available")}
+            {status ||
+              (outOfStock
+                ? variantLabel
+                  ? `${variantLabel} is out of stock — choose another option.`
+                  : "Out of stock"
+                : variantLabel
+                  ? `${variantLabel} · cash on delivery available`
+                  : "Cash on delivery available")}
           </p>
         </div>
         {buying ? (

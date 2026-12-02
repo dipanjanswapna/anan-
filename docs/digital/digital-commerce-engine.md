@@ -266,6 +266,48 @@ create/renew/cancel, refund ledger, finance summary and the admin authorization
 matrix (401 unauthenticated, 403 authenticated seller). Both scripts leave
 generated test products and orders in the local database.
 
+## Claim/lease recovery for crashed workers
+
+Each `DigitalOrderItem` now carries two nullable columns, `claimOwner` (a
+worker instance token) and `claimExpiresAt` (the lease deadline), with an index
+on `(fulfillmentStatus, claimExpiresAt)` (migration
+`20261201150000_digital_delivery_claims`). The columns are additive; no existing
+row is rewritten and pre-migration `PROCESSING` rows are treated as legacy
+claims with no owner.
+
+- **Atomic claim.** A worker acquires an item with a single `UPDATE ... WHERE
+  status IN (QUEUED, FAILED) OR (PROCESSING AND claim expired/legacy-stale)
+  RETURNING`. Only the worker that gets a row back proceeds; two workers can
+  never deliver the same item. `attempts` is incremented at claim time and is
+  never reset by recovery, so the configured retry budget still applies.
+- **Provider calls stay outside transactions.** The claim is taken and released
+  in short transactions; the supplier HTTP call happens between them.
+- **Result writes are claim-token checked.** `recordProviderResult` verifies
+  `claimOwner === claimToken` before writing, so a stale worker that lost its
+  lease cannot overwrite a newer result.
+- **Expired provider claim → review.** A `PROVIDER_API` item whose lease
+  expired is moved to `MANUAL_REVIEW` with `lastError` explaining that the
+  supplier may already have delivered it, and an `CLAIM_EXPIRED_REVIEW` event is
+  written. It is **not** retried automatically, because the supplier call may
+  have escaped the database transaction. An operator resolves it with
+  `POST /admin/digital/orders/:id/retry`.
+- **Expired local claim → re-queue.** `CODE_POOL`, `INSTANT_DOWNLOAD` and
+  `MANUAL` deliveries commit entirely inside their database transaction, so an
+  expired claim for them is re-queued (`QUEUED` + `CLAIM_RECOVERED`) and then
+  delivered; nothing was issued by the interrupted attempt.
+- **Double issuance guards.** Code-pool and download paths check for an already
+  issued/released delivery before issuing again, so a retried item never produces
+  a second code or download link.
+- **Recovery is safe after restarts.** `recoverExpiredClaims()` is invoked by
+  the retry worker before the `FAILED` scan on every tick, and a legacy
+  `PROCESSING` row with null claim columns is recovered once its `updatedAt`
+  is older than the lease window (`DIGITAL_CLAIM_LEASE_MS`, 10s–15min, default
+  120000ms).
+- **Terminal failures** still enter the review/refund workflow: retry exhaustion
+  at `DIGITAL_PROVIDER_MAX_ATTEMPTS` parks the item in `MANUAL_REVIEW`.
+
+End-to-end coverage: `apps/api/test/digital-recovery.e2e.mjs` (17 checks).
+
 ## Not included in this increment
 
 - Payment gateway/webhook verification and automatic recurring charges.

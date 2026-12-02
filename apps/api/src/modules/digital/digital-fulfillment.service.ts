@@ -1,8 +1,15 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { ORDER_INCLUDE, orderView } from "./digital-shared";
-import { maxProviderAttempts, ProviderFulfillmentInput, ProviderFulfillmentResult, resolveProviderAdapter } from "./digital-provider";
+import {
+  maxProviderAttempts,
+  ProviderFulfillmentInput,
+  ProviderFulfillmentResult,
+  providerClaimLeaseMs,
+  resolveProviderAdapter,
+} from "./digital-provider";
 import { PromotionsService } from "../promotions/promotions.service";
 
 type Actor = { userId: string | null; role: string };
@@ -11,6 +18,9 @@ type ProviderClaim = {
   adapterKey: string;
   supplierKey: string;
   input: ProviderFulfillmentInput;
+  /** Idempotency token written by the atomic claim, verified before writing. */
+  claimToken: string;
+  attempts: number;
 };
 
 /** Server-side fulfilment engine. Every attempt is idempotent per item, and
@@ -70,12 +80,51 @@ export class DigitalFulfillmentService {
           throw new ConflictException("This item is not ready for fulfilment.");
         }
 
-        const attempts = item.attempts + 1;
-        await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "PROCESSING", attempts, lastError: null } });
+        // Atomic claim. Only one worker may move the item into PROCESSING, and
+        // only a QUEUED/FAILED item or an abandoned claim can be taken over, so
+        // two workers (or an admin action racing the retry worker) can never
+        // call the supplier for the same item at the same time.
+        const claimToken = randomUUID();
+        const leaseSeconds = Math.ceil(providerClaimLeaseMs() / 1000);
+        const claimed = await tx.$queryRaw<Array<{ id: string; attempts: number }>>(Prisma.sql`
+          UPDATE "DigitalOrderItem"
+          SET "fulfillmentStatus" = 'PROCESSING'::"DigitalFulfillmentStatus",
+              "attempts" = "attempts" + 1,
+              "lastError" = NULL,
+              "claimOwner" = ${claimToken},
+              "claimExpiresAt" = now() + (${leaseSeconds} * interval '1 second'),
+              "updatedAt" = now()
+          WHERE "id" = ${item.id}
+            AND "orderId" = ${orderId}
+            AND (
+              "fulfillmentStatus" IN ('QUEUED'::"DigitalFulfillmentStatus", 'FAILED'::"DigitalFulfillmentStatus")
+              OR (
+                "fulfillmentStatus" = 'PROCESSING'::"DigitalFulfillmentStatus"
+                AND (
+                  "claimExpiresAt" < now()
+                  OR ("claimExpiresAt" IS NULL AND "updatedAt" < now() - (${leaseSeconds} * interval '1 second'))
+                )
+              )
+            )
+          RETURNING "id", "attempts"`);
+        if (!claimed.length) return null;
+        const attempts = claimed[0].attempts;
 
         if (item.product.deliveryMode === "CODE_POOL") {
           if (item.quantity !== 1) {
             await this.needsReview(tx, item.id, orderId, actor, "Code-pool items must be bought one code per line. Ask the customer to order again.");
+            return null;
+          }
+          // A code delivery row is written in the same transaction as SUCCEEDED,
+          // so finding one here means a previous attempt committed and only the
+          // item status lagged behind. Never allocate a second code.
+          const alreadyIssued = await tx.digitalDelivery.findFirst({ where: { itemId: item.id, type: "CODE" }, select: { id: true } });
+          if (alreadyIssued) {
+            await tx.digitalOrderItem.update({
+              where: { id: item.id },
+              data: { fulfillmentStatus: "SUCCEEDED", providerRef: "ANAN_CODE_STOCK", claimOwner: null, claimExpiresAt: null },
+            });
+            await this.event(tx, orderId, actor, "FULFILLED", `Code already issued for ${item.product.nameEn}; delivery was not repeated.`);
             return null;
           }
           const claimed = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -90,7 +139,7 @@ export class DigitalFulfillmentService {
           const now = new Date();
           await tx.digitalCode.update({ where: { id: claimed[0].id }, data: { status: "DELIVERED", deliveredAt: now } });
           await tx.digitalDelivery.create({ data: { orderId, itemId: item.id, type: "CODE", codeId: claimed[0].id } });
-          await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_CODE_STOCK" } });
+          await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_CODE_STOCK", claimOwner: null, claimExpiresAt: null } });
           await this.startSubscription(tx, orderId, item.id, now);
           await this.event(tx, orderId, actor, "FULFILLED", `Code issued for ${item.product.nameEn}.`);
           return null;
@@ -102,8 +151,14 @@ export class DigitalFulfillmentService {
             return null;
           }
           const now = new Date();
-          await tx.digitalDelivery.create({ data: { orderId, itemId: item.id, type: "DOWNLOAD", note: item.product.downloadUrl } });
-          await tx.digitalOrderItem.update({ where: { id: item.id }, data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_DOWNLOAD" } });
+          const alreadyReleased = await tx.digitalDelivery.findFirst({ where: { itemId: item.id, type: "DOWNLOAD" }, select: { id: true } });
+          if (!alreadyReleased) {
+            await tx.digitalDelivery.create({ data: { orderId, itemId: item.id, type: "DOWNLOAD", note: item.product.downloadUrl } });
+          }
+          await tx.digitalOrderItem.update({
+            where: { id: item.id },
+            data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: "ANAN_DOWNLOAD", claimOwner: null, claimExpiresAt: null },
+          });
           await this.startSubscription(tx, orderId, item.id, now);
           await this.event(tx, orderId, actor, "FULFILLED", `Download link released for ${item.product.nameEn}.`);
           return null;
@@ -131,6 +186,8 @@ export class DigitalFulfillmentService {
           return {
             adapterKey: adapter.key,
             supplierKey: item.product.supplierKey ?? adapter.key,
+            claimToken,
+            attempts,
             input: {
               itemId: item.id,
               orderNumber: item.order.orderNumber,
@@ -158,10 +215,16 @@ export class DigitalFulfillmentService {
     if (claim) {
       const adapter = resolveProviderAdapter(claim.supplierKey);
       if (!adapter) {
-        await this.prisma.digitalOrderItem.update({ where: { id: itemId }, data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: "Provider adapter became unavailable." } });
+        await this.prisma.digitalOrderItem.updateMany({
+          where: { id: itemId, claimOwner: claim.claimToken },
+          data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: "Provider adapter became unavailable.", claimOwner: null, claimExpiresAt: null },
+        });
       } else {
+        // The supplier call stays outside the database transaction: no lock is
+        // held while a third party is slow, and the claim row is the only thing
+        // that marks the attempt as owned.
         const result = await adapter.fulfill(claim.input);
-        await this.recordProviderResult(orderId, itemId, actor, result);
+        await this.recordProviderResult(orderId, itemId, actor, result, claim.claimToken);
       }
     }
     await this.recompute(orderId, actor);
@@ -172,13 +235,17 @@ export class DigitalFulfillmentService {
     itemId: string,
     actor: Actor,
     result: ProviderFulfillmentResult,
+    claimToken: string,
   ) {
     await this.prisma.$transaction(async (tx) => {
       const item = await tx.digitalOrderItem.findFirst({
         where: { id: itemId, orderId },
-        select: { id: true, attempts: true, fulfillmentStatus: true, product: { select: { nameEn: true } } },
+        select: { id: true, attempts: true, fulfillmentStatus: true, claimOwner: true, product: { select: { nameEn: true } } },
       });
       if (!item || item.fulfillmentStatus === "SUCCEEDED" || item.fulfillmentStatus === "CANCELLED") return;
+      // A recovery sweep or another worker took the item over while this call
+      // was in flight; its result must not overwrite the new claim.
+      if (item.claimOwner !== claimToken) return;
 
       if (result.outcome === "DELIVERED") {
         const now = new Date();
@@ -190,7 +257,14 @@ export class DigitalFulfillmentService {
         }
         await tx.digitalOrderItem.update({
           where: { id: itemId },
-          data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, providerRef: result.reference, lastError: null },
+          data: {
+            fulfillmentStatus: "SUCCEEDED",
+            deliveredAt: now,
+            providerRef: result.reference,
+            lastError: null,
+            claimOwner: null,
+            claimExpiresAt: null,
+          },
         });
         await this.startSubscription(tx, orderId, itemId, now);
         await this.event(tx, orderId, actor, "PROVIDER_FULFILLED", `Supplier reference ${result.reference} for ${item.product.nameEn}.`);
@@ -203,6 +277,8 @@ export class DigitalFulfillmentService {
         data: {
           fulfillmentStatus: exhausted ? "MANUAL_REVIEW" : "FAILED",
           lastError: result.error.slice(0, 1000),
+          claimOwner: null,
+          claimExpiresAt: null,
         },
       });
       await this.event(
@@ -213,6 +289,106 @@ export class DigitalFulfillmentService {
         exhausted ? `${result.error} The order needs Admin review.` : `${result.error} It will be retried automatically.`,
       );
     });
+  }
+
+  /**
+   * Recover items whose delivery claim was abandoned (worker crash or restart).
+   *
+   * A provider item may have been delivered by the supplier even though the
+   * result never reached us, so it is never re-sent automatically: it goes to
+   * human review with that reason. Local delivery modes (code pool, download,
+   * manual) cannot have escaped their database transaction, so they are
+   * re-queued. `attempts` was already counted at claim time and is not reset,
+   * so the configured retry budget still applies.
+   */
+  async recoverExpiredClaims(limit = 20) {
+    const leaseMs = providerClaimLeaseMs();
+    const now = new Date();
+    const candidates = await this.prisma.digitalOrderItem.findMany({
+      where: {
+        fulfillmentStatus: "PROCESSING",
+        OR: [
+          { claimExpiresAt: { lt: now } },
+          { claimExpiresAt: null, updatedAt: { lt: new Date(now.getTime() - leaseMs) } },
+        ],
+      },
+      select: { id: true, orderId: true },
+      orderBy: { updatedAt: "asc" },
+      take: limit,
+    });
+
+    const recovered: string[] = [];
+    const reviewed: string[] = [];
+    const system: Actor = { userId: null, role: "SYSTEM" };
+
+    for (const candidate of candidates) {
+      const outcome = await this.prisma.$transaction(async (tx) => {
+        const item = await tx.digitalOrderItem.findFirst({
+          where: { id: candidate.id, orderId: candidate.orderId },
+          include: {
+            product: { select: { deliveryMode: true, nameEn: true } },
+            order: { select: { status: true } },
+          },
+        });
+        if (!item || item.fulfillmentStatus !== "PROCESSING") return null;
+        const expired = item.claimExpiresAt
+          ? item.claimExpiresAt.getTime() < Date.now()
+          : item.updatedAt.getTime() < Date.now() - leaseMs;
+        if (!expired) return null;
+
+        if (["PENDING_PAYMENT", "CANCELLED", "REFUNDED"].includes(item.order.status)) {
+          await tx.digitalOrderItem.update({
+            where: { id: item.id },
+            data: { fulfillmentStatus: "CANCELLED", claimOwner: null, claimExpiresAt: null },
+          });
+          await this.event(tx, item.orderId, system, "CLAIM_ABANDONED", "The delivery claim expired after the order stopped being fulfilable; the item was cancelled.");
+          return "cancelled";
+        }
+
+        if (item.product.deliveryMode === "PROVIDER_API") {
+          await tx.digitalOrderItem.update({
+            where: { id: item.id },
+            data: {
+              fulfillmentStatus: "MANUAL_REVIEW",
+              lastError:
+                "The delivery worker stopped while the supplier call was in flight. The supplier may already have delivered this item. Check with the supplier before delivering again.",
+              claimOwner: null,
+              claimExpiresAt: null,
+            },
+          });
+          await this.event(
+            tx,
+            item.orderId,
+            system,
+            "CLAIM_EXPIRED_REVIEW",
+            `The delivery claim for ${item.product.nameEn} expired while a supplier call may have been in flight, so it was not retried automatically.`,
+          );
+          return "review";
+        }
+
+        await tx.digitalOrderItem.update({
+          where: { id: item.id },
+          data: { fulfillmentStatus: "QUEUED", claimOwner: null, claimExpiresAt: null },
+        });
+        await this.event(
+          tx,
+          item.orderId,
+          system,
+          "CLAIM_RECOVERED",
+          `An abandoned delivery claim for ${item.product.nameEn} was recovered and re-queued; its delivery happens inside the database transaction, so nothing was issued by the interrupted attempt.`,
+        );
+        return "requeue";
+      }, { timeout: 30000 });
+
+      if (outcome === "requeue") {
+        recovered.push(candidate.orderId);
+        await this.processOrder(candidate.orderId, system).catch(() => undefined);
+      }
+      if (outcome === "review") reviewed.push(candidate.orderId);
+      if (outcome === "review" || outcome === "cancelled") await this.recompute(candidate.orderId, system);
+    }
+
+    return { recovered, reviewed };
   }
 
   private async startSubscription(tx: Prisma.TransactionClient, orderId: string, itemId: string, startsAt: Date) {
@@ -247,7 +423,10 @@ export class DigitalFulfillmentService {
   }
 
   private async needsReview(tx: Prisma.TransactionClient, itemId: string, orderId: string, actor: Actor, message: string) {
-    await tx.digitalOrderItem.update({ where: { id: itemId }, data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: message } });
+    await tx.digitalOrderItem.update({
+      where: { id: itemId },
+      data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: message, claimOwner: null, claimExpiresAt: null },
+    });
     await this.event(tx, orderId, actor, "NEEDS_REVIEW", message);
   }
 
@@ -278,7 +457,7 @@ export class DigitalFulfillmentService {
         await tx.digitalOrder.update({ where: { id: orderId }, data: { status: next } });
         await this.event(tx, orderId, actor, `ORDER_${next}`, null);
       },
-      { isolationLevel: "Serializable" },
+      { isolationLevel: "Serializable", timeout: 30000 },
     );
   }
 
@@ -318,7 +497,7 @@ export class DigitalFulfillmentService {
   async retry(orderId: string, actor: Actor) {
     const reset = await this.prisma.digitalOrderItem.updateMany({
       where: { orderId, fulfillmentStatus: { in: ["MANUAL_REVIEW", "FAILED"] } },
-      data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0 },
+      data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0, claimOwner: null, claimExpiresAt: null },
     });
     if (!reset.count) throw new ConflictException("No failed or review items to retry.");
     await this.prisma.digitalOrderEvent.create({
@@ -342,7 +521,7 @@ export class DigitalFulfillmentService {
         await tx.digitalDelivery.create({ data: { orderId, itemId, type: "MANUAL", note: note.trim() } });
         await tx.digitalOrderItem.update({
           where: { id: itemId },
-          data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, lastError: null, providerRef: actor.userId },
+          data: { fulfillmentStatus: "SUCCEEDED", deliveredAt: now, lastError: null, providerRef: actor.userId, claimOwner: null, claimExpiresAt: null },
         });
         await this.startSubscription(tx, orderId, itemId, now);
         await tx.digitalOrderEvent.create({

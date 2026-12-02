@@ -16,7 +16,16 @@ type Order = {
     id: string;
     status: string;
     subtotalPaisa: string;
-    items: Array<{ id: string; productId: string; productNameEn: string; productSlug: string; quantity: number }>;
+    items: Array<{
+      id: string;
+      productId: string;
+      productNameEn: string;
+      productSlug: string;
+      quantity: number;
+      variantColorName?: string | null;
+      variantSize?: string | null;
+      variantSku?: string | null;
+    }>;
   }>;
 };
 
@@ -136,7 +145,15 @@ export function CustomerOrders() {
                         {prettyStatus(seller.status)}
                       </p>
                       <p className="mt-1 line-clamp-2 text-[11.5px] text-[#655873]">
-                        {seller.items.map((item) => `${item.productNameEn} × ${item.quantity}`).join(" · ")}
+                        {seller.items
+                          .map((item) =>
+                            [item.variantColorName, item.variantSize ? `Size ${item.variantSize}` : null]
+                              .filter(Boolean)
+                              .join(" / ")
+                              ? `${item.productNameEn} (${[item.variantColorName, item.variantSize ? `Size ${item.variantSize}` : null].filter(Boolean).join(" / ")}) × ${item.quantity}`
+                              : `${item.productNameEn} × ${item.quantity}`,
+                          )
+                          .join(" · ")}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {seller.items.map((item) => (

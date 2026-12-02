@@ -26,7 +26,7 @@ import { CmsModule } from "./modules/cms/cms.module";
       validationSchema: Joi.object({
         NODE_ENV: Joi.string().valid("development", "test", "production").default("development"),
         PORT: Joi.number().port().default(4000),
-        ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(10000).max(3600000).default(60000),
+        ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).default(60000),
         SELLER_SETTLEMENT_HOLD_DAYS: Joi.number().integer().min(0).max(90).default(7),
         RETURN_REQUEST_WINDOW_DAYS: Joi.number().integer().min(1).max(30).default(7),
         CORS_ORIGINS: Joi.string().default("http://localhost:3000"),

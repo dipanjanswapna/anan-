@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, RefreshCw, X } from "lucide-react";
 
-type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number };
+type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number; variantColorName?: string | null; variantSize?: string | null };
 type ReturnRequest = {
   id: string; reason: string; details: string | null; status: string; sellerNotes: string | null;
   createdAt: string; customer: { name: string | null; phone: string | null };
@@ -52,7 +52,7 @@ export function SellerReturns() {
         <p className="mt-3 text-xs text-[#535766]">Customer: {item.customer.name || "Customer"} · {item.customer.phone || "No phone"}</p>
         <p className="mt-2 text-xs font-semibold text-[#535766]">Reason: {label(item.reason)}</p>
         {item.details && <p className="mt-2 rounded-lg bg-[#F5F5F6] p-3 text-xs text-[#535766]">{item.details}</p>}
-        <div className="mt-3 space-y-1">{item.sellerOrder.items.map((line) => <p key={line.id} className="text-xs text-[#535766]">{line.productNameEn}{line.productNameBn ? ` · ${line.productNameBn}` : ""} × {line.quantity}</p>)}</div>
+        <div className="mt-3 space-y-1">{item.sellerOrder.items.map((line) => <p key={line.id} className="text-xs text-[#535766]">{line.productNameEn}{line.productNameBn ? ` · ${line.productNameBn}` : ""}{line.variantColorName || line.variantSize ? <span className="text-[#94969F]"> · {[line.variantColorName, line.variantSize ? `Size ${line.variantSize}` : null].filter(Boolean).join(" / ")}</span> : null} × {line.quantity}</p>)}</div>
         {item.sellerNotes && <p className="mt-3 text-xs text-[#535766]">Seller note: {item.sellerNotes}</p>}
         {item.status === "REQUESTED" ? <div className="mt-4 border-t border-[#EAEAEC] pt-4">
           <label className="block text-xs font-semibold text-[#535766]">Decision note (optional)<textarea value={notes[item.id] || ""} onChange={(e) => setNotes((old) => ({ ...old, [item.id]: e.target.value }))} maxLength={1000} rows={2} className="mt-1 w-full rounded-lg border border-[#EAEAEC] p-2 text-sm" placeholder="Explain your decision to the customer"/></label>

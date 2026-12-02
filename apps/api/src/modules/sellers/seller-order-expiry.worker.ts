@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/commo
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { restoreOrderItemStock } from "../../database/stock-restore";
 
 const EXPIRY_WORKER_LOCK_ID = 71420261129n;
 const EXPIRY_BATCH_SIZE = 100;
@@ -65,10 +66,7 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
     if (!item || item.status !== "PENDING_ACCEPTANCE" || !item.acceptanceDeadlineAt || item.acceptanceDeadlineAt > now) return;
 
     for (const line of item.items) {
-      await tx.product.update({
-        where: { id: line.productId },
-        data: { stockOnHand: { increment: line.quantity } },
-      });
+      await restoreOrderItemStock(tx, line);
     }
     await tx.sellerOrder.update({ where: { id: item.id }, data: { status: "CANCELLED" } });
     await tx.orderEvent.create({
