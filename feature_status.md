@@ -164,6 +164,14 @@ The prioritised, sized version of this list (with dependencies and risk) is
 4. Complete media quarantine retention, private origin controls, cleanup and operational moderation workflow.
 5. Choose production provider/infrastructure and implement release/migration/backup/observability procedures before launch.
 
+## Logout unification & mobile logout (2026-12-02, branch freebuff/38b1f903ed538fc3d003b02d)
+
+- Shared `apps/web/src/lib/session-revoke.ts` used by both logout routes; honest failure states (502/503/504, `retryable: true`) without clearing cookie on unconfirmed revocation.
+- Mobile logout button added to `MobileOverview` with loading state, duplicate-click protection, accessible label.
+- 17 vitest origin/CSRF tests pass; tsc 0; API + web builds pass; API Jest 10/50 pass.
+- Desktop logout verified in browser (click → login, cookie cleared, /account → login redirect). Mobile not visually verified (viewport limitation).
+- Branch pushed to origin; PR/merge blocked by missing GitHub credentials.
+
 ## Update protocol
 
 Every feature PR updates this ledger, `known_issues.md` and the relevant feature docs. Record PR, commit, exact-head CI evidence, migration state and provider/deployment actions separately. Never mark production-ready from CI alone.

@@ -23,8 +23,14 @@ export async function revokeSession(apiBase: string, token: string): Promise<Rev
     if (upstream.status >= 300 && upstream.status < 400) {
       return { ok: false, reason: "server", status: upstream.status };
     }
-    if (upstream.status === 401 || upstream.status === 404) {
+    if (upstream.status === 401) {
+      // Confirmed invalid/revoked/expired session by the API contract.
       return { ok: true, alreadyInvalid: true };
+    }
+    // 404 is NOT treated as success: it may indicate a missing/misconfigured
+    // endpoint rather than an invalid session. Treat as unconfirmed failure.
+    if (upstream.status === 404) {
+      return { ok: false, reason: "server", status: upstream.status };
     }
     if (upstream.ok) {
       return { ok: true, alreadyInvalid: false };

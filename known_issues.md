@@ -118,6 +118,12 @@
 - **Action:** Keep the lockfile updated in the same PR that changes dependencies; a frozen install failure means package.json and the lockfile diverged.
 - **State:** Resolved in code; confirm the next CI run installs successfully with the frozen lockfile.
 
+### P2 — Logout revocation was previously inconsistent (partially resolved 2026-12-02)
+- **Area:** Web auth/logout.
+- **Evidence:** OTP logout previously cleared the cookie on any upstream response (incl. 5xx) and demo DELETE cleared without revoking. Now both share `apps/web/src/lib/session-revoke.ts`; cookie cleared only on confirmed revocation (2xx or 401); 5xx/network/timeout → 502/503/504 with `retryable: true`, cookie retained. Mobile logout button added to `MobileOverview`. 17 vitest origin/CSRF tests pass; tsc 0; builds pass. 404 is no longer treated as success (may indicate a missing endpoint).
+- **Remaining:** Mobile logout not visually verified (cloud preview viewport is desktop-width; mobile layout hidden). Logout on network timeout retains cookie (honest failure + retry path). Failure-scenario UI not exercised against a mock server.
+- **State:** Partially resolved; not browser-verified on mobile.
+
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
 - **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests, but never the three Python services' `social-ai`/`autopromotion-engine` suites. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `promotions` and `cms-workflow` exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, security, load and accessibility suites are not demonstrated.
