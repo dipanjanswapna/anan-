@@ -22,16 +22,39 @@ export async function POST(
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
     const sessionToken = request.cookies.get("anan_session")?.value;
-    const body = action === "logout" ? {} : await request.json();
-    const upstream = await fetch(`${apiBase}/auth/${action === "logout" ? "logout" : `otp/${action}`}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
-      },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
+    let body: unknown = {};
+    if (action !== "logout") {
+      const raw = await request.text();
+      if (raw.length > 1_000_000) {
+        return json({ message: "Request body too large." }, 413);
+      }
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch {
+        return json({ message: "Invalid JSON body." }, 400);
+      }
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase}/auth/${action === "logout" ? "logout" : `otp/${action}`}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(sessionToken ? { authorization: `Bearer ${sessionToken}` } : {}),
+        },
+        body: JSON.stringify(body),
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ message: "Upstream redirect not allowed." }, 502);
+    }
     const payload = await upstream.json().catch(() => ({ message: "Unable to process the request." }));
     if (!upstream.ok || action !== "verify" || typeof payload.sessionToken !== "string") {
       const response = json(payload, upstream.status);
@@ -64,10 +87,22 @@ export async function GET(
   if (!token) return json({ authenticated: false }, 401);
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
-    const upstream = await fetch(`${apiBase}/auth/session`, {
-      headers: { authorization: `Bearer ${token}` },
-      cache: "no-store",
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase}/auth/session`, {
+        headers: { authorization: `Bearer ${token}` },
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ message: "Upstream redirect not allowed." }, 502);
+    }
     const payload = await upstream.json().catch(() => ({ authenticated: false }));
     const response = json(payload, upstream.status);
     if (!upstream.ok) response.cookies.delete("anan_session");

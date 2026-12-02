@@ -132,6 +132,9 @@ async function forward(request: NextRequest, context: Context, method: Method) {
     let body: unknown = undefined;
     if (sendsBody) {
       const raw = await request.text();
+      if (raw.length > 1_000_000) {
+        return personal(NextResponse.json({ message: "Request body too large." }, { status: 413 }));
+      }
       if (raw) {
         try {
           body = JSON.parse(raw);
@@ -143,21 +146,37 @@ async function forward(request: NextRequest, context: Context, method: Method) {
 
     const query = method === "GET" || method === "DELETE" ? allowedQuery(request) : "";
 
-    const upstream = await fetch(`${apiBase()}${upstreamPath}${query}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
-      },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      cache: "no-store",
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase()}${upstreamPath}${query}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return personal(NextResponse.json({ message: "Upstream redirect not allowed." }, { status: 502 }));
+    }
 
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
     if (upstream.status === 401) response.cookies.delete("anan_session");
     return personal(response);
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return personal(NextResponse.json({ message: "The account service timed out." }, { status: 504 }));
+    }
     return personal(NextResponse.json({ message: "The account service is temporarily unavailable." }, { status: 503 }));
   }
 }

@@ -101,12 +101,24 @@ export async function POST(request: NextRequest) {
 
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
-    const upstream = await fetch(`${apiBase}/auth/demo`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ role }),
-      cache: "no-store",
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    let upstream: Response;
+    try {
+      upstream = await fetch(`${apiBase}/auth/demo`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role }),
+        cache: "no-store",
+        redirect: "manual",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (upstream.status >= 300 && upstream.status < 400) {
+      return json({ message: "Upstream redirect not allowed." }, 502);
+    }
 
     const payload = (await upstream.json().catch(() => ({}))) as {
       authenticated?: boolean;
@@ -167,12 +179,30 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  if (!isSameOriginRequest(request)) {
+    return json({ message: "Cross-site request rejected." }, 403);
+  }
   if (!demoLoginEnabled()) {
     return json(
       { message: "Demo sign-in is disabled in this environment." },
       404,
     );
+  }
+  const token = request.cookies.get("anan_session")?.value;
+  const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+  if (token) {
+    try {
+      await fetch(`${apiBase}/auth/logout`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({}),
+        cache: "no-store",
+        redirect: "manual",
+      });
+    } catch {
+      // Best-effort revocation; cookie is still cleared below.
+    }
   }
   const res = json({ demo: true, message: "Logged out of the shared demo account." }, 200);
   res.cookies.set("anan_session", "", {
