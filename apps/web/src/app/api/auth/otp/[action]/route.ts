@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { revokeSession } from "@/lib/session-revoke";
 
 const allowedActions = new Set(["request", "verify", "logout"]);
 
@@ -20,6 +21,41 @@ export async function POST(
   }
 
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+
+  if (action === "logout") {
+    const sessionToken = request.cookies.get("anan_session")?.value;
+    if (!sessionToken) {
+      const res = json({ authenticated: false, revoked: true, message: "No active session." }, 200);
+      res.cookies.delete("anan_session");
+      return res;
+    }
+    const result = await revokeSession(apiBase, sessionToken);
+    if (!result.ok) {
+      const status = result.reason === "timeout" ? 504 : result.reason === "network" ? 503 : 502;
+      // Do not clear the cookie or claim success when revocation is unconfirmed.
+      return json(
+        {
+          authenticated: true,
+          revoked: false,
+          retryable: true,
+          message:
+            result.reason === "timeout"
+              ? "Sign-out timed out. Please retry."
+              : result.reason === "network"
+                ? "Sign-out could not reach the server. Please retry."
+                : "Sign-out could not be confirmed. Please retry.",
+        },
+        status,
+      );
+    }
+    const res = json(
+      { authenticated: false, revoked: true, alreadyInvalid: result.alreadyInvalid, message: "You have been signed out." },
+      200,
+    );
+    res.cookies.delete("anan_session");
+    return res;
+  }
+
   try {
     const sessionToken = request.cookies.get("anan_session")?.value;
     let body: unknown = {};

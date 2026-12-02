@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { demoLoginEnabled } from "@/lib/demo";
 import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { revokeSession } from "@/lib/session-revoke";
 
 // Session responses are per-user and must never be cached by a browser, proxy
 // or CDN.
@@ -191,27 +192,30 @@ export async function DELETE(request: NextRequest) {
   }
   const token = request.cookies.get("anan_session")?.value;
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
-  if (token) {
-    try {
-      await fetch(`${apiBase}/auth/logout`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({}),
-        cache: "no-store",
-        redirect: "manual",
-      });
-    } catch {
-      // Best-effort revocation; cookie is still cleared below.
-    }
+  if (!token) {
+    const res = json({ demo: true, revoked: true, message: "Logged out of the shared demo account." }, 200);
+    res.cookies.delete("anan_session");
+    return res;
   }
-  const res = json({ demo: true, message: "Logged out of the shared demo account." }, 200);
-  res.cookies.set("anan_session", "", {
-    path: "/",
-    expires: new Date(0),
-    maxAge: 0,
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-  });
+  const result = await revokeSession(apiBase, token);
+  if (!result.ok) {
+    const status = result.reason === "timeout" ? 504 : result.reason === "network" ? 503 : 502;
+    return json(
+      {
+        demo: true,
+        revoked: false,
+        retryable: true,
+        message:
+          result.reason === "timeout"
+            ? "Sign-out timed out. Please retry."
+            : result.reason === "network"
+              ? "Sign-out could not reach the server. Please retry."
+              : "Sign-out could not be confirmed. Please retry.",
+      },
+      status,
+    );
+  }
+  const res = json({ demo: true, revoked: true, message: "Logged out of the shared demo account." }, 200);
+  res.cookies.delete("anan_session");
   return res;
 }

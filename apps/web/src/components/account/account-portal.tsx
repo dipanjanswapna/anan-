@@ -218,6 +218,7 @@ function escapeHtml(value: string) {
 export function AccountPortal() {
   const router = useRouter();
   const [section, setSection] = useState<Section>("overview");
+  const [loggingOut, setLoggingOut] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -268,9 +269,24 @@ export function AccountPortal() {
   }, [router]);
 
   async function logout() {
-    await fetch("/api/auth/otp/logout", { method: "POST" }).catch(() => undefined);
-    router.replace("/login");
-    router.refresh();
+    if (loggingOut) return false;
+    setLoggingOut(true);
+    try {
+      const response = await fetch("/api/auth/otp/logout", { method: "POST" });
+      const data = (await response.json().catch(() => ({}))) as { revoked?: boolean; message?: string };
+      if (response.ok && data.revoked) {
+        router.replace("/login");
+        router.refresh();
+        return true;
+      }
+      setError(data.message || "Could not sign out. Please try again.");
+      return false;
+    } catch {
+      setError("Could not sign out. Please try again.");
+      return false;
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   function go(next: Section) {
@@ -435,7 +451,7 @@ export function AccountPortal() {
               section opens on its own with a back arrow. */}
           <div className="lg:hidden">
             {section === "overview" ? (
-              <MobileOverview profile={profile} initials={initials} go={go} />
+              <MobileOverview profile={profile} initials={initials} go={go} logout={logout} loggingOut={loggingOut} />
             ) : (
               <>
                 <button
@@ -480,10 +496,22 @@ type Shared = {
   error: string;
   setError: (value: string) => void;
   go: (section: Section) => void;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
 };
 
-function MobileOverview({ profile, initials, go }: { profile: Profile; initials: string; go: (section: Section) => void }) {
+function MobileOverview({
+  profile,
+  initials,
+  go,
+  logout,
+  loggingOut,
+}: {
+  profile: Profile;
+  initials: string;
+  go: (section: Section) => void;
+  logout: () => Promise<boolean>;
+  loggingOut: boolean;
+}) {
   return (
     <div>
       <div className="rounded-[4px] bg-[#F5F5F6] p-4">
@@ -523,6 +551,18 @@ function MobileOverview({ profile, initials, go }: { profile: Profile; initials:
           </div>
         ))}
       </div>
+
+      <button
+        type="button"
+        onClick={() => void logout()}
+        disabled={loggingOut}
+        aria-busy={loggingOut}
+        aria-label="Sign out of your ANAN account"
+        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:bg-[#FFF5F7] disabled:opacity-60"
+      >
+        <LogOut size={14} aria-hidden />
+        {loggingOut ? "Signing out…" : "Logout"}
+      </button>
     </div>
   );
 }
@@ -1751,7 +1791,7 @@ function AddressesSection({
 
 /* -------------------------------------------------------------------- delete */
 
-function DeleteSection({ logout, onClosed }: { logout: () => Promise<void>; onClosed: () => void }) {
+function DeleteSection({ logout, onClosed }: { logout: () => Promise<boolean>; onClosed: () => void }) {
   const [confirmation, setConfirmation] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
