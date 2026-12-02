@@ -126,9 +126,9 @@
 
 ### P2 — Critical-flow test coverage not complete
 - **Area:** QA.
-- **Evidence:** CI covers schema/migrations, API unit tests/build, web typecheck/build, Compose/container and worker tests, but never the three Python services' `social-ai`/`autopromotion-engine` suites. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are not part of CI. `promotions` and `cms-workflow` exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, security, load and accessibility suites are not demonstrated.
-- **Action:** Disposable PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
-- **State:** Open; baseline CI exists.
+- **Evidence:** CI now installs Python 3.12 dependencies and runs the `social-ai` and `autopromotion-engine` unittest suites independently. The local HTTP E2E scripts (`digital-commerce`, `promotions`, `digital-advanced`, `store-profile`, `cms-workflow`) are still not part of CI. `promotions` and `cms-workflow` may exhaust the demo-login IP limit after repeated runs unless `AUTH_DEMO_LOGIN_IP_LIMIT` is raised. Broad customer/seller/Admin E2E, PostgreSQL outbox integration, security, load and accessibility suites are not demonstrated.
+- **Action:** Add disposable-PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
+- **State:** Partially improved in code; confirm the new Python CI steps on the exact PR head.
 
 ### P2 — API modules have mixed feature ownership
 - **Area:** Architecture/AI parallelism.
