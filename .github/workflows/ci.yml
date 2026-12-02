@@ -110,3 +110,17 @@ jobs:
         run: docker build -f services/social-media-worker/Dockerfile -t anan-social-media-worker:ci services/social-media-worker
       - name: Run social media worker unit tests
         run: docker run --rm --entrypoint python anan-social-media-worker:ci -m unittest discover -s tests -v
+      - name: Set up Python for auxiliary service tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test Social AI service
+        working-directory: services/social-ai
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m unittest discover -s tests -v
+      - name: Test auto-promotion service
+        working-directory: services/autopromotion-engine
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements.txt
+          python -m unittest discover -s tests -v
