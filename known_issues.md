@@ -321,12 +321,11 @@ has not run on a shared database, and no browser/browser-cookie verification exi
 - **Action:** Expose `pricePaisa` on `ProductVariant` in the PDP and apply it as the line unit price in cart/checkout when set.
 - **State:** Open; documented limitation of this increment.
 
-### P2 — Web customer cart/checkout proxies are mock only
+### P2 — Web customer cart/checkout proxies (resolved in this increment)
 - **Area:** Storefront/web.
-- **Evidence:** `apps/web/src/app/api/account/[...path]/route.ts` serves mock data and returns 400/404 for real session tokens; the real cart/checkout APIs are reachable only through the API directly.
-- **Impact:** Browser add-to-cart cannot reach the real API in this environment; UI verification of cart/checkout is blocked. API E2E is authoritative.
-- **Action:** Implement same-origin proxy routes for `/customers/me/cart*` and `/customers/me/checkout` against the API, or move cart calls to the API base with auth forwarding.
-- **State:** Open; blocker for browser verification.
+- **Evidence:** `apps/web/src/app/api/account/[...path]/route.ts` now forwards to the real NestJS API with an explicit route/method allowlist, Bearer token from the HttpOnly `anan_session` cookie, CSRF origin checks, no-store headers and `variantId` query/body forwarding. Mock demo tokens are rejected (API session validation); real OTP/API-demo sessions work. Verified by curl: cart GET 200, anonymous 401, cross-origin mutation 403, method-not-allowed 404, backend errors propagated.
+- **Impact:** Browser add-to-cart/checkout can now reach the real API. The web demo-login bridge still issues stateless mock tokens that the API cannot validate, so demo-mode cart calls remain limited to development accounts signed in via the API demo endpoint; production uses OTP sessions.
+- **State:** Resolved for real sessions; demo-mode limitation documented.
 
 ### P2 — Legacy cart/order lines without variant identity
 - **Area:** Data compatibility.

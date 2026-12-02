@@ -157,9 +157,29 @@ export class CustomerCommerceService {
             : "Requested quantity exceeds available stock.",
         );
       }
-      return existing
-        ? tx.cartItem.update({ where: { id: existing.id }, data: { quantity } })
-        : tx.cartItem.create({ data: { userId, productId, variantId, quantity: input.quantity } });
+      try {
+        return existing
+          ? tx.cartItem.update({ where: { id: existing.id }, data: { quantity } })
+          : tx.cartItem.create({ data: { userId, productId, variantId, quantity: input.quantity } });
+      } catch (error) {
+        // A concurrent insert can win the partial unique index race; fold the
+        // two lines together instead of surfacing a raw constraint violation.
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
+          const again = await tx.cartItem.findFirst({ where: { userId, productId, variantId } });
+          if (again) {
+            const mergedQuantity = again.quantity + input.quantity;
+            if (stock < mergedQuantity) {
+              throw new BadRequestException(
+                variant
+                  ? `Only ${stock} left in ${variant.colorName}, size ${variant.size}.`
+                  : "Requested quantity exceeds available stock.",
+              );
+            }
+            return tx.cartItem.update({ where: { id: again.id }, data: { quantity: mergedQuantity } });
+          }
+        }
+        throw error;
+      }
     });
     return { item: result, message: "Added to your cart." };
   }
