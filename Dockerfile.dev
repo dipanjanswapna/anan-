@@ -15,6 +15,9 @@ WORKDIR /workspace
 COPY package.json pnpm-workspace.yaml ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/web/package.json ./apps/web/package.json
+# Prisma's package postinstall runs during pnpm install; provide the schema
+# before dependency installation so prisma generate can resolve it.
+COPY apps/api/prisma ./apps/api/prisma
 
 RUN pnpm install --no-frozen-lockfile
 
