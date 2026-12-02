@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Length, Matches } from "class-validator";
+import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
 export class CheckoutDto {
   @IsString()
@@ -17,4 +17,12 @@ export class CheckoutDto {
   @Length(2, 40)
   @Matches(/^[A-Za-z0-9_-]+$/, { message: "A promo code may contain letters, numbers, hyphen and underscore." })
   promoCode?: string;
+
+  /**
+   * COD (default) or SSLCommerz hosted checkout. The server decides the payable
+   * amount from its own cart pricing; this only selects the payment path.
+   */
+  @IsOptional()
+  @IsIn(["COD", "SSLCOMMERZ"], { message: "Choose a supported payment method." })
+  paymentMethod?: "COD" | "SSLCOMMERZ";
 }

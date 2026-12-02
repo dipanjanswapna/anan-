@@ -7,6 +7,7 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  CreditCard,
   ImageOff,
   LoaderCircle,
   Lock,
@@ -95,6 +96,8 @@ export function CustomerCheckout() {
   const [quote, setQuote] = useState<PromoQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
   const [promoError, setPromoError] = useState("");
+  const [method, setMethod] = useState<"COD" | "SSLCOMMERZ">("COD");
+  const [onlineAvailable, setOnlineAvailable] = useState(false);
   // Stable for the lifetime of this checkout, so a double click or retry cannot create a second order.
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `anan-${Date.now()}-${Math.random().toString(36).slice(2)}`));
 
@@ -164,6 +167,21 @@ export function CustomerCheckout() {
     })();
   }, []);
 
+  useEffect(() => {
+    // Only offer the card/wallet option when the API actually holds gateway
+    // credentials, otherwise checkout would advertise a dead payment method.
+    void (async () => {
+      try {
+        const response = await fetch("/api/payments/sslcommerz/availability", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        setOnlineAvailable(Boolean(payload.available));
+      } catch {
+        // Cash on delivery stays available when the payment service is down.
+      }
+    })();
+  }, []);
+
   async function saveAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSavingAddress(true);
@@ -207,7 +225,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId, idempotencyKey, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}) }),
+        body: JSON.stringify({ addressId, idempotencyKey, paymentMethod: method, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
@@ -216,6 +234,28 @@ export function CustomerCheckout() {
       }
       if (!response.ok) throw new Error(data.message || "Unable to place your order.");
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
+      if (data.payment?.requiresOnlinePayment) {
+        // The order exists now; the gateway session starts from its server-side
+        // total, and only the returned HTTPS gateway URL is followed.
+        const gatewayResponse = await fetch("/api/payments/sslcommerz/initiate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ orderId: data.order.id }),
+        });
+        const gatewayData = await gatewayResponse.json().catch(() => ({}));
+        if (gatewayResponse.status === 401) {
+          window.location.assign("/login?next=/checkout");
+          return;
+        }
+        if (!gatewayResponse.ok || typeof gatewayData.gatewayUrl !== "string") {
+          // The order exists and stock is reserved: never strand it behind a
+          // checkout error. The order page shows its unpaid state and retry.
+          window.location.assign(`/orders/${data.order.id}?placed=1`);
+          return;
+        }
+        window.location.assign(gatewayData.gatewayUrl);
+        return;
+      }
       router.push(`/orders/${data.order.id}?placed=1`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to place your order.");
@@ -452,16 +492,53 @@ export function CustomerCheckout() {
                 <h2 id="payment-heading" className="flex items-center gap-2 text-[14px] font-extrabold text-[#24143f]">
                   <Wallet size={15} className="text-brand-600" aria-hidden /> Payment method
                 </h2>
-                <div className="mt-3 rounded-xl border border-brand-400 bg-[#faf7ff] p-4 ring-1 ring-brand-200">
-                  <div className="flex items-start gap-3">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-brand-700">
-                      <Truck size={16} aria-hidden />
+                <div role="radiogroup" aria-label="Payment method" className="mt-3 space-y-2.5">
+                  <label
+                    className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${
+                      method === "COD" ? "border-brand-400 bg-[#faf7ff] ring-1 ring-brand-200" : "border-[#eeeaf3] hover:border-brand-200"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="payment-method"
+                      className="mt-1 h-4 w-4 accent-[#7434df]"
+                      checked={method === "COD"}
+                      onChange={() => setMethod("COD")}
+                    />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#302344]">
+                        <Truck size={15} className="text-brand-700" aria-hidden /> {paymentName}
+                      </span>
+                      <span className="mt-1 block text-[11.5px] leading-5 text-[#7b6d8c]">{paymentDetail}</span>
                     </span>
-                    <div>
-                      <p className="text-[13px] font-extrabold text-[#302344]">{paymentName}</p>
-                      <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">{paymentDetail}</p>
-                    </div>
-                  </div>
+                  </label>
+                  {onlineAvailable ? (
+                    <label
+                      className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${
+                        method === "SSLCOMMERZ" ? "border-brand-400 bg-[#faf7ff] ring-1 ring-brand-200" : "border-[#eeeaf3] hover:border-brand-200"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        className="mt-1 h-4 w-4 accent-[#7434df]"
+                        checked={method === "SSLCOMMERZ"}
+                        onChange={() => setMethod("SSLCOMMERZ")}
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#302344]">
+                          <CreditCard size={15} className="text-brand-700" aria-hidden /> Pay online — card, bKash or bank
+                        </span>
+                        <span className="mt-1 block text-[11.5px] leading-5 text-[#7b6d8c]">
+                          You are redirected to the SSLCommerz secure page. The order is marked paid only after the gateway confirms the payment.
+                        </span>
+                      </span>
+                    </label>
+                  ) : (
+                    <p className="rounded-xl border border-dashed border-[#D4D5D9] px-3 py-2.5 text-[10.5px] leading-4 text-[#94969F]">
+                      Online card and wallet payment is not configured on this environment, so only cash on delivery is offered.
+                    </p>
+                  )}
                 </div>
                 {plannedPayments.length ? (
                   <div className="mt-3 rounded-xl border border-dashed border-[#D4D5D9] p-3">
@@ -532,8 +609,12 @@ export function CustomerCheckout() {
                     </div>
                     <div className="rounded-xl bg-[#faf8fd] p-3">
                       <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Payment</p>
-                      <p className="mt-1 text-[11.5px] font-bold text-[#3f2b5c]">{paymentName}</p>
-                      <p className="mt-0.5 text-[10.5px] text-[#7b6d8c]">Pay when the courier arrives.</p>
+                      <p className="mt-1 text-[11.5px] font-bold text-[#3f2b5c]">
+                        {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : paymentName}
+                      </p>
+                      <p className="mt-0.5 text-[10.5px] text-[#7b6d8c]">
+                        {method === "SSLCOMMERZ" ? "You will pay on the secure gateway page." : "Pay when the courier arrives."}
+                      </p>
                       <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-brand-700 underline">Edit</button>
                     </div>
                   </div>
@@ -549,7 +630,13 @@ export function CustomerCheckout() {
                     className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#24143f] text-[13px] font-extrabold text-white transition hover:bg-[#35215a] disabled:opacity-50"
                   >
                     {placing ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
-                    {placing ? "Placing your order…" : `Place COD order · ${formatTaka(payable)}`}
+                    {placing
+                      ? method === "SSLCOMMERZ"
+                        ? "Opening secure payment…"
+                        : "Placing your order…"
+                      : method === "SSLCOMMERZ"
+                        ? `Pay ${formatTaka(payable)} securely`
+                        : `Place COD order · ${formatTaka(payable)}`}
                   </button>
                   <p className="mt-2 text-center text-[10px] leading-4 text-[#a096ad]">
                     One order only — the button is disabled while we confirm it. Stock is reserved atomically.

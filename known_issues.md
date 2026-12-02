@@ -53,11 +53,12 @@
 - **Action:** Seller/Admin variant CRUD with SKU uniqueness conflict handling, EAN-13 check-digit validation/generation, and variant-level stock adjustments.
 - **State:** Open.
 
-### P1 — Online payment integration absent
+### P1 — Online payment integration unverified against the real gateway
 - **Area:** Payments/finance.
-- **Evidence:** COD is the initial path; bKash/Nagad/SSLCommerz integration, signed webhooks, reconciliation and provider refunds are not verified.
-- **Action:** Payment intent/provider adapter, sandbox, signature/replay protection, idempotent webhook inbox, ledger and reconciliation.
-- **State:** Open; planned.
+- **Evidence:** SSLCommerz hosted checkout now exists (`PaymentAttempt`, `PaymentNotification` IPN inbox, `/payments/sslcommerz/initiate|ipn|orders/:id`, checkout method selection, result pages). It is covered by 29 mocked tests and the migration replays cleanly, but no real sandbox transaction, IPN delivery or validation response has been observed in this environment.
+- **Impact:** The code path is exercised only with mocked provider responses, so gateway-side contract drift (field names, response shape, TLS/IP allowlist) would only appear during a real sandbox run.
+- **Action:** Run one sandbox payment end to end with merchant credentials and a publicly reachable `ANAN_PUBLIC_API_URL`, then verify PAID order state, duplicate IPN no-op, failure/cancel cancellation and stock restoration.
+- **State:** Open; sandbox run BLOCKED on credentials and public callback URL. Provider refunds, reconciliation and an Admin review screen for `REVIEW_REQUIRED` are still absent.
 
 ### P1 — Admin privileged account lifecycle and MFA incomplete
 - **Area:** Identity/Admin.

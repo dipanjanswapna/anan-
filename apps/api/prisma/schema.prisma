@@ -70,6 +70,7 @@ enum SellerOrderStatus {
 
 enum PaymentMethod {
   CASH_ON_DELIVERY
+  SSLCOMMERZ
 }
 
 enum ReturnRequestStatus {
@@ -167,6 +168,7 @@ model User {
   cmsBlogPosts           CmsBlogPost[]             @relation("CmsBlogPostApprovedBy")
   cmsAnnouncements       CmsAnnouncement[]         @relation("CmsAnnouncementApprovedBy")
   cmsRevisions           CmsRevision[]             @relation("CmsRevisionActor")
+  paymentAttempts        PaymentAttempt[]
   cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
   sessions               CustomerSession[]
   addresses              CustomerAddress[]
@@ -652,6 +654,7 @@ model Order {
   chatMessages      ChatMessage[]
   promoRedemptions  PromoRedemption[]
   orderDiscounts    OrderDiscount[]
+  paymentAttempts   PaymentAttempt[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -3111,4 +3114,85 @@ model CouponCollection {
 
   @@unique([userId, promoCodeId])
   @@index([userId, collectedAt])
+}
+
+/// One attempt to pay one order through an online provider.
+///
+/// `tranId` is the provider transaction reference (`tran_id`) and is unique, so
+/// an IPN can only ever resolve to a single order. `amountPaisa` is captured
+/// from the trusted order total at initiation and re-checked against the
+/// provider's validated amount, never taken from the browser.
+model PaymentAttempt {
+  id            String               @id @default(cuid())
+  orderId       String
+  userId        String
+  provider      PaymentProvider      @default(SSLCOMMERZ)
+  status        PaymentAttemptStatus @default(INITIATED)
+  currency      String               @default("BDT")
+  amountPaisa   BigInt
+  tranId        String               @unique
+  sessionKey    String?
+  gatewayUrl    String?
+  valId         String?
+  bankTranId    String?
+  /// Card brand reported by the provider (VISA, MASTER, MOBILE BANKING, ...).
+  /// Never a card number: PAN, CVV and OTP are never requested or stored.
+  cardBrand     String?
+  riskLevel     Int?
+  failureReason String?
+  paidAt        DateTime?
+  validatedAt   DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  order         Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  notifications PaymentNotification[]
+
+  @@index([orderId])
+  @@index([status, createdAt])
+}
+
+/// Durable inbox for provider callbacks.
+///
+/// The unique `fingerprint` makes a retried IPN idempotent at the database
+/// level: the second delivery finds the row and returns without touching the
+/// order. A row left in FAILED may be retried by the provider and is reprocessed.
+model PaymentNotification {
+  id          String                   @id @default(cuid())
+  provider    PaymentProvider          @default(SSLCOMMERZ)
+  fingerprint String                   @unique
+  tranId      String
+  attemptId   String?
+  status      String
+  valId       String?
+  state       PaymentNotificationState @default(RECEIVED)
+  payload     Json
+  failure     String?
+  receivedAt  DateTime                 @default(now())
+  processedAt DateTime?
+
+  attempt     PaymentAttempt?          @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([tranId])
+}
+
+enum PaymentProvider {
+  SSLCOMMERZ
+}
+
+enum PaymentAttemptStatus {
+  INITIATED
+  PAID
+  FAILED
+  CANCELLED
+  EXPIRED
+  REVIEW_REQUIRED
+}
+
+enum PaymentNotificationState {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
 }

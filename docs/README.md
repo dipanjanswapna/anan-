@@ -30,6 +30,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Customer profile and address book](customers/profile-and-address-book.md)
 - [Customer account portal](customers/user-portal.md) — `/account` shell, orders, coupons, wallet, loyalty, profile, payments, addresses, account closure
 - [COD checkout and orders](commerce/cod-checkout-orders.md)
+- [SSLCommerz hosted checkout](payments/sslcommerz-hosted-checkout.md) — sandbox-first online payment, IPN validation and what is still unverified
 - [Automatic order expiry and Admin notifications](orders/automatic-expiry-and-admin-notifications.md)
 - [Order cancellation and audit](orders/cancellation-and-audit.md)
 - [Customer returns](orders/customer-return-requests.md)

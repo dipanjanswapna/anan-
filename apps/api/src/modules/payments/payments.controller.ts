@@ -1,0 +1,53 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  UnsupportedMediaTypeException,
+} from "@nestjs/common";
+import { InitiatePaymentDto } from "./dto/initiate-payment.dto";
+import { PaymentsService } from "./payments.service";
+
+/**
+ * Hosted-checkout payment routes.
+ *
+ * `initiate` is a customer route (bearer session). `ipn` is a public provider
+ * callback and deliberately has no session: SSLCommerz calls it server-to-server
+ * from its own network, and the payload is only ever treated as a hint until the
+ * order-validation API confirms it.
+ */
+@Controller("payments/sslcommerz")
+export class PaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  /** Whether the gateway is configured. Contains no credentials. */
+  @Get("availability")
+  availability() {
+    return this.payments.availability();
+  }
+
+  @Post("initiate")
+  initiate(@Headers("authorization") authorization: string | undefined, @Body() input: InitiatePaymentDto) {
+    return this.payments.initiate(authorization, input.orderId);
+  }
+
+  @Post("ipn")
+  @HttpCode(200)
+  ipn(@Body() body: Record<string, unknown>, @Headers("content-type") contentType?: string) {
+    const type = (contentType ?? "").toLowerCase();
+    // SSLCommerz posts form-encoded data; JSON is accepted so the flow can be
+    // exercised by the test suite. Anything else is refused before parsing.
+    if (type && !type.includes("application/x-www-form-urlencoded") && !type.includes("application/json")) {
+      throw new UnsupportedMediaTypeException("Unsupported payment notification content type.");
+    }
+    return this.payments.handleIpn(body);
+  }
+
+  @Get("orders/:orderId")
+  status(@Headers("authorization") authorization: string | undefined, @Param("orderId") orderId: string) {
+    return this.payments.statusForOrder(authorization, orderId);
+  }
+}
