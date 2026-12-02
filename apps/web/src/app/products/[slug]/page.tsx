@@ -282,18 +282,10 @@ export default async function ProductDetailsPage({
           productUrl={productUrl}
           name={product.nameEn}
           fallbackClass="bg-[#F5F5F6] text-[#BFC0C6]"
-          purchaseActions={(selectedVariant) => (
-            <ProductPurchaseActions
-              productId={product.id}
-              slug={product.slug}
-              stockOnHand={selectedVariant ? selectedVariant.stockOnHand : product.stockOnHand}
-              pricePaisa={product.pricePaisa}
-              variantId={selectedVariant?.id ?? null}
-              variantLabel={
-                selectedVariant ? `${selectedVariant.colorName} / ${selectedVariant.size}` : null
-              }
-            />
-          )}
+          productId={product.id}
+          slug={product.slug}
+          pricePaisa={product.pricePaisa}
+          stockOnHand={product.stockOnHand}
           header={
             <>
             <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
