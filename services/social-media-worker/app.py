@@ -29,6 +29,15 @@ class ProcessRequest(BaseModel):
     contentType: Literal["image/jpeg", "image/png", "image/webp", "video/mp4", "video/webm"]
     sizeBytes: int | None = Field(default=None, gt=0, le=MAX_VIDEO_BYTES)
 
+def sha256_file(path: Path, chunk_size: int = 1024 * 1024) -> str:
+    """Hash a media file incrementally to avoid loading it fully into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(chunk_size), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def authorized(value: str | None) -> bool:
     return bool(TOKEN) and bool(value) and hmac.compare_digest(value, TOKEN)
 
@@ -123,7 +132,7 @@ def process_media(body: ProcessRequest, x_worker_token: str | None = Header(defa
 
         if not output.exists() or output.stat().st_size == 0:
             raise HTTPException(status_code=422, detail="Sanitized media output is empty.")
-        digest = hashlib.sha256(output.read_bytes()).hexdigest()
+        digest = sha256_file(output)
         approved_key = f"social/approved/{hashlib.sha256(body.storageKey.encode()).hexdigest()}{extension}"
         try:
             s3.upload_file(str(output), BUCKET, approved_key, ExtraArgs={"ContentType": output_type, "Metadata": {"sha256": digest, "pipeline": "anan-social-v1"}})
