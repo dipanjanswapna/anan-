@@ -108,7 +108,14 @@ def _extract_brand_if_confident(keywords: list[str]) -> str | None:
         "nike", "adidas", "puma", "li-ning", "patagonia", "levi's",
     }
     present = [word for word in keywords if word in brands]
-    return sorted(set(present))[0] if present and len(present) <= 1 else None
+    # A standalone "a Samsung" is ambiguous; require a nearby device/model cue.
+    if "samsung" in present:
+        samsung_index = keywords.index("samsung")
+        following = keywords[samsung_index + 1:samsung_index + 3]
+        samsung_cues = {"galaxy", "phone", "smartphone", "mobile", "tablet", "note", "fold", "flip"}
+        if not any(token in samsung_cues or re.fullmatch(r"s\d{1,2}", token) for token in following):
+            present.remove("samsung")
+    return sorted(set(present))[0] if len(set(present)) == 1 else None
 
 
 def _scene_change_hints(content_type: str, media: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -159,7 +166,7 @@ def match_products(payload: dict[str, Any]) -> dict[str, Any]:
         if exact and any(p["productId"] == product["id"] for p in exact):
             continue
         name = _text_tokens(str(product.get("name") or ""))
-        product_keywords = set(name) | _text_tokens(str(product.get("category") or ""))
+        product_keywords = set(name) | set(_text_tokens(str(product.get("category") or "")))
         shared = observed & product_keywords
         keyword_overlap = min(1.0, len(shared) / max(1, len(product_keywords)))
         category_match = 1.0 if any(cat in product.get("category", "").lower() for cat in categories) else 0.3
