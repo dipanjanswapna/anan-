@@ -107,8 +107,12 @@ def _extract_brand_if_confident(keywords: list[str]) -> str | None:
         "nokia", "sony", "dell", "hp", "lenovo", "macbook", "google",
         "nike", "adidas", "puma", "li-ning", "patagonia", "levi's",
     }
-    present = [word for word in keywords if word in brands]
-    return sorted(set(present))[0] if present and len(present) <= 1 else None
+    present = {word for word in keywords if word in brands}
+    # A bare "Samsung" mention is not enough to identify the pictured device.
+    # Require a distinctive Galaxy family signal before attaching this brand.
+    if "samsung" in present and "galaxy" not in keywords:
+        present.remove("samsung")
+    return sorted(present)[0] if len(present) == 1 else None
 
 
 def _scene_change_hints(content_type: str, media: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -159,7 +163,7 @@ def match_products(payload: dict[str, Any]) -> dict[str, Any]:
         if exact and any(p["productId"] == product["id"] for p in exact):
             continue
         name = _text_tokens(str(product.get("name") or ""))
-        product_keywords = set(name) | _text_tokens(str(product.get("category") or ""))
+        product_keywords = set(name) | set(_text_tokens(str(product.get("category") or "")))
         shared = observed & product_keywords
         keyword_overlap = min(1.0, len(shared) / max(1, len(product_keywords)))
         category_match = 1.0 if any(cat in product.get("category", "").lower() for cat in categories) else 0.3

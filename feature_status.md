@@ -175,3 +175,10 @@ The prioritised, sized version of this list (with dependencies and risk) is
 ## Update protocol
 
 Every feature PR updates this ledger, `known_issues.md` and the relevant feature docs. Record PR, commit, exact-head CI evidence, migration state and provider/deployment actions separately. Never mark production-ready from CI alone.
+
+
+## CI coverage update (2026-12-02)
+
+- Added independent Python 3.12 CI test steps for `services/social-ai` and `services/autopromotion-engine`; each installs its own `requirements.txt` and runs `python -m unittest discover -s tests -v` from its service root.
+- This closes the specific gap where those two existing test suites were not run by CI. It does not integrate either service into the product API, nor does it add the separate HTTP E2E, PostgreSQL outbox integration, browser, security, load or accessibility suites.
+- Validation status: pending CI for PR head; do not treat the workflow change as verified until that exact run passes.

@@ -120,7 +120,7 @@ class RankingTests(unittest.TestCase):
     def test_exact_only_mode_filters_related(self):
         result = engine.ranking({
             "contentId": "post-1",
-            "recognized": {"categories": ["smartphones"], "observedKeywords": ["smartphone"]},
+            "recognized": {"attachedProductId": "p1", "categories": ["smartphones"], "observedKeywords": ["smartphone"]},
             "products": [{"id": "p1", "name": "Smartphone X", "category": "smartphones"}],
             "productDetails": {"p1": {"status": "ACTIVE", "stockAvailable": True, "sellerActive": True, "pricePaisa": "5000"}},
             "creatorSettings": {"exactMatchOnly": True, "maxExactMatches": 1},
