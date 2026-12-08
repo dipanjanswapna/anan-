@@ -86,9 +86,9 @@ export function CommentThread({ postId, open, onClose, onCountChange }: CommentT
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-[#E6325C]/55 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Comments">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/55 p-0 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label="Comments">
       <button type="button" aria-label="Close comments" className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div className="relative flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[4px] bg-white shadow-2xl sm:rounded-[4px]">
+      <div className="relative flex max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[10px] bg-white pb-[env(safe-area-inset-bottom)] shadow-2xl sm:max-h-[86dvh] sm:rounded-[8px] sm:pb-0">
         <div className="flex items-center justify-between border-b border-[#F5F5F6] px-4 py-3">
           <p className="text-sm font-extrabold text-[#282C3F]">Comments</p>
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full text-[#535766] hover:bg-[#F5F5F6]">
@@ -301,7 +301,7 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
             <video
               ref={videoRef}
               src={post.mediaUrl}
-              className="aspect-[4/5] w-full object-contain sm:aspect-square"
+              className="aspect-[4/5] w-full object-cover sm:aspect-square"
               muted={muted}
               loop
               playsInline

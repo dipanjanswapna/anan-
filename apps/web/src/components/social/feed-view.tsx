@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Compass, Loader2, PlusCircle, Sparkles, Users } from "lucide-react";
 import { PostCard } from "./post-card";
-import { Avatar, compactNumber, formatPaisa, type FeedPost } from "./social-ui";
+import { Avatar, compactNumber, formatPaisa, postMedia, type FeedPost } from "./social-ui";
 
 type FeedResponse = { items: FeedPost[]; nextCursor: string | null };
 
@@ -101,7 +101,7 @@ export function FeedView() {
           <section aria-label="Featured creators" className="border-b border-[#F5F5F6] bg-white px-3 py-3 sm:mb-5 sm:rounded-[4px] sm:border sm:px-4">
             <div className="soft-scrollbar flex gap-4 overflow-x-auto pb-1">
               <Link href="/social/creator" className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">
-                <span className="grid h-[58px] w-[58px] place-items-center rounded-full border border-dashed border-[#D4D5D9] bg-[#FFF7F9] text-brand-600">
+                <span className="grid h-[58px] w-[58px] place-items-center rounded-full border border-dashed border-[#D4D5D9] bg-[#FFF7F9] text-brand-600 transition hover:bg-[#FFE1E9]">
                   <PlusCircle size={22} />
                 </span>
                 <span className="w-full truncate text-center text-[10.5px] font-semibold text-[#535766]">Your studio</span>
@@ -221,8 +221,18 @@ export function FeedView() {
                       </span>
                     </Link>
                     <Link href={`/social/p/${post.id}`} className="shrink-0">
-                      {}
-                      <img src={post.mediaUrl} alt="" className="h-11 w-11 rounded-[4px] object-cover" loading="lazy" />
+                      {post.mediaType === "IMAGE" ? (
+                        <img src={post.mediaUrl} alt="" className="h-11 w-11 rounded-[4px] object-cover" loading="lazy" />
+                      ) : (
+                        <video
+                          src={postMedia(post)[0]?.mediaUrl ?? post.mediaUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          aria-hidden
+                          className="h-11 w-11 rounded-[4px] object-cover"
+                        />
+                      )}
                     </Link>
                   </li>
                 ))}

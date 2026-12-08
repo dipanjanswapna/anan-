@@ -1,7 +1,6 @@
 import { SocialThemeProvider } from "@/components/social/social-theme";
 
 export const dynamic = "force-dynamic";
-export const dynamicParams = false;
 export const revalidate = 0;
 
 export default function SocialLayout({ children }: { children: React.ReactNode }) {
@@ -15,7 +14,7 @@ export default function SocialLayout({ children }: { children: React.ReactNode }
       {/* Anti-flash: apply the resolved theme attribute before React hydrates. */}
       <script
         dangerouslySetInnerHTML={{
-          __html: `(function(){var k='anan-social-theme';var saved=null;try{saved=localStorage.getItem(k)}catch(e){}var t=saved==='dark'||saved==='light'?saved:'system';var d=document.documentElement;if(t==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){t='dark'}d.setAttribute('data-social-theme-root',t);try{if(t==='dark'){document.documentElement.classList.add('darkRoot')}else{document.documentElement.classList.remove('darkRoot')}}catch(e){}})();`,
+          __html: `(function(){var k='anan-social-theme';var saved=null;try{saved=localStorage.getItem(k)}catch(e){}var theme=saved==='dark'||saved==='light'||saved==='system'?saved:'system';var dark=theme==='dark'||(theme==='system'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);try{var d=document.documentElement;d.setAttribute('data-social-theme',dark?'dark':'light');d.style.colorScheme=dark?'dark':'light';if(dark){document.body&&document.body.classList.add('social-dark-body')}}catch(e){}})();`,
         }}
       />
     </SocialThemeProvider>

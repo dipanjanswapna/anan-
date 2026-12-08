@@ -73,7 +73,7 @@ export function ReelsView() {
     <div className="relative bg-[#282C3F]">
       <div
         ref={scroller}
-        className="no-scrollbar mx-auto h-[calc(100dvh-114px)] max-w-[520px] snap-y snap-mandatory overflow-y-auto overscroll-y-contain md:h-[calc(100dvh-64px)]"
+        className="no-scrollbar mx-auto h-[calc(100dvh-var(--social-header-h)-var(--social-bottom-nav-h))] max-w-[520px] snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
       >
         {loading ? (
           <div className="grid h-full place-items-center">

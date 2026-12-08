@@ -30,7 +30,7 @@ export function ExploreView() {
   const topReel = posts.find((post) => post.mediaType === "VIDEO");
 
   return (
-    <div className="mx-auto w-full max-w-[1000px] px-3 py-4 sm:px-5 sm:py-6">
+          <div className="mx-auto w-full max-w-[1080px] px-3 py-4 sm:px-5 sm:py-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[.18em] text-brand-600">
@@ -81,7 +81,7 @@ export function ExploreView() {
       ) : null}
 
       {loading ? (
-        <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2">
+        <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 9 }).map((_, index) => (
             <div key={index} className="aspect-square animate-pulse rounded-sm bg-[#F5F5F6] sm:rounded-[4px]" />
           ))}
@@ -97,7 +97,7 @@ export function ExploreView() {
           <p className="mt-1.5 text-[12px] text-[#94969F]">Published creator posts from the last 30 days show up here.</p>
         </div>
       ) : (
-        <div className="mt-3 grid grid-cols-3 gap-1 sm:gap-2">
+        <div className="mt-3 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">
           {posts.map((post) => (
             <Link key={post.id} href={`/social/p/${post.id}`} className="group relative aspect-square overflow-hidden rounded-sm bg-[#14161F] sm:rounded-[4px]">
               {post.mediaType === "IMAGE" ? (

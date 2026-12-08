@@ -196,18 +196,18 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
 }
 .social-scope
   .bg-white:not([data-media-preserve]) { background-color: var(--social-card) !important; }
-.social-scope .bg-[#F5F5F6] { background-color: var(--social-surface-2) !important; }
-.social-scope .bg-[#F5F5F5] { background-color: var(--social-surface-2) !important; }
-.social-scope .bg-[#fbfbfb] { background-color: var(--social-bg-subtle) !important; }
-.social-scope .bg-[#FFFFFF] { background-color: var(--social-card) !important; }
-.social-scope .bg-[#fff] { background-color: var(--social-card) !important; }
-.social-scope .border-[#F5F5F6] { border-color: var(--social-border) !important; }
-.social-scope .border-[#EAEAEC] { border-color: var(--social-border) !important; }
-.social-scope .border-[#d4d5d9] { border-color: var(--social-border-strong) !important; }
+.social-scope .bg-\[\#F5F5F6\] { background-color: var(--social-surface-2) !important; }
+.social-scope .bg-\[\#F5F5F5\] { background-color: var(--social-surface-2) !important; }
+.social-scope .bg-\[\#fbfbfb\] { background-color: var(--social-bg-subtle) !important; }
+.social-scope .bg-\[\#FFFFFF\] { background-color: var(--social-card) !important; }
+.social-scope .bg-\[\#fff\] { background-color: var(--social-card) !important; }
+.social-scope .border-\[\#F5F5F6\] { border-color: var(--social-border) !important; }
+.social-scope .border-\[\#EAEAEC\] { border-color: var(--social-border) !important; }
+.social-scope .border-\[\#d4d5d9\] { border-color: var(--social-border-strong) !important; }
 .social-scope .border-white { border-color: var(--social-surface-2) !important; }
-.social-scope .text-[#282C3F] { color: var(--social-ink) !important; }
-.social-scope .text-[#535766] { color: var(--social-muted) !important; }
-.social-scope .text-[#94969F] { color: var(--social-muted) !important; }
+.social-scope .text-\[\#282C3F\] { color: var(--social-ink) !important; }
+.social-scope .text-\[\#535766\] { color: var(--social-muted) !important; }
+.social-scope .text-\[\#94969F\] { color: var(--social-muted) !important; }
 .social-scope .border-b-\[\#F5F5F6\] { border-color: var(--social-border) !important; }
 .social-scope .backdrop-blur-fallback { backdrop-filter: blur(12px); }
 .social-scope .backdrop-blur-xl { backdrop-filter: blur(12px); }
@@ -222,7 +222,7 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
 .social-scope .focus-visible\:outline { outline: 2px solid #ff3f6c; }
 .social-scope .btn-primary { background-color: var(--social-ink) !important; color: var(--social-card) !important; }
 .social-scope .btn-primary:not([data-ink-on-dark]) { background-color: var(--social-ink) !important; }
-.social-scope .placeholder\:text-[#94969F] { color: var(--social-muted) !important; }
+.social-scope .placeholder\:text-\[\#94969F\] { color: var(--social-muted) !important; }
 .social-scope .hover\:bg-\[\#F5F5F6\] { background-color: var(--social-card-hover) !important; }
 .social-scope .hover\:bg-white { background-color: var(--social-card-hover) !important; }
 .social-scope .hover\:bg-\[transparent\] { background-color: transparent !important; }
@@ -240,6 +240,213 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
 .social-scope .headline-gradient { background: linear-gradient(135deg, #ff3f6c 0%, #ff905a 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; }
 .social-scope .mini-avatar-ring { background-color: var(--social-avatar-ring); }
 
+
+/* ── ANAN Social shell ────────────────────────────────────────────────────
+   One layout for phone, tablet and laptop. Every colour comes from the
+   Social tokens above, so light and dark stay in sync with the theme menu. */
+.social-scope {
+  --social-header-bg: rgba(255, 255, 255, 0.94);
+  --social-brand-tint: #fff0f4;
+  --social-brand-tint-strong: #ffe1e9;
+  --social-warning-bg: #fffbeb;
+  --social-warning-text: #92400e;
+  --social-header-h: 56px;
+  --social-bottom-nav-h: 64px;
+  min-height: 100%;
+}
+.social-scope.dark {
+  --social-header-bg: rgba(15, 16, 20, 0.92);
+  --social-brand-tint: #2a1a20;
+  --social-brand-tint-strong: #3a2029;
+  --social-warning-bg: #322614;
+  --social-warning-text: #f8d9a5;
+}
+body.social-dark-body { background-color: #0f1014; }
+
+.social-shell {
+  min-height: 100dvh;
+  background-color: var(--social-bg);
+  color: var(--social-ink);
+}
+.social-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--social-border);
+  background: var(--social-header-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+.social-header-inner {
+  display: flex;
+  height: var(--social-header-h);
+  width: 100%;
+  max-width: 1100px;
+  align-items: center;
+  gap: 0.5rem;
+  margin-inline: auto;
+  padding-inline: 0.75rem;
+}
+.social-logo-mark {
+  display: grid;
+  height: 32px;
+  width: 32px;
+  place-items: center;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #ff3f6c 0%, #ff905a 100%);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+.social-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+  line-height: 1;
+  color: var(--social-ink);
+}
+.social-wordmark-tag {
+  display: none;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #ff3f6c;
+}
+.social-top-nav { display: none; margin-inline: auto; align-items: center; gap: 0.15rem; }
+.social-nav-icon,
+.social-icon-button {
+  display: grid;
+  height: 40px;
+  width: 40px;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--social-muted);
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.social-nav-icon:hover,
+.social-icon-button:hover { background-color: var(--social-surface-2); color: #ff3f6c; }
+.social-nav-icon.is-active { background-color: var(--social-brand-tint); color: #ff3f6c; }
+.social-shop-link {
+  display: none;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 6px;
+  background-color: var(--social-brand-tint);
+  padding: 0.5rem 0.75rem;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #e6325c;
+  transition: background-color 0.18s ease;
+}
+.social-shop-link:hover { background-color: var(--social-brand-tint-strong); }
+.social-content { padding-bottom: calc(var(--social-bottom-nav-h) + 16px + env(safe-area-inset-bottom)); }
+.social-bottom-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 40;
+  border-top: 1px solid var(--social-border);
+  background: var(--social-header-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.social-bottom-link {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.55rem 0 0.5rem;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--social-muted);
+  transition: color 0.18s ease;
+}
+.social-bottom-link.is-active { color: #ff3f6c; }
+.social-theme-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 50;
+  width: 208px;
+  border: 1px solid var(--social-border);
+  border-radius: 8px;
+  background-color: var(--social-card);
+  padding: 6px;
+  box-shadow: var(--social-soft-shadow);
+}
+.social-theme-menu-title {
+  padding: 6px 8px 4px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--social-muted);
+}
+.social-theme-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 6px;
+  padding: 0.5rem 0.55rem;
+  color: var(--social-ink);
+  transition: background-color 0.15s ease;
+}
+.social-theme-option:hover { background-color: var(--social-surface-2); }
+.social-theme-option.is-selected { background-color: var(--social-brand-tint); color: #e6325c; }
+
+@media (min-width: 640px) {
+  .social-header-inner { padding-inline: 1.25rem; }
+  .social-wordmark { font-size: 20px; }
+  .social-wordmark-tag { display: inline; }
+  .social-shop-link { display: inline-flex; }
+}
+@media (min-width: 768px) {
+  .social-scope { --social-header-h: 64px; --social-bottom-nav-h: 0px; }
+  .social-top-nav { display: flex; }
+  .social-content { padding-bottom: 0; }
+}
+@media (max-width: 359px) {
+  .social-logo-mark { display: none; }
+  .social-wordmark { font-size: 16px; }
+}
+
+/* Extra dark-mode coverage for the hard-coded hex utilities used by Social. */
+.social-scope.dark .bg-\[\#FFF7F9\] { background-color: var(--social-brand-tint) !important; }
+.social-scope.dark .bg-\[\#FFE1E9\] { background-color: var(--social-brand-tint-strong) !important; }
+.social-scope.dark .bg-brand-50 { background-color: var(--social-brand-tint) !important; }
+.social-scope.dark .bg-brand-100 { background-color: var(--social-brand-tint-strong) !important; }
+.social-scope.dark .bg-\[\#FAFBFC\] { background-color: var(--social-bg-subtle) !important; }
+.social-scope.dark .bg-\[\#282C3F\] { background-color: var(--social-ink) !important; color: var(--social-card) !important; }
+.social-scope.dark .border-\[\#EAEAEC\] { border-color: var(--social-border) !important; }
+.social-scope.dark .divide-\[\#F5F5F6\] > :not([hidden]) ~ :not([hidden]) { border-color: var(--social-border) !important; }
+.social-scope.dark .divide-\[\#EAEAEC\] > :not([hidden]) ~ :not([hidden]) { border-color: var(--social-border) !important; }
+.social-scope.dark .ring-\[\#F5F5F6\] { --tw-ring-color: var(--social-border) !important; }
+.social-scope.dark .border-\[\#282C3F\] { border-color: var(--social-ink) !important; }
+.social-scope.dark .hover\:bg-\[\#FFF7F9\]:hover { background-color: var(--social-brand-tint) !important; }
+.social-scope.dark .hover\:bg-\[\#FFE1E9\]:hover { background-color: var(--social-brand-tint-strong) !important; }
+.social-scope.dark .group:hover .group-hover\:bg-\[\#FFE1E9\] { background-color: var(--social-brand-tint-strong) !important; }
+.social-scope.dark .bg-amber-50 { background-color: var(--social-warning-bg) !important; }
+.social-scope.dark .text-amber-800 { color: var(--social-warning-text) !important; }
+.social-scope.dark .text-\[\#C7253E\] { color: #ff8fa8 !important; }
+.social-scope.dark .bg-white\/90,
+.social-scope.dark .bg-white\/95,
+.social-scope.dark .bg-white\/97 { background-color: var(--social-header-bg) !important; }
+.social-scope.dark .bg-\[\#FF3F6C\]\/55 { background-color: rgba(0, 0, 0, 0.6) !important; }
+.social-scope.dark input::placeholder,
+.social-scope.dark textarea::placeholder { color: var(--social-muted); }
+.social-scope.dark .shadow-2xl { box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
 
 /* Primary CTA — Add to Bag, active tabs */
 .cta-primary {

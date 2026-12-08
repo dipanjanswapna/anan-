@@ -37,7 +37,7 @@ export default function SavedPostsPage() {
         <p className="mt-1 text-[12px] text-[#94969F]">Only you can see what you save.</p>
 
         {state === "loading" ? (
-          <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">
             {Array.from({ length: 6 }).map((_, index) => (
               <div key={index} className="aspect-square animate-pulse rounded-sm bg-[#F5F5F6] sm:rounded-[4px]" />
             ))}
@@ -57,7 +57,7 @@ export default function SavedPostsPage() {
             <Link href="/social" className="mt-4 inline-flex rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Find something to save</Link>
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">
             {items.map(({ post }) => (
               <Link key={post.id} href={`/social/p/${post.id}`} className="group relative aspect-square overflow-hidden rounded-sm bg-[#14161F] sm:rounded-[4px]">
                 {post.mediaType === "IMAGE" ? (

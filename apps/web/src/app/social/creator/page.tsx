@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { Archive, ArrowLeft, Bookmark, Film, ImagePlus, Layers, Plus, Send, Sparkles, Trash2, UserRound, Users } from "lucide-react";
 import { contentTypeLabel, formatPaisa } from "@/components/social/social-ui";
+import { SocialShell } from "@/components/social/social-shell";
 import { StoryArchivePanel } from "@/components/social/story-archive";
 
 type Profile = {
@@ -298,9 +299,10 @@ export default function CreatorDashboardPage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#F5F5F6] text-[#282C3F]">
+    <SocialShell>
+    <main className="min-h-[100dvh] bg-[#F5F5F6] text-[#282C3F]">
       <header className="border-b border-[#EAEAEC] bg-white">
-        <div className="container-shell flex h-16 items-center justify-between">
+        <div className="container-shell flex h-16 items-center justify-between gap-3">
           <Link href="/social" className="inline-flex items-center gap-2 text-sm font-bold text-brand-700"><ArrowLeft size={16} /> Social Studio</Link>
           {profile ? <Link href={`/social/creators/${profile.handle}`} className="rounded-[4px] bg-[#F5F5F6] px-3 py-2 text-[11px] font-extrabold text-brand-700">View public profile</Link> : null}
         </div>
@@ -485,5 +487,6 @@ export default function CreatorDashboardPage() {
 
       {preview ? <div role="dialog" aria-modal="true" aria-label="Private post preview" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setPreview(null)}><div className="w-full max-w-2xl rounded-[4px] bg-white p-4" onClick={(event) => event.stopPropagation()}><div className="mb-3 flex items-center justify-between"><div><p className="font-extrabold">Private media preview</p><p className="text-xs text-[#94969F]">Temporary secure link · expires in 60 seconds</p></div><button onClick={() => setPreview(null)} className="rounded-[4px] border px-3 py-2 text-xs font-bold">Close</button></div>{preview.mediaType === "IMAGE" ? <img src={preview.previewUrl} alt="Your private draft media" className="mx-auto max-h-[70vh] rounded-[4px] object-contain" /> : <video src={preview.previewUrl} controls playsInline className="mx-auto max-h-[70vh] w-full rounded-[4px]" />}</div></div> : null}
     </main>
+    </SocialShell>
   );
 }
