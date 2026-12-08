@@ -7,11 +7,15 @@ import type { CatalogCategory } from "@/lib/category-tree";
 
 type Category = CatalogCategory;
 
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 async function getCategories(): Promise<Category[] | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
+    const response = await fetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as Category[];
   } catch {

@@ -9,13 +9,17 @@ import { categoryBreadcrumb, childCategories, getCategoryTree } from "@/lib/cate
 
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
 type Context = { params: Promise<{ slug: string }> };
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 async function getCategoryPage(slug: string) {
   try {
     const [categories, productsResponse] = await Promise.all([
       getCategoryTree(),
-      fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(slug)}&limit=48&sort=newest`, { next: { revalidate: 30 } }),
+      fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(slug)}&limit=48&sort=newest`, { cache: "no-store" }),
     ]);
     const category = categories.find((item) => item.slug === slug) ?? null;
     const products = productsResponse.ok ? ((await productsResponse.json()) as CatalogResponse) : null;

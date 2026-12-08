@@ -5,11 +5,15 @@ import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 async function getDeals(): Promise<CatalogResponse | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/products?onSale=true&limit=24&sort=price_asc`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/catalog/products?onSale=true&limit=24&sort=price_asc`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as CatalogResponse;
   } catch {

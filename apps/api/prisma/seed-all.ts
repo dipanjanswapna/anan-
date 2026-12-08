@@ -1,17 +1,20 @@
 /**
  * Deterministic seed orchestration.
  *
- * Runs the catalogue, demo, and platform-policy seed first, then the digital
- * product-type seed. Both scripts are idempotent where practical and only ever
- * upsert, so re-running them is safe. This file is the single entry point used
- * by `prisma db seed`; the individual seed files remain reusable on their own.
+ * Runs the catalogue tree, demo and platform-policy seed first, then the demo
+ * storefront catalogue (stores, category artwork, approved products) and the
+ * digital product-type seed. All scripts are idempotent where practical and
+ * only ever upsert, so re-running them is safe. This file is the single entry
+ * point used by `prisma db seed`; the individual seeds remain reusable alone.
  */
 
 import { main as seed } from "./seed.ts";
 import { main as seedDigital } from "./seed-digital.ts";
+import { seedCatalog } from "./seed-catalog.ts";
 
 async function main() {
   await seed();
+  await seedCatalog();
   await seedDigital();
 }
 

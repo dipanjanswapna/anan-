@@ -20,6 +20,10 @@ type FilterAttribute = {
   options: { id: string; value: string; labelEn: string; labelBn: string | null }[];
 };
 
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 const sorts = [
   { value: "newest", label: "Recommended" },
@@ -36,7 +40,7 @@ async function getCategories(): Promise<CatalogCategory[]> {
 async function getCategoryFilters(categoryId?: string): Promise<FilterAttribute[]> {
   if (!categoryId) return [];
   try {
-    const response = await fetch(`${apiUrl}/catalog/category-attributes?categoryId=${encodeURIComponent(categoryId)}`, { next: { revalidate: 300 } });
+    const response = await fetch(`${apiUrl}/catalog/category-attributes?categoryId=${encodeURIComponent(categoryId)}`, { cache: "no-store" });
     if (!response.ok) return [];
     const attributes = (await response.json()) as FilterAttribute[];
     return attributes.filter((attribute) => attribute.type === "DROPDOWN" && attribute.options.length);
@@ -47,7 +51,7 @@ async function getCategoryFilters(categoryId?: string): Promise<FilterAttribute[
 
 async function getCreatorPicks(): Promise<CreatorPick[]> {
   try {
-    const response = await fetch(`${apiUrl}/social/shop/highlights?limit=6`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/social/shop/highlights?limit=6`, { cache: "no-store" });
     if (!response.ok) return [];
     const data = (await response.json()) as CreatorFeed;
     return (data.items ?? []).filter((post) => post.products?.length);
@@ -58,7 +62,7 @@ async function getCreatorPicks(): Promise<CreatorPick[]> {
 
 async function getCatalog(query: URLSearchParams) {
   try {
-    const response = await fetch(`${apiUrl}/catalog/products?${query.toString()}`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/catalog/products?${query.toString()}`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as CatalogResponse;
   } catch {

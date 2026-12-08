@@ -5,44 +5,18 @@ import { ArrowRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { Children, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { CatalogCategory } from "@/lib/category-tree";
 
-const categoryArt: Record<string, { image: string; alt: string }> = {
-  electronics: {
-    image: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=700&q=80",
-    alt: "Desk with electronics and accessories",
-  },
-  fashion: {
-    image: "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=700&q=80",
-    alt: "Clothing rail in a bright studio",
-  },
-  beauty: {
-    image: "https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=700&q=80",
-    alt: "Skincare and beauty products",
-  },
-  "home-kitchen": {
-    image: "https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=700&q=80",
-    alt: "Modern kitchen with warm wood details",
-  },
-  grocery: {
-    image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=80",
-    alt: "Fresh groceries in a market",
-  },
-  books: {
-    image: "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=700&q=80",
-    alt: "Stack of books on a table",
-  },
-  "ai-software": {
-    image: "https://images.unsplash.com/photo-1677442136019-21780ecad995?auto=format&fit=crop&w=700&q=80",
-    alt: "Abstract digital network illustration",
-  },
-  gaming: {
-    image: "https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=700&q=80",
-    alt: "Game controller on a desk",
-  },
-  "gift-cards-vouchers": {
-    image: "https://images.unsplash.com/photo-1513885535751-8b9238bd345a?auto=format&fit=crop&w=700&q=80",
-    alt: "Wrapped gift with ribbon",
-  },
-};
+/**
+ * Tile artwork comes from the category row (`imageUrl`) so an Admin can add a
+ * category and see it on the storefront without a code change. Categories
+ * without artwork fall back to a deterministic tint plus the initial letter.
+ */
+const fallbackTints = ["#FFF0F4", "#F1F5FF", "#F3FAF4", "#FFF7E8", "#F6F1FF"];
+
+function fallbackTint(slug: string) {
+  let hash = 0;
+  for (const character of slug) hash = (hash * 31 + character.charCodeAt(0)) % 1_000_003;
+  return fallbackTints[hash % fallbackTints.length];
+}
 
 /** Auto-scroll speed in pixels per frame (~30px/s at 60fps). */
 const AUTO_SCROLL_STEP = 0.5;
@@ -76,6 +50,8 @@ export function CategoryShowcase({
   const trackRef = useRef<HTMLDivElement>(null);
   const hoveredRef = useRef(false);
   const pausedUntilRef = useRef(0);
+  /** Sub-pixel scroll position; scrollLeft alone rounds and would stall the rail. */
+  const autoPositionRef = useRef(0);
   const [overflowing, setOverflowing] = useState(false);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(false);
@@ -84,6 +60,7 @@ export function CategoryShowcase({
     const element = trackRef.current;
     if (!element) return;
     const max = element.scrollWidth - element.clientWidth;
+    autoPositionRef.current = element.scrollLeft;
     setOverflowing(max > 8);
     setAtStart(element.scrollLeft <= 2);
     setAtEnd(element.scrollLeft >= max - 2);
@@ -127,7 +104,8 @@ export function CategoryShowcase({
         if (hoveredRef.current || Date.now() < pausedUntilRef.current) return;
         if (direction === 1 && element.scrollLeft >= max - 1) direction = -1;
         else if (direction === -1 && element.scrollLeft <= 1) direction = 1;
-        element.scrollLeft += direction * AUTO_SCROLL_STEP;
+        autoPositionRef.current += direction * AUTO_SCROLL_STEP;
+        element.scrollLeft = autoPositionRef.current;
       };
       frame = window.requestAnimationFrame(step);
     }
@@ -221,21 +199,22 @@ export function CategoryShowcase({
         role="region"
         aria-label="Shop by category"
         tabIndex={0}
-        className="soft-scrollbar -mx-3 flex snap-x snap-proximity gap-2.5 overflow-x-auto scroll-px-3 px-3 pb-2 sm:mx-0 sm:gap-4 sm:scroll-px-0 sm:px-0"
+        className="soft-scrollbar -mx-3 flex gap-2.5 overflow-x-auto px-3 pb-2 sm:mx-0 sm:gap-4 sm:px-0"
       >
         {Children.toArray(
           roots.map((category) => {
-            const art = categoryArt[category.slug];
+            const art = category.imageUrl
+              ? { image: category.imageUrl, alt: `${category.nameEn} category` }
+              : null;
             const childNames = childrenOf(category.id);
             return (
               <Link
                 key={category.id}
                 href={`/categories/${encodeURIComponent(category.slug)}`}
-                className="group block w-[calc(50%-5px)] shrink-0 snap-start overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
+                className="group block w-[calc(50%-5px)] shrink-0 overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
               >
                 <span className="relative block aspect-square w-full overflow-hidden bg-[#F5F5F6]">
                   {art ? (
-                    // Remote category art is intentional: these tiles have no local asset pipeline yet.
                     <img
                       src={art.image}
                       alt={art.alt}
@@ -243,7 +222,10 @@ export function CategoryShowcase({
                       className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
                     />
                   ) : (
-                    <span className="flex h-full w-full items-center justify-center bg-[#FFF0F4] text-2xl font-bold text-[#FF3F6C]">
+                    <span
+                      className="flex h-full w-full items-center justify-center text-2xl font-bold text-[#FF3F6C]"
+                      style={{ backgroundColor: fallbackTint(category.slug) }}
+                    >
                       {category.nameEn.charAt(0)}
                     </span>
                   )}

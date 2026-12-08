@@ -63,11 +63,15 @@ type Product = {
 
 type CatalogPage = { items: CatalogProduct[] };
 
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 async function getProduct(slug: string): Promise<Product | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/products/${encodeURIComponent(slug)}`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/catalog/products/${encodeURIComponent(slug)}`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as Product;
   } catch {
@@ -81,7 +85,7 @@ async function getRelated(categorySlug: string, currentId: string): Promise<Cata
       fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(categorySlug)}&limit=7&sort=newest`, {
         next: { revalidate: 60 },
       }),
-      fetch(`${apiUrl}/catalog/products?limit=8&sort=newest`, { next: { revalidate: 60 } }),
+      fetch(`${apiUrl}/catalog/products?limit=8&sort=newest`, { cache: "no-store" }),
     ]);
     const categoryItems = categoryResponse.ok ? ((await categoryResponse.json()) as CatalogPage).items : [];
     const newestItems = newestResponse.ok ? ((await newestResponse.json()) as CatalogPage).items : [];

@@ -22,6 +22,10 @@ type Category = CatalogCategory;
 type Store = { storeName: string; storeSlug: string; joinedAt: string; productCount: number };
 type CatalogPage = { items: CatalogProduct[]; pagination: { total: number } };
 
+// Catalogue prices, stock and store data must be live on every request; a
+// prerendered page would show numbers that are already out of date.
+export const dynamic = "force-dynamic";
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 // Banner art carries its own copy, so each slide is only a link plus a 16:5 image.
@@ -58,7 +62,7 @@ const trust: { icon: LucideIcon; title: string; detail: string }[] = [
 
 async function getJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${apiUrl}${path}`, { next: { revalidate: 60 } });
+    const response = await fetch(`${apiUrl}${path}`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

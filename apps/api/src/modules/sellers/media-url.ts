@@ -7,6 +7,9 @@
  * keep working on every origin (including a preview hostname).
  */
 export function publicMediaUrl(storageKey: string): string {
+  // Seed and CMS rows may hold an absolute CDN URL instead of an object key.
+  // Returning it unchanged keeps remote demo imagery working without a bucket.
+  if (/^https?:\/\//i.test(storageKey)) return storageKey;
   const bucket = process.env.AWS_S3_BUCKET;
   const region = process.env.AWS_REGION;
   const configured = (process.env.MEDIA_PUBLIC_BASE_URL || (bucket && region ? `https://${bucket}.s3.${region}.amazonaws.com` : "")).replace(/\/$/, "");
