@@ -100,11 +100,11 @@ export function FeedView() {
         <div className="min-w-0">
           <section aria-label="Featured creators" className="border-b border-[#F5F5F6] bg-white px-3 py-3 sm:mb-5 sm:rounded-[4px] sm:border sm:px-4">
             <div className="soft-scrollbar flex gap-4 overflow-x-auto pb-1">
-              <Link href="/social/creator" className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">
+              <Link href="/social/me" className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">
                 <span className="grid h-[58px] w-[58px] place-items-center rounded-full border border-dashed border-[#D4D5D9] bg-[#FFF7F9] text-brand-600 transition hover:bg-[#FFE1E9]">
                   <PlusCircle size={22} />
                 </span>
-                <span className="w-full truncate text-center text-[10.5px] font-semibold text-[#535766]">Your studio</span>
+                <span className="w-full truncate text-center text-[10.5px] font-semibold text-[#535766]">You</span>
               </Link>
               {creators.map((post) => (
                 <Link key={post.creator.handle} href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">

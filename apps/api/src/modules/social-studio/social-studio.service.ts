@@ -11,6 +11,7 @@ import {
   SuspendSocialUserDto, UpdateSocialPostDto, VerifySocialCreatorDto,
 } from "./dto/social-platform.dto";
 import { SocialMediaStorageService } from "./social-media-storage.service";
+import { ensureCreatorProfile } from "./creator-profile";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const mediaPath = (id: string) => `/api/social/media/${encodeURIComponent(id)}`;
@@ -82,11 +83,19 @@ export class SocialStudioService {
     return session.userId;
   }
 
+  /**
+   * Every account is a creator. Resolve the caller's identity and provision it
+   * on first use instead of asking for a separate Creator Profile step.
+   */
   private async creatorContext(authorization?: string) {
     const userId = await this.userContext(authorization);
-    const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true, userId: true, handle: true, displayName: true } });
-    if (!creator) throw new BadRequestException("Create your Creator Profile before publishing.");
-    return creator;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, name: true, phone: true, email: true },
+    });
+    if (!user) throw new UnauthorizedException("Please sign in to continue.");
+    const creator = await ensureCreatorProfile(this.prisma, user);
+    return { id: creator.id, userId: creator.userId, handle: creator.handle, displayName: creator.displayName };
   }
 
   private async logModeration(adminUserId: string, targetType: string, targetId: string, action: string, notes?: string | null, metadata?: Record<string, unknown>) {
@@ -126,6 +135,10 @@ export class SocialStudioService {
 
   async myProfile(authorization?: string) {
     const userId = await this.userContext(authorization);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, phone: true, email: true } });
+    if (!user) throw new UnauthorizedException("Please sign in to continue.");
+    // Opening your own social profile is enough to claim a creator identity.
+    await ensureCreatorProfile(this.prisma, user);
     const profile = await this.prisma.creatorProfile.findUnique({
       where: { userId },
       include: {

@@ -11,6 +11,7 @@ import { ConfigService } from "@nestjs/config";
 import { OtpPurpose, UserRole } from "@prisma/client";
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 import { OtpDeliveryService } from "./otp-delivery.service";
 
@@ -214,6 +215,13 @@ export class OtpService {
       await tx.customerSession.create({ data: { userId: accountId, tokenHash, expiresAt } });
       return { id: accountId, phone: accountPhone, role: accountRole };
     });
+    // Every account is a creator: provision the public social identity at
+    // sign-up. A failure never blocks sign-in; the first social write retries.
+    if (user.role === UserRole.CUSTOMER || user.role === UserRole.SELLER) {
+      await ensureCreatorProfile(this.prisma, { id: user.id, phone: user.phone, name: null, email: null }).catch((error: unknown) => {
+        this.logger.warn(`Could not provision a creator profile for user ${user.id}: ${error instanceof Error ? error.message : "unknown error"}`);
+      });
+    }
     auditAuth(this.logger, "otp.verify", "success", {
       purpose,
       role: user.role,

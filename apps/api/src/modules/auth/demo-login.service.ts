@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { createHash, randomBytes } from "node:crypto";
 import { auditAuth } from "./auth-audit";
 import { demoAccountDecision } from "./demo-account-guard";
+import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import type { DemoRole } from "./dto/demo-login.dto";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -136,6 +137,12 @@ export class DemoLoginService {
     // service configuration is invalid, not the user's request.
     if (account.role === "SELLER" && !account.store) {
       throw new NotFoundException("Not found.");
+    }
+
+    if (account.role === "CUSTOMER" || account.role === "SELLER") {
+      await ensureCreatorProfile(this.prisma, { id: user.id, name: account.name, phone: account.phone, email: null }).catch((error: unknown) => {
+        this.logger.warn(`Could not provision a demo creator profile for user ${user.id}: ${error instanceof Error ? error.message : "unknown error"}`);
+      });
     }
 
     const rawToken = randomBytes(32).toString("base64url");

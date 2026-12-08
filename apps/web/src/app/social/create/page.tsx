@@ -75,7 +75,7 @@ export default function SocialCreatePage() {
   const [language, setLanguage] = useState("en");
   const [products, setProducts] = useState<TaggableProduct[]>([]);
   const [profile, setProfile] = useState<Profile>(null);
-  const [authState, setAuthState] = useState<"checking" | "signed-out" | "no-profile" | "ready">("checking");
+  const [authState, setAuthState] = useState<"checking" | "signed-out" | "ready">("checking");
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -96,7 +96,9 @@ export default function SocialCreatePage() {
       .then((value) => {
         if (value === null) return;
         setProfile(value);
-        setAuthState(value ? "ready" : "no-profile");
+        // Every account is a creator; an empty response still means ready —
+        // the API provisions the identity on the first write.
+        setAuthState("ready");
       })
       .catch(() => setAuthState("signed-out"));
   }, []);
@@ -293,24 +295,14 @@ export default function SocialCreatePage() {
             <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#FFF0F4] text-brand-600">
               <UserRound size={22} aria-hidden />
             </span>
-            <h2 className="mt-3 text-base font-extrabold text-[#282C3F]">
-              {authState === "no-profile" ? "Create your creator profile" : "Sign in to create"}
-            </h2>
+            <h2 className="mt-3 text-base font-extrabold text-[#282C3F]">Sign in to create</h2>
             <p className="mt-1.5 text-[12px] leading-5 text-[#94969F]">
-              {authState === "no-profile"
-                ? "Posts, reels and stories are published from an ANAN creator profile. Set up your handle and bio in Creator Studio, then come back here."
-                : "Sign in to upload media, tag products and share your look with ANAN shoppers."}
+              Every ANAN account is already a creator: sign in and your profile and handle exist automatically. Then upload media, tag a product and share the look.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              {authState === "no-profile" ? (
-                <Link href="/social/creator" className="rounded-[4px] bg-brand-600 px-4 py-2.5 text-[12px] font-extrabold text-white">
-                  Open Creator Studio
-                </Link>
-              ) : (
-                <Link href="/login?next=/social/create" className="rounded-[4px] bg-brand-600 px-4 py-2.5 text-[12px] font-extrabold text-white">
-                  Sign in
-                </Link>
-              )}
+              <Link href="/login?next=/social/create" className="rounded-[4px] bg-brand-600 px-4 py-2.5 text-[12px] font-extrabold text-white">
+                Sign in
+              </Link>
               <Link href="/social" className="rounded-[4px] border border-[#D4D5D9] px-4 py-2.5 text-[12px] font-bold text-[#535766]">
                 Browse instead
               </Link>
@@ -327,7 +319,7 @@ export default function SocialCreatePage() {
             <p className="mt-1.5 text-[12.5px] leading-5 text-[#94969F]">
               {mode === "STORY"
                 ? "Your story appears in the tray now and disappears after 24 hours. Save it to Highlights from your profile."
-                : "ANAN reviews every post before it reaches the feed. You can follow the status in Creator Studio."}
+                : "ANAN reviews every post before it reaches the feed. You can follow the status on your profile."}
             </p>
             {products.length ? (
               <div className="mt-4 rounded-[6px] border border-[#EAEAEC] bg-[#FFF7F9] p-3 text-left">
@@ -343,8 +335,8 @@ export default function SocialCreatePage() {
               </div>
             ) : null}
             <div className="mt-5 flex flex-wrap justify-center gap-2">
-              <Link href="/social/creator" className="rounded-[4px] bg-brand-600 px-4 py-2.5 text-[12px] font-extrabold text-white">
-                Open Creator Studio
+              <Link href="/social/me" className="rounded-[4px] bg-brand-600 px-4 py-2.5 text-[12px] font-extrabold text-white">
+                Open your profile
               </Link>
               <button type="button" onClick={restart} className="rounded-[4px] border border-[#D4D5D9] px-4 py-2.5 text-[12px] font-bold text-[#535766]">
                 Create another

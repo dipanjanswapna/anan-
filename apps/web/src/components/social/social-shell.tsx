@@ -11,7 +11,6 @@ import {
   Compass,
   Heart,
   Home,
-  LayoutDashboard,
   MonitorSmartphone,
   Moon,
   Plus,
@@ -31,7 +30,7 @@ const railNav = [
   { href: "/social/search", label: "Search", icon: Search },
   { href: "/social/notifications", label: "Notifications", icon: Bell },
   { href: "/social/saved", label: "Saved", icon: Bookmark },
-  { href: "/social/creator", label: "Creator Studio", icon: LayoutDashboard },
+  { href: "/social/me", label: "Profile", icon: UserRound },
 ];
 
 const phoneNav = [

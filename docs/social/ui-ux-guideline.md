@@ -17,7 +17,7 @@ Three breakpoints, one shell (`SocialShell`). No page renders its own header.
 
 | | Phone `< 768px` | Tablet `768–1023px` | Laptop/desktop `≥ 1024px` |
 |---|---|---|---|
-| Navigation | Top bar (logo, create, theme, notifications, profile) + fixed bottom tab bar: **Home · Explore · Create · Reels · Profile** | Fixed **icon rail** on the left (44px hit area, 48px rows) | Fixed **labelled sidebar**: Home, Explore, Reels, Create, Search, Notifications, Saved, Creator Studio, Shop, Appearance, Account |
+| Navigation | Top bar (logo, create, theme, notifications, profile) + fixed bottom tab bar: **Home · Explore · Create · Reels · Profile** | Fixed **icon rail** on the left (44px hit area, 48px rows) | Fixed **labelled sidebar**: Home, Explore, Reels, Create, Search, Notifications, Saved, Profile, Shop, Appearance, Account |
 | Feed | Single column, full width, story tray on top | Centred column, icon rail only | Centred feed (`max-width: 1100px` grid) + right rail: account, trending creators, "Shop the feed" |
 | Create | Full-width page, one step per screen | Same, centred | Two columns: media stage left, details right (`lg:grid-cols-[minmax(0,1fr)_360px]`) |
 | Reels | Full-screen vertical snap, action column on the right | Same, centred | Centred 9:16 player with actions beside it |
@@ -79,11 +79,12 @@ that left charcoal text on dark cards.
 | Post card | `post-card.tsx` | Header, media/carousel, actions, caption, product chips, comments |
 | Reels | `reels-view.tsx` | Snap scroll, autoplay+loop, mute, action column, product rail |
 | Explore / Saved / Search | `explore-view.tsx`, `saved`, `search` | 2/3/4/5-column grid by breakpoint |
-| Profile | `app/social/creators/[handle]` | Header, tabs (Posts, Reels, Tagged), highlights |
+| Public profile | `app/social/creators/[handle]` | Header, tabs (Posts, Reels, Tagged), highlights |
+| My profile | `app/social/me` | Cover, avatar, stats, inline profile editor, Posts/Drafts/Archive grid, analytics, story archive, shop clicks |
 | Composer | `app/social/create` | Post, Reel, Story with required product tag |
 | Product tagger | `product-tagger.tsx` | Live catalogue search, 5 max, thumbnails + price |
 | Buy chips | `social-ui.tsx` → `ProductChips` | Tap opens `/products/<slug>` and records a product click |
-| Creator Studio | `app/social/creator` | Profile, drafts, analytics, collections, collabs, stories |
+| Identity | API `creator-profile.ts` | Every account gets a unique handle on sign-up or first social action; `/social/creator` redirects to `/social/me` |
 | Skeleton/empty/error | inline per view | Shimmer rows, dashed empty card, retry action |
 
 ---
@@ -104,7 +105,7 @@ Entry points: phone tab bar **Create**, rail **Create**, top bar `+`, Studio.
    preview. Publishing is blocked until at least one product is attached.
    Stories show the tagger as optional.
 5. **Share** — post/reel is created as a draft and immediately submitted for
-   ANAN moderation; the success screen links to Creator Studio. Stories go live
+   ANAN moderation; the success screen links to your profile. Stories go live
    for 24 hours straight away.
 
 Validation summary:
@@ -151,8 +152,10 @@ Validation summary:
 `/social/creators/[handle]` — avatar, name, verified badge, bio, location,
 posts/followers/following, Follow/Message/Block, highlights row, tabs for
 Posts / Reels / Tagged, 3-column grid (square thumbs, carousel and play
-badges). `/social/me` resolves the signed-in creator and opens their profile;
-`/social/creator` is the editing/analytics side.
+badges). `/social/me` is the signed-in creator's own profile: cover, avatar, stats,
+inline profile editor, Posts/Drafts/Archive, analytics, shop clicks and the
+story archive. There is no separate Creator Studio — every account already is
+a creator, and the legacy `/social/creator` URL redirects here.
 
 ---
 

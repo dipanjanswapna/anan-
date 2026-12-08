@@ -262,3 +262,35 @@ shell for phone, tablet and laptop. The full specification lives in
   composer gate test were added.
 - Not built: in-browser camera recording, filters, video trimming/timeline,
   scheduling, DMs and Close Friends. No production deployment is claimed.
+
+## Creator Studio removed — every account is a creator (2026-12-08)
+
+There is no separate Creator Studio and no "become a creator" step.
+
+- **Provisioning:** `creator-profile.ts` mints a creator identity the first
+  time an account needs one. Handles are derived from the account name, e-mail
+  local part or phone suffix (`nusrat_jahan`, `anan_0105`, …), slugified to
+  `[a-z0-9_]`, 3–24 characters and made unique with `_2`, `_3` suffixes.
+  Provisioning is idempotent and race-safe (unique violation → re-read, then
+  next candidate).
+- **Sign-up and demo login** call the same helper for CUSTOMER and SELLER
+  accounts; a provisioning failure logs a warning and never blocks sign-in,
+  because the first social write (`creatorContext`) or `GET /creators/me/profile`
+  retries it.
+- **`GET /creators/me/profile`** provisions on read, so opening `/social/me`
+  is enough to claim an identity. `creatorContext` no longer throws
+  "Create your Creator Profile before publishing".
+- **Web:** `/social/creator` (the old 492-line studio) is deleted and replaced
+  by a redirect to `/social/me`. `/social/me` is now the owner's profile with a
+  cover/avatar header, inline editor (handle, display name, bio, avatar, cover),
+  posts/drafts/archive grid with submit and delete, 30-day analytics, shop
+  clicks, story archive, saved/blocked/activity shortcuts and a Create CTA.
+- **Navigation:** the rail's "Creator Studio" entry is gone; "Profile" points to
+  `/social/me`, matching the phone tab bar. Feed story tray links to the same
+  page. Reels/empty states link to `/social/create` instead of the studio.
+- **API additions:** `creator-profile.ts` + `creator-profile.spec.ts` (5 unit
+  tests for handle derivation, fallbacks, length constraints and candidates).
+  No new route was needed.
+- **Kept out of scope:** collections and collaboration management lost their UI
+  with the studio. The APIs (`/social/collections`, `/social/collaborations`)
+  still exist; they are candidates for the profile page in a later pass.

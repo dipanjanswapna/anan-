@@ -179,7 +179,7 @@ test.describe("social responsive shell", () => {
     await expect(page.locator(".social-bottom-nav")).toBeHidden();
     await expect(page.locator(".social-header")).toBeHidden();
     await expect(rail.getByRole("link", { name: "Create" })).toBeVisible();
-    await expect(rail.getByRole("link", { name: "Creator Studio" })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Profile", exact: true })).toBeVisible();
     // Tablet rail is icon-only: labels stay in the accessibility tree but not on screen.
     await expect(page.locator(".social-rail-label").first()).toBeHidden();
   });
@@ -188,6 +188,20 @@ test.describe("social responsive shell", () => {
     await page.goto("/social/explore");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("social identity", () => {
+  test("every account has a profile: the old creator studio redirects there", async ({ page }) => {
+    await page.goto("/social/creator");
+    await page.waitForURL(/\/social\/me$/);
+    await expect(page.getByRole("heading", { name: "Your creator profile" })).toBeVisible();
+    await expect(page.getByText(/Every ANAN account is a creator/)).toBeVisible();
+  });
+
+  test("the rail has no separate creator studio entry", async ({ page }) => {
+    await page.goto("/social");
+    await expect(page.locator(".social-rail").getByRole("link", { name: "Creator Studio" })).toHaveCount(0);
   });
 });
 

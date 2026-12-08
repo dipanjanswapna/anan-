@@ -98,7 +98,7 @@ export function ReelsView() {
               <p className="mx-auto mt-2 max-w-sm text-[12.5px] leading-5 text-white/60">
                 Creator videos appear here once they pass the ANAN review queue.
               </p>
-              <Link href="/social/creator" className="mt-4 inline-flex rounded-[4px] bg-brand-500 px-4 py-2 text-xs font-bold text-white">
+              <Link href="/social/create" className="mt-4 inline-flex rounded-[4px] bg-brand-500 px-4 py-2 text-xs font-bold text-white">
                 Upload a reel
               </Link>
             </div>
