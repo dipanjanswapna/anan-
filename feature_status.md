@@ -1,11 +1,12 @@
 # ANAN — Feature status ledger
 
-> Updated 2026-12-01. “Merged” means code is on main; it does not mean production deployment, provider setup, production migration execution or UAT is complete. Verify live GitHub state before using this snapshot for a later session.
+> Updated 2026-12-08. “Merged” means code is on main; it does not mean production deployment, provider setup, production migration execution or UAT is complete. Verify live GitHub state before using this snapshot for a later session.
 
 ## Repository snapshot
 
 - Repository: `dipanjanswapna/anan-`
 - Main HEAD when this document was prepared: `da5fed117c001950eb6ea14d03d8bb8d80fa5533`
+- Local verification run 2026-12-08 (disposable PostgreSQL 16.16, clean `pnpm install --frozen-lockfile`): 49/49 migrations, 79 Jest, 17 Vitest, 39 Python, and 144 HTTP E2E checks across seven suites pass. This is local evidence only — nothing below is deployed. The run also showed a fresh `prisma db seed` creates **no products**, so the storefront is empty until a seller flow or the E2E fixtures add some; see `known_issues.md`.
 - Stack: pnpm 10, Node 22+, Next.js 15/React 19, NestJS 10, PostgreSQL 16, Prisma 6, Python/FastAPI media worker.
 - Active work: outbox dispatcher increment on top of the transactional outbox foundation (dispatch loop, handler registry, `ORDER_PLACED` producer/handler, Admin operations API). CI evidence for this increment is not recorded here; run the repository CI and record the exact head SHA before merge. Re-check live GitHub state before relying on this snapshot.
 
@@ -21,7 +22,7 @@
 
 | Domain | Current state | Notes / evidence |
 |---|---|---|
-| Public storefront/catalog | Merged foundation + brand v2 restyle (uncommitted) | Next App Router home, product/category/deal/store/help pages; API catalog filters and approved-only visibility. Local restyle: pink/white brand system across storefront and Social Studio shell, square category tiles, image-only 16:5 hero, square compact product cards, 3:4 PDP gallery with delivery postcode check, 250px filter sidebar + mobile SORT/FILTER sheets, mega menu and mobile drawer. Visual behaviour not click-through tested. |
+| Public storefront/catalog | Merged foundation + brand v2 restyle (uncommitted) | Next App Router home, product/category/deal/store/help pages; API catalog filters and approved-only visibility. Local restyle: pink/white brand system across storefront and Social Studio shell, square category tiles, image-only 16:5 hero, square compact product cards, 3:4 PDP gallery with delivery postcode check, 250px filter sidebar + mobile SORT/FILTER sheets, mega menu and mobile drawer. The home and `/categories` pages now share one `CategoryShowcase` rail: every mother category is a card in a single horizontally scrolling row with smooth left/right arrow buttons that self-scrolls (ping-pong, paused on hover/focus/touch/wheel, disabled under reduced motion). Verified by `tsc`, ESLint, `next build` and server-rendered HTTP 200 on both pages; browser interaction is not click-through tested. |
 | Product colour/size variants | Local increment (uncommitted) | `ProductVariant` (colour × size, unique SKU and barcode, stock) and `ProductImage.colorName`, migration `20261129213000_product_variants`. PDP shows colour swatches, colour-filtered gallery, size pills and a dedicated identity card with SKU plus a server-rendered QR code per variant that deep-links to `?colour=&size=` (the `qrcode` SVG replaces the earlier decorative barcode drawing; `barcode` stays a seller/ops field). Cart still keys on product, not variant; no seller/Admin variant editor. |
 | Catalogue hierarchy | Merged foundation + local increment (uncommitted) | Three-level Category tree (`parentId`, `sortOrder`, migration `20261129200000_category_hierarchy`), depth-first tree API with aggregated counts, descendant-aware product filtering, seeded 47-node tree (Fashion → Men → Punjabi). No Admin category CRUD. |
 | Customer auth | Partial + local demo increment (uncommitted) | OTP request/verify issues a 30-day `anan_session` cookie through the web proxy; role-aware login for customer/Admin/seller. Local `POST /auth/demo` (+ `/api/auth/demo`) signs in the seeded demo accounts for development and is refused in production unless `DEMO_LOGIN_ENABLED=true`. The web bridge now proxies to the API and stores a real API session cookie (no invented token). Real SMS provider configuration and full production security operations not verified. |

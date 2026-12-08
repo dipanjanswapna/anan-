@@ -14,6 +14,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { HeroCarousel, type HeroSlide } from "@/components/hero-carousel";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
+import { CategoryShowcase } from "@/components/category-showcase";
 import { ProductRail } from "@/components/product-rail";
 import type { CatalogCategory } from "@/lib/category-tree";
 
@@ -47,33 +48,6 @@ const heroSlides: HeroSlide[] = [
     imageAlt: "Warm, thoughtfully styled home interior",
   },
 ];
-
-const categoryArt: Record<string, { image: string; alt: string }> = {
-  electronics: {
-    image: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=700&q=80",
-    alt: "Desk with electronics and accessories",
-  },
-  fashion: {
-    image: "https://images.unsplash.com/photo-1445205170230-053b83016050?auto=format&fit=crop&w=700&q=80",
-    alt: "Clothing rail in a bright studio",
-  },
-  beauty: {
-    image: "https://images.unsplash.com/photo-1596462502278-27bfdc403348?auto=format&fit=crop&w=700&q=80",
-    alt: "Skincare and beauty products",
-  },
-  "home-kitchen": {
-    image: "https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=700&q=80",
-    alt: "Modern kitchen with warm wood details",
-  },
-  grocery: {
-    image: "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=700&q=80",
-    alt: "Fresh groceries in a market",
-  },
-  books: {
-    image: "https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=700&q=80",
-    alt: "Stack of books on a table",
-  },
-};
 
 const trust: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: Truck, title: "Nationwide delivery", detail: "Cash on delivery, all 64 districts" },
@@ -130,9 +104,9 @@ export default async function HomePage() {
     getJson<{ stores: Store[] }>("/catalog/stores"),
   ]);
 
-  // Only mother categories appear on the home page; their children power the
-  // mega menu, category pages and filters.
-  const activeCategories = (categories ?? []).filter((category) => category.parentId === null);
+  // Only mother categories are rendered as tiles; their children power the mega
+  // menu, the tile subtitles, category pages and filters.
+  const activeCategories = categories ?? [];
   const newestItems = newest?.items ?? [];
   const featured = newestItems.slice(0, 4);
   const moreToExplore = newestItems.slice(4, 14);
@@ -172,65 +146,27 @@ export default async function HomePage() {
           href="/categories"
           linkLabel="All categories"
         />
-        {activeCategories.length ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
-            {activeCategories.slice(0, 6).map((category) => {
-              const art = categoryArt[category.slug];
-              const childNames = (categories ?? [])
-                .filter((child) => child.parentId === category.id)
-                .slice(0, 3)
-                .map((child) => child.nameEn);
-              return (
+        <CategoryShowcase
+          categories={activeCategories}
+          fallback={
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { name: "Electronics", slug: "electronics" },
+                { name: "Fashion", slug: "fashion" },
+                { name: "Beauty", slug: "beauty" },
+                { name: "Home & Kitchen", slug: "home-kitchen" },
+              ].map((category) => (
                 <Link
-                  key={category.id}
-                  href={`/categories/${encodeURIComponent(category.slug)}`}
-                  className="group block overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]"
+                  key={category.slug}
+                  href={`/categories/${category.slug}`}
+                  className="rounded-2xl border border-[#eeeaf3] bg-[#faf8fd] p-4 text-sm font-bold text-[#3f2b5c] hover:border-brand-200"
                 >
-                  <span className="relative block aspect-square w-full overflow-hidden bg-[#F5F5F6]">
-                    {art ? (
-                      // intentionally: next/image rule suppressed
-                      <img
-                        src={art.image}
-                        alt={art.alt}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]"
-                      />
-                    ) : (
-                      <span className="flex h-full w-full items-center justify-center bg-[#FFF0F4] text-2xl font-bold text-[#FF3F6C]">
-                        {category.nameEn.charAt(0)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="block px-2 py-2.5 text-center">
-                    <span className="block truncate text-[12px] font-bold uppercase tracking-[.03em] text-[#282C3F] group-hover:text-[#FF3F6C] sm:text-[13px]">
-                      {category.nameEn}
-                    </span>
-                    <span className="mt-0.5 block truncate text-[10px] text-[#94969F]">
-                      {childNames.length ? childNames.join(" · ") : `${category.productCount} items`}
-                    </span>
-                  </span>
+                  {category.name}
                 </Link>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              { name: "Electronics", slug: "electronics" },
-              { name: "Fashion", slug: "fashion" },
-              { name: "Beauty", slug: "beauty" },
-              { name: "Home & Kitchen", slug: "home-kitchen" },
-            ].map((category) => (
-              <Link
-                key={category.slug}
-                href={`/categories/${category.slug}`}
-                className="rounded-2xl border border-[#eeeaf3] bg-[#faf8fd] p-4 text-sm font-bold text-[#3f2b5c] hover:border-brand-200"
-              >
-                {category.name}
-              </Link>
-            ))}
-          </div>
-        )}
+              ))}
+            </div>
+          }
+        />
       </section>
 
       {catalogueReady ? (
