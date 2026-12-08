@@ -1,4 +1,4 @@
-name: Storefront E2E
+name: Storefront & Social E2E
 
 on:
   pull_request:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   storefront-e2e:
-    name: Playwright storefront suite
+    name: Playwright storefront and social suites
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -51,7 +51,7 @@ jobs:
         run: pnpm --filter @anan/api prisma:generate
       - name: Apply migrations
         run: pnpm --filter @anan/api exec prisma migrate deploy
-      - name: Seed the demo catalogue
+      - name: Seed the demo catalogue and Social Studio
         run: pnpm --filter @anan/api prisma:seed
       - name: Build API
         run: pnpm --filter @anan/api build
@@ -69,12 +69,19 @@ jobs:
           echo "API did not become ready"; tail -40 /tmp/api.log; exit 1
       - name: Install Playwright browser
         run: pnpm --filter @anan/web exec playwright install --with-deps chromium
+      - name: Build storefront
+        env:
+          NODE_ENV: production
+        run: pnpm --filter @anan/web build
       - name: Start storefront
         env:
           # Next.js also reads PORT, so pin it per step rather than job-wide.
           PORT: "3001"
+          NODE_ENV: production
         run: |
-          nohup pnpm --filter @anan/web exec next dev -p 3001 > /tmp/web.log 2>&1 &
+          # The suite runs against the production build, not `next dev`, so a
+          # broken build cannot pass by falling back to on-demand compilation.
+          nohup pnpm --filter @anan/web exec next start -p 3001 > /tmp/web.log 2>&1 &
           for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:3001/ > /dev/null; then
               echo "Storefront ready"; exit 0
@@ -82,7 +89,7 @@ jobs:
             sleep 2
           done
           echo "Storefront did not become ready"; tail -60 /tmp/web.log; exit 1
-      - name: Run storefront end-to-end suite
+      - name: Run storefront and social end-to-end suites
         run: pnpm --filter @anan/web test:e2e
       - name: Upload failure artefacts
         if: failure()

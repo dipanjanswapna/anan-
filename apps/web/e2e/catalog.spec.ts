@@ -74,11 +74,18 @@ test.describe("categories page", () => {
 
   test("a category tile opens that category's listing", async ({ page }) => {
     await page.goto("/categories");
-    const tiles = page.getByRole("region", { name: "Shop by category" }).locator("a.group");
+    const rail = page.getByRole("region", { name: "Shop by category" });
+    const tiles = rail.locator("a.group");
     // The tile's first text span is the category name; the badge above it holds the count.
     // textContent, not innerText: the tile title is styled uppercase.
     const name = ((await tiles.first().locator("span.block > span.block").first().textContent()) ?? "").trim();
     const href = await tiles.first().getAttribute("href");
+    // The rail self-scrolls and stops on pointerenter; a real pointer rests on the
+    // rail before tapping, so move the mouse there first (a synthetic click would
+    // otherwise chase a moving target and time out).
+    const box = await rail.boundingBox();
+    if (box) await page.mouse.move(box.x + box.width / 2, box.y + Math.min(40, box.height / 2));
+    await page.waitForTimeout(400);
     await tiles.first().click();
     await expect(page).toHaveURL(new RegExp(`${href?.replace(/\//g, "\\/")}$`));
     await expect(page.getByRole("heading", { level: 1 })).toContainText(name);

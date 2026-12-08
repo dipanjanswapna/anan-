@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { PrismaService } from "../../database/prisma.service";
 import { publicMediaUrl } from "../sellers/media-url";
 import { CatalogQueryDto } from "./dto/catalog-query.dto";
+import { SEARCH_CANDIDATE_LIMIT, rankSearchRows, searchTokens as catalogSearchTokens } from "./search-rank";
 
 @Injectable()
 export class CatalogService {
@@ -519,6 +520,7 @@ export class CatalogService {
   }
 
   async getProducts(query: CatalogQueryDto) {
+    const searchTokens = catalogSearchTokens(query.search);
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
     const minPrice = typeof query.minPrice === "number" ? BigInt(query.minPrice) : undefined;
@@ -559,24 +561,63 @@ export class CatalogService {
         : {}),
       ...(query.inStock === "true" ? { stockOnHand: { gt: 0 } } : {}),
       ...(query.onSale === "true" ? { compareAtPricePaisa: { not: null } } : {}),
-      ...(attributeFilters.length
+      // Attribute filters and search tokens share one AND list: every filter
+      // and every search token has to match, so "cotton panjabi" no longer
+      // returns every cotton item.
+      ...(attributeFilters.length || searchTokens.length
         ? {
-            AND: attributeFilters.map((filter) => ({
-              attributeValues: { some: { attributeId: filter.id, value: { in: filter.values } } },
-            })),
-          }
-        : {}),
-      ...(query.search
-        ? {
-            OR: [
-              { nameEn: { contains: query.search, mode: "insensitive" as const } },
-              { nameBn: { contains: query.search, mode: "insensitive" as const } },
-              { descriptionEn: { contains: query.search, mode: "insensitive" as const } },
-              { descriptionBn: { contains: query.search, mode: "insensitive" as const } },
+            AND: [
+              ...attributeFilters.map((filter) => ({
+                attributeValues: { some: { attributeId: filter.id, value: { in: filter.values } } },
+              })),
+              ...searchTokens.map((token) => ({
+                OR: [
+                  { nameEn: { contains: token, mode: "insensitive" as const } },
+                  { nameBn: { contains: token, mode: "insensitive" as const } },
+                  { descriptionEn: { contains: token, mode: "insensitive" as const } },
+                  { descriptionBn: { contains: token, mode: "insensitive" as const } },
+                  { category: { nameEn: { contains: token, mode: "insensitive" as const } } },
+                  { category: { nameBn: { contains: token, mode: "insensitive" as const } } },
+                ],
+              })),
             ],
           }
         : {}),
     };
+
+    const select = {
+      id: true,
+      nameEn: true,
+      nameBn: true,
+      slug: true,
+      descriptionEn: true,
+      descriptionBn: true,
+      pricePaisa: true,
+      compareAtPricePaisa: true,
+      stockOnHand: true,
+      createdAt: true,
+      category: { select: { nameEn: true, nameBn: true, slug: true } },
+      seller: { select: { storeName: true, storeSlug: true } },
+      images: { where: { status: "APPROVED" as const }, orderBy: { sortOrder: "asc" as const }, take: 1, select: { storageKey: true, altText: true } },
+    };
+
+    // Relevance applies when a search is present and the shopper has not picked
+    // an explicit price/name sort. A bounded candidate window keeps this cheap;
+    // a larger result set keeps the stable newest-first database paging.
+    const wantsRelevance = Boolean(searchTokens.length) && (!query.sort || query.sort === "newest");
+    if (wantsRelevance) {
+      const total = await this.prisma.product.count({ where });
+      if (total <= SEARCH_CANDIDATE_LIMIT) {
+        const candidates = await this.prisma.product.findMany({
+          where,
+          take: SEARCH_CANDIDATE_LIMIT,
+          orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+          select,
+        });
+        const ranked = rankSearchRows(candidates, query.search ?? "");
+        return this.catalogPage(ranked.slice((page - 1) * limit, page * limit), page, limit, total);
+      }
+    }
 
     const [items, total] = await this.prisma.$transaction([
       this.prisma.product.findMany({
@@ -591,25 +632,26 @@ export class CatalogService {
                 : { createdAt: "desc" as const },
         skip: (page - 1) * limit,
         take: limit,
-        select: {
-          id: true,
-          nameEn: true,
-          nameBn: true,
-          slug: true,
-          descriptionEn: true,
-          descriptionBn: true,
-          pricePaisa: true,
-          compareAtPricePaisa: true,
-          stockOnHand: true,
-          createdAt: true,
-          category: { select: { nameEn: true, nameBn: true, slug: true } },
-          seller: { select: { storeName: true, storeSlug: true } },
-          images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true, altText: true } },
-        },
+        select,
       }),
       this.prisma.product.count({ where }),
     ]);
 
+    return this.catalogPage(items, page, limit, total);
+  }
+
+  /** Serialises a page the same way for relevance ranking and database paging. */
+  private catalogPage(
+    items: Array<{
+      pricePaisa: bigint;
+      compareAtPricePaisa: bigint | null;
+      images: Array<{ storageKey: string; altText: string | null }>;
+      [key: string]: unknown;
+    }>,
+    page: number,
+    limit: number,
+    total: number,
+  ) {
     return {
       items: items.map((item) => ({
         ...item,
