@@ -1,0 +1,95 @@
+name: Storefront E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storefront-e2e:
+    name: Playwright storefront suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DATABASE_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
+      ANAN_API_URL: http://127.0.0.1:4000/api/v1
+      ANAN_DEMO_LOGIN: "true"
+      E2E_BASE_URL: http://127.0.0.1:3001
+      E2E_API_URL: http://127.0.0.1:4000/api/v1
+      NODE_ENV: development
+      PORT: "4000"
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anan_dev
+          POSTGRES_USER: anan
+          POSTGRES_PASSWORD: anan_local_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anan -d anan_dev"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm
+        run: npm install --global pnpm@10.0.0
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma Client
+        run: pnpm --filter @anan/api prisma:generate
+      - name: Apply migrations
+        run: pnpm --filter @anan/api exec prisma migrate deploy
+      - name: Seed the demo catalogue
+        run: pnpm --filter @anan/api prisma:seed
+      - name: Build API
+        run: pnpm --filter @anan/api build
+      - name: Start API
+        run: |
+          nohup node apps/api/dist/main.js > /tmp/api.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/live > /dev/null; then
+              echo "API ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "API did not become ready"; tail -40 /tmp/api.log; exit 1
+      - name: Install Playwright browser
+        run: pnpm --filter @anan/web exec playwright install --with-deps chromium
+      - name: Start storefront
+        run: |
+          nohup pnpm --filter @anan/web dev -- --port 3001 > /tmp/web.log 2>&1 &
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:3001/ > /dev/null; then
+              echo "Storefront ready"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Storefront did not become ready"; tail -60 /tmp/web.log; exit 1
+      - name: Run storefront end-to-end suite
+        run: pnpm --filter @anan/web test:e2e
+      - name: Upload failure artefacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: storefront-e2e-report
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Show server logs on failure
+        if: failure()
+        run: tail -80 /tmp/api.log /tmp/web.log

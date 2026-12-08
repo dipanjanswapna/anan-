@@ -59,6 +59,8 @@ docker compose logs -f api web postgres
 docker compose down
 ```
 
+`prisma db seed` fills a disposable local database with the demo storefront: the category tree, four approved stores, thirty-three approved products with artwork and variants, and category images. It is idempotent, so it is safe to re-run. The same seed backs the Playwright storefront suite in [`apps/web/e2e`](apps/web/e2e/README.md).
+
 The Compose API startup uses `prisma db push` and seeds launch categories for disposable local development only. Production must use reviewed migrations through a single controlled `prisma migrate deploy` release job. Never use `db push` in production.
 
 ## Important product and safety rules
