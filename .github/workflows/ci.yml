@@ -95,7 +95,10 @@ jobs:
             --exit-code
           echo "Replaying prisma/migrations with a shadow database reproduces schema.prisma with no drift."
       - name: Run API unit tests
-        run: pnpm --filter @anan/api test -- --runInBand
+        # Do not pass a literal `--` through pnpm: Jest treats it as a test-path
+        # pattern, matches nothing, and --passWithNoTests would turn that into a
+        # green run with zero tests executed.
+        run: pnpm --filter @anan/api exec jest --runInBand
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Typecheck storefront

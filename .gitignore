@@ -17,3 +17,8 @@ coverage/
 
 # Local product media driver (no S3 configured)
 apps/api/.media/
+
+# Python bytecode from the FastAPI services
+__pycache__/
+*.py[cod]
+.pytest_cache/

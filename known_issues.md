@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-01. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-08. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 ## Severity
 
@@ -94,7 +94,7 @@
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
-- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the 45-migration chain now replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 45/45), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. CI (`.github/workflows/ci.yml`) now replays the whole chain on an empty `postgres:16-alpine` service, asserts an empty `migrate diff` from the replayed database **and** from `prisma/migrations` with a shadow database, checks `migrate status` and the integrity constraints/indexes. The workflow is documented in `docs/database/migration-workflow.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no backup/restore rehearsal exists, and the local Compose profile still uses `prisma db push` (local-only, documented).
+- **Evidence:** Schema/migration drift was resolved on 2026-12-01 by `20261201140000_schema_drift_alignment` plus schema corrections; the migration chain (49 migrations as of 2026-12-08) replays onto an empty PostgreSQL 16.16 (`prisma migrate deploy`, 49/49; re-confirmed 2026-12-08), `migrate status` reports up to date, and both `prisma migrate diff --from-url` and `--from-migrations` return "No difference detected". Details, per-object audit and data-preservation rehearsal are in `docs/database/migration-drift-resolution.md`. CI (`.github/workflows/ci.yml`) now replays the whole chain on an empty `postgres:16-alpine` service, asserts an empty `migrate diff` from the replayed database **and** from `prisma/migrations` with a shadow database, checks `migrate status` and the integrity constraints/indexes. The workflow is documented in `docs/database/migration-workflow.md`. Still outstanding: the migration has **not** been applied to any shared/staging/production database, no backup/restore rehearsal exists, and the local Compose profile still uses `prisma db push` (local-only, documented).
 - **Impact:** A database built from migrations matches the Prisma client, and CI now fails on new drift. A production cut is still untested because no restored backup has been migrated.
 - **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
 - **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
@@ -346,6 +346,84 @@ has not run on a shared database, and no browser/browser-cookie verification exi
 - **Impact:** If recovery work grows, recompute may still need batching or a separate job.
 - **Action:** Monitor; split recompute into a follow-up if it exceeds 30s.
 - **State:** Mitigated; keep under observation.
+
+## Verification run — 2026-12-08 (local, disposable PostgreSQL)
+
+Scope: clean install from `pnpm-lock.yaml`, empty PostgreSQL 16.16, full migration chain,
+seed, the built NestJS API and the Next.js dev server. Results:
+
+- `pnpm install --frozen-lockfile`: 0 (904 packages).
+- `prisma validate`, `prisma migrate deploy` 49/49, `migrate status` up to date, `migrate diff --from-url`
+  "No difference detected".
+- `prisma db seed`: completes and seeds 95 categories, 20 attributes, 3 demo accounts, 2 coupons,
+  25 capabilities, 4 support targets, 3 launch phases, 6 digital product types — but **0 products
+  and therefore 0 variants** (open P2 below).
+- `@anan/api` Jest: 12 suites / 79 tests pass; the separate `test:auth` (26 `node:test` checks) and
+  `test:auth:integration` (9 checks against the disposable PostgreSQL) suites also pass. `@anan/web`
+  Vitest 17/17; `tsc --noEmit` 0 errors in both apps; `next build` succeeds; storefront `eslint` 0 errors.
+- Python: social-media-worker 17, social-ai 10, autopromotion-engine 12 — all pass.
+- HTTP E2E against the built API and real PostgreSQL: store-profile 22/22, variant-inventory 18/18,
+  promotions 24/24, cms-workflow 8/8, digital-commerce 26/26, digital-advanced 29/29,
+  digital-recovery 17/17 (144 checks). The three digital suites need `DIGITAL_CODE_SECRET` and
+  `DIGITAL_PROVIDER_MOCK_URL=http://127.0.0.1:4555/fulfill` on the API under test, and a demo-login
+  rate limit high enough for repeated runs.
+- Auth boundary smoke: anonymous 401 on `/customers/me`, `/sellers/me/store` and `/admin/*`; a customer
+  token is refused on admin/seller routes (401/403); an admin token gets 200 on `/admin/*` and 401 on
+  `/customers/me`; a foreign-origin CORS preflight returns no `Access-Control-Allow-Origin`. Helmet
+  headers (CSP, HSTS, nosniff, frame options, no-referrer) are present.
+- Storefront smoke: 18 representative routes return 200 and 126 internal links gathered from seven
+  pages all resolve.
+- Not covered by this run: browser interaction, mobile widths, screen readers, real SMS/payment/courier
+  providers, Docker (no daemon in the verification environment), production deployment, and the social
+  posting/moderation flows (no automated suite exists for them).
+
+## Resolved (2026-12-08, repository and pipeline review)
+
+- **P1 — CI ran zero API unit tests.** `.github/workflows/ci.yml` called
+  `pnpm --filter @anan/api test -- --runInBand`. pnpm forwarded a literal `--`, Jest treated it as a
+  test-path pattern, matched nothing, and `--passWithNoTests` turned that into a green step — so the
+  "Run API unit tests" job proved nothing. The workflow now runs
+  `pnpm --filter @anan/api exec jest --runInBand`, the API `test` script no longer uses
+  `--passWithNoTests`, and the real suite is 12 suites / 79 tests.
+- **P3 — A tracked `apps/web/package-lock.json` sat inside a pnpm workspace.** It made Next.js infer
+  multiple lockfiles and invited a diverging `npm install`; removed.
+- **P3 — Root `pnpm lint` exited 1.** `apps/api` declared `eslint .` without an ESLint dependency or a
+  config file, so `pnpm -r lint` always failed. The API has no lint configuration; root `lint` now runs
+  the storefront (which has `eslint.config.js`), and API quality is covered by `typecheck`, Jest and the
+  HTTP E2E suites. Adding ESLint to the API remains a choice, not a hidden failure.
+- **P3 — Python bytecode was untracked noise.** `.gitignore` now ignores `__pycache__/`, `*.py[cod]` and
+  `.pytest_cache/`.
+
+## Open after the 2026-12-08 review
+
+### P2 — A fresh seed has no demo catalogue
+- **Area:** Local development/seed data.
+- **Evidence:** `apps/api/prisma/seed.ts` seeds categories, demo accounts, coupons, variants *for
+  existing products* and platform policies, but never creates a `Product`. It therefore reports
+  `Seeded 0 demo colour/size variants across 0 products`, and the demo catalogue queries described in
+  `docs/catalog/category-hierarchy.md` (a Punjabi in `men-panjabi`) cannot be reproduced from the
+  repository alone. On a clean database the storefront lists nothing until a seller flow or the HTTP
+  E2E fixtures create products.
+- **Impact:** A developer following `README.md` gets an empty shop; the catalogue documentation
+  overstates what the seed provides.
+- **Action:** Add a deterministic demo catalogue (demo seller, approved products with images placed in
+  seeded categories) or correct the docs to state that the seed creates no products.
+- **State:** Open; deliberately not changed here because the demo catalogue contents are a product
+  decision, not a bug fix.
+
+### P3 — The digital E2E scripts misreport demo-login rate limiting
+- **Area:** QA tooling.
+- **Evidence:** `digital-advanced.e2e.mjs` and `digital-recovery.e2e.mjs` authenticate three demo roles,
+  then read `adapters` from `GET /admin/digital/suppliers`. With the default
+  `AUTH_DEMO_LOGIN_IP_LIMIT=10` per 15 minutes, a few sequential suite runs exhaust the budget, the login
+  helper yields no token, that request returns 401, and the scripts print
+  "BLOCKED: no provider adapter named \"mock\" is configured". The same API and build passed 29/29 and
+  17/17 once the limit was raised, which proves the provider adapter was configured all along.
+- **Impact:** A misleading diagnosis: the operator is sent to provider configuration when the real cause
+  is auth throttling.
+- **Action:** Assert that each demo login returned a session token and exit 2 with that reason before
+  checking adapters; document raising `AUTH_DEMO_LOGIN_IP_LIMIT` for repeated local runs.
+- **State:** Open; scripts unchanged.
 
 ## Not verified — do not claim
 
