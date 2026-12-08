@@ -67,6 +67,7 @@ function matchRoute(path: string[], method: Method): string | null {
   }
   // checkout
   if (path.length === 2 && path[0] === "me" && path[1] === "checkout" && method === "POST") return "/customers/me/checkout";
+  if (path.length === 3 && path[0] === "me" && path[1] === "checkout" && path[2] === "quote" && method === "POST") return "/customers/me/checkout/quote";
   // orders
   if (path.length === 2 && path[0] === "me" && path[1] === "orders" && method === "GET") return "/customers/me/orders";
   if (path.length === 3 && path[0] === "me" && path[1] === "orders" && idPattern.test(path[2])) {

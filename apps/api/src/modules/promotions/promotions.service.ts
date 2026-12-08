@@ -778,18 +778,23 @@ export class PromotionsService {
 
     const cart = await this.prisma.cartItem.findMany({
       where: { userId: customer.userId },
-      include: { product: { select: { id: true, nameEn: true, pricePaisa: true, categoryId: true, sellerId: true } } },
+      include: {
+        product: { select: { id: true, nameEn: true, pricePaisa: true, categoryId: true, sellerId: true } },
+        variant: { select: { id: true, pricePaisa: true } },
+      },
       orderBy: { createdAt: "asc" },
     });
     if (!cart.length) throw new BadRequestException("Your cart is empty.");
     const lines: PricingLine[] = cart.map((item) => ({
-      key: item.productId,
+      // The same line key and effective price the checkout uses, so a promo
+      // preview for two variants of one product matches the order.
+      key: `${item.productId}:${item.variant?.id ?? "base"}`,
       channel: "PHYSICAL",
       productId: item.productId,
       categoryId: item.product.categoryId,
       sellerId: item.product.sellerId,
       name: item.product.nameEn,
-      unitPricePaisa: item.product.pricePaisa,
+      unitPricePaisa: item.variant?.pricePaisa ?? item.product.pricePaisa,
       quantity: item.quantity,
     }));
     const quote = await this.prisma.$transaction(

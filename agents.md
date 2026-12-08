@@ -110,3 +110,23 @@ Update canonical context files whenever understanding/status changes. Record:
 - open risks and the single best next task.
 
 Never say “done” if code is draft-only, CI pending, migration unapplied or external services unconfigured.
+
+## Installed agent skills (2026-12-08)
+
+Skill packs live in the Claude-compatible layout at `~/.claude/skills/<name>/SKILL.md`
+(121 skills; provenance in `~/.claude/skills/INSTALLED.md`). Sources: ponytail,
+superpowers, addyosmani/agent-skills and gstack.
+
+- **ponytail** (Freebuff account skill): the smallest complete change, no
+  unrequested features, and one closing line naming what was skipped, not
+  checked or risky. Apply on every coding task.
+- **test-driven-development** and **verification-before-completion** (Freebuff
+  account skills): failing test first for behavioral changes, and fresh command
+  output before any claim that work passes or is complete.
+- **superpowers** process skills (`brainstorming`, `writing-plans`,
+  `systematic-debugging`, `requesting-code-review`, `finishing-a-development-branch`)
+  and **agent-skills** guidance are on disk for non-trivial work; read the
+  relevant `SKILL.md` before starting.
+- **gstack** commands (`/review`, `/qa`, `/gstack-ship`) require Bun and its
+  hooks. Bun, Claude Code and Codex CLIs are not installed in this environment,
+  so do not claim to have run gstack or plugin-marketplace commands.

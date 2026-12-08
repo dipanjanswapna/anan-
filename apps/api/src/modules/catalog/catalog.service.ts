@@ -231,7 +231,7 @@ export class CatalogService {
         // verify against the tag on the delivered product.
         variants: {
           orderBy: [{ sortOrder: "asc" }, { size: "asc" }],
-          select: { id: true, colorName: true, colorHex: true, size: true, sku: true, barcode: true, stockOnHand: true },
+          select: { id: true, colorName: true, colorHex: true, size: true, sku: true, barcode: true, stockOnHand: true, pricePaisa: true },
         },
         socialPosts: {
           where: { post: { status: "PUBLISHED", creator: { user: { isActive: true } } } },

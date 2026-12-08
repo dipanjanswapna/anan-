@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -7,7 +7,9 @@ import { restoreOrderItemStock } from "../../database/stock-restore";
 import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
-import { CheckoutDto } from "./dto/checkout.dto";
+import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
+import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
+import { serializePrice } from "../promotions/pricing-engine";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -87,7 +89,7 @@ export class CustomerCommerceService {
       where: { userId },
       orderBy: { updatedAt: "desc" },
       include: {
-        variant: { select: { id: true, colorName: true, size: true, sku: true, stockOnHand: true } },
+        variant: { select: { id: true, colorName: true, size: true, sku: true, stockOnHand: true, pricePaisa: true } },
         product: {
           select: {
             id: true, nameEn: true, nameBn: true, slug: true, pricePaisa: true, compareAtPricePaisa: true, stockOnHand: true, status: true,
@@ -100,10 +102,9 @@ export class CustomerCommerceService {
     });
     const available = items.filter((item) => item.product.status === "APPROVED" && item.product.seller.status === "APPROVED" && item.product.category.isActive);
     const stockFor = (item: (typeof available)[number]) => (item.variant ? item.variant.stockOnHand : item.product.stockOnHand);
-    // Pricing stays on the product price: `ProductVariant.pricePaisa` is stored
-    // but not yet applied anywhere (see known_issues.md), so applying it here
-    // would charge a price the product page never shows.
-    const priceFor = (item: (typeof available)[number]) => item.product.pricePaisa;
+    // The exact colour/size row can override the product price; the checkout
+    // charges the same effective price (pricedCheckout), so cart and order agree.
+    const priceFor = (item: (typeof available)[number]) => item.variant?.pricePaisa ?? item.product.pricePaisa;
     const subtotalPaisa = available.reduce((sum, item) => sum + priceFor(item) * BigInt(item.quantity), 0n);
     return {
       items: available.map((item) => {
@@ -245,6 +246,218 @@ export class CustomerCommerceService {
     return { removed: result.count === 1, message: "Removed from your wishlist." };
   }
 
+  /** Active delivery rate for an address division, read from the delivery table. */
+  private async deliveryRateFor(tx: Prisma.TransactionClient, division: string) {
+    const rates = await tx.deliveryRate.findMany({
+      where: { active: true },
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
+    });
+    const rate = resolveDeliveryRate(rates, division);
+    if (!rate) {
+      // Fail closed: a missing rate must not silently ship for free.
+      throw new ServiceUnavailableException("Delivery charges are not configured for this address yet.");
+    }
+    return rate;
+  }
+
+  /**
+   * Price a cart for a delivery address without writing anything.
+   *
+   * Availability, variant price, promotions and per-seller delivery are all
+   * resolved here. `checkout` and `quoteCheckout` share this function, so the
+   * amount shown on the checkout page and the amount stored on the order can
+   * never drift apart.
+   */
+  private async pricedCheckout(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    input: { addressId: string; promoCode?: string },
+  ) {
+    const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, userId } });
+    if (!address) throw new NotFoundException("Please select one of your saved delivery addresses.");
+
+    const cart = await tx.cartItem.findMany({
+      where: { userId },
+      include: {
+        // Purchase-price and stock authority is the exact colour/size row.
+        variant: { select: { id: true, productId: true, colorName: true, size: true, sku: true, stockOnHand: true, pricePaisa: true } },
+        product: { include: { seller: true, category: true, _count: { select: { variants: true } } } },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!cart.length) throw new BadRequestException("Your cart is empty.");
+
+    const deliveryRate = await this.deliveryRateFor(tx, address.division);
+    const unitPriceOf = (item: (typeof cart)[number]) => item.variant?.pricePaisa ?? item.product.pricePaisa;
+
+    let subtotalPaisa = 0n;
+    type PricedLine = {
+      productId: string;
+      variantId: string | null;
+      variantColorName: string | null;
+      variantSize: string | null;
+      variantSku: string | null;
+      productNameEn: string;
+      productNameBn: string | null;
+      quantity: number;
+      unitPricePaisa: bigint;
+      lineTotalPaisa: bigint;
+      discountPaisa: bigint;
+      lineKey: string;
+    };
+    type PricedGroup = {
+      sellerId: string;
+      storeName: string;
+      commissionRateBps: number;
+      subtotalPaisa: bigint;
+      deliveryFeePaisa: bigint;
+      freeShippingApplied: boolean;
+      minDays: number;
+      maxDays: number;
+      lines: PricedLine[];
+    };
+    const groups = new Map<string, PricedGroup>();
+    for (const item of cart) {
+      const product = item.product;
+      if (product.status !== "APPROVED" || product.seller.status !== "APPROVED" || !product.category.isActive) {
+        throw new BadRequestException(`"${product.nameEn}" is no longer available. Remove it from your cart and try again.`);
+      }
+      // A line added before variant-aware checkout cannot be mapped to a
+      // colour/size safely, so it is sent back for an explicit choice
+      // instead of being assigned an arbitrary variant.
+      if (product._count.variants > 0 && !item.variant) {
+        throw new BadRequestException(
+          `Choose a colour and size for "${product.nameEn}". Remove it from your cart and add it again.`,
+        );
+      }
+      if (item.variant && item.variant.productId !== product.id) {
+        throw new BadRequestException(`The selected colour and size for "${product.nameEn}" is no longer available.`);
+      }
+      const stockOnHand = item.variant ? item.variant.stockOnHand : product.stockOnHand;
+      if (stockOnHand < item.quantity) {
+        throw new BadRequestException(
+          item.variant
+            ? `Only ${stockOnHand} left in ${item.variant.colorName}, size ${item.variant.size}. Please update your cart.`
+            : `Insufficient stock for "${product.nameEn}". Please update your cart.`,
+        );
+      }
+      const unitPricePaisa = unitPriceOf(item);
+      const lineTotalPaisa = unitPricePaisa * BigInt(item.quantity);
+      subtotalPaisa += lineTotalPaisa;
+      // Two variants of the same product are two distinct promotion lines.
+      const lineKey = `${product.id}:${item.variant?.id ?? "base"}`;
+      const existing = groups.get(product.sellerId);
+      const line: PricedLine = {
+        productId: product.id,
+        variantId: item.variant?.id ?? null,
+        variantColorName: item.variant?.colorName ?? null,
+        variantSize: item.variant?.size ?? null,
+        variantSku: item.variant?.sku ?? null,
+        productNameEn: product.nameEn,
+        productNameBn: product.nameBn,
+        quantity: item.quantity,
+        unitPricePaisa,
+        lineTotalPaisa,
+        discountPaisa: 0n,
+        lineKey,
+      };
+      groups.set(product.sellerId, {
+        sellerId: product.sellerId,
+        storeName: product.seller.storeName,
+        commissionRateBps: product.seller.commissionRateBps,
+        subtotalPaisa: 0n,
+        deliveryFeePaisa: 0n,
+        freeShippingApplied: false,
+        minDays: deliveryRate.minDays,
+        maxDays: deliveryRate.maxDays,
+        lines: existing ? existing.lines.concat(line) : [line],
+      });
+    }
+
+    // Price the whole cart through the shared engine. Product, campaign,
+    // promo and loyalty discounts are all resolved here, inside the same
+    // transaction that creates the order.
+    const quote = await this.promotions.quote(tx, {
+      userId,
+      channel: "PHYSICAL",
+      promoCode: input.promoCode,
+      lines: cart.map((item) => ({
+        key: `${item.productId}:${item.variant?.id ?? "base"}`,
+        channel: "PHYSICAL" as const,
+        productId: item.product.id,
+        categoryId: item.product.categoryId,
+        sellerId: item.product.sellerId,
+        name: item.product.nameEn,
+        unitPricePaisa: unitPriceOf(item),
+        quantity: item.quantity,
+      })),
+    });
+    const priced = new Map(quote.price.lines.map((line) => [line.key, line]));
+    let deliveryFeePaisa = 0n;
+    const pricedGroups: PricedGroup[] = [];
+    for (const group of groups.values()) {
+      group.subtotalPaisa = 0n;
+      for (const line of group.lines) {
+        const discountPaisa = priced.get(line.lineKey)?.discountPaisa ?? 0n;
+        line.discountPaisa = discountPaisa;
+        // Seller payouts follow the discounted line value, never the gross.
+        group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
+      }
+      // Each seller ships separately, so the zone rate applies per seller.
+      const delivery = priceDelivery(deliveryRate, group.subtotalPaisa);
+      group.deliveryFeePaisa = delivery.feePaisa;
+      group.freeShippingApplied = delivery.freeShippingApplied;
+      deliveryFeePaisa += delivery.feePaisa;
+      pricedGroups.push(group);
+    }
+
+    return {
+      address,
+      cart,
+      groups: pricedGroups,
+      quote,
+      subtotalPaisa,
+      deliveryFeePaisa,
+      totalPaisa: quote.price.totalPaisa + deliveryFeePaisa,
+      itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
+    };
+  }
+
+  /** Server-authoritative total preview for the checkout page. */
+  async quoteCheckout(authorization: string | undefined, input: CheckoutQuoteDto) {
+    const userId = await this.customerId(authorization);
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const priced = await this.pricedCheckout(tx, userId, input);
+      const price = serializePrice(priced.quote.price);
+      const minDays = Math.min(...priced.groups.map((group) => group.minDays));
+      const maxDays = Math.max(...priced.groups.map((group) => group.maxDays));
+      return {
+        quote: {
+          ...price,
+          // `totalPaisa` is what the shopper pays: goods after discounts plus delivery.
+          totalPaisa: priced.totalPaisa.toString(),
+          subtotalPaisa: priced.subtotalPaisa.toString(),
+          promoCode: priced.quote.promoCode,
+        },
+        delivery: {
+          totalPaisa: priced.deliveryFeePaisa.toString(),
+          minDays,
+          maxDays,
+          sellers: priced.groups.map((group) => ({
+            sellerId: group.sellerId,
+            storeName: group.storeName,
+            subtotalPaisa: group.subtotalPaisa.toString(),
+            deliveryFeePaisa: group.deliveryFeePaisa.toString(),
+            freeShippingApplied: group.freeShippingApplied,
+            minDays: group.minDays,
+            maxDays: group.maxDays,
+          })),
+        },
+        itemCount: priced.itemCount,
+      };
+    });
+  }
+
   async checkout(authorization: string | undefined, input: CheckoutDto) {
     const userId = await this.customerId(authorization);
     const existing = await this.prisma.order.findUnique({
@@ -257,122 +470,15 @@ export class CustomerCommerceService {
     const paymentMethod = input.paymentMethod === "SSLCOMMERZ" ? "SSLCOMMERZ" : "CASH_ON_DELIVERY";
 
     try {
-      const order = await withSerializableRetry(this.prisma, async (tx) => {
+      const result = await withSerializableRetry(this.prisma, async (tx) => {
         const replay = await tx.order.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
           include: { sellerOrders: { include: { items: true } } },
         });
-        if (replay) return replay;
+        if (replay) return { order: replay, priced: null };
 
-        const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, userId } });
-        if (!address) throw new NotFoundException("Please select one of your saved delivery addresses.");
-        const cart = await tx.cartItem.findMany({
-          where: { userId },
-          include: {
-            // Purchase-price and stock authority is the exact colour/size row.
-            variant: { select: { id: true, productId: true, colorName: true, size: true, sku: true, stockOnHand: true } },
-            product: { include: { seller: true, category: true, _count: { select: { variants: true } } } },
-          },
-          orderBy: { createdAt: "asc" },
-        });
-        if (!cart.length) throw new BadRequestException("Your cart is empty.");
-
-        let subtotalPaisa = 0n;
-        type OrderLine = {
-          productId: string;
-          variantId: string | null;
-          variantColorName: string | null;
-          variantSize: string | null;
-          variantSku: string | null;
-          productNameEn: string;
-          productNameBn: string | null;
-          quantity: number;
-          unitPricePaisa: bigint;
-          lineTotalPaisa: bigint;
-          discountPaisa: bigint;
-          lineKey: string;
-        };
-        const groups = new Map<string, { sellerId: string; commissionRateBps: number; subtotalPaisa: bigint; lines: OrderLine[] }>();
-        for (const item of cart) {
-          const product = item.product;
-          if (product.status !== "APPROVED" || product.seller.status !== "APPROVED" || !product.category.isActive) {
-            throw new BadRequestException(`"${product.nameEn}" is no longer available. Remove it from your cart and try again.`);
-          }
-          // A line added before variant-aware checkout cannot be mapped to a
-          // colour/size safely, so it is sent back for an explicit choice
-          // instead of being assigned an arbitrary variant.
-          if (product._count.variants > 0 && !item.variant) {
-            throw new BadRequestException(
-              `Choose a colour and size for "${product.nameEn}". Remove it from your cart and add it again.`,
-            );
-          }
-          if (item.variant && item.variant.productId !== product.id) {
-            throw new BadRequestException(`The selected colour and size for "${product.nameEn}" is no longer available.`);
-          }
-          const stockOnHand = item.variant ? item.variant.stockOnHand : product.stockOnHand;
-          if (stockOnHand < item.quantity) {
-            throw new BadRequestException(
-              item.variant
-                ? `Only ${stockOnHand} left in ${item.variant.colorName}, size ${item.variant.size}. Please update your cart.`
-                : `Insufficient stock for "${product.nameEn}". Please update your cart.`,
-            );
-          }
-          const unitPricePaisa = product.pricePaisa;
-          const lineTotalPaisa = unitPricePaisa * BigInt(item.quantity);
-          subtotalPaisa += lineTotalPaisa;
-          // Two variants of the same product are two distinct promotion lines.
-          const lineKey = `${product.id}:${item.variant?.id ?? "base"}`;
-          groups.set(product.sellerId, {
-            sellerId: product.sellerId,
-            commissionRateBps: product.seller.commissionRateBps,
-            subtotalPaisa: 0n,
-            lines: (groups.get(product.sellerId)?.lines ?? []).concat({
-              productId: product.id,
-              variantId: item.variant?.id ?? null,
-              variantColorName: item.variant?.colorName ?? null,
-              variantSize: item.variant?.size ?? null,
-              variantSku: item.variant?.sku ?? null,
-              productNameEn: product.nameEn,
-              productNameBn: product.nameBn,
-              quantity: item.quantity,
-              unitPricePaisa,
-              lineTotalPaisa,
-              discountPaisa: 0n,
-              lineKey,
-            }),
-          });
-        }
-
-        // Price the whole cart through the shared engine. Product, campaign,
-        // promo and loyalty discounts are all resolved here, inside the same
-        // transaction that creates the order.
-        const quote = await this.promotions.quote(tx, {
-          userId,
-          channel: "PHYSICAL",
-          promoCode: input.promoCode,
-          lines: cart.map((item) => ({
-            key: `${item.productId}:${item.variant?.id ?? "base"}`,
-            channel: "PHYSICAL" as const,
-            productId: item.product.id,
-            categoryId: item.product.categoryId,
-            sellerId: item.product.sellerId,
-            name: item.product.nameEn,
-            unitPricePaisa: item.product.pricePaisa,
-            quantity: item.quantity,
-          })),
-        });
-        const priced = new Map(quote.price.lines.map((line) => [line.key, line]));
-        for (const group of groups.values()) {
-          group.subtotalPaisa = 0n;
-          for (const line of group.lines) {
-            const discountPaisa = priced.get(line.lineKey)?.discountPaisa ?? 0n;
-            line.discountPaisa = discountPaisa;
-            // Seller payouts follow the discounted line value, never the gross.
-            group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
-          }
-        }
-
-        const deliveryFeePaisa = 0n;
+        const priced = await this.pricedCheckout(tx, userId, input);
+        const { address, groups, quote, subtotalPaisa, deliveryFeePaisa, totalPaisa } = priced;
         const created = await tx.order.create({
           data: {
             userId,
@@ -384,7 +490,7 @@ export class CustomerCommerceService {
             discountPaisa: quote.price.discountPaisa,
             promoCode: quote.promoCode,
             deliveryFeePaisa,
-            totalPaisa: quote.price.totalPaisa + deliveryFeePaisa,
+            totalPaisa,
             addressSnapshot: {
               recipientName: address.recipientName,
               phone: address.phone,
@@ -399,9 +505,16 @@ export class CustomerCommerceService {
           },
         });
 
-        for (const group of groups.values()) {
+        for (const group of groups) {
           const sellerOrder = await tx.sellerOrder.create({
-            data: { orderId: created.id, sellerId: group.sellerId, commissionRateBps: group.commissionRateBps, subtotalPaisa: group.subtotalPaisa, acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+            data: {
+              orderId: created.id,
+              sellerId: group.sellerId,
+              commissionRateBps: group.commissionRateBps,
+              subtotalPaisa: group.subtotalPaisa,
+              deliveryFeePaisa: group.deliveryFeePaisa,
+              acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            },
           });
           await tx.orderItem.createMany({
             data: group.lines.map(({ lineKey: _lineKey, ...line }) => ({ ...line, orderId: created.id, sellerOrderId: sellerOrder.id })),
@@ -422,7 +535,7 @@ export class CustomerCommerceService {
           commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "ONLINE_PAYMENT_PENDING",
         });
 
-        for (const item of cart) {
+        for (const item of priced.cart) {
           // The variant row is the authoritative stock for the SKU that was
           // chosen; the product row keeps the aggregate that sellers browse.
           if (item.variantId) {
@@ -458,26 +571,29 @@ export class CustomerCommerceService {
             dedupeKey: `order-placed:${created.id}`,
             payload: {
               orderId: created.id,
-              totalPaisa: (subtotalPaisa + deliveryFeePaisa).toString(),
-              sellerOrderCount: groups.size,
-              itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
+              totalPaisa: totalPaisa.toString(),
+              deliveryFeePaisa: deliveryFeePaisa.toString(),
+              sellerOrderCount: groups.length,
+              itemCount: priced.itemCount,
             },
           },
           tx,
         );
-        return tx.order.findUniqueOrThrow({
-          where: { id: created.id },
-          include: { sellerOrders: { include: { items: true } } },
-        });
+        return {
+          order: await tx.order.findUniqueOrThrow({
+            where: { id: created.id },
+            include: { sellerOrders: { include: { items: true } } },
+          }),
+          priced,
+        };
       });
 
       return {
-        order: this.serializeOrder(order),
+        order: this.serializeOrder(result.order),
         replayed: false,
         // The browser starts the hosted checkout only after the order exists,
         // so a cancelled gateway page still leaves a traceable order.
         payment: { method: paymentMethod, requiresOnlinePayment: paymentMethod === "SSLCOMMERZ" },
-        deliveryFeeNotice: "Delivery pricing is not configured yet; this release applies ৳0 delivery fee. Confirm delivery charges before production launch.",
       };
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {

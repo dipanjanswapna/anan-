@@ -674,6 +674,30 @@ async function seedPlatformPolicies() {
   console.log(`Seeded ${platformCapabilities.length} platform capabilities, ${seedSupportSla.length} support targets and ${seedLaunchPhases.length} launch phases.`);
 }
 
+async function seedDeliveryRates() {
+  // Cash-on-delivery shipping by destination division. The checkout reads this
+  // table on every quote and order, so ops can change a fee without a deploy.
+  const rates = [
+    { division: "DHAKA", feePaisa: 7000n, freeAboveSubtotalPaisa: 250000n, minDays: 1, maxDays: 3 },
+    { division: "CHATTOGRAM", feePaisa: 10000n, freeAboveSubtotalPaisa: 250000n, minDays: 2, maxDays: 4 },
+    { division: "SYLHET", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "KHULNA", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "RAJSHAHI", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "BARISHAL", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "RANGPUR", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "MYMENSINGH", feePaisa: 12000n, freeAboveSubtotalPaisa: 250000n, minDays: 3, maxDays: 5 },
+    { division: "DEFAULT", feePaisa: 15000n, freeAboveSubtotalPaisa: null, minDays: 4, maxDays: 6 },
+  ];
+  for (const rate of rates) {
+    await prisma.deliveryRate.upsert({
+      where: { division: rate.division },
+      update: { feePaisa: rate.feePaisa, freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa, minDays: rate.minDays, maxDays: rate.maxDays, active: true },
+      create: rate,
+    });
+  }
+  console.log(`Seeded ${rates.length} delivery rates.`);
+}
+
 async function main() {
   let total = 0;
   for (const [index, category] of categories.entries()) {
@@ -685,6 +709,7 @@ async function main() {
   await seedDemoCoupons();
   await seedDemoVariants();
   await seedPlatformPolicies();
+  await seedDeliveryRates();
 }
 
 export { main };

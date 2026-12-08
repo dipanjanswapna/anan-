@@ -52,10 +52,26 @@ type Cart = { items: CartItem[]; subtotalPaisa: string; itemCount: number };
 type PromoQuote = {
   subtotalPaisa: string;
   discountPaisa: string;
+  /** Goods after discounts plus delivery. */
   totalPaisa: string;
   promoCode: string | null;
   discounts: { campaignId: string; code: string | null; label: string; amountPaisa: string; phase: string }[];
 };
+type DeliveryQuote = {
+  totalPaisa: string;
+  minDays: number;
+  maxDays: number;
+  sellers: {
+    sellerId: string;
+    storeName: string;
+    subtotalPaisa: string;
+    deliveryFeePaisa: string;
+    freeShippingApplied: boolean;
+    minDays: number;
+    maxDays: number;
+  }[];
+};
+type CheckoutQuote = { quote: PromoQuote; delivery: DeliveryQuote; itemCount: number };
 type PlatformPayment = {
   key: string; label: string; summary: string;
   status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
@@ -93,7 +109,7 @@ export function CustomerCheckout() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [paymentOptions, setPaymentOptions] = useState<PlatformPayment[]>([]);
   const [promoInput, setPromoInput] = useState("");
-  const [quote, setQuote] = useState<PromoQuote | null>(null);
+  const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
   const [promoError, setPromoError] = useState("");
   const [method, setMethod] = useState<"COD" | "SSLCOMMERZ">("COD");
@@ -121,7 +137,10 @@ export function CustomerCheckout() {
         setAddressId(list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "");
         setCart(cartData);
         if (!list.length) setShowAddressForm(true);
-        void applyPromoCode("", true);
+        const initialAddressId = list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "";
+        // The delivery fee is address-dependent, so quote as soon as we know
+        // which saved address is selected.
+        if (initialAddressId) void refreshQuote("", true, initialAddressId);
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : "Unable to load checkout.");
       } finally {
@@ -130,23 +149,38 @@ export function CustomerCheckout() {
     })();
   }, []);
 
-  async function applyPromoCode(code: string, quiet = false) {
+  /**
+   * Price the cart, delivery and promo on the server. The checkout never adds
+   * up money itself: whatever this quote returns is what the order will charge.
+   */
+  async function refreshQuote(code: string, quiet = false, targetAddressId = addressId) {
+    if (!targetAddressId) {
+      setCheckoutQuote(null);
+      if (!quiet) setPromoError("Choose a delivery address to see delivery charges.");
+      return;
+    }
     if (!quiet) {
       setPromoBusy(true);
       setPromoError("");
     }
     try {
-      const response = await fetch("/api/promotions/quote", {
+      const response = await fetch("/api/account/me/checkout/quote", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ channel: "PHYSICAL", ...(code.trim() ? { promoCode: code.trim() } : {}) }),
+        body: JSON.stringify({ addressId: targetAddressId, ...(code.trim() ? { promoCode: code.trim().toUpperCase() } : {}) }),
       });
+      if (response.status === 401) {
+        window.location.assign("/login?next=/checkout");
+        return;
+      }
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.message || "This promo code could not be applied.");
-      setQuote(payload.quote as PromoQuote);
-      if (!quiet) setPromoInput((payload.quote as PromoQuote).promoCode ?? code.trim().toUpperCase());
+      if (!response.ok) throw new Error(payload.message || "This order could not be priced.");
+      const next = payload as CheckoutQuote;
+      setCheckoutQuote(next);
+      if (!quiet) setPromoInput(next.quote.promoCode ?? code.trim().toUpperCase());
     } catch (cause) {
-      if (!quiet) setPromoError(cause instanceof Error ? cause.message : "This promo code could not be applied.");
+      setCheckoutQuote(null);
+      if (!quiet) setPromoError(cause instanceof Error ? cause.message : "This order could not be priced.");
     } finally {
       if (!quiet) setPromoBusy(false);
     }
@@ -201,6 +235,7 @@ export function CustomerCheckout() {
       setAddressId(data.address.id);
       setAddressForm({ ...emptyAddress });
       setShowAddressForm(false);
+      void refreshQuote(quote?.promoCode ?? "", true, data.address.id);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save this address.");
     } finally {
@@ -260,8 +295,8 @@ export function CustomerCheckout() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to place your order.");
       setPlacing(false);
-      // Limits or eligibility may have changed since the preview; re-price the cart.
-      void applyPromoCode(quote?.promoCode ?? "", true);
+      // Limits, stock or the delivery rate may have changed since the quote.
+      void refreshQuote(quote?.promoCode ?? "", true);
     }
   }
 
@@ -279,8 +314,12 @@ export function CustomerCheckout() {
   }
 
   const selectedAddress = addresses.find((address) => address.id === addressId) ?? null;
+  const quote = checkoutQuote?.quote ?? null;
+  const delivery = checkoutQuote?.delivery ?? null;
   const subtotal = quote?.subtotalPaisa ?? cart?.subtotalPaisa ?? "0";
   const discount = quote?.discountPaisa ?? "0";
+  // `quote.totalPaisa` already includes delivery; before a quote exists this is
+  // only the goods subtotal and the summary says delivery is not yet calculated.
   const payable = quote?.totalPaisa ?? subtotal;
   const unavailable = cart?.items.some((item) => !item.available) ?? false;
   const livePayment = paymentOptions.find((option) => option.status === "LIVE") ?? null;
@@ -373,7 +412,10 @@ export function CustomerCheckout() {
                           type="radio"
                           name="delivery-address"
                           checked={selected}
-                          onChange={() => setAddressId(address.id)}
+                          onChange={() => {
+                            setAddressId(address.id);
+                            void refreshQuote(quote?.promoCode ?? "", true, address.id);
+                          }}
                           className="mt-1 h-4 w-4 accent-[#7434df]"
                         />
                         <span className="min-w-0 text-[12px]">
@@ -698,7 +740,7 @@ export function CustomerCheckout() {
                     />
                     <button
                       type="button"
-                      onClick={() => void applyPromoCode(promoInput)}
+                      onClick={() => void refreshQuote(promoInput)}
                       disabled={promoBusy || !promoInput.trim()}
                       className="h-9 shrink-0 rounded-lg bg-[#24143f] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#35215a] disabled:opacity-50"
                     >
@@ -714,7 +756,7 @@ export function CustomerCheckout() {
                         onClick={() => {
                           setPromoInput("");
                           setPromoError("");
-                          void applyPromoCode("");
+                          void refreshQuote("");
                         }}
                         className="font-bold text-[#8b7f9b] underline"
                       >
@@ -725,7 +767,22 @@ export function CustomerCheckout() {
                 </div>
                 <dl className="mt-3 space-y-2 border-t border-[#f2eef7] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#8b7f9b]">Subtotal</dt><dd className="font-bold text-[#302344]">{formatTaka(subtotal)}</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-[#8b7f9b]">Delivery fee</dt><dd className="font-semibold text-[#8b7f9b]">৳0</dd></div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-[#8b7f9b]">Delivery fee</dt>
+                    <dd className="font-semibold text-[#8b7f9b]">
+                      {delivery ? (delivery.totalPaisa === "0" ? "Free" : formatTaka(delivery.totalPaisa)) : "Choose an address"}
+                    </dd>
+                  </div>
+                  {delivery && delivery.sellers.length > 1
+                    ? delivery.sellers.map((seller) => (
+                        <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
+                          <dt className="text-[#a096ad]">{seller.storeName}</dt>
+                          <dd className="text-[#8b7f9b]">
+                            {seller.freeShippingApplied ? "Free delivery" : formatTaka(seller.deliveryFeePaisa)}
+                          </dd>
+                        </div>
+                      ))
+                    : null}
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#8b7f9b]">Discount</dt>
                     {discount !== "0" ? <dd className="font-bold text-[#0b6b56]">−{formatTaka(discount)}</dd> : <dd className="font-semibold text-[#8b7f9b]">None applied</dd>}
@@ -742,8 +799,9 @@ export function CustomerCheckout() {
                   <span className="text-lg font-black text-[#24143f]">{formatTaka(payable)}</span>
                 </div>
                 <p className="mt-2 text-[9.5px] leading-4 text-[#a096ad]">
-                  Delivery pricing is not configured yet in this release, so ৳0 is charged. The server verifies every discount
-                  again when the order is placed.
+                  {delivery
+                    ? `Delivery ${delivery.minDays}–${delivery.maxDays} days by division, charged per seller. Free delivery applies per seller above its threshold. The server re-prices the cart, promotions and delivery when the order is placed.`
+                    : "Select a delivery address to calculate the delivery fee and total. ANAN re-prices everything on the server when the order is placed."}
                 </p>
                 <div className="mt-3 space-y-1.5 border-t border-[#f2eef7] pt-3 text-[10px] text-[#8b7f9b]">
                   <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-brand-600" aria-hidden /> Approved sellers · stock revalidated</p>

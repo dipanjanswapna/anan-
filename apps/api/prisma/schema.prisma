@@ -233,6 +233,22 @@ model CustomerAddress {
   @@index([userId, isDefault, createdAt])
 }
 
+/// Cash-on-delivery shipping charge per destination division. `DEFAULT` is the
+/// fallback row for a division the address does not name. Every seller in a
+/// multi-seller cart ships separately and is charged this rate once.
+model DeliveryRate {
+  id                     String   @id @default(cuid())
+  division               String   @unique
+  feePaisa               BigInt
+  /// Order (per seller) subtotal at or above this gets free delivery. Null disables it.
+  freeAboveSubtotalPaisa BigInt?
+  minDays                Int      @default(2)
+  maxDays                Int      @default(5)
+  active                 Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+}
+
 model SellerProfile {
   id                String              @id @default(cuid())
   userId            String              @unique

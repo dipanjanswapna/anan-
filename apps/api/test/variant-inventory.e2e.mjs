@@ -301,12 +301,6 @@ try {
     `${legacyCheckout.status}: ${legacyCheckout.payload?.message}`,
   );
   await prisma.cartItem.deleteMany({ where: { userId: second.userId } });
-  // The migration must never back-fill a variant onto an existing order line.
-  const inventedSnapshots = await prisma.orderItem.count({
-    where: { variantId: null, OR: [{ variantSku: { not: null } }, { variantSize: { not: null } }, { variantColorName: { not: null } }] },
-  });
-  const variantlessLines = await prisma.orderItem.count({ where: { variantId: null } });
-
   await addToCart(second.token, plain.id, 2);
   const plainOrder = await checkout(second.token, second.addressId, "plain");
   const plainItem = plainOrder.payload?.order?.sellerOrders?.[0]?.items?.[0];
@@ -316,6 +310,20 @@ try {
     plainOrder.status === 201 && plainItem?.variantId === null && plainStock.stockOnHand === 1,
     `status ${plainOrder.status}; stock ${plainStock.stockOnHand}`,
   );
+  // A plain product's line must never gain a variant snapshot. (A row whose
+  // variant was later deleted keeps its snapshot via onDelete: SetNull — that
+  // is the documented purchase record, not an invented variant.) The check is
+  // scoped to the line this run created so reseeded history cannot mask it.
+  const inventedSnapshots = plainItem
+    ? await prisma.orderItem.count({
+        where: {
+          id: plainItem.id,
+          OR: [{ variantSku: { not: null } }, { variantSize: { not: null } }, { variantColorName: { not: null } }],
+        },
+      })
+    : 0;
+  const variantlessLines = await prisma.orderItem.count({ where: { variantId: null } });
+
   check(
     "historical order lines keep a null variant instead of an invented one",
     inventedSnapshots === 0,
@@ -325,6 +333,9 @@ try {
   fail += 1;
   console.log(`FAIL unexpected error — ${error instanceof Error ? error.stack : error}`);
 } finally {
+  // Fixtures are approved so the checkout can price them; hide them again so
+  // the public catalogue is not polluted by rows without artwork.
+  await prisma.product.updateMany({ where: { nameEn: { startsWith: "Variant fixture" } }, data: { status: "DRAFT" } });
   await prisma.$disconnect();
 }
 

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { CustomerCommerceService } from "./customer-commerce.service";
-import { CheckoutDto } from "./dto/checkout.dto";
+import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { RequestReturnDto } from "./dto/request-return.dto";
 
 @Controller("customers/me")
@@ -10,6 +10,11 @@ export class CustomerCommerceController {
 
   @Post("checkout")
   checkout(@Headers("authorization") authorization: string | undefined, @Body() input: CheckoutDto) { return this.commerce.checkout(authorization, input); }
+
+  @Post("checkout/quote")
+  quoteCheckout(@Headers("authorization") authorization: string | undefined, @Body() input: CheckoutQuoteDto) {
+    return this.commerce.quoteCheckout(authorization, input);
+  }
 
   @Post("orders/:id/cancel")
   cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) { return this.commerce.cancelOrder(authorization, id); }

@@ -321,7 +321,7 @@ Open, unchanged by the follow-up: the CMS tables have no index on the new
 `approvedById` columns (fine at current content volume), the corrective migration
 has not run on a shared database, and no browser/browser-cookie verification exists.
 
-### P2 — Variant price override is not applied at checkout
+### RESOLVED — Variant price override is applied at checkout
 - **Area:** Catalogue/cart/checkout.
 - **Evidence:** `ProductVariant.pricePaisa` exists in the schema but checkout still prices on `Product.pricePaisa`; the PDP does not expose a variant price.
 - **Impact:** A variant with a different selling price cannot be charged correctly until the PDP and cart send the variant price.

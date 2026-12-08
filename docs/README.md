@@ -44,6 +44,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Admin seller review](sellers/admin-application-review.md)
 - [Product media](media/product-image-management.md)
 - [Pricing and promotion engine](commerce/pricing-promotion-engine.md) — one server-side discount engine for physical and digital orders: campaigns, eligibility, promo codes, reservation/redeem/release, coupon wallet, Admin campaign center, audit and abuse signals
+- [Cart, checkout and delivery pricing](commerce/cart-checkout-and-delivery.md) — variant-aware cart lines, server-authoritative quotes, per-division per-seller delivery fees with free-delivery thresholds, SSLCommerz entry, idempotent checkout — one server-side discount engine for physical and digital orders: campaigns, eligibility, promo codes, reservation/redeem/release, coupon wallet, Admin campaign center, audit and abuse signals
 - [Digital commerce engine](digital/digital-commerce-engine.md) — configurable types/schemas, encrypted code stock, provider adapters and retries, subscriptions, finance ledger, Admin control center and customer delivery
 - [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
 - [Membership and loyalty](../feature_status.md#membership-and-retention)

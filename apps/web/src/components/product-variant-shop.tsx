@@ -13,6 +13,8 @@ export type ProductVariant = {
   sku: string;
   barcode: string;
   stockOnHand: number;
+  /** Optional price override for this exact colour/size. */
+  pricePaisa?: string | null;
   /** Server-rendered QR code that deep-links to this colour and size. */
   qrSvg?: string;
 };
@@ -326,7 +328,7 @@ export function ProductVariantShop({
           productId={productId}
           slug={slug}
           stockOnHand={selected ? selected.stockOnHand : stockOnHand}
-          pricePaisa={pricePaisa}
+          pricePaisa={selected?.pricePaisa ?? pricePaisa}
           variantId={selected?.id ?? null}
           variantLabel={selected ? `${selected.colorName} / ${selected.size}` : null}
         />
