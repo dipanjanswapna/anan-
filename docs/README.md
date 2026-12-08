@@ -21,6 +21,9 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
 - [Prisma migration workflow](database/migration-workflow.md) — create, test, CI drift gate, failed-migration handling, safe deploy and backup verification
 - [Docker Compose development](development/docker-compose.md)
+- [Version control workflow](development/version-control.md) — branches, pull requests, CI checks, secret hygiene, undo recipes, owner-only GitHub settings
+- [Branching strategy](development/branching-strategy.md) — long-lived and short-lived branches, merge directions, hotfix and release flow
+- [Release process](development/release-process.md) — semantic versioning, tagging, GitHub Releases, rollback and what a tag does not back up
 
 ## Feature documentation
 
@@ -64,6 +67,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 | Add a page/component | [Web README](../apps/web/README.md), [UI/UX foundation](web/ui-ux-foundation.md) |
 | Change Prisma schema | [agents.md](../agents.md), [database reliability](database/postgresql-reliability-performance.md), then feature doc |
 | Change Docker/local runtime | [Docker guide](development/docker-compose.md) |
+| Open a pull request, commit or release | [Contributing](../CONTRIBUTING.md), [version control](development/version-control.md), [release process](development/release-process.md) |
 | Change social media processing | [worker README](../services/social-media-worker/README.md), [Social Studio](social-studio.md) |
 | Plan scaling/deployment | [scaling architecture](architecture/scaling-and-runtime.md), [known issues](../known_issues.md) |
 

@@ -6,6 +6,8 @@ ANAN is a Bangladesh-focused, mobile-first, bilingual (Bangla/English) multi-ven
 
 Start with [the documentation index](docs/README.md). AI coding agents must follow [agents.md](agents.md), then read [project_spec.md](project_spec.md), [feature_status.md](feature_status.md), and [known_issues.md](known_issues.md), in that order.
 
+Git workflow: work on a short-lived branch, open a pull request into `develop`, and let CI pass before merging. `main` is release-ready and tagged. Start with [CONTRIBUTING.md](CONTRIBUTING.md), then [version control](docs/development/version-control.md), [branching strategy](docs/development/branching-strategy.md) and [release process](docs/development/release-process.md).
+
 | Path | Responsibility |
 |---|---|
 | `apps/web` | Next.js 15 storefront, customer account, seller/Admin UI and same-origin API proxies |
@@ -14,6 +16,8 @@ Start with [the documentation index](docs/README.md). AI coding agents must foll
 | `services/social-media-worker` | Isolated FastAPI image/video safety-processing worker |
 | `docs` | Architecture, feature contracts, operations and AI handoff |
 | `.github/workflows` | CI validation |
+| `.github/` | CI workflows, pull request and issue templates, CODEOWNERS |
+| `CONTRIBUTING.md` | Branch, commit, pull request and release rules |
 | `docker-compose.yml` | Local-only PostgreSQL/API/web/media-worker topology |
 | `Dockerfile.dev` | Shared development image |
 | `pnpm-workspace.yaml` | pnpm workspace declaration |
