@@ -48,6 +48,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
 - [Membership and loyalty](../feature_status.md#membership-and-retention)
 - [Social Studio](social-studio.md)
+- [Social UI/UX guideline](social/ui-ux-guideline.md) — device layouts, shell, composer, mandatory product tagging, dark mode and component map
 - [Admin order management](admin/order-management-dashboard.md)
 - [Seller finance and settlements](sellers/seller-finance-settlements.md) — delivered-order ledger, commission snapshots, refund adjustments, hold period and Admin payout review
 - [Admin console and Seller Centre shells](admin/workspace-shell.md) — separate app identities, route groups, navigation groups and responsive rules

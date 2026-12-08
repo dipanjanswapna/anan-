@@ -208,3 +208,57 @@ Web proxy routes are under `/api/social` and use the existing HttpOnly `anan_ses
 - View counts are per play and can be inflated by reloads; unique-view deduplication needs a privacy-reviewed design.
 - Reels use whatever media URL the moderation pipeline approved; S3/CloudFront are still unconfigured in this environment, so demo media uses external sample URLs.
 - Verified locally: API typecheck, Jest (8 suites / 38 tests), web typecheck, 45 API end-to-end checks against the local PostgreSQL instance, and HTTP 200 for the new routes. No browser interaction or visual review was performed, and no production deployment or migration is claimed.
+
+## Shoppable composer, mandatory product tags and the device shell (2026-12-08)
+
+This increment makes Social shoppable by default and gives it one navigation
+shell for phone, tablet and laptop. The full specification lives in
+[`docs/social/ui-ux-guideline.md`](social/ui-ux-guideline.md).
+
+### Product tagging is required
+- A post or reel must carry at least one approved ANAN product. The rule is
+  enforced in three places so no client can bypass it:
+  1. `POST /api/v1/creators/me/posts/compose` rejects an empty `productIds`
+     with `Tag at least one ANAN product so shoppers can buy this look.`
+  2. `POST /api/v1/creators/me/posts/:id/submit` rejects drafts whose
+     `SocialPostProduct` count is zero (this also covers the video
+     upload/complete path, which creates a draft without products).
+  3. The web composer keeps **Share** disabled until a product is selected.
+- Products are validated against the live catalogue: `status = APPROVED`,
+  seller `APPROVED`, category active, at most five per post. Stories accept one
+  optional `productId`; product tags stay optional for stories by design.
+- Tagged products already rendered on feed cards (`ProductChips`) and reels;
+  tapping one records `SocialProductClick` and opens `/products/<slug>`.
+  Order-level attribution and creator earnings remain unimplemented.
+
+### New composer — `/social/create`
+- Three explicit steps: media → details → share. Post (up to 10 photos or one
+  video), Reel (one vertical video) and Story (24-hour photo/video).
+- Drag & drop on desktop, camera capture on phones, browser-side image resize
+  to 1600px, alt text per photo, audience/language/location, caption counter.
+- `ProductTagger` searches `/api/social/products` (proxied to
+  `GET /catalog/products`) with a debounced query, shows thumbnail, store and
+  price, caps at five and previews the "Buy this look" card.
+- Publishing creates the post through `compose` and immediately calls
+  `submit`, then reports the moderation status. Stories publish directly.
+- Signed-out visitors and users without a creator profile get a clear gate
+  instead of a failing form.
+
+### Responsive shell — one component, three layouts
+- `SocialShell` now renders a phone top bar + five-tab bottom bar
+  (Home, Explore, Create, Reels, Profile), a fixed icon rail from 768px and a
+  labelled fixed sidebar from 1024px (Home, Explore, Reels, Create, Search,
+  Notifications, Saved, Creator Studio, Shop, Appearance, Account).
+- Feed content is offset by the rail width; the right rail (account, trending
+  creators, shop picks) returns at `lg`. The feed's sticky tab strip now pins
+  to the viewport top on tablet/desktop where the header is gone.
+- Creator Studio's inline composer marks product tags required and disables
+  saving a draft without one, matching the API rule.
+
+### Verification
+- Web `tsc --noEmit`, ESLint, `next build` and the production-build Playwright
+  suite (`social.spec.ts`) are re-run for this increment; the shell tests were
+  rewritten for the rail/phone-tab layouts and a desktop sidebar test plus a
+  composer gate test were added.
+- Not built: in-browser camera recording, filters, video trimming/timeline,
+  scheduling, DMs and Close Friends. No production deployment is claimed.

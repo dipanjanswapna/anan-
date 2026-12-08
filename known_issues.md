@@ -160,7 +160,7 @@
 
 ### P2 — Brand v2 restyle and category hierarchy are not click-through verified
 - **Area:** Storefront/Social UI, catalogue hierarchy.
-- **Evidence:** The Playwright suite (74 passing checks, 2 intentional skips) runs against `next build` + `next start`, not `next dev`: home rails and self-scrolling category rail, category tiles, listing search/sort/filters, pagination, deals, PDP variants and demo add-to-cart on desktop and Pixel 7. The API tree/filter contract is exercised against local PostgreSQL (`/catalog/categories` returns the depth-first tree with aggregated counts). No screenshot-diff baseline and no screen-reader pass exist, so hover mega menus, the mobile drawer and swipe gallery remain manually unverified.
+- **Evidence:** The Playwright suite (80 passing checks, 2 intentional skips) runs against `next build` + `next start`, not `next dev`: home rails and self-scrolling category rail, category tiles, listing search/sort/filters, pagination, deals, PDP variants and demo add-to-cart on desktop and Pixel 7. The API tree/filter contract is exercised against local PostgreSQL (`/catalog/categories` returns the depth-first tree with aggregated counts). No screenshot-diff baseline and no screen-reader pass exist, so hover mega menus, the mobile drawer and swipe gallery remain manually unverified.
 - **Impact:** Do not report the redesign as visually approved or accessibility-audited. Do not claim the migration is deployed anywhere beyond the local dev database.
 - **Action:** Browser review at mobile/tablet/desktop widths, keyboard and reduced-motion pass, then visual sign-off before launch.
 - **State:** Open; implementation present, verification partial.

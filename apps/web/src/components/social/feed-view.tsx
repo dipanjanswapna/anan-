@@ -125,7 +125,7 @@ export function FeedView() {
             </div>
           </section>
 
-          <div className="sticky top-14 z-20 flex items-center justify-center gap-8 border-b border-[#F5F5F6] bg-white/95 py-2 backdrop-blur sm:top-16 sm:mb-4 sm:rounded-[4px] sm:border">
+          <div className="sticky top-14 z-20 flex items-center justify-center gap-8 border-b border-[#F5F5F6] bg-white/95 py-2 backdrop-blur sm:mb-4 sm:rounded-[4px] sm:border md:top-0">
             {tabs.map((item) => (
               <button
                 key={item.id}
@@ -194,7 +194,7 @@ export function FeedView() {
         </div>
 
         <aside className="hidden lg:block">
-          <div className="sticky top-24 space-y-5">
+          <div className="sticky top-6 space-y-5">
             <div className="flex items-center gap-3">
               <Avatar name="ANAN member" size={48} />
               <div className="min-w-0">

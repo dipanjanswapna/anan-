@@ -172,26 +172,67 @@ test.describe("social discovery", () => {
 test.describe("social responsive shell", () => {
   test.use({ viewport: { width: 834, height: 1112 } });
 
-  test("tablet shows the top icon navigation and hides the phone tab bar", async ({ page }) => {
+  test("tablet shows the icon rail and hides the phone tab bar", async ({ page }) => {
     await page.goto("/social");
-    await expect(page.getByRole("navigation", { name: "Social sections" }).first()).toBeVisible();
-    await expect(page.locator(".social-top-nav")).toBeVisible();
+    const rail = page.locator(".social-rail");
+    await expect(rail).toBeVisible();
     await expect(page.locator(".social-bottom-nav")).toBeHidden();
-    await expect(page.getByRole("link", { name: "Creator Studio" })).toBeVisible();
+    await expect(page.locator(".social-header")).toBeHidden();
+    await expect(rail.getByRole("link", { name: "Create" })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Creator Studio" })).toBeVisible();
+    // Tablet rail is icon-only: labels stay in the accessibility tree but not on screen.
+    await expect(page.locator(".social-rail-label").first()).toBeHidden();
+  });
+
+  test("tablet layouts leave no horizontal overflow", async ({ page }) => {
+    await page.goto("/social/explore");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+});
+
+test.describe("social desktop shell", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("desktop shows the labelled sidebar and the feed right rail", async ({ page }) => {
+    await page.goto("/social");
+    const rail = page.locator(".social-rail");
+    await expect(rail).toBeVisible();
+    await expect(page.locator(".social-rail-label").first()).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Home", exact: true })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "Search", exact: true })).toBeVisible();
+    await expect(page.locator(".social-header")).toBeHidden();
+    await expect(page.getByText("Shop the feed")).toBeVisible();
   });
 });
 
 test.describe("social phone shell", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("phone shows the bottom tab bar and keeps the header usable", async ({ page }) => {
+  test("phone shows five bottom tabs with a central create button", async ({ page }) => {
     await page.goto("/social");
-    await expect(page.locator(".social-bottom-nav")).toBeVisible();
-    await expect(page.locator(".social-top-nav")).toBeHidden();
+    const tabs = page.locator(".social-bottom-nav");
+    await expect(tabs).toBeVisible();
+    await expect(page.locator(".social-rail")).toBeHidden();
     await expect(page.getByRole("link", { name: "ANAN Social home" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Appearance:/ })).toBeVisible();
+    for (const label of ["Home", "Explore", "Create", "Reels", "Profile"]) {
+      await expect(tabs.getByRole("link", { name: label })).toBeVisible();
+    }
 
     // Nothing may overflow the viewport horizontally.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
+  });
+
+  test("the create tab opens the shoppable composer or its sign-in gate", async ({ page }) => {
+    await page.goto("/social/create");
+    await expect(page.getByRole("heading", { name: "Create", exact: true })).toBeVisible();
+    await expect(page.locator(".social-bottom-nav")).toBeVisible();
+    // Signed-out browsers see the gate instead of a broken form.
+    const gate = page.getByRole("heading", { name: /Sign in to create|Create your creator profile/ });
+    const modes = page.getByRole("button", { name: /^Post/ });
+    await expect(gate.or(modes).first()).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(overflow).toBeLessThanOrEqual(1);
   });

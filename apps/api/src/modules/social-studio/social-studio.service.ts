@@ -333,6 +333,9 @@ export class SocialStudioService {
       if (existing) return this.publicPost(authorization, existing.id);
     }
     const productIds = await this.approvedProductIds(input.productIds);
+    if (!productIds.length) {
+      throw new BadRequestException("Tag at least one ANAN product so shoppers can buy this look.");
+    }
     const images = input.media.filter((item) => item.mediaType === "IMAGE");
     const videos = input.media.filter((item) => item.mediaType === "VIDEO");
     if (videos.length && (videos.length !== 1 || images.length)) throw new BadRequestException("A post can contain one video or up to ten images.");
@@ -452,6 +455,9 @@ export class SocialStudioService {
     });
     if (!post) throw new ConflictException("Only your draft or rejected posts can be submitted for review.");
     if (!post.media.length && !post.mediaUrl) throw new ConflictException("Add media before submitting.");
+    if (!post._count.products) {
+      throw new ConflictException("Tag at least one ANAN product before submitting this post.");
+    }
     return this.prisma.socialPost.update({
       where: { id }, data: { status: "PENDING_REVIEW", moderationNotes: null, reviewedAt: null },
       include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },

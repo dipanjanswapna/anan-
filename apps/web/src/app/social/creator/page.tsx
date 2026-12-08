@@ -389,7 +389,7 @@ export default function CreatorDashboardPage() {
                 <label className="block text-xs font-bold">Caption<textarea maxLength={3000} value={caption} onChange={(event) => setCaption(event.target.value)} rows={4} placeholder="Tell the story… use #hashtags and @creator_mentions" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-sm" /></label>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-xs font-bold">Location<input value={location} onChange={(event) => setLocation(event.target.value)} maxLength={160} placeholder="Dhaka, Bangladesh" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-sm" /></label>
-                  <label className="block text-xs font-bold">Product tags <span className="font-normal text-[#94969F]">({productIds.length}/5)</span>
+                  <label className="block text-xs font-bold">Product tags <span className="font-normal text-brand-700">(required · {productIds.length}/5)</span>
                     <input value={productSearch} onChange={(event) => setProductSearch(event.target.value)} placeholder="Search approved products" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-sm" />
                   </label>
                 </div>
@@ -411,9 +411,10 @@ export default function CreatorDashboardPage() {
                   </>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button disabled={busy || !profile} className="inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Send size={14} /> Save draft</button>
+                  <button disabled={busy || !profile || !productIds.length} className="inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"><Send size={14} /> Save draft</button>
                   {!profile ? <span className="text-xs text-brand-700">Save your creator profile first.</span> : null}
-                  <span className="text-[10px] text-[#94969F]">Drafts are reviewed by ANAN before they appear publicly.</span>
+                  {profile && !productIds.length ? <span className="text-xs font-semibold text-brand-700">Tag at least one product so shoppers can buy this look.</span> : null}
+                  <span className="text-[10px] text-[#94969F]">Every post and reel needs a product tag. Drafts are reviewed by ANAN before they appear publicly.</span>
                 </div>
               </form>
             </section>
