@@ -6,7 +6,7 @@
 
 - Repository: `dipanjanswapna/anan-`
 - Main HEAD when this document was prepared: `da5fed117c001950eb6ea14d03d8bb8d80fa5533`
-- Local verification run 2026-12-08 (disposable PostgreSQL 16.16, clean `pnpm install --frozen-lockfile`): 49/49 migrations, 79 Jest, 17 Vitest, 39 Python, and 144 HTTP E2E checks across seven suites pass. This is local evidence only — nothing below is deployed. A fresh `prisma db seed` now seeds the demo storefront as well: 4 approved stores, 33 approved products with images and colour/size variants, and artwork for the nine mother categories. The Playwright storefront suite in `apps/web/e2e` passes 47 checks locally across its desktop and mobile projects.
+- Local verification run 2026-12-08 (disposable PostgreSQL 16.16, clean `pnpm install --frozen-lockfile`): 49/49 migrations, 84 Jest (13 suites), 17 Vitest, 39 Python, and 144 HTTP E2E checks across seven suites pass. This is local evidence only — nothing below is deployed. `prisma db seed` now seeds the demo storefront **and** Social Studio: 4 approved stores, 33 approved products with images and colour/size variants, artwork for the nine mother categories, 5 creators, 12 published posts (images + videos), 5 active stories, hashtags, comments, likes, saves, follows and notifications. The Playwright suite in `apps/web/e2e` passes 74 checks / 2 intentional skips against `next build` + `next start` (Desktop Chrome + Pixel 7, plus tablet/phone Social describes).
 - Stack: pnpm 10, Node 22+, Next.js 15/React 19, NestJS 10, PostgreSQL 16, Prisma 6, Python/FastAPI media worker.
 - Active work: outbox dispatcher increment on top of the transactional outbox foundation (dispatch loop, handler registry, `ORDER_PLACED` producer/handler, Admin operations API). CI evidence for this increment is not recorded here; run the repository CI and record the exact head SHA before merge. Re-check live GitHub state before relying on this snapshot.
 
@@ -22,7 +22,7 @@
 
 | Domain | Current state | Notes / evidence |
 |---|---|---|
-| Public storefront/catalog | Merged foundation + brand v2 restyle (uncommitted) | Next App Router home, product/category/deal/store/help pages; API catalog filters and approved-only visibility. Local restyle: pink/white brand system across storefront and Social Studio shell, square category tiles, image-only 16:5 hero, square compact product cards, 3:4 PDP gallery with delivery postcode check, 250px filter sidebar + mobile SORT/FILTER sheets, mega menu and mobile drawer. The home and `/categories` pages now share one `CategoryShowcase` rail: every mother category is a card in a single horizontally scrolling row with smooth left/right arrow buttons that self-scrolls (ping-pong, paused on hover/focus/touch/wheel, disabled under reduced motion). Verified by `tsc`, ESLint, `next build`, server-rendered HTTP 200 on both pages, and Playwright click-through (rail tiles render DB artwork and counts, the rail scrolls itself and responds to the arrows). Catalogue pages (`/`, `/products`, `/products/[slug]`, `/categories`, `/categories/[slug]`, `/deals`) are `force-dynamic` with `no-store` fetches so prices and stock are never served from a stale prerender. |
+| Public storefront/catalog | COMPLETE (local, verified against the production build) | Next App Router home, product/category/deal/store/help pages; every listing is API-driven with approved-only visibility and no static fallback. Data comes from the demo catalogue seed (4 stores, 33 approved products with images and colour/size variants, artwork for 9 mother categories). Catalogue pages (`/`, `/products`, `/products/[slug]`, `/categories`, `/categories/[slug]`, `/deals`) are `force-dynamic` with `no-store` fetches, so price/stock is never served from a stale prerender. Search now matches every token across name (English and Bangla), category and description and ranks results (`search-rank.ts`: exact name > prefix > name mention > category > description, deterministic tie-break) instead of returning newest-first `contains` matches; result sets above the 300-row candidate window fall back to stable newest-first paging. Playwright (`apps/web/e2e`) runs **74 passing checks / 2 intentional skips against `next build` + `next start`**, on Desktop Chrome and Pixel 7: self-scrolling category rail with DB artwork and counts, category tiles, listing search/sort/category/price/stock/sale filters, pagination, deals, PDP variants, demo sign-in and add-to-cart. `tsc`, ESLint, `next build` (69 routes), Jest 13 suites / 84 tests and the 47-check local HTTP suites pass. Not claimed: visual-diff baseline, screen-reader audit, production deployment. |
 | Product colour/size variants | Local increment (uncommitted) | `ProductVariant` (colour × size, unique SKU and barcode, stock) and `ProductImage.colorName`, migration `20261129213000_product_variants`. PDP shows colour swatches, colour-filtered gallery, size pills and a dedicated identity card with SKU plus a server-rendered QR code per variant that deep-links to `?colour=&size=` (the `qrcode` SVG replaces the earlier decorative barcode drawing; `barcode` stays a seller/ops field). Cart still keys on product, not variant; no seller/Admin variant editor. |
 | Catalogue hierarchy | Merged foundation + local increment (uncommitted) | Three-level Category tree (`parentId`, `sortOrder`, migration `20261129200000_category_hierarchy`), depth-first tree API with aggregated counts, descendant-aware product filtering, seeded 47-node tree (Fashion → Men → Punjabi). No Admin category CRUD. |
 | Customer auth | Partial + local demo increment (uncommitted) | OTP request/verify issues a 30-day `anan_session` cookie through the web proxy; role-aware login for customer/Admin/seller. Local `POST /auth/demo` (+ `/api/auth/demo`) signs in the seeded demo accounts for development and is refused in production unless `DEMO_LOGIN_ENABLED=true`. The web bridge now proxies to the API and stores a real API session cookie (no invented token). Real SMS provider configuration and full production security operations not verified. |
@@ -42,7 +42,7 @@
 | Membership/loyalty | Merged foundation (PR #49) | Points accrue for delivered eligible merchandise subtotal; tier dashboard. Redemption, expiry and refund/return clawbacks not implemented. |
 | Admin membership segments | Merged foundation (PR #50) | ALL/AT_RISK/DORMANT reporting and API authorization. Inactivity uses loyalty account update timestamps, not proven last-login/order timestamps. |
 | Admin membership dashboard | Merged foundation (PR #51) | Tier metrics, inactivity filters, customer table and pagination. |
-| Social Studio | Merged foundation + local reels/explore increment (uncommitted) | Creator profiles, single-media posts, feed, follow/like/comment/save, reports/blocks, notifications and Admin moderation; local increment adds Reels feed, Explore ranking, post detail, per-play view/share counters, creator analytics views/shares and an Instagram-style responsive web UI. Local bug-fix pass: single-avatar post header with verified line, comment sheet scroll lock/auto-focus/correct counts, per-reel pause state with correct Play/Pause icon, signed-out like/save notices, brand token and 4px radius sweep across social surfaces. Safety/operations and production media delivery remain incomplete. |
+| Social Studio | COMPLETE frontend (local); safety/ops and media delivery partial | Creator profiles, single-media posts, feed, follow/like/comment/save, reports/blocks, notifications, Admin moderation, Reels, Explore ranking, post detail, view/share counters, creator analytics and an Instagram-style responsive UI. This increment: an idempotent demo seed (`prisma/seed-social.ts`, 5 creators, 12 published posts, 5 active stories, hashtags, comments, likes, saves, follows and notifications) so no public surface is an empty state; a rewritten Social theme provider with a three-way Light/Dark/System menu (was a crash: a hook was called inside an onClick), persisted choice, system-theme listener, multi-tab sync and document-level hints that are removed when leaving Social; comprehensive dark-mode token mapping — the previous `#hex` utility overrides were unescaped CSS selectors and had never applied, leaving charcoal text on dark cards; a single responsive shell (sticky translucent header, tablet icon nav at 768px, phone tab bar with safe-area inset, no horizontal overflow at 390px); studio wrapped in the same shell; tablet/desktop grid columns for Explore and Saved; media-aware trending thumbnails and cover-cropped feed video; neutral comment scrim. Playwright `social.spec.ts` covers 27 checks (desktop and phone projects, tablet describe) against the production build. Safety/operations, screen-reader audit and production media delivery remain incomplete. |
 | Social media worker | Merged foundation | Quarantine-only scanning/normalization/transcoding service; production AWS setup and human moderation remain. |
 | Horizontal runtime | Merged foundation (PR #53) | PostgreSQL advisory lock around bounded seller-order expiry sweep; liveness endpoint; scaling runbook. No production orchestration/load test. |
 | Durable event outbox | Merged foundation + dispatcher increment | PostgreSQL event schema/migration, transactional enqueue, `FOR UPDATE SKIP LOCKED` dispatcher with leases/backoff/dead letters, handler registry, `ORDER_PLACED` handler writing an Admin notification, and Admin inspect/replay API. At-least-once delivery only; no external provider handler yet. |
@@ -61,7 +61,7 @@ path works but whose operational or provider half does not.
 
 | # | Domain | Classification | Evidence (source / endpoint / test) | Gap that keeps it from COMPLETE |
 |---|---|---|---|---|
-| 1 | Storefront and catalogue | MOSTLY COMPLETE | `apps/web/src/app/{products,categories,deals,stores,p}/**`; `modules/catalog` (`GET /catalog/products`, `/:slug`, `/categories`, `/stores`); demo catalogue seed; Playwright storefront suite (`apps/web/e2e`, 47 checks) and the `Storefront E2E` workflow | Search is `contains`-only; no catalogue screenshots/visual regression; E2E runs against `next dev`, not a production build |
+| 1 | Storefront and catalogue | COMPLETE (local; production deployment not verified) | `apps/web/src/app/{products,categories,deals,stores,p}/**`; `modules/catalog` (`GET /catalog/products`, `/:slug`, `/categories`, `/stores`); demo catalogue seed; token-AND search with relevance ranking and unit tests (`catalog/search-rank.ts` + `search-rank.spec.ts`); Playwright suite in `apps/web/e2e` — 74 passing checks / 2 intentional skips against `next build` + `next start` on desktop and mobile — run by the `Storefront & Social E2E` workflow | No screenshot/visual-regression baseline; no screen-reader audit; a search whose result set exceeds the ranked 300-row window falls back to newest-first paging |
 | 2 | Accounts and authentication | COMPLETE (OTP SMS BLOCKED) | `modules/auth` (OTP, sessions, demo, rate limits); 46 auth cases in 4 suites pass; prod demo sign-in refused by default | `OtpDeliveryService` needs a real `OTP_DELIVERY_URL`/token; no SMS vendor configured here |
 | 3 | Cart and checkout | PARTIAL | `customer-commerce.service.ts` (cart, wishlist, `POST /checkout`) | COD only, `paymentMethod` hardcoded, ৳0 delivery fee, no variant line, wallet/saved cards unimplemented |
 | 4 | Orders and lifecycle | PARTIAL | `withSerializableRetry` checkout, seller accept/reject, expiry worker, shipment, delivery, cancellation, returns; `OrderEvent` audit | No online-payment-driven transition, no partial cancellation, no dispute/chargeback state |
@@ -93,7 +93,9 @@ path works but whose operational or provider half does not.
   `CODE_POOL`, `INSTANT_DOWNLOAD`, `MANUAL` and `PROVIDER_API` (29/29 advanced
   checks incl. timeout, retry exhaustion, deduplicated delivery), promotions
   (24/24), CMS publish workflow (8/8), auth core (46 cases), seller finance
-  ledger flow, seller store profiles, migration replay + drift gate.
+  ledger flow, seller store profiles, migration replay + drift gate, and the
+  storefront + Social Studio Playwright suite (74 checks against the production
+  build on desktop and mobile).
 - **Partial:** catalogue, cart/checkout, order lifecycle, inventory variants,
   shipping, Admin RBAC, CMS, social, social commerce, media, search, analytics,
   notifications, CI/CD, monitoring.
@@ -172,6 +174,34 @@ The prioritised, sized version of this list (with dependencies and risk) is
 - 17 vitest origin/CSRF tests pass; tsc 0; API + web builds pass; API Jest 10/50 pass.
 - Desktop logout verified in browser (click → login, cookie cleared, /account → login redirect). Mobile not visually verified (viewport limitation).
 - Branch pushed to origin; PR/merge blocked by missing GitHub credentials.
+
+## Storefront + Social frontend completion (2026-12-08, branch `freebuff/27de1b3e3f803659567efed3`)
+
+- **Storefront/catalogue:** remained fully API-driven; added token-AND search
+  with relevance ranking (`apps/api/src/modules/catalog/search-rank.ts`, 5 unit
+  tests) so an exact/prefix name match outranks a description mention and
+  "cotton panjabi" no longer returns every cotton item. Verified live:
+  `search=saree` → only `indigo-jamdani-saree`; `search=cotton panjabi` → 2
+  matches. Result sets above 300 rows fall back to stable newest-first paging.
+- **E2E now proves the production build:** the workflow builds the web app and
+  serves it with `next start` before Playwright runs (previously `next dev`), so
+  a broken build cannot pass. Local run: **74 passed, 2 skipped, exit 0**
+  (catalog + API + social) on Desktop Chrome and Pixel 7.
+- **Social Studio:** added the missing demo content seed; fixed a real crash in
+  the header (a hook was called inside `onClick`), replaced the one-way theme
+  toggle with an accessible Light/Dark/System menu, and fixed dark mode at the
+  root cause: the `#hex` utility overrides in `globals.css` were unescaped
+  selectors and had never applied, so dark surfaces kept charcoal text.
+  Rebuilt the shell as one responsive system (sticky header, tablet icon nav,
+  phone tab bar with safe-area, no 390px overflow), wrapped Creator Studio in
+  it, added tablet/desktop grids for Explore/Saved, media-aware trending
+  thumbnails and neutral comment scrim.
+- **Evidence:** API typecheck 0, `nest build` 0, web `tsc` 0, ESLint 0,
+  Jest 13/84, `next build` (69 routes) 0, and the Playwright suite above.
+  Dark-mode screenshots taken at 1440×900, 834×1112 and 390×844 were reviewed
+  by eye; no screenshot-diff baseline or screen-reader pass exists.
+- **Not claimed:** UAT sign-off, accessibility audit, real-device testing,
+  production deployment.
 
 ## Update protocol
 

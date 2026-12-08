@@ -32,12 +32,12 @@
 - **Action:** Manual pass on sign-in, address modal, order filters, invoice print window and account closure before launch.
 - **State:** Open; not verified.
 
-### P3 — Social surfaces are not click-through tested
+### P3 — Social Studio is automated-tested, not UAT-signed-off
 - **Area:** Social Studio UI/UX.
-- **Evidence:** Brand token/radius sweep and structural fixes (post header, comment sheet, reels pause/play) were verified by TypeScript typecheck only. No browser interaction, mobile-width or screen-reader pass has been recorded.
-- **Impact:** Layout or interaction regressions may remain, particularly the reel overlay controls and the mobile Explore overlay.
-- **Action:** Manual pass at 360/768/1280 px with keyboard and screen-reader checks before launch.
-- **State:** Open; not verified.
+- **Evidence:** `apps/web/e2e/social.spec.ts` now drives the real production build in Chromium at desktop, tablet (834×1112) and phone (390×844) widths: seeded feed/explore/reels/creator/search content, the three-way appearance menu painting actual dark surfaces (`#0f1014` canvas, `#1b1d23` cards, light ink) and persisting across reload, comment-sheet scroll lock and Escape, phone tab bar, tablet icon navigation, and removal of dark document hints when leaving Social. Dark-mode contrast was found and fixed here: every `#hex` utility override in `globals.css` was an unescaped selector and had never applied, so dark surfaces kept charcoal text.
+- **Impact:** Interaction regressions on these journeys now fail CI. There is still no screen-reader, zoom or real-device pass, and no visual-diff baseline.
+- **Action:** Manual pass at 360/768/1280 px with a screen reader, plus visual sign-off, before launch.
+- **State:** Closed for automated coverage; manual accessibility/UAT open.
 
 ### P2 — Variant selection is not carried into the cart
 - **Area:** Storefront/catalogue.
@@ -153,14 +153,14 @@
 
 ### P2 — Social reels metrics and Instagram-style UI need operational review
 - **Area:** Social Studio UI/metrics.
-- **Evidence:** Views are counted per play and shares per share action; neither is unique reach and reloads can inflate views. Trending ranking is recomputed per request over a bounded 30-day window, not a personalized recommendation model. The new Instagram-style feed/Reels UI was verified only by typecheck and HTTP responses, not by browser interaction or visual review.
-- **Impact:** Do not report views as reach or impressions, and do not treat the UI as UAT-approved.
-- **Action:** Add unique-view design with privacy review, precomputed trending if volume grows, and browser/accessibility review before launch.
+- **Evidence:** Views are counted per play and shares per share action; neither is unique reach and reloads can inflate views. Trending ranking is recomputed per request over a bounded 30-day window, not a personalized recommendation model. The feed, Reels, Explore, post detail, creator profile, search and Saved/Notifications states now run in `apps/web/e2e/social.spec.ts` against the production build in Chromium on desktop and phone viewports; accessibility and real-device review are still missing.
+- **Impact:** Do not report views as reach or impressions, and do not treat the UI as UAT-approved or accessibility-audited.
+- **Action:** Add unique-view design with privacy review, precomputed trending if volume grows, and a screen-reader/real-device pass before launch.
 - **State:** Open; implementation present, verification partial.
 
 ### P2 — Brand v2 restyle and category hierarchy are not click-through verified
 - **Area:** Storefront/Social UI, catalogue hierarchy.
-- **Evidence:** Web typecheck passes and every touched route returns HTTP 200 with the new markup; the API tree/filter contract was exercised against local PostgreSQL (`/catalog/categories` returns 47 nodes with levels and aggregated counts; `fashion`/`men`/`men-panjabi` all return the Punjabi product). No browser or screen-reader pass was performed, so hover mega menus, mobile drawer, bottom sheets, swipe gallery and autoplay behaviour are unverified.
+- **Evidence:** The Playwright suite (74 passing checks, 2 intentional skips) runs against `next build` + `next start`, not `next dev`: home rails and self-scrolling category rail, category tiles, listing search/sort/filters, pagination, deals, PDP variants and demo add-to-cart on desktop and Pixel 7. The API tree/filter contract is exercised against local PostgreSQL (`/catalog/categories` returns the depth-first tree with aggregated counts). No screenshot-diff baseline and no screen-reader pass exist, so hover mega menus, the mobile drawer and swipe gallery remain manually unverified.
 - **Impact:** Do not report the redesign as visually approved or accessibility-audited. Do not claim the migration is deployed anywhere beyond the local dev database.
 - **Action:** Browser review at mobile/tablet/desktop widths, keyboard and reduced-motion pass, then visual sign-off before launch.
 - **State:** Open; implementation present, verification partial.
