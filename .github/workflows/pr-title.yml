@@ -1,0 +1,27 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional-title:
+    name: Conventional Commits title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|docs|refactor|test|chore|ci|build|perf|revert)(\([a-z0-9._/-]+\))?!?: .+'
+          if [[ "${PR_TITLE}" =~ $pattern ]]; then
+            echo "PR title follows Conventional Commits: ${PR_TITLE}"
+          else
+            echo "::error::PR title must follow Conventional Commits, e.g. 'feat(web): add wishlist shares'."
+            echo "Received: ${PR_TITLE}"
+            exit 1
+          fi

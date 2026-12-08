@@ -1,0 +1,48 @@
+name: Feature request
+description: Propose a capability or improvement for ANAN
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or business problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Keep it concrete. Mention the screens, API routes or data it touches.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Storefront / catalogue
+        - Cart, checkout or payments
+        - Customer account
+        - Seller Centre
+        - Admin console
+        - Social Studio
+        - API / backend
+        - Media worker
+        - Infrastructure / CI
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: checkboxes
+    id: honesty
+    attributes:
+      label: Readiness
+      options:
+        - label: I checked feature_status.md and known_issues.md and this is not already planned or explicitly deferred.
+          required: true

@@ -11,6 +11,13 @@ coverage/
 .DS_Store
 .turbo/
 
+# Never commit credentials or private keys
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+
 # Local review artefacts and build caches
 /artifacts/
 *.tsbuildinfo

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/dipanjanswapna/anan-/security/advisories/new
+    about: Report secrets leaks or exploitable issues privately, never in a public issue.
+  - name: Development and release process
+    url: https://github.com/dipanjanswapna/anan-/blob/main/docs/development/version-control.md
+    about: Branch model, commit conventions, CI checks and release steps.

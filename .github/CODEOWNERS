@@ -1,0 +1,11 @@
+# Code owners are requested automatically on pull requests.
+# A rule only takes effect once the listed user has write access to the repository.
+# GitHub requires branch protection to block merges without an owner approval.
+
+*                       @dipanjanswapna
+
+/apps/api/              @dipanjanswapna
+/apps/web/              @dipanjanswapna
+/services/              @dipanjanswapna
+/docs/                  @dipanjanswapna
+/.github/               @dipanjanswapna

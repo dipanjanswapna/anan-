@@ -1,0 +1,62 @@
+name: Bug report
+description: Something in ANAN is broken or behaves incorrectly
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste secrets, tokens, credentials or real customer data.
+        Use test accounts and redact phone numbers, emails and payment details.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Actual behaviour, including the exact error text if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open /products
+        2. Add an item to the cart
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Storefront / catalogue
+        - Cart, checkout or payments
+        - Customer account
+        - Seller Centre
+        - Admin console
+        - Social Studio
+        - API / backend
+        - Media worker
+        - Local runtime / CI
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or version
+      description: Output of `git rev-parse --short HEAD`, or the release tag.
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Node/pnpm version, browser, and whether the stack ran through Docker Compose.
+    validations:
+      required: false
