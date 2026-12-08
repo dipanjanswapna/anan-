@@ -24,7 +24,6 @@ jobs:
       E2E_BASE_URL: http://127.0.0.1:3001
       E2E_API_URL: http://127.0.0.1:4000/api/v1
       NODE_ENV: development
-      PORT: "4000"
     services:
       postgres:
         image: postgres:16-alpine
@@ -57,6 +56,8 @@ jobs:
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Start API
+        env:
+          PORT: "4000"
         run: |
           nohup node apps/api/dist/main.js > /tmp/api.log 2>&1 &
           for attempt in $(seq 1 60); do
@@ -69,8 +70,11 @@ jobs:
       - name: Install Playwright browser
         run: pnpm --filter @anan/web exec playwright install --with-deps chromium
       - name: Start storefront
+        env:
+          # Next.js also reads PORT, so pin it per step rather than job-wide.
+          PORT: "3001"
         run: |
-          nohup pnpm --filter @anan/web dev -- --port 3001 > /tmp/web.log 2>&1 &
+          nohup pnpm --filter @anan/web exec next dev -p 3001 > /tmp/web.log 2>&1 &
           for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:3001/ > /dev/null; then
               echo "Storefront ready"; exit 0
