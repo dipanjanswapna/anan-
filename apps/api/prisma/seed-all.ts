@@ -11,10 +11,12 @@
 import { main as seed } from "./seed.ts";
 import { main as seedDigital } from "./seed-digital.ts";
 import { seedCatalog } from "./seed-catalog.ts";
+import { seedSocial } from "./seed-social.ts";
 
 async function main() {
   await seed();
   await seedCatalog();
+  await seedSocial();
   await seedDigital();
 }
 

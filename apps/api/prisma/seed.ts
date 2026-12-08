@@ -526,10 +526,16 @@ async function seedDemoVariants() {
   let variantCount = 0;
   for (const product of products) {
     const prefix = product.slug.replace(/[^a-z0-9]/gi, "").slice(0, 10).toUpperCase();
+    // Two slugs can share their first ten characters (variant-fixture-plain and
+    // variant-fixture-multi both start with VARIANTFIX), so a deterministic
+    // slug hash keeps each SKU globally unique and the seed re-runnable.
+    let slugHash = 7;
+    for (const character of product.slug) slugHash = (slugHash * 31 + character.charCodeAt(0)) % 1_000_000;
+    const uniqueSuffix = String(slugHash).padStart(6, "0");
     const perVariantStock = Math.max(1, Math.floor(product.stockOnHand / (demoColours.length * demoSizes.length)));
     for (const [colourIndex, colour] of demoColours.entries()) {
       for (const [sizeIndex, size] of demoSizes.entries()) {
-        const sku = `ANAN-${prefix}-${colour.name.slice(0, 3).toUpperCase()}-${size}`;
+        const sku = `ANAN-${prefix}-${uniqueSuffix}-${colour.name.slice(0, 3).toUpperCase()}-${size}`;
         await prisma.productVariant.create({
           data: {
             productId: product.id,
