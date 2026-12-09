@@ -14,11 +14,13 @@ import {
   MapPin,
   Plus,
   ShieldCheck,
+  Smartphone,
   Truck,
   Wallet,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { PhoneVerificationPanel } from "@/components/phone-verification";
+import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { formatTaka } from "@/lib/format";
 
@@ -77,6 +79,13 @@ type PlatformPayment = {
   key: string; label: string; summary: string;
   status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
 };
+type MfsMethod = {
+  platform: "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
+  label: string;
+  accountNumber: string;
+  accountName: string;
+  instructions: string;
+};
 
 const steps = ["Delivery", "Payment", "Review"] as const;
 const fieldClass =
@@ -93,6 +102,14 @@ const emptyAddress = {
   addressLine: "",
   postalCode: "",
   isDefault: false,
+  divisionId: undefined as number | undefined,
+  districtId: undefined as number | undefined,
+  upazilaId: undefined as number | undefined,
+  unionId: undefined as number | undefined,
+  cityCorporationId: undefined as number | undefined,
+  postcodeId: undefined as number | undefined,
+  latitude: undefined as number | undefined,
+  longitude: undefined as number | undefined,
 };
 
 export function CustomerCheckout() {
@@ -117,8 +134,11 @@ export function CustomerCheckout() {
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
   const [promoError, setPromoError] = useState("");
-  const [method, setMethod] = useState<"COD" | "SSLCOMMERZ">("COD");
+  const [method, setMethod] = useState<"COD" | "SSLCOMMERZ" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY">("COD");
   const [onlineAvailable, setOnlineAvailable] = useState(false);
+  // Personal-number mobile money methods the Admin has switched on.
+  const [mfsMethods, setMfsMethods] = useState<MfsMethod[]>([]);
+  const [mfsSmsReady, setMfsSmsReady] = useState(false);
   // Stable for the lifetime of this checkout, so a double click or retry cannot create a second order.
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `anan-${Date.now()}-${Math.random().toString(36).slice(2)}`));
 
@@ -217,6 +237,22 @@ export function CustomerCheckout() {
         setOnlineAvailable(Boolean(payload.available));
       } catch {
         // Cash on delivery stays available when the payment service is down.
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    // Only the platforms an Admin has switched on are offered. The number and
+    // instructions come from the same settings row the Admin edits.
+    void (async () => {
+      try {
+        const response = await fetch("/api/payments/mfs/methods", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        setMfsMethods(Array.isArray(payload.methods) ? (payload.methods as MfsMethod[]) : []);
+        setMfsSmsReady(Boolean(payload.webhookConfigured));
+      } catch {
+        // COD stays available when the payment service is down.
       }
     })();
   }, []);
@@ -333,10 +369,16 @@ export function CustomerCheckout() {
   // only the goods subtotal and the summary says delivery is not yet calculated.
   const payable = quote?.totalPaisa ?? subtotal;
   const unavailable = cart?.items.some((item) => !item.available) ?? false;
-  const livePayment = paymentOptions.find((option) => option.status === "LIVE") ?? null;
-  const plannedPayments = paymentOptions.filter((option) => option.status !== "LIVE");
-  const paymentName = livePayment?.label ?? "Cash on Delivery (COD)";
-  const paymentDetail = livePayment?.summary ?? "Pay the courier in cash when your order arrives.";
+  // A platform that checkout can actually offer is never listed as "planned".
+  const plannedPayments = paymentOptions.filter((option) => {
+    if (option.status === "LIVE") return false;
+    const key = option.key.toLowerCase();
+    if (onlineAvailable && key === "payment.sslcommerz") return false;
+    return !mfsMethods.some((method) => key === `payment.${method.platform.toLowerCase()}`);
+  });
+  const paymentName = "Cash on Delivery (COD)";
+  const paymentDetail = "Pay the courier in cash when your order arrives.";
+  const mfsChoice = mfsMethods.find((option) => option.platform === method) ?? null;
 
   return (
     <div className="container-shell max-w-6xl py-6 sm:py-10">
@@ -463,25 +505,25 @@ export function CustomerCheckout() {
                         ["label", "Label", "Home"],
                         ["recipientName", "Recipient", "Full name"],
                         ["phone", "Mobile", "01712345678"],
-                        ["division", "Division", "Dhaka"],
-                        ["district", "District", "Dhaka"],
-                        ["upazila", "Upazila", "Gulshan"],
-                        ["area", "Area", "Gulshan 2"],
-                        ["postalCode", "Postcode (optional)", "1212"],
+                        ["area", "Area / landmark", "Gulshan 2"],
                       ] as const).map(([key, title, placeholder]) => (
                         <label key={key} className={labelClass}>
                           {title}
                           <input
                             className={fieldClass}
-                            required={key !== "postalCode"}
+                            required={key !== "label"}
                             value={addressForm[key]}
                             placeholder={placeholder}
-                            autoComplete={key === "phone" ? "tel" : key === "recipientName" ? "name" : "address-line1"}
+                            autoComplete={key === "phone" ? "tel" : key === "recipientName" ? "name" : "address-line2"}
                             onChange={(event) => setAddressForm((value) => ({ ...value, [key]: event.target.value }))}
                             maxLength={120}
                           />
                         </label>
                       ))}
+                      <BangladeshAddressPicker
+                        value={addressForm}
+                        onChange={(patch: GeoPatch) => setAddressForm((current) => ({ ...current, ...patch }))}
+                      />
                       <label className={`${labelClass} col-span-2`}>
                         House, road and full address
                         <textarea
@@ -576,6 +618,31 @@ export function CustomerCheckout() {
                       <span className="mt-1 block text-[11.5px] leading-5 text-[#7b6d8c]">{paymentDetail}</span>
                     </span>
                   </label>
+                  {mfsMethods.map((option) => (
+                    <label
+                      key={option.platform}
+                      className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${
+                        method === option.platform ? "border-brand-400 bg-[#faf7ff] ring-1 ring-brand-200" : "border-[#eeeaf3] hover:border-brand-200"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        className="mt-1 h-4 w-4 accent-[#7434df]"
+                        checked={method === option.platform}
+                        onChange={() => setMethod(option.platform)}
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#302344]">
+                          <Smartphone size={15} className="text-brand-700" aria-hidden /> Pay with {option.label}
+                        </span>
+                        <span className="mt-1 block text-[11.5px] leading-5 text-[#7b6d8c]">
+                          Send {formatTaka(payable)} to <span className="font-mono font-bold text-[#302344]">{option.accountNumber}</span>
+                          {option.accountName ? ` (${option.accountName})` : ""}, then enter your sender number and the transaction ID on the order page.
+                        </span>
+                      </span>
+                    </label>
+                  ))}
                   {onlineAvailable ? (
                     <label
                       className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition ${
@@ -600,7 +667,7 @@ export function CustomerCheckout() {
                     </label>
                   ) : (
                     <p className="rounded-xl border border-dashed border-[#D4D5D9] px-3 py-2.5 text-[10.5px] leading-4 text-[#94969F]">
-                      Online card and wallet payment is not configured on this environment, so only cash on delivery is offered.
+                      Card payment is not configured on this environment, so it is not offered here.
                     </p>
                   )}
                 </div>
@@ -616,8 +683,8 @@ export function CustomerCheckout() {
                     </ul>
                     <p className="mt-1.5 text-[10px] leading-4 text-[#94969F]">Planned integrations are listed for transparency and cannot be selected at checkout.</p>
                   </div>
-                ) : (
-                  <p className="mt-3 text-[10.5px] leading-5 text-[#9a90a5]">Card and mobile wallet payments are not available yet, so they are not offered here.</p>
+                ) : mfsMethods.length ? null : (
+                  <p className="mt-3 text-[10.5px] leading-5 text-[#9a90a5]">No mobile money number is switched on right now.</p>
                 )}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <button type="button" onClick={() => setStep(0)} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#7b6d8c] hover:text-brand-700">
@@ -674,10 +741,16 @@ export function CustomerCheckout() {
                     <div className="rounded-xl bg-[#faf8fd] p-3">
                       <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Payment</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#3f2b5c]">
-                        {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : paymentName}
+                        {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : mfsChoice ? `${mfsChoice.label} · ${mfsChoice.accountNumber}` : paymentName}
                       </p>
                       <p className="mt-0.5 text-[10.5px] text-[#7b6d8c]">
-                        {method === "SSLCOMMERZ" ? "You will pay on the secure gateway page." : "Pay when the courier arrives."}
+                        {method === "SSLCOMMERZ"
+                          ? "You will pay on the secure gateway page."
+                          : mfsChoice
+                            ? mfsSmsReady
+                              ? "Send the amount to our number, then submit the transaction ID. The payment SMS verifies it automatically."
+                              : "Send the amount to our number, then submit the transaction ID. An Admin verifies it."
+                            : "Pay when the courier arrives."}
                       </p>
                       <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-brand-700 underline">Edit</button>
                     </div>
@@ -700,7 +773,9 @@ export function CustomerCheckout() {
                         : "Placing your order…"
                       : method === "SSLCOMMERZ"
                         ? `Pay ${formatTaka(payable)} securely`
-                        : `Place COD order · ${formatTaka(payable)}`}
+                        : mfsChoice
+                          ? `Continue with ${mfsChoice.label} · ${formatTaka(payable)}`
+                          : `Place COD order · ${formatTaka(payable)}`}
                   </button>
                   <p className="mt-2 text-center text-[10px] leading-4 text-[#a096ad]">
                     One order only — the button is disabled while we confirm it. Stock is reserved atomically.

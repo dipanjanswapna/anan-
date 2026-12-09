@@ -104,6 +104,12 @@ import { PaymentsModule } from "./modules/payments/payments.module";
         SSLCOMMERZ_STORE_PASSWORD: Joi.string().allow("").max(60).optional(),
         SSLCOMMERZ_IS_LIVE: Joi.string().valid("true", "false").default("false"),
         SSLCOMMERZ_API_TIMEOUT_MS: Joi.number().integer().min(2000).max(30000).default(12000),
+        // Shared secret for the Android SMS forwarder (PayTrace SxR / bKash
+        // Sync). When empty, the mobile money webhook stays closed.
+        MFS_WEBHOOK_SECRET: Joi.string().allow("").max(200).optional(),
+        // An unpaid mobile money order is cancelled after this window and its
+        // reserved stock goes back on sale. Cash on delivery is never expired.
+        MFS_PAYMENT_WINDOW_MINUTES: Joi.number().integer().min(5).max(1440).default(60),
         // Public origins used for success/fail/cancel redirects and the IPN URL.
         ANAN_PUBLIC_WEB_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         ANAN_PUBLIC_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),

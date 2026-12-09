@@ -1,4 +1,4 @@
-import { IsBoolean, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsInt, IsLatitude, IsLongitude, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
 
 export class CreateCustomerAddressDto {
   @IsOptional()
@@ -47,4 +47,36 @@ export class CreateCustomerAddressDto {
   @IsOptional()
   @IsBoolean()
   isDefault?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  divisionId?: number;
+
+  @IsOptional()
+  @IsInt()
+  districtId?: number;
+
+  @IsOptional()
+  @IsInt()
+  upazilaId?: number;
+
+  @IsOptional()
+  @IsInt()
+  unionId?: number;
+
+  @IsOptional()
+  @IsInt()
+  cityCorporationId?: number;
+
+  @IsOptional()
+  @IsInt()
+  postcodeId?: number;
+
+  @IsOptional()
+  @IsLatitude()
+  latitude?: number;
+
+  @IsOptional()
+  @IsLongitude()
+  longitude?: number;
 }

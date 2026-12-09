@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
+import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
 type Profile = {
   id: string;
@@ -49,6 +50,14 @@ type Address = {
   addressLine: string;
   postalCode: string | null;
   isDefault: boolean;
+  divisionId?: number | null;
+  districtId?: number | null;
+  upazilaId?: number | null;
+  unionId?: number | null;
+  cityCorporationId?: number | null;
+  postcodeId?: number | null;
+  latitude?: number | null;
+  longitude?: number | null;
 };
 
 type OrderItem = {
@@ -196,6 +205,14 @@ const emptyAddress = {
   addressLine: "",
   postalCode: "",
   isDefault: false,
+  divisionId: undefined as number | undefined,
+  districtId: undefined as number | undefined,
+  upazilaId: undefined as number | undefined,
+  unionId: undefined as number | undefined,
+  cityCorporationId: undefined as number | undefined,
+  postcodeId: undefined as number | undefined,
+  latitude: undefined as number | undefined,
+  longitude: undefined as number | undefined,
 };
 
 function escapeHtml(value: string) {
@@ -1618,6 +1635,14 @@ function AddressesSection({
       addressLine: address.addressLine,
       postalCode: address.postalCode ?? "",
       isDefault: address.isDefault,
+      divisionId: address.divisionId ?? undefined,
+      districtId: address.districtId ?? undefined,
+      upazilaId: address.upazilaId ?? undefined,
+      unionId: address.unionId ?? undefined,
+      cityCorporationId: address.cityCorporationId ?? undefined,
+      postcodeId: address.postcodeId ?? undefined,
+      latitude: address.latitude ?? undefined,
+      longitude: address.longitude ?? undefined,
     });
     setOpen(true);
   }
@@ -1759,12 +1784,12 @@ function AddressesSection({
               <div className="mt-3 grid grid-cols-2 gap-2.5">
                 <FloatingField label="Recipient name" value={form.recipientName} onChange={(value) => setForm((current) => ({ ...current, recipientName: value }))} required />
                 <FloatingField label="Mobile number" type="tel" value={form.phone} onChange={(value) => setForm((current) => ({ ...current, phone: value }))} required />
-                <FloatingField label="Division" value={form.division} onChange={(value) => setForm((current) => ({ ...current, division: value }))} required />
-                <FloatingField label="District" value={form.district} onChange={(value) => setForm((current) => ({ ...current, district: value }))} required />
-                <FloatingField label="Upazila" value={form.upazila} onChange={(value) => setForm((current) => ({ ...current, upazila: value }))} required />
-                <FloatingField label="Area / locality" value={form.area} onChange={(value) => setForm((current) => ({ ...current, area: value }))} required />
+                <BangladeshAddressPicker
+                  value={form}
+                  onChange={(patch: GeoPatch) => setForm((current) => ({ ...current, ...patch }))}
+                />
+                <FloatingField label="Area / locality or landmark" value={form.area} onChange={(value) => setForm((current) => ({ ...current, area: value }))} required span />
                 <FloatingField label="House, road and full address" value={form.addressLine} onChange={(value) => setForm((current) => ({ ...current, addressLine: value }))} required span />
-                <FloatingField label="Postal code (optional)" value={form.postalCode} onChange={(value) => setForm((current) => ({ ...current, postalCode: value }))} span />
               </div>
 
               <label className="mt-2.5 flex items-center gap-2 text-[11.5px] text-[#535766]">

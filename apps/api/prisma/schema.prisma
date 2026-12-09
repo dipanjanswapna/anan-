@@ -75,6 +75,10 @@ enum SellerOrderStatus {
 enum PaymentMethod {
   CASH_ON_DELIVERY
   SSLCOMMERZ
+  BKASH
+  NAGAD
+  ROCKET
+  UPAY
 }
 
 enum ReturnRequestStatus {
@@ -259,6 +263,16 @@ model CustomerAddress {
   area          String
   addressLine   String
   postalCode    String?
+  /// Stable IDs from the single Bangladesh geocode dataset (data/geo). The
+  /// text columns above stay authoritative for display and old data.
+  divisionId         Int?
+  districtId         Int?
+  upazilaId          Int?
+  unionId            Int?
+  cityCorporationId  Int?
+  postcodeId         Int?
+  latitude           Float?
+  longitude          Float?
   isDefault     Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -711,6 +725,7 @@ model Order {
   promoRedemptions  PromoRedemption[]
   orderDiscounts    OrderDiscount[]
   paymentAttempts   PaymentAttempt[]
+  mfsPayments       MfsPayment[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -3236,6 +3251,80 @@ model PaymentNotification {
 enum PaymentProvider {
   SSLCOMMERZ
 }
+
+/// Personal-number mobile money: bKash, Nagad, Rocket and uPay.
+///
+/// There is no merchant API in this flow. The buyer sends money to the number
+/// that the Admin publishes for the platform, then the payment is matched from
+/// either the buyer's own reference or the SMS forwarder webhook.
+enum MfsPlatform {
+  BKASH
+  NAGAD
+  ROCKET
+  UPAY
+}
+
+enum MfsPaymentStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+/// One row per platform. `enabled` is the Admin switch that adds or removes the
+/// method from checkout without deleting its history.
+model MfsPaymentSetting {
+  id              String      @id @default(cuid())
+  platform        MfsPlatform @unique
+  enabled         Boolean     @default(false)
+  accountNumber   String      @default("")
+  accountName     String      @default("")
+  instructions    String      @default("")
+  updatedByUserId String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+}
+
+/// A buyer's claim that they paid an order to the platform's personal number.
+/// One platform transaction reference can only ever pay one order.
+model MfsPayment {
+  id           String           @id @default(cuid())
+  orderId      String
+  userId       String
+  platform     MfsPlatform
+  senderNumber String
+  trxId        String
+  amountPaisa  BigInt
+  status       MfsPaymentStatus @default(PENDING)
+  /// MANUAL (buyer typed it), SMS (matched an incoming forwarder message) or ADMIN.
+  source       String           @default("MANUAL")
+  note         String?
+  verifiedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([platform, trxId])
+  @@index([orderId])
+  @@index([status, createdAt])
+}
+
+/// Raw transaction forwarded by the Android SMS app (PayTrace SxR / bKash Sync
+/// compatible). The unique platform + reference makes a retried forward a no-op.
+model MfsIncomingSms {
+  id               String      @id @default(cuid())
+  platform         MfsPlatform
+  trxId            String
+  amountPaisa      BigInt
+  sender           String
+  rawMessage       String?
+  matchedPaymentId String?
+  receivedAt       DateTime    @default(now())
+
+  @@unique([platform, trxId])
+  @@index([receivedAt])
+}
+
 
 enum PaymentAttemptStatus {
   INITIATED

@@ -472,7 +472,22 @@ export class CustomerCommerceService {
     if (existing) return { order: this.serializeOrder(existing), replayed: true };
 
     // Only the payment path is selectable; the amount is always priced here.
-    const paymentMethod = input.paymentMethod === "SSLCOMMERZ" ? "SSLCOMMERZ" : "CASH_ON_DELIVERY";
+    // A personal mobile money method must be switched on by an Admin right now,
+    // so turning a platform off in the admin panel also closes checkout.
+    const requested = input.paymentMethod ?? "COD";
+    const MFS_METHODS = ["BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
+    const isMfs = (MFS_METHODS as readonly string[]).includes(requested);
+    if (isMfs) {
+      const setting = await this.prisma.mfsPaymentSetting.findUnique({
+        where: { platform: requested as (typeof MFS_METHODS)[number] },
+        select: { enabled: true, accountNumber: true },
+      });
+      if (!setting?.enabled || !setting.accountNumber) {
+        throw new ServiceUnavailableException("This payment method is not available right now. Choose cash on delivery or another method.");
+      }
+    }
+    const paymentMethod =
+      requested === "SSLCOMMERZ" ? "SSLCOMMERZ" : isMfs ? (requested as "BKASH" | "NAGAD" | "ROCKET" | "UPAY") : "CASH_ON_DELIVERY";
 
     try {
       const result = await withSerializableRetry(this.prisma, async (tx) => {
@@ -534,10 +549,10 @@ export class CustomerCommerceService {
           orderId: created.id,
           // Cash on delivery has no online payment step, so placement is the
           // payment commitment; cancellation restores the redemption. An online
-          // order keeps the coupon RESERVED until the gateway validation commits
-          // it, and a failed payment releases it again.
+          // or mobile money order keeps the coupon RESERVED until the payment is
+          // verified, and a failed payment releases it again.
           commitNow: paymentMethod === "CASH_ON_DELIVERY",
-          commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "ONLINE_PAYMENT_PENDING",
+          commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "PAYMENT_PENDING",
         });
 
         for (const item of priced.cart) {

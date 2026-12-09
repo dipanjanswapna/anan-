@@ -19,12 +19,14 @@ export class CheckoutDto {
   promoCode?: string;
 
   /**
-   * COD (default) or SSLCommerz hosted checkout. The server decides the payable
-   * amount from its own cart pricing; this only selects the payment path.
+   * COD (default), SSLCommerz hosted checkout, or a personal mobile money
+   * number (bKash, Nagad, Rocket, uPay). The server decides the payable amount
+   * from its own cart pricing; this only selects the payment path. A mobile
+   * money method must be switched on by an Admin, which is checked server-side.
    */
   @IsOptional()
-  @IsIn(["COD", "SSLCOMMERZ"], { message: "Choose a supported payment method." })
-  paymentMethod?: "COD" | "SSLCOMMERZ";
+  @IsIn(["COD", "SSLCOMMERZ", "BKASH", "NAGAD", "ROCKET", "UPAY"], { message: "Choose a supported payment method." })
+  paymentMethod?: "COD" | "SSLCOMMERZ" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
 }
 
 /**
