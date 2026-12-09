@@ -341,3 +341,51 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   `nest build` 0, Jest 16 suites / 117 tests pass.
 - **Not verified:** a real SMS. No BulkSMSBD key or Sender ID is configured here
   and no message reached `bulksmsbd.net`.
+
+## Roles, founder admin seed and authorized admin CLI (2026-12-09, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **Audit result:** one role system already existed (`UserRole`: CUSTOMER,
+  SELLER, ADMIN, STAFF; `User.role` defaults to CUSTOMER; `email`, `phone`,
+  `passwordHash` are unique/nullable; seller approval is `SellerProfile.status`).
+  No duplicate role model was added.
+- **Gap found and fixed:** `/auth/session` accepted only CUSTOMER and SELLER
+  sessions, so an admin who signed in was told the session had expired on every
+  page. It now accepts ADMIN and STAFF, still refuses an inactive user and an
+  unapproved seller, and returns `name` and `isSuperAdmin`.
+- **Founder bootstrap (seed):** `apps/api/prisma/seed-admin.ts` reads
+  `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` (optional
+  `INITIAL_ADMIN_NAME`), hashes with scrypt, creates `ADMIN` +
+  `isSuperAdmin=true`, writes `ADMIN_PROVISION_BOOTSTRAP` to `AdminAuditLog`,
+  is idempotent without resetting the password, refuses to promote an existing
+  customer or seller, refuses a second bootstrap, and in production refuses
+  unless `ALLOW_INITIAL_ADMIN_SEED=true` for that run. Wired into `prisma db
+  seed` and exposed as `pnpm admin:seed`.
+- **Additional admins (CLI):** `apps/api/scripts/admin-create.ts`
+  (`pnpm admin:create`) prompts with hidden input or reads piped lines, requires
+  an active super admin (`--actor` + password, hash-verified) and creates a
+  normal ADMIN with `ADMIN_PROVISION_CREATE` recording the actor. It refuses
+  non-ADMIN or inactive actors and any already-used email.
+- **Admin password sign-in:** `POST /api/v1/auth/admin/login` (IP rate-limited,
+  generic errors, timing-equalized) creates the same 30-day session; the web
+  proxy `POST /api/auth/admin/login` sets the HttpOnly cookie and
+  `/admin/login` now shows an email/password card above the existing OTP form.
+- **Role display:** the admin and seller console headers show `SUPER ADMIN` /
+  `ADMIN` / `SELLER` and the signed-in email from the session.
+- **Database:** migration `20261209140000_super_admin_flag` adds
+  `User.isSuperAdmin` (default false). No other schema change.
+- **Docs:** new `docs/authentication/admin-provisioning.md` (role
+  identification SQL, login and redirect map, seed, CLI, env, security,
+  production procedure, recovery, troubleshooting); linked from
+  `docs/README.md`; three new entries in `known_issues.md`.
+- **Verified locally (disposable PostgreSQL, migrations 52/52, seed, API from
+  `dist`):** seed created the super admin and a second run changed nothing; the
+  CLI created `second@anan.test` with an audit row and refused a duplicate, a
+  wrong actor password and a weak password; `/auth/admin/login` answered 200
+  for the owner and the second admin, 401 for a wrong password, an unknown
+  email and a suspended account; `/auth/session` returned role ADMIN and
+  `isSuperAdmin=true`; a customer demo session got 401 from
+  `/admin/notifications` while the admin token got 200; neither password appears
+  in the API log. `nest build` 0, Jest 18 suites / 141 tests pass, web
+  `tsc --noEmit` 0.
+- **Not verified:** production provisioning, a real server run outside this
+  sandbox, and admin 2FA (recorded in `known_issues.md`).

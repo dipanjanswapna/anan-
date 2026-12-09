@@ -51,6 +51,12 @@ import { PaymentsModule } from "./modules/payments/payments.module";
         AUTH_OTP_VERIFY_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).default(5),
         AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        AUTH_ADMIN_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        // One-time founder bootstrap. Both values are read only by the seed;
+        // they are never printed. A super admin may then be added via CLI.
+        INITIAL_ADMIN_EMAIL: Joi.string().allow("").max(254).optional(),
+        INITIAL_ADMIN_PASSWORD: Joi.string().allow("").max(200).optional(),
+        ALLOW_INITIAL_ADMIN_SEED: Joi.string().valid("true", "false").optional(),
         // Client-IP trust policy: both must be set before X-Forwarded-For is read.
         AUTH_TRUSTED_PROXY_CIDRS: Joi.string().allow("").optional(),
         AUTH_TRUSTED_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),

@@ -1,0 +1,198 @@
+# Roles, admin provisioning and admin sign-in
+
+Anan has one role field, not three parallel account systems. `User.role` is the
+`UserRole` enum in `apps/api/prisma/schema.prisma`:
+
+| Role | Who | Sees | Created by |
+|---|---|---|---|
+| `CUSTOMER` | shopper | `/account`, cart, orders | public signup (OTP); the default for every new user |
+| `SELLER` | vendor | `/seller/*`, own products, orders, earnings | approved seller application (Admin review) |
+| `ADMIN` | platform staff | `/admin/*` | secure seed or `pnpm admin:create` |
+| `STAFF` | limited platform staff | `/admin/*`, only where an `AdminPermission` row allows | existing ADMIN via the database/CLI |
+
+`isSuperAdmin` marks the platform owner. Only a super admin may create another
+administrator. A normal admin can do the day-to-day work but cannot mint or
+demote administrators.
+
+## How to identify each account
+
+Database:
+
+```sql
+-- every account with its role
+SELECT id, email, phone, role, "isSuperAdmin", "isActive" FROM "User";
+
+-- administrators only
+SELECT email, "isSuperAdmin", "isActive" FROM "User" WHERE role = 'ADMIN';
+
+-- one seller
+SELECT u.email, u.phone, s."storeName", s.status
+FROM "User" u JOIN "SellerProfile" s ON s."userId" = u.id
+WHERE u.role = 'SELLER';
+
+-- promotion history
+SELECT "createdAt", action, "targetId", metadata FROM "AdminAuditLog" ORDER BY "createdAt" DESC;
+```
+
+Admin console: the header shows `SUPER ADMIN` or `ADMIN` plus the signed-in
+email, read from `GET /api/v1/auth/session`. The seller header shows `SELLER`.
+
+Logins:
+
+| Role | Route | Method |
+|---|---|---|
+| Customer | `/login` | phone OTP (`CUSTOMER_LOGIN`) |
+| Seller | `/seller/login` | phone OTP (`SELLER_PHONE_VERIFICATION`), approved store required |
+| Admin | `/admin/login` | email + password, or phone OTP (`ADMIN_LOGIN`) for existing staff |
+
+After sign-in the browser goes to `/account` (customer), `/seller/dashboard`
+(seller) or `/admin` (admin). The redirect is a convenience only: every API
+route checks the role again on the server.
+
+## First admin: secure seed
+
+1. Put your own values in the API environment (never in Git):
+
+```bash
+INITIAL_ADMIN_EMAIL=you@example.com
+INITIAL_ADMIN_PASSWORD=a long password you keep private
+# optional: INITIAL_ADMIN_NAME="Your Name"
+```
+
+2. Run the seed:
+
+```bash
+pnpm --filter @anan/api prisma:seed        # full seed, includes the admin step
+# or only the admin step
+pnpm admin:seed
+```
+
+3. Sign in at `/admin/login` with that email and password.
+
+Behaviour:
+
+- Creates the account with `role=ADMIN`, `isSuperAdmin=true`, a scrypt hash and
+  `emailVerifiedAt`.
+- Re-running with the same email changes nothing and does **not** reset the
+  password.
+- If the email belongs to a customer or seller, the run fails and nothing is
+  promoted.
+- If another super admin already exists, the run fails and points to the CLI.
+- The password policy is 12+ characters with upper case, lower case, a number
+  and a symbol, and it may not contain the email name.
+- Writes `ADMIN_PROVISION_BOOTSTRAP` to `AdminAuditLog`.
+- In production it refuses unless `ALLOW_INITIAL_ADMIN_SEED=true` is set for
+  that one run.
+
+The seed is plain code in `apps/api/prisma/seed-admin.ts`, so it can also run on
+a server with `pnpm admin:seed` after the database is migrated.
+
+## Later admins: authorized CLI
+
+```bash
+pnpm admin:create                          # first run only: bootstrap prompt
+pnpm admin:create --actor owner@example.com  # later runs
+```
+
+The CLI:
+
+1. Checks whether a super admin exists. If none, it offers the bootstrap path.
+2. Otherwise asks for the super admin email (`--actor`) and password, verifies
+   the hash and requires `role=ADMIN` and `isSuperAdmin=true`.
+3. Asks for the new email, name and the password twice. Nothing is echoed,
+   stored or printed.
+4. Refuses an email that is already used by any account.
+5. Creates a normal `ADMIN` (not a super admin) and writes
+   `ADMIN_PROVISION_CREATE` with `actorUserId` of the authorizing account.
+
+Non-interactive use (automation, a scripted server run) works by piping lines:
+super-admin password, email, name, password, password.
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `INITIAL_ADMIN_EMAIL` | founder email, read by the seed only |
+| `INITIAL_ADMIN_PASSWORD` | founder password, read by the seed only |
+| `INITIAL_ADMIN_NAME` | optional display name |
+| `ALLOW_INITIAL_ADMIN_SEED` | must be `true` for a production bootstrap run |
+| `AUTH_ADMIN_LOGIN_IP_LIMIT` | password sign-in attempts per IP per 15 min (default 10) |
+
+`.env.example` lists the names with empty values. No secret is committed, logged
+or returned by an API.
+
+## Security rules
+
+- Public signup can never produce `ADMIN` or `STAFF`: the OTP flow writes
+  `CUSTOMER` (or `SELLER` only after approval).
+- No endpoint accepts a role or `isSuperAdmin` value. The profile update
+  endpoint accepts only `name` and `email`; the global validation pipe rejects
+  extra fields.
+- Passwords use scrypt (N=16384, r=8, p=1) with a per-password salt, stored as
+  `scrypt$N$r$p$salt$hash`. Argon2id was preferred but needs a native
+  dependency; scrypt is the built-in memory-hard equivalent, and the format
+  keeps the parameters so the algorithm can change without breaking old hashes.
+- Login is timing-equalized: an unknown email still pays for one hash
+  comparison, and every failure returns the same message.
+- `isActive=false` blocks sign-in and existing sessions.
+- Only `ADMIN`/`STAFF` accounts with a password can use `/auth/admin/login`.
+  A customer with a password cannot enter the console.
+- Every admin API re-checks the session role in the database; route protection
+  in the browser is never the only barrier.
+- Audit: `AdminAuditLog` rows record who did what. Authentication events go to
+  the structured auth log with masked phones and no secrets.
+
+## Production procedure
+
+1. Migrate: `pnpm --filter @anan/api exec prisma migrate deploy`.
+2. Set `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` as service secrets.
+3. Run the seed once with `ALLOW_INITIAL_ADMIN_SEED=true`, then remove the flag
+   and the two variables.
+4. Sign in at `/admin/login`, then create further admins with
+   `pnpm admin:create --actor <your email>` on an authorized server.
+5. Keep at least two super admins in different hands before launch.
+
+## Recovery
+
+- Locked out, forgot the password: connect to the database server and run
+  `pnpm --filter @anan/api admin:create --actor <another super admin>` to add a
+  new administrator, or reset one hash deliberately with a small script that
+  calls `hashPassword` from `apps/api/src/modules/auth/password.ts`. Never edit
+  a hash by hand.
+- Seed refuses because another super admin exists: that is expected; use the
+  CLI.
+- Admin account suspended by mistake: set `isActive=true` for that user id, then
+  sign in again.
+- Lost the only super admin account: promote an existing trusted ADMIN directly
+  in the database (`UPDATE "User" SET "isSuperAdmin" = true WHERE email = ...`)
+  as a break-glass step, then record the change.
+
+## Tests
+
+`apps/api/src/modules/auth/admin-provisioning.spec.ts` and
+`apps/api/src/modules/auth/admin-login.spec.ts` cover: hash format and password
+policy, seed create/idempotence, no promotion of a customer or seller, refusal
+of a second bootstrap, production flag, additional-admin creation with the
+actor recorded, non-super-admin and inactive actors refused, duplicate emails,
+CLI actor authorization, correct/wrong/unknown/suspended password logins, and
+role isolation for admin, seller and customer sessions.
+
+Verified locally against a disposable PostgreSQL database: seed ran twice
+(second run created nothing), CLI created an administrator with an audit row,
+`/auth/admin/login` answered 200 for the owner and 401 for a wrong password,
+unknown email and suspended account, `/auth/session` returned `ADMIN` +
+`isSuperAdmin`, and a customer session got 401 from `/admin/notifications`.
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| Seed prints "Skipped initial admin" | `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` are empty |
+| `Initial admin provisioning is disabled` | production run without `ALLOW_INITIAL_ADMIN_SEED=true` |
+| "This email already belongs to a customer or seller" | pick another email; promotion is deliberately blocked |
+| "A super admin already exists" | use `pnpm admin:create --actor <super admin email>` |
+| "Only a super admin can create another administrator" | the actor is a normal ADMIN |
+| Login says "Email or password is incorrect" | wrong password, unknown email, or the account has no password (OTP-only) |
+| Login says "This account is suspended" | `User.isActive` is false |
+| Login says "cannot open the admin console" | the account role is CUSTOMER or SELLER |
+| 429 on login | IP limit; wait for the window (`AUTH_ADMIN_LOGIN_IP_LIMIT`) |

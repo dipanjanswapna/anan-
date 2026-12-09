@@ -450,6 +450,39 @@ seed, the built NestJS API and the Next.js dev server. Results:
   seed to E.164.
 - **State:** Open; lookups fixed, stored data not migrated.
 
+### P1 — Administrator sign-in has no second factor
+- **Area:** Authentication/security.
+- **Evidence:** The founder seed and `pnpm admin:create` create email + password
+  accounts with scrypt hashes, IP rate limiting and server-side role checks. No
+  TOTP, WebAuthn or email second factor exists, and admin password sign-in has
+  no per-device session review.
+- **Impact:** One stolen administrator password gives full console access until
+  the account is deactivated.
+- **Action:** Add TOTP for ADMIN/STAFF, require re-authentication for sensitive
+  actions, and show active sessions for revocation.
+- **State:** Open; documented in `docs/authentication/admin-provisioning.md`.
+
+### P2 — Password hashing uses scrypt, not Argon2id
+- **Area:** Authentication/security.
+- **Evidence:** `apps/api/src/modules/auth/password.ts` uses Node's built-in
+  scrypt (N=16384, r=8, p=1, per-hash salt) because no Argon2id binding is a
+  dependency. The stored format carries its parameters.
+- **Impact:** Argon2id is the requested target; scrypt is memory-hard but not
+  the chosen standard. Changing later requires a rehash-on-login step.
+- **Action:** Add Argon2id and rehash on successful login, keeping scrypt
+  verification for old hashes.
+- **State:** Open; deviation documented.
+
+### P2 — Only one customer-role label is shown in the account portal
+- **Area:** Web UI.
+- **Evidence:** The admin and seller console headers show the session role and
+  email (`WorkspaceShell`). The customer account portal does not print the word
+  CUSTOMER; the role is visible in the API response and database only.
+- **Impact:** Cosmetic, but the role-identification requirement is only partly
+  reflected in the customer UI.
+- **Action:** Add a role line to the account portal profile card.
+- **State:** Open.
+
 ## Not verified — do not claim
 
 - Production AWS credentials, S3 bucket, CloudFront distribution, BulkSMSBD (or any SMS provider) credentials or courier credentials are configured.

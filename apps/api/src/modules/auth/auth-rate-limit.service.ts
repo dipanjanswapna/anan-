@@ -6,7 +6,7 @@ import { auditAuth } from "./auth-audit";
 import { resolveClientIp } from "./client-ip";
 
 /** Scopes are explicit strings so a counter can never be shared across actions. */
-export type AuthRateLimitScope = "otp.request.ip" | "otp.verify.ip" | "demo.signin.ip";
+export type AuthRateLimitScope = "otp.request.ip" | "otp.verify.ip" | "demo.signin.ip" | "admin.login.ip";
 
 export type RateLimitDecision =
   | { allowed: true; remaining: number }
@@ -20,6 +20,7 @@ export type AuthRateLimits = {
   otpVerifyIp: number;
   otpAttempts: number;
   demoLoginIp: number;
+  adminLoginIp: number;
 };
 
 const DEFAULTS: AuthRateLimits = {
@@ -30,6 +31,7 @@ const DEFAULTS: AuthRateLimits = {
   otpVerifyIp: 20,
   otpAttempts: 5,
   demoLoginIp: 10,
+  adminLoginIp: 10,
 };
 
 /**
@@ -69,6 +71,7 @@ export class AuthRateLimitService {
       otpVerifyIp: number("otpVerifyIp"),
       otpAttempts: number("otpAttempts"),
       demoLoginIp: number("demoLoginIp"),
+      adminLoginIp: number("adminLoginIp"),
     };
   }
 
@@ -88,6 +91,8 @@ export class AuthRateLimitService {
         return "AUTH_OTP_MAX_ATTEMPTS";
       case "demoLoginIp":
         return "AUTH_DEMO_LOGIN_IP_LIMIT";
+      case "adminLoginIp":
+        return "AUTH_ADMIN_LOGIN_IP_LIMIT";
     }
   }
 

@@ -1,3 +1,4 @@
+import { AdminPasswordForm } from "@/components/admin-password-form";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { DemoSignIn } from "@/components/demo-signin";
 import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
@@ -20,8 +21,11 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
     <StaffAuthLayout
       app="admin"
       heading="Admin sign-in."
-      subheading="For approved ANAN staff only. We verify your number with a one-time code."
+      subheading="For the platform owner and approved ANAN staff. Sign in with your administrator email and password, or with a verified phone number."
     >
+      <div className="mb-3">
+        <AdminPasswordForm nextPath={safeNext(params.next)} />
+      </div>
       <CustomerAuthForm mode="admin" nextPath={safeNext(params.next)} />
       {demoLoginEnabled() ? (
         <div className="mt-3">

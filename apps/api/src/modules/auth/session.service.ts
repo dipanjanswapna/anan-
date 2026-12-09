@@ -23,11 +23,30 @@ export class SessionService {
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const now = new Date();
     const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: now }, user: { isActive: true, role: { in: ["CUSTOMER", "SELLER"] } } },
+      // An admin console session is a normal session row. Without ADMIN and
+      // STAFF here, an admin could sign in and still be told the session had
+      // expired on every page.
+      where: {
+        tokenHash,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        user: { isActive: true, role: { in: ["CUSTOMER", "SELLER", "ADMIN", "STAFF"] } },
+      },
       select: {
         id: true,
         expiresAt: true,
-        user: { select: { id: true, phone: true, email: true, role: true, createdAt: true, sellerProfile: { select: { status: true } } } },
+        user: {
+          select: {
+            id: true,
+            phone: true,
+            email: true,
+            name: true,
+            role: true,
+            isSuperAdmin: true,
+            createdAt: true,
+            sellerProfile: { select: { status: true } },
+          },
+        },
       },
     });
     if (!session || (session.user.role === "SELLER" && session.user.sellerProfile?.status !== "APPROVED")) {
@@ -38,7 +57,19 @@ export class SessionService {
       where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
       data: { lastUsedAt: now },
     });
-    return { authenticated: true, user: { id: session.user.id, phone: session.user.phone, email: session.user.email, role: session.user.role, createdAt: session.user.createdAt }, session: { expiresAt: session.expiresAt } };
+    return {
+      authenticated: true,
+      user: {
+        id: session.user.id,
+        phone: session.user.phone,
+        email: session.user.email,
+        name: session.user.name,
+        role: session.user.role,
+        isSuperAdmin: session.user.isSuperAdmin,
+        createdAt: session.user.createdAt,
+      },
+      session: { expiresAt: session.expiresAt },
+    };
   }
 
   async revoke(authorization?: string) {

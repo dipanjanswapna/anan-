@@ -27,6 +27,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 
 ## Feature documentation
 
+- [Roles and admin provisioning](authentication/admin-provisioning.md) — how to tell ADMIN, SELLER and CUSTOMER apart in the database, the secure founder seed, the authorized `admin:create` CLI, admin password sign-in and recovery
 - [OTP verification system](authentication/otp-system.md) — free mock provider for development, BulkSMSBD for production, endpoints, database fields, security rules and troubleshooting
 - [Customer OTP screens](auth/customer-otp.md)
 - [Customer sessions](auth/customer-sessions.md)

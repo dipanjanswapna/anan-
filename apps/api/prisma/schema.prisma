@@ -129,6 +129,8 @@ model User {
   phone                  String?                   @unique
   passwordHash           String?
   role                   UserRole                  @default(CUSTOMER)
+  /// The platform owner. Only a super admin may create another administrator.
+  isSuperAdmin           Boolean                   @default(false)
   isActive               Boolean                   @default(true)
   emailVerifiedAt        DateTime?
   phoneVerifiedAt        DateTime?

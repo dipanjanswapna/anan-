@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, NotFoundException, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
+import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
 import { DemoLoginDto } from "./dto/demo-login.dto";
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
 import { RequestOtpDto } from "./dto/request-otp.dto";
@@ -19,6 +21,7 @@ export class AuthController {
     private readonly demo: DemoLoginService,
     private readonly rateLimits: AuthRateLimitService,
     private readonly delivery: OtpDeliveryService,
+    private readonly adminLogin: AdminLoginService,
   ) {}
 
   /**
@@ -92,6 +95,21 @@ export class AuthController {
   ) {
     await this.enforceIpLimit(request, response, "otp.verify.ip", this.rateLimits.limits.otpVerifyIp);
     return this.otp.verify(input.phone, input.purpose, input.code);
+  }
+
+  /**
+   * Email + password sign-in for administrators and staff.
+   * Customers and sellers never use this route; they stay on phone OTP.
+   */
+  @Post("admin/login")
+  @HttpCode(HttpStatus.OK)
+  async adminPasswordLogin(
+    @Body() input: AdminPasswordLoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    return this.adminLogin.login(input.email, input.password);
   }
 
   @Post("demo")
