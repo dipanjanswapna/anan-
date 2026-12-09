@@ -461,6 +461,12 @@ async function upsertCategory(category: SeedCategory, parentId: string | null, s
  * the login screens have somewhere real to land; the API refuses demo sign-in
  * in production unless DEMO_LOGIN_ENABLED=true is set deliberately.
  */
+/** Same canonical form the API uses for lookups (`017...` -> `+88017...`). */
+function toSeedPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.startsWith("0") && digits.length === 11 ? `+880${digits.slice(1)}` : phone;
+}
+
 const demoAccounts = [
   { phone: "01700000000", name: "ANAN Demo Shopper", role: "CUSTOMER" as const },
   { phone: "01700000001", name: "ANAN Demo Admin", role: "ADMIN" as const },
@@ -471,9 +477,16 @@ async function seedDemoAccounts() {
   for (const account of demoAccounts) {
     const user = await prisma.user.upsert({
       where: { phone: account.phone },
-      update: { name: account.name, role: account.role, isActive: true, phoneVerifiedAt: new Date() },
+      update: {
+        name: account.name,
+        role: account.role,
+        isActive: true,
+        phoneVerifiedAt: new Date(),
+        normalizedPhone: toSeedPhone(account.phone),
+      },
       create: {
         phone: account.phone,
+        normalizedPhone: toSeedPhone(account.phone),
         name: account.name,
         role: account.role,
         isActive: true,

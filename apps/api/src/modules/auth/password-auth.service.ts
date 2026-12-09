@@ -1,0 +1,367 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { OtpPurpose, UserRole } from "@prisma/client";
+import { createHash, randomBytes } from "node:crypto";
+import { PrismaService } from "../../database/prisma.service";
+import { ensureCreatorProfile } from "../social-studio/creator-profile";
+import { auditAuth } from "./auth-audit";
+import { isEmailShape, isVerifiablePhone, maskIdentifier, normalizeEmail, normalizePhoneKey } from "./identity";
+import { checkPasswordStrength, hashPassword, verifyDummyPassword, verifyPassword } from "./password";
+import { OtpService } from "./otp.service";
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MS = 15 * 60 * 1000;
+
+export type VerificationPolicy = "ON_SIGNUP" | "BEFORE_FIRST_PURCHASE";
+
+export interface IssuedSession {
+  sessionToken: string;
+  expiresAt: string;
+}
+
+/** Fields safe to return to the caller. Never a hash, a token or an OTP. */
+function publicUser(user: {
+  id: string;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  role: UserRole;
+  isSuperAdmin: boolean;
+  emailVerifiedAt: Date | null;
+  phoneVerifiedAt: Date | null;
+}) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    isSuperAdmin: user.isSuperAdmin,
+    emailVerified: Boolean(user.emailVerifiedAt),
+    phoneVerified: Boolean(user.phoneVerifiedAt),
+  };
+}
+
+/**
+ * Unified email-or-phone + password authentication.
+ *
+ * - One User row serves both identities. Adding the second identity never
+ *   creates a second account.
+ * - Public sign-up always creates a CUSTOMER. ADMIN and STAFF accounts are only
+ *   made by the founder seed or by an authorised admin (existing services).
+ * - Phone verification is decoupled from sign-in: the checkout boundary checks
+ *   `phoneVerifiedAt` on the server, in both verification policies.
+ */
+@Injectable()
+export class PasswordAuthService {
+  private readonly logger = new Logger(PasswordAuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly otp: OtpService,
+  ) {}
+
+  /** `ON_SIGNUP` asks for the code during sign-up; the default defers it to the first purchase. */
+  get verificationPolicy(): VerificationPolicy {
+    const raw = (this.config.get<string>("OTP_VERIFICATION_POLICY") ?? "").trim().toUpperCase();
+    return raw === "ON_SIGNUP" ? "ON_SIGNUP" : "BEFORE_FIRST_PURCHASE";
+  }
+
+  private async logIdentity(input: {
+    userId?: string | null;
+    action: string;
+    outcome: "success" | "failure";
+    identifier?: string | null;
+    ip?: string | null;
+    detail?: string;
+  }): Promise<void> {
+    await this.prisma.authIdentityLog
+      .create({
+        data: {
+          userId: input.userId ?? null,
+          action: input.action,
+          outcome: input.outcome,
+          identifier: input.identifier ? maskIdentifier(input.identifier) : null,
+          ipAddress: input.ip ?? null,
+          detail: input.detail ?? null,
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  private async issueSession(userId: string): Promise<IssuedSession> {
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    await this.prisma.customerSession.create({ data: { userId, tokenHash, expiresAt } });
+    return { sessionToken: rawToken, expiresAt: expiresAt.toISOString() };
+  }
+
+  private async requirePasswordStrength(password: string, email?: string | null): Promise<void> {
+    const check = checkPasswordStrength(password, email ?? undefined);
+    if (!check.ok) throw new BadRequestException(check.message);
+  }
+
+  async signup(input: { name?: string; email?: string; phone?: string; password: string }, ip?: string | null) {
+    const email = input.email ? normalizeEmail(input.email) : null;
+    const phone = input.phone ? normalizePhoneKey(input.phone) : null;
+    if (!email && !phone) {
+      throw new BadRequestException("Give an email address or a mobile number to create your account.");
+    }
+    if (email && !isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
+    if (phone && !isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number, for example 01712345678.");
+    await this.requirePasswordStrength(input.password, email);
+
+    const existing = await this.prisma.user.findFirst({
+      where: { OR: [...(email ? [{ normalizedEmail: email }] : []), ...(phone ? [{ normalizedPhone: phone }] : [])] },
+      select: { id: true },
+    });
+    if (existing) {
+      // Generic: never say which identity already has an account.
+      throw new BadRequestException("An account with these details already exists. Sign in instead.");
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    const user = await this.prisma.user.create({
+      data: {
+        name: input.name?.trim() || null,
+        email,
+        normalizedEmail: email,
+        phone,
+        normalizedPhone: phone,
+        passwordHash,
+        role: UserRole.CUSTOMER,
+        isActive: true,
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+        isSuperAdmin: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+      },
+    });
+
+    await ensureCreatorProfile(this.prisma, { id: user.id, phone: user.phone, name: user.name, email: user.email }).catch(() => undefined);
+    await this.logIdentity({ userId: user.id, action: "SIGNUP", outcome: "success", identifier: email ?? phone, ip });
+
+    const session = await this.issueSession(user.id);
+    let otpSent = false;
+    if (this.verificationPolicy === "ON_SIGNUP" && phone) {
+      // A delivery failure must not lose the new account: the shopper can ask
+      // for another code from the verification screen.
+      try {
+        await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
+        otpSent = true;
+      } catch {
+        otpSent = false;
+      }
+    }
+
+    return {
+      ...session,
+      user: publicUser(user),
+      verificationPolicy: this.verificationPolicy,
+      requiresPhoneVerification: Boolean(phone) && !user.phoneVerifiedAt,
+      otpSent,
+      message: "Your ANAN account is ready.",
+    };
+  }
+
+  async login(input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN" }, ip?: string | null) {
+    const identifier = input.identifier.trim();
+    const isEmail = isEmailShape(identifier);
+    const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
+    const user = await this.prisma.user.findFirst({
+      where: isEmail ? { normalizedEmail: key } : { normalizedPhone: key },
+      include: { sellerProfile: { select: { status: true } } },
+    });
+
+    // Same work for a missing account, so a wrong email is not faster than a
+    // wrong password. A single message keeps account existence private.
+    if (!user?.passwordHash) {
+      await verifyDummyPassword(input.password);
+      await this.logIdentity({ action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "unknown-account" });
+      throw new UnauthorizedException("The email or mobile number and password do not match.");
+    }
+    if (user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      await this.logIdentity({ userId: user.id, action: "LOGIN_LOCKED", outcome: "failure", identifier, ip });
+      throw new HttpException("Too many failed attempts. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const ok = await verifyPassword(input.password, user.passwordHash);
+    if (!ok) {
+      const failed = user.failedLoginCount + 1;
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: failed,
+          ...(failed >= MAX_FAILED_LOGINS ? { lockedUntil: new Date(Date.now() + LOCK_MS), failedLoginCount: 0 } : {}),
+        },
+      });
+      await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "bad-password" });
+      throw new UnauthorizedException("The email or mobile number and password do not match.");
+    }
+
+    if (!user.isActive) {
+      await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "inactive" });
+      throw new ForbiddenException("This account is not active. Contact ANAN support.");
+    }
+    // The admin console admits ADMIN and STAFF; each workspace is separate.
+    const roleAllowed =
+      !input.workspace ||
+      (input.workspace === "ADMIN" && (user.role === UserRole.ADMIN || user.role === UserRole.STAFF)) ||
+      (input.workspace === "SELLER" && user.role === UserRole.SELLER) ||
+      (input.workspace === "CUSTOMER" && user.role === UserRole.CUSTOMER);
+    if (!roleAllowed) {
+      await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "wrong-role" });
+      throw new ForbiddenException("These credentials cannot open this workspace.");
+    }
+    if (user.role === UserRole.SELLER && user.sellerProfile?.status !== "APPROVED") {
+      await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "seller-not-approved" });
+      throw new ForbiddenException("Your seller account is still awaiting approval.");
+    }
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { failedLoginCount: 0, lockedUntil: null },
+    });
+    const session = await this.issueSession(user.id);
+    await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip });
+    auditAuth(this.logger, "password.login", "success", { role: user.role, userId: user.id });
+
+    return {
+      ...session,
+      authenticated: true,
+      user: publicUser(user),
+      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt,
+      message: "You are signed in to ANAN.",
+    };
+  }
+
+  /** Re-read the signed-in account from a bearer token. */
+  async accountFromSession(token: string | undefined) {
+    const match = token?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
+    if (!match) throw new UnauthorizedException("Please sign in to continue.");
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
+      include: { user: true },
+    });
+    if (!session) throw new UnauthorizedException("Your session has expired. Please sign in again.");
+    return session.user;
+  }
+
+  async requestPasswordReset(phoneInput: string, ip?: string | null) {
+    const phone = normalizePhoneKey(phoneInput);
+    if (!isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number.");
+    // Only an existing password account gets a code; the response is the same
+    // either way so the endpoint cannot be used to list account owners.
+    const user = await this.prisma.user.findFirst({ where: { normalizedPhone: phone, isActive: true }, select: { id: true } });
+    if (user) {
+      try {
+        await this.otp.request(phone, OtpPurpose.PASSWORD_RESET);
+      } catch (error) {
+        if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) throw error;
+        auditAuth(this.logger, "password.reset.request", "failure", { reason: "delivery-failed" });
+      }
+    }
+    await this.logIdentity({ userId: user?.id, action: "PASSWORD_RESET", outcome: "success", identifier: phone, ip, detail: "code-requested" });
+    return { message: "If this number belongs to an account, a reset code has been sent." };
+  }
+
+  async resetPassword(input: { phone: string; code: string; newPassword: string }, ip?: string | null) {
+    const phone = normalizePhoneKey(input.phone);
+    const user = await this.prisma.user.findFirst({ where: { normalizedPhone: phone }, select: { id: true, email: true, isActive: true } });
+    if (!user || !user.isActive) throw new BadRequestException("The code is invalid or expired.");
+    await this.requirePasswordStrength(input.newPassword, user.email);
+    await this.otp.consume(phone, OtpPurpose.PASSWORD_RESET, input.code);
+    const passwordHash = await hashPassword(input.newPassword);
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } }),
+      this.prisma.customerSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+    await this.logIdentity({ userId: user.id, action: "PASSWORD_RESET", outcome: "success", identifier: phone, ip, detail: "completed" });
+    return { message: "Your password is changed. Sign in with the new password." };
+  }
+
+  /** Prove the saved number. This also marks a legacy account as verified. */
+  async verifyPhone(userId: string, code: string, ip?: string | null) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true } });
+    const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
+    if (!phone) throw new BadRequestException("Add a mobile number to your account first.");
+    await this.otp.consume(phone, OtpPurpose.PHONE_VERIFICATION, code);
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { phoneVerifiedAt: new Date() },
+      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    });
+    await this.logIdentity({ userId, action: "PHONE_VERIFIED", outcome: "success", identifier: phone, ip });
+    return { user: publicUser(updated), message: "Your mobile number is verified. You can complete your purchase." };
+  }
+
+  /** Ask for a code for the signed-in account's own number. */
+  async requestOwnPhoneCode(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true, phoneVerifiedAt: true } });
+    const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
+    if (!phone) throw new BadRequestException("Add a mobile number to your account first.");
+    if (user?.phoneVerifiedAt) return { message: "This number is already verified.", alreadyVerified: true };
+    await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
+    return { message: "If this number can receive messages, a verification code has been sent.", alreadyVerified: false };
+  }
+
+  /**
+   * Change the saved number. The new number starts unverified, so a purchase
+   * must verify it first. The account keeps its id, cart, orders and wallet.
+   */
+  async changePhone(userId: string, input: { phone: string; password: string }, ip?: string | null) {
+    const phone = normalizePhoneKey(input.phone);
+    if (!isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number, for example 01712345678.");
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true, isActive: true } });
+    if (!user?.passwordHash) throw new UnauthorizedException("Set a password before changing your number.");
+    if (!(await verifyPassword(input.password, user.passwordHash))) {
+      throw new UnauthorizedException("The password is incorrect.");
+    }
+    const taken = await this.prisma.user.findFirst({ where: { normalizedPhone: phone }, select: { id: true } });
+    if (taken && taken.id !== userId) throw new BadRequestException("This mobile number is already linked to another account.");
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { phone, normalizedPhone: phone, phoneVerifiedAt: null },
+      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    });
+    await this.logIdentity({ userId, action: "PHONE_CHANGED", outcome: "success", identifier: phone, ip });
+    return { user: publicUser(updated), message: "Number saved. Verify it with a code before your next purchase." };
+  }
+
+  /** Attach the second identity (email) to an existing account after proving the password. */
+  async addEmail(userId: string, input: { email: string; password: string }, ip?: string | null) {
+    const email = normalizeEmail(input.email);
+    if (!isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true } });
+    if (!user?.passwordHash) throw new UnauthorizedException("Set a password before adding an email address.");
+    if (!(await verifyPassword(input.password, user.passwordHash))) throw new UnauthorizedException("The password is incorrect.");
+    const taken = await this.prisma.user.findFirst({ where: { normalizedEmail: email }, select: { id: true } });
+    if (taken && taken.id !== userId) throw new BadRequestException("This email address is already linked to another account.");
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: { email, normalizedEmail: email, emailVerifiedAt: null },
+      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    });
+    await this.logIdentity({ userId, action: "EMAIL_CHANGED", outcome: "success", identifier: email, ip });
+    return { user: publicUser(updated), message: "Email saved. You can now sign in with it." };
+  }
+}

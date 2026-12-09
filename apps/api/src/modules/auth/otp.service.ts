@@ -166,8 +166,79 @@ export class OtpService {
     return { message: "If this number can receive messages, a verification code has been sent." };
   }
 
+  /**
+   * Spend a code for a purpose that does not create a session: proving the
+   * number saved on an account, or resetting a password. The caller decides
+   * which account the number belongs to.
+   */
+  async consume(phoneInput: string, purpose: OtpPurpose, code: string): Promise<void> {
+    if (purpose !== OtpPurpose.PHONE_VERIFICATION && purpose !== OtpPurpose.PASSWORD_RESET) {
+      throw new ForbiddenException("This verification purpose cannot be used here.");
+    }
+    const phone = toE164Bd(phoneInput);
+    const now = new Date();
+    const challenge = await this.prisma.otpChallenge.findFirst({
+      where: { phone, purpose, consumedAt: null, expiresAt: { gt: now } },
+      orderBy: { createdAt: "desc" },
+    });
+    const maxAttempts = this.attemptsLimit;
+    if (!challenge || challenge.attempts >= maxAttempts) {
+      auditAuth(this.logger, "otp.consume", "failure", { reason: "missing-or-exhausted", purpose, phone });
+      throw new UnauthorizedException("The verification code is invalid or expired.");
+    }
+    const attempt = await this.prisma.otpChallenge.updateMany({
+      where: { id: challenge.id, consumedAt: null, attempts: { lt: maxAttempts } },
+      data: { attempts: { increment: 1 } },
+    });
+    if (attempt.count !== 1) {
+      throw new UnauthorizedException("The verification code is invalid or expired.");
+    }
+
+    const expected = Buffer.from(challenge.codeHash, "hex");
+    const supplied = Buffer.from(this.digest(challenge.id, code), "hex");
+    const digestMatches = expected.length === supplied.length && timingSafeEqual(expected, supplied);
+    const fixedCodeAccepted =
+      !digestMatches &&
+      mockFixedCodeApplies({
+        provider: this.delivery.provider,
+        nodeEnv: this.config.get<string>("NODE_ENV") ?? process.env.NODE_ENV,
+        phone,
+        code,
+        fixedCode: this.mockFixedCode,
+        allowedPhones: this.mockAllowedPhones,
+      });
+    if (!digestMatches && !fixedCodeAccepted) {
+      auditAuth(this.logger, "otp.consume", "failure", {
+        reason: "incorrect-code",
+        purpose,
+        phone,
+        attempts: challenge.attempts + 1,
+      });
+      if (challenge.attempts + 1 >= maxAttempts) {
+        await this.prisma.otpChallenge.updateMany({ where: { id: challenge.id, consumedAt: null }, data: { consumedAt: now } });
+      }
+      throw new BadRequestException("The verification code is incorrect.");
+    }
+
+    // One code, one use: the guarded update makes a replay a no-op.
+    const consumed = await this.prisma.otpChallenge.updateMany({
+      where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now } },
+      data: { consumedAt: now },
+    });
+    if (consumed.count !== 1) {
+      throw new UnauthorizedException("The verification code is invalid or expired.");
+    }
+    auditAuth(this.logger, "otp.consume", "success", { purpose, phone });
+  }
+
   async verify(phoneInput: string, purpose: OtpPurpose, code: string) {
-    if (![OtpPurpose.CUSTOMER_LOGIN, OtpPurpose.CUSTOMER_SIGNUP, OtpPurpose.SELLER_PHONE_VERIFICATION, OtpPurpose.ADMIN_LOGIN].includes(purpose)) {
+    const sessionPurposes: OtpPurpose[] = [
+      OtpPurpose.CUSTOMER_LOGIN,
+      OtpPurpose.CUSTOMER_SIGNUP,
+      OtpPurpose.SELLER_PHONE_VERIFICATION,
+      OtpPurpose.ADMIN_LOGIN,
+    ];
+    if (!sessionPurposes.includes(purpose)) {
       throw new ForbiddenException("This verification purpose cannot create a session.");
     }
     const phone = toE164Bd(phoneInput);
@@ -239,7 +310,7 @@ export class OtpService {
         throw new UnauthorizedException("The verification code is invalid or expired.");
       }
       const existingAccount = await tx.user.findFirst({
-        where: { phone: { in: phoneVariants } },
+        where: { OR: [{ normalizedPhone: phone }, { phone: { in: phoneVariants } }] },
         include: { sellerProfile: true },
         orderBy: { phoneVerifiedAt: "asc" },
       });
@@ -268,8 +339,11 @@ export class OtpService {
           throw new ForbiddenException("This customer account is disabled.");
         }
         const customerAccount = existingAccount
-          ? await tx.user.update({ where: { id: existingAccount.id }, data: { phoneVerifiedAt: now } })
-          : await tx.user.create({ data: { phone, role: UserRole.CUSTOMER, phoneVerifiedAt: now } });
+          ? await tx.user.update({
+              where: { id: existingAccount.id },
+              data: { phoneVerifiedAt: now, phone: existingAccount.phone ?? phone, normalizedPhone: phone },
+            })
+          : await tx.user.create({ data: { phone, normalizedPhone: phone, role: UserRole.CUSTOMER, phoneVerifiedAt: now } });
         accountId = customerAccount.id;
         accountPhone = customerAccount.phone;
         accountRole = customerAccount.role;

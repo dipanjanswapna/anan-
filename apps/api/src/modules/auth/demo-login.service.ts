@@ -101,12 +101,13 @@ export class DemoLoginService {
       decision === "reuse" && existing
         ? await this.prisma.user.update({
             where: { id: existing.id },
-            data: { name: account.name, isActive: true, phoneVerifiedAt: now },
+            data: { name: account.name, isActive: true, phoneVerifiedAt: now, normalizedPhone: account.phone },
             select: { id: true, phone: true, role: true },
           })
         : await this.prisma.user.create({
             data: {
               phone: account.phone,
+              normalizedPhone: account.phone,
               name: account.name,
               role: demoRole,
               isActive: true,

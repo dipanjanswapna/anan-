@@ -12,7 +12,7 @@ import { OutboxService } from "../../database/outbox.service";
 import { restoreOrderItemStock } from "../../database/stock-restore";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { PromotionsService } from "../promotions/promotions.service";
-import { resolveCustomerId } from "../customers/customer-session";
+import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
 import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
 
 /**
@@ -115,6 +115,9 @@ export class PaymentsService {
 
   async initiate(authorization: string | undefined, orderId: string) {
     const userId = await resolveCustomerId(this.prisma, authorization);
+    // A payment may not start for an unverified number, even if a stale order
+    // already exists (for example after the number was changed).
+    await assertPhoneVerified(this.prisma, userId);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId },
       include: { user: { select: { name: true, email: true, phone: true } } },

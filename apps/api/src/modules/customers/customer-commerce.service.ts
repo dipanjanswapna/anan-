@@ -7,6 +7,7 @@ import { restoreOrderItemStock } from "../../database/stock-restore";
 import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
+import { assertPhoneVerified } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
 import { serializePrice } from "../promotions/pricing-engine";
@@ -460,6 +461,10 @@ export class CustomerCommerceService {
 
   async checkout(authorization: string | undefined, input: CheckoutDto) {
     const userId = await this.customerId(authorization);
+    // Server-side gate: no payable order without a verified number, in both
+    // verification policies. It runs before the idempotent replay lookup, so a
+    // replayed request can never slip past a revoked verification.
+    await assertPhoneVerified(this.prisma, userId);
     const existing = await this.prisma.order.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
       include: { sellerOrders: { include: { items: true } } },

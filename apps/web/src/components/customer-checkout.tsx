@@ -18,6 +18,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { PhoneVerificationPanel } from "@/components/phone-verification";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { formatTaka } from "@/lib/format";
 
@@ -108,6 +109,10 @@ export function CustomerCheckout() {
   const [error, setError] = useState("");
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [paymentOptions, setPaymentOptions] = useState<PlatformPayment[]>([]);
+  // Set when the server refuses the order because the number is not verified.
+  // A customer can finish the code step here and the order is retried safely
+  // with the same idempotency key.
+  const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
   const [promoInput, setPromoInput] = useState("");
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
@@ -267,6 +272,12 @@ export function CustomerCheckout() {
         window.location.assign("/login?next=/checkout");
         return;
       }
+      if (response.status === 403 && data.code === "PHONE_UNVERIFIED") {
+        // No order exists yet. Ask for the code, then the shopper retries.
+        setVerifyPhone(typeof data.phone === "string" ? data.phone : null);
+        setPlacing(false);
+        return;
+      }
       if (!response.ok) throw new Error(data.message || "Unable to place your order.");
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
       if (data.payment?.requiresOnlinePayment) {
@@ -363,6 +374,17 @@ export function CustomerCheckout() {
         })}
       </ol>
 
+      {verifyPhone !== undefined ? (
+        <div className="mt-5">
+          <PhoneVerificationPanel
+            phone={verifyPhone}
+            onVerified={() => {
+              setVerifyPhone(undefined);
+              void placeOrder();
+            }}
+          />
+        </div>
+      ) : null}
       {error ? <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
 
       {!cart?.items.length ? (

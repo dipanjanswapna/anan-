@@ -6,7 +6,14 @@ import { auditAuth } from "./auth-audit";
 import { resolveClientIp } from "./client-ip";
 
 /** Scopes are explicit strings so a counter can never be shared across actions. */
-export type AuthRateLimitScope = "otp.request.ip" | "otp.verify.ip" | "demo.signin.ip" | "admin.login.ip";
+export type AuthRateLimitScope =
+  | "otp.request.ip"
+  | "otp.verify.ip"
+  | "demo.signin.ip"
+  | "admin.login.ip"
+  | "password.login.ip"
+  | "password.signup.ip"
+  | "password.reset.ip";
 
 export type RateLimitDecision =
   | { allowed: true; remaining: number }
@@ -21,6 +28,9 @@ export type AuthRateLimits = {
   otpAttempts: number;
   demoLoginIp: number;
   adminLoginIp: number;
+  passwordLoginIp: number;
+  passwordSignupIp: number;
+  passwordResetIp: number;
 };
 
 const DEFAULTS: AuthRateLimits = {
@@ -32,6 +42,9 @@ const DEFAULTS: AuthRateLimits = {
   otpAttempts: 5,
   demoLoginIp: 10,
   adminLoginIp: 10,
+  passwordLoginIp: 20,
+  passwordSignupIp: 10,
+  passwordResetIp: 10,
 };
 
 /**
@@ -72,6 +85,9 @@ export class AuthRateLimitService {
       otpAttempts: number("otpAttempts"),
       demoLoginIp: number("demoLoginIp"),
       adminLoginIp: number("adminLoginIp"),
+      passwordLoginIp: number("passwordLoginIp"),
+      passwordSignupIp: number("passwordSignupIp"),
+      passwordResetIp: number("passwordResetIp"),
     };
   }
 
@@ -93,6 +109,12 @@ export class AuthRateLimitService {
         return "AUTH_DEMO_LOGIN_IP_LIMIT";
       case "adminLoginIp":
         return "AUTH_ADMIN_LOGIN_IP_LIMIT";
+      case "passwordLoginIp":
+        return "AUTH_PASSWORD_LOGIN_IP_LIMIT";
+      case "passwordSignupIp":
+        return "AUTH_PASSWORD_SIGNUP_IP_LIMIT";
+      case "passwordResetIp":
+        return "AUTH_PASSWORD_RESET_IP_LIMIT";
     }
   }
 

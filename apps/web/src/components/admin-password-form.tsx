@@ -9,13 +9,15 @@ const fieldClass =
 const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 
 /**
- * Owner/staff sign-in with the email and password created by the secure seed
- * or the `admin:create` CLI. Phone OTP stays available below for staff who
- * prefer it.
+ * Owner and staff sign-in with a password.
+ *
+ * The same account works with an email address or a mobile number. Phone OTP
+ * stays available below for staff who prefer it. A CUSTOMER or SELLER session
+ * is refused here even when the password is correct; the API checks the role.
  */
 export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }) {
   const router = useRouter();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -25,17 +27,17 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/auth/admin/login", {
+      const response = await fetch("/api/auth/password/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ identifier: identifier.trim(), password, workspace: "ADMIN" }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || "Sign-in failed. Check your email and password.");
+      if (!response.ok) throw new Error(data.message || "Sign-in failed. Check your details and password.");
       router.replace(nextPath);
       router.refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Sign-in failed. Check your email and password.");
+      setError(cause instanceof Error ? cause.message : "Sign-in failed. Check your details and password.");
       setBusy(false);
     }
   }
@@ -45,23 +47,23 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#E6325C]">
         <ShieldCheck size={12} aria-hidden /> Owner and staff sign-in
       </p>
-      <h2 className="mt-1.5 text-[15px] font-extrabold text-[#282C3F]">Email and password</h2>
+      <h2 className="mt-1.5 text-[15px] font-extrabold text-[#282C3F]">Email or mobile number and password</h2>
       <p className="mt-1 text-[11px] leading-4 text-[#94969F]">
         Use the administrator account created by the secure seed or the admin CLI.
       </p>
       <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
         <div>
           <label className={labelClass} htmlFor="admin-email">
-            Email
+            Email or mobile number
           </label>
           <input
             id="admin-email"
-            type="email"
+            type="text"
             autoComplete="username"
             className={fieldClass}
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="owner@example.com"
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+            placeholder="owner@example.com or 01712345678"
             maxLength={254}
             required
           />

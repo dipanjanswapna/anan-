@@ -120,6 +120,7 @@ export class AdminProvisioningService {
     const user = await this.prisma.user.create({
       data: {
         email,
+        normalizedEmail: email,
         name: input.name ?? "ANAN Founder",
         role: UserRole.ADMIN,
         isSuperAdmin: true,
@@ -190,6 +191,7 @@ export class AdminProvisioningService {
     const user = await this.prisma.user.create({
       data: {
         email,
+        normalizedEmail: email,
         name: input.name ?? "ANAN Administrator",
         role: UserRole.ADMIN,
         isSuperAdmin: false,

@@ -302,7 +302,14 @@ async function upsertUser(phone: string, name: string) {
   return prisma.user.upsert({
     where: { phone },
     update: { name, isActive: true },
-    create: { phone, name, role: "CUSTOMER", isActive: true, phoneVerifiedAt: new Date() },
+    create: {
+      phone,
+      normalizedPhone: phone.startsWith("0") ? `+880${phone.slice(1)}` : phone,
+      name,
+      role: "CUSTOMER",
+      isActive: true,
+      phoneVerifiedAt: new Date(),
+    },
     select: { id: true, phone: true },
   });
 }

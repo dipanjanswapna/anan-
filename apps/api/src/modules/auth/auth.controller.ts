@@ -5,11 +5,21 @@ import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
 import { DemoLoginDto } from "./dto/demo-login.dto";
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
+import {
+  AddEmailDto,
+  ChangePhoneDto,
+  PasswordLoginDto,
+  PasswordResetDto,
+  PasswordResetRequestDto,
+  SignupDto,
+  VerifyPhoneDto,
+} from "./dto/password-auth.dto";
 import { RequestOtpDto } from "./dto/request-otp.dto";
 import { VerifyOtpDto } from "./dto/verify-otp.dto";
 import { DemoLoginService } from "./demo-login.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
+import { PasswordAuthService } from "./password-auth.service";
 import { toE164Bd } from "./phone";
 import { SessionService } from "./session.service";
 
@@ -22,6 +32,7 @@ export class AuthController {
     private readonly rateLimits: AuthRateLimitService,
     private readonly delivery: OtpDeliveryService,
     private readonly adminLogin: AdminLoginService,
+    private readonly passwordAuth: PasswordAuthService,
   ) {}
 
   /**
@@ -121,6 +132,97 @@ export class AuthController {
   ) {
     await this.enforceIpLimit(request, response, "demo.signin.ip", this.rateLimits.limits.demoLoginIp);
     return this.demo.signIn(input.role);
+  }
+
+  /** Public customer sign-up. The server always creates a CUSTOMER. */
+  @Post("signup")
+  @HttpCode(HttpStatus.CREATED)
+  async signup(
+    @Body() input: SignupDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.signup.ip", this.rateLimits.limits.passwordSignupIp);
+    return this.passwordAuth.signup(input, this.rateLimits.clientIp(request));
+  }
+
+  /**
+   * Email-or-phone + password sign-in for every role. `expectRole` lets a
+   * workspace screen refuse a session that belongs to another role, while the
+   * server still checks the role again on every protected request.
+   */
+  @Post("login")
+  @HttpCode(HttpStatus.OK)
+  async passwordLogin(
+    @Body() input: PasswordLoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
+    return this.passwordAuth.login(input, this.rateLimits.clientIp(request));
+  }
+
+  @Post("password/reset/request")
+  @HttpCode(HttpStatus.ACCEPTED)
+  async passwordResetRequest(
+    @Body() input: PasswordResetRequestDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
+    return this.passwordAuth.requestPasswordReset(input.phone, this.rateLimits.clientIp(request));
+  }
+
+  @Post("password/reset")
+  @HttpCode(HttpStatus.OK)
+  async passwordReset(
+    @Body() input: PasswordResetDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
+    return this.passwordAuth.resetPassword(input, this.rateLimits.clientIp(request));
+  }
+
+  /** Ask for a code for the signed-in account's own number. */
+  @Post("phone/request")
+  @HttpCode(HttpStatus.ACCEPTED)
+  async requestPhoneVerification(
+    @Headers("authorization") authorization: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "otp.request.ip", this.rateLimits.limits.otpRequestIp);
+    const user = await this.passwordAuth.accountFromSession(authorization);
+    return this.passwordAuth.requestOwnPhoneCode(user.id);
+  }
+
+  /** Prove the saved number; this is what unlocks a first purchase. */
+  @Post("phone/verify")
+  @HttpCode(HttpStatus.OK)
+  async verifyPhone(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: VerifyPhoneDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "otp.verify.ip", this.rateLimits.limits.otpVerifyIp);
+    const user = await this.passwordAuth.accountFromSession(authorization);
+    return this.passwordAuth.verifyPhone(user.id, input.code, this.rateLimits.clientIp(request));
+  }
+
+  @Post("phone/change")
+  @HttpCode(HttpStatus.OK)
+  async changePhone(@Headers("authorization") authorization: string | undefined, @Body() input: ChangePhoneDto) {
+    const user = await this.passwordAuth.accountFromSession(authorization);
+    return this.passwordAuth.changePhone(user.id, input);
+  }
+
+  @Post("email/add")
+  @HttpCode(HttpStatus.OK)
+  async addEmail(@Headers("authorization") authorization: string | undefined, @Body() input: AddEmailDto) {
+    const user = await this.passwordAuth.accountFromSession(authorization);
+    return this.passwordAuth.addEmail(user.id, input);
   }
 
   @Get("session")

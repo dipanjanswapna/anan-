@@ -51,7 +51,9 @@ export class CustomersService {
         where: { id: userId },
         data: {
           ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-          ...(input.email !== undefined ? { email: input.email.trim().toLowerCase(), emailVerifiedAt: null } : {}),
+          ...(input.email !== undefined
+            ? { email: input.email.trim().toLowerCase(), normalizedEmail: input.email.trim().toLowerCase(), emailVerifiedAt: null }
+            : {}),
         },
         select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, createdAt: true },
       });
@@ -186,7 +188,9 @@ export class CustomersService {
           isActive: false,
           name: "Closed ANAN account",
           email: null,
+          normalizedEmail: null,
           phone: null,
+          normalizedPhone: null,
           emailVerifiedAt: null,
           phoneVerifiedAt: null,
         },

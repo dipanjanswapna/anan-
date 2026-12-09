@@ -11,6 +11,27 @@
 
 ## Open risks
 
+### P2 — Email ownership is not proven
+- **Area:** Authentication.
+- **Evidence:** `POST /auth/signup` and `POST /auth/email/add` store `emailVerifiedAt = null`; there is no email delivery provider, so no confirmation link exists. Email is a sign-in identity but never a verified one.
+- **Impact:** Someone who controls the mailbox can sign in, which is the normal model, but ANAN cannot use email for recovery or send transactional mail yet.
+- **Action:** Add an email provider and a signed confirmation link before relying on email for recovery or receipts.
+- **State:** Open; documented limitation.
+
+### P2 — Legacy unverified accounts must re-verify before buying
+- **Area:** Authentication migration.
+- **Evidence:** The dual-identity migration copies `phoneVerifiedAt` exactly as it was; it never assumes an old number is verified. Accounts imported without that timestamp now hit `403 PHONE_UNVERIFIED` at checkout until they pass one OTP.
+- **Impact:** An affected shopper cannot order until they verify once. This is intended, but support should know before a migration.
+- **Action:** Before a live migration, count `User` rows with a phone and a null `phoneVerifiedAt`, and tell support how to walk a shopper through `/account/security`.
+- **State:** Open; expected behaviour.
+
+### P3 — Dual-login screens are typechecked, not hand-tested
+- **Area:** Web authentication screens.
+- **Evidence:** `/login`, `/signup`, `/login/reset`, `/seller/login`, `/admin/login` and `/account/security` pass `tsc --noEmit` and `next build`, and the API flows pass unit and live HTTP tests. No browser pass has been recorded for the new password forms or the checkout verification panel.
+- **Impact:** Layout and keyboard behaviour at 360/768/1280 px are unverified.
+- **Action:** Manual pass on each screen and on the checkout refusal → verify → retry path.
+- **State:** Open; not verified.
+
 ### P1 — No verified production deployment or recovery exercise
 - **Area:** Infrastructure/operations.
 - **Evidence:** Repository has local Compose and target AWS architecture; no deployed ECS/RDS/CloudFront environment or backup/restore/DR exercise is recorded.

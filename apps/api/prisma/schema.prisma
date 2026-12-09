@@ -48,6 +48,10 @@ enum OtpPurpose {
   CUSTOMER_SIGNUP
   SELLER_PHONE_VERIFICATION
   ADMIN_LOGIN
+  /// Prove ownership of the number saved on an existing, signed-in account.
+  PHONE_VERIFICATION
+  /// Prove ownership before setting a new password.
+  PASSWORD_RESET
 }
 
 enum OrderStatus {
@@ -126,8 +130,15 @@ model User {
   id                     String                    @id @default(cuid())
   name                   String?
   email                  String?                   @unique
+  /// Lower-cased, trimmed email used for every lookup and the real unique key.
+  normalizedEmail        String?                   @unique
   phone                  String?                   @unique
+  /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
+  normalizedPhone        String?                   @unique
   passwordHash           String?
+  /// Progressive throttling for password sign-in. Cleared on a success.
+  failedLoginCount       Int                       @default(0)
+  lockedUntil            DateTime?
   role                   UserRole                  @default(CUSTOMER)
   /// The platform owner. Only a super admin may create another administrator.
   isSuperAdmin           Boolean                   @default(false)
@@ -173,6 +184,7 @@ model User {
   paymentAttempts        PaymentAttempt[]
   cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
   sessions               CustomerSession[]
+  authIdentityLogs       AuthIdentityLog[]
   addresses              CustomerAddress[]
   cartItems              CartItem[]
   wishlistItems          WishlistItem[]
@@ -199,6 +211,26 @@ model User {
   discountAuditLogs      DiscountAuditLog[]
 
   @@index([role, isActive])
+}
+
+/// Append-only record of identity events (sign-in, sign-up, phone or password
+/// change). It never stores a password, an OTP or a session token.
+model AuthIdentityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  /// SIGNUP, PASSWORD_LOGIN, OTP_LOGIN, PHONE_VERIFIED, PHONE_CHANGED,
+  /// PASSWORD_CHANGED, PASSWORD_RESET, LOGIN_LOCKED
+  action     String
+  outcome    String
+  /// Masked identifier, e.g. `o***@example.com` or `+8801******789`.
+  identifier String?
+  ipAddress  String?
+  detail     String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
 }
 
 model CustomerSession {

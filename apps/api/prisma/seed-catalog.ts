@@ -1057,9 +1057,16 @@ async function seedStores() {
   for (const store of stores) {
     const user = await prisma.user.upsert({
       where: { phone: store.phone },
-      update: { name: store.ownerName, role: "SELLER", isActive: true, phoneVerifiedAt: new Date() },
+      update: {
+        name: store.ownerName,
+        role: "SELLER",
+        isActive: true,
+        phoneVerifiedAt: new Date(),
+        normalizedPhone: store.phone.replace(/^0/, "+880"),
+      },
       create: {
         phone: store.phone,
+        normalizedPhone: store.phone.replace(/^0/, "+880"),
         name: store.ownerName,
         role: "SELLER",
         isActive: true,

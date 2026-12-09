@@ -83,6 +83,10 @@ function fakePrisma(order: Row) {
       findFirst: async () => ({ id: "session-1", userId: "u1" }),
       updateMany: async () => ({ count: 1 }),
     },
+    // The payer is a verified customer: online payment is allowed.
+    user: {
+      findUnique: async () => ({ phone: "01711111111", normalizedPhone: "+8801711111111", phoneVerifiedAt: new Date() }),
+    },
     sellerOrder: {
       updateMany: async ({ data }: { data: Row }) => {
         state.sellerOrders.forEach((row) => Object.assign(row, data));

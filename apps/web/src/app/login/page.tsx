@@ -1,11 +1,13 @@
+import Link from "next/link";
 import { AuthLayout } from "@/components/auth-layout";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { DemoSignIn } from "@/components/demo-signin";
+import { PasswordAuthForm } from "@/components/password-auth-form";
 import { demoLoginEnabled } from "@/lib/demo";
 
 export const metadata = {
   title: "Sign in — ANAN",
-  description: "Sign in to ANAN with your mobile number to manage your cart, wishlist and orders.",
+  description: "Sign in to ANAN with your email address or mobile number and password.",
 };
 
 const safeNext = (value: string | string[] | undefined) => {
@@ -13,11 +15,35 @@ const safeNext = (value: string | string[] | undefined) => {
   return candidate && candidate.startsWith("/") && !candidate.startsWith("//") ? candidate : "/account";
 };
 
+const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  const codeMode = one(params.code) === "1";
   return (
-    <AuthLayout heading="Welcome back." subheading="Sign in with your ANAN mobile number. We will text you a one-time code.">
-      <CustomerAuthForm mode="signin" nextPath={safeNext(params.next)} />
+    <AuthLayout
+      heading="Welcome back."
+      subheading="Sign in with your email address or mobile number and password. A one-time SMS code also works."
+    >
+      {codeMode ? (
+        <>
+          <CustomerAuthForm mode="signin" nextPath={safeNext(params.next)} />
+          <p className="mt-3 text-center text-[11.5px] text-[#535766]">
+            <Link href={`/login?next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#FF3F6C] hover:underline">
+              Use a password instead
+            </Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <PasswordAuthForm mode="signin" nextPath={safeNext(params.next)} />
+          <p className="mt-3 text-center text-[11.5px] text-[#535766]">
+            <Link href={`/login?code=1&next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#FF3F6C] hover:underline">
+              Sign in with a one-time SMS code
+            </Link>
+          </p>
+        </>
+      )}
       {demoLoginEnabled() ? (
         <div className="mt-3">
           <DemoSignIn nextPath={safeNext(params.next)} />

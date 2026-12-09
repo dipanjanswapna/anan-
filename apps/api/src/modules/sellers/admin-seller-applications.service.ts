@@ -72,12 +72,22 @@ export class AdminSellerApplicationsService {
               data: {
                 name: existing.name ?? application.contactName,
                 email: existing.email ?? application.email,
+                normalizedEmail: existing.email ?? application.email,
                 phone: existing.phone ?? application.phone,
+                normalizedPhone: existing.phone ?? application.phone,
               },
               select: { id: true },
             })
           : await tx.user.create({
-              data: { name: application.contactName, email: application.email, phone: application.phone, role: "SELLER", isActive: true },
+              data: {
+                name: application.contactName,
+                email: application.email,
+                normalizedEmail: application.email,
+                phone: application.phone,
+                normalizedPhone: application.phone,
+                role: "SELLER",
+                isActive: true,
+              },
               select: { id: true },
             });
         provisionedUserId = sellerUser.id;

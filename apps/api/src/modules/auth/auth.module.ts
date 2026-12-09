@@ -6,6 +6,7 @@ import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { DemoLoginService } from "./demo-login.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
+import { PasswordAuthService } from "./password-auth.service";
 import { SessionService } from "./session.service";
 
 @Module({
@@ -15,6 +16,7 @@ import { SessionService } from "./session.service";
     AdminProvisioningService,
     OtpDeliveryService,
     OtpService,
+    PasswordAuthService,
     SessionService,
     DemoLoginService,
     AuthRateLimitService,

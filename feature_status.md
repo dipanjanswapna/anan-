@@ -389,3 +389,9 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   `tsc --noEmit` 0.
 - **Not verified:** production provisioning, a real server run outside this
   sandbox, and admin 2FA (recorded in `known_issues.md`).
+
+## Dual login: email or mobile + password, OTP before purchase (2026-12-09, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **Shipped:** `User.normalizedEmail` / `normalizedPhone` (unique), `failedLoginCount`, `lockedUntil` and the `AuthIdentityLog` table, via migration `20261209150000_dual_identity_password_auth`. One account signs in with an email address or a mobile number and a password; the same row keeps the cart and orders. `POST /auth/signup`, `/auth/login`, `/auth/password/reset{,/request}`, `/auth/phone/{request,verify,change}`, `/auth/email/add`. Public sign-up always creates CUSTOMER. Checkout and payment initiation refuse an unverified number server-side (`403 PHONE_UNVERIFIED`) under both policies; `OTP_VERIFICATION_POLICY` defaults to `BEFORE_FIRST_PURCHASE`. New pages: `/login/reset`, `/account/security`; `/login`, `/signup`, `/seller/login` and `/admin/login` now offer password sign-in with an SMS-code alternative.
+- **Evidence:** `nest build` 0, `prisma validate` OK, migration applied to the local database, Jest 20 suites / 158 tests pass (new `identity.spec.ts`, `password-auth.spec.ts`), web `tsc --noEmit` 0 and `next build` 0. Live HTTP run `apps/api/test/dual-auth.e2e.mjs` passed 11/11 with the mock provider: email sign-up, duplicate refusal, add phone, email and phone login to one id, blocked checkout, OTP verify with replay refused, password reset, admin workspace separation, and a public sign-up that stayed CUSTOMER.
+- **Not verified:** a real BulkSMSBD send, email ownership (no email provider, `emailVerifiedAt` stays null), and a browser pass over the new screens.
