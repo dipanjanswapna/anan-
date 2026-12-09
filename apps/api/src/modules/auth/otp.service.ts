@@ -13,7 +13,9 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
+import { DEFAULT_MOCK_FIXED_PHONES, mockFixedCodeApplies, parsePhoneList } from "./mock-otp";
 import { OtpDeliveryService } from "./otp-delivery.service";
+import { bdPhoneVariants, toE164Bd } from "./phone";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_COOLDOWN_MS = 60 * 1000;
@@ -43,7 +45,32 @@ export class OtpService {
   }
 
   private get attemptsLimit(): number {
-    return this.limit("AUTH_OTP_MAX_ATTEMPTS", OTP_MAX_ATTEMPTS);
+    // `OTP_MAX_ATTEMPTS` is the documented name; the AUTH_ prefix is kept for
+    // existing deployments.
+    return this.limit("AUTH_OTP_MAX_ATTEMPTS", this.limit("OTP_MAX_ATTEMPTS", OTP_MAX_ATTEMPTS));
+  }
+
+  /** Seconds a code stays valid. Default 300, clamped to 60..1800. */
+  private get ttlMs(): number {
+    const seconds = this.limit("OTP_EXPIRY_SECONDS", OTP_TTL_MS / 1000);
+    return Math.min(Math.max(seconds, 60), 1800) * 1000;
+  }
+
+  /** Seconds before a resend is allowed. Default 60, clamped to 30..600. */
+  private get cooldownMs(): number {
+    const seconds = this.limit("OTP_RESEND_COOLDOWN_SECONDS", OTP_COOLDOWN_MS / 1000);
+    return Math.min(Math.max(seconds, 30), 600) * 1000;
+  }
+
+  /** Development fixed code, or undefined when it is not set. */
+  private get mockFixedCode(): string | undefined {
+    const raw = this.config.get<string>("OTP_MOCK_FIXED_CODE");
+    return raw && /^\d{6}$/.test(raw.trim()) ? raw.trim() : undefined;
+  }
+
+  private get mockAllowedPhones(): string[] {
+    const configured = parsePhoneList(this.config.get<string>("OTP_MOCK_ALLOWED_PHONES"));
+    return configured.length > 0 ? configured : DEFAULT_MOCK_FIXED_PHONES;
   }
 
   private digest(challengeId: string, code: string): string {
@@ -54,17 +81,21 @@ export class OtpService {
     return createHmac("sha256", secret).update(`${challengeId}:${code}`).digest("hex");
   }
 
-  async request(phone: string, purpose: OtpPurpose) {
+  async request(phoneInput: string, purpose: OtpPurpose) {
+    // Challenges are always stored in E.164, while seeded demo accounts still
+    // use the local `01XXXXXXXXX` form. Lookups accept both shapes.
+    const phone = toE164Bd(phoneInput);
+    const phoneVariants = bdPhoneVariants(phoneInput);
     if (purpose === OtpPurpose.SELLER_PHONE_VERIFICATION) {
       const eligible = await this.prisma.user.findFirst({
-        where: { phone, role: UserRole.SELLER, isActive: true, sellerProfile: { is: { status: "APPROVED" } } },
+        where: { phone: { in: phoneVariants }, role: UserRole.SELLER, isActive: true, sellerProfile: { is: { status: "APPROVED" } } },
         select: { id: true },
       });
       if (!eligible) return { message: "If this number can receive messages, a verification code has been sent." };
     }
     if (purpose === OtpPurpose.ADMIN_LOGIN) {
       const eligible = await this.prisma.user.findFirst({
-        where: { phone, role: { in: [UserRole.ADMIN, UserRole.STAFF] }, isActive: true },
+        where: { phone: { in: phoneVariants }, role: { in: [UserRole.ADMIN, UserRole.STAFF] }, isActive: true },
         select: { id: true },
       });
       if (!eligible) return { message: "If this number can receive messages, a verification code has been sent." };
@@ -86,7 +117,7 @@ export class OtpService {
       where: { phone, createdAt: { gte: windowStart } },
     });
 
-    if (lastRequest && now.getTime() - lastRequest.createdAt.getTime() < OTP_COOLDOWN_MS) {
+    if (lastRequest && now.getTime() - lastRequest.createdAt.getTime() < this.cooldownMs) {
       auditAuth(this.logger, "otp.request", "denied", { reason: "cooldown", purpose, phone });
       throw new HttpException("Please wait before requesting another code.", HttpStatus.TOO_MANY_REQUESTS);
     }
@@ -106,7 +137,9 @@ export class OtpService {
         phone,
         purpose,
         codeHash: this.digest(challengeId, code),
-        expiresAt: new Date(now.getTime() + OTP_TTL_MS),
+        expiresAt: new Date(now.getTime() + this.ttlMs),
+        provider: this.delivery.provider,
+        providerStatus: "PENDING",
       },
       select: { id: true },
     });
@@ -119,14 +152,26 @@ export class OtpService {
       throw error;
     }
 
-    auditAuth(this.logger, "otp.request", "success", { purpose, phone });
+    await this.prisma.otpChallenge
+      .update({
+        where: { id: challengeId },
+        data: {
+          sentAt: new Date(),
+          providerStatus: this.delivery.isMockActive() ? "MOCKED" : "ACCEPTED",
+        },
+      })
+      .catch(() => undefined);
+
+    auditAuth(this.logger, "otp.request", "success", { purpose, phone, provider: this.delivery.provider });
     return { message: "If this number can receive messages, a verification code has been sent." };
   }
 
-  async verify(phone: string, purpose: OtpPurpose, code: string) {
+  async verify(phoneInput: string, purpose: OtpPurpose, code: string) {
     if (![OtpPurpose.CUSTOMER_LOGIN, OtpPurpose.CUSTOMER_SIGNUP, OtpPurpose.SELLER_PHONE_VERIFICATION, OtpPurpose.ADMIN_LOGIN].includes(purpose)) {
       throw new ForbiddenException("This verification purpose cannot create a session.");
     }
+    const phone = toE164Bd(phoneInput);
+    const phoneVariants = bdPhoneVariants(phoneInput);
     const now = new Date();
     const challenge = await this.prisma.otpChallenge.findFirst({
       where: { phone, purpose, consumedAt: null, expiresAt: { gt: now } },
@@ -150,7 +195,21 @@ export class OtpService {
 
     const expected = Buffer.from(challenge.codeHash, "hex");
     const supplied = Buffer.from(this.digest(challenge.id, code), "hex");
-    const valid = expected.length === supplied.length && timingSafeEqual(expected, supplied);
+    const digestMatches = expected.length === supplied.length && timingSafeEqual(expected, supplied);
+    // Development shortcut: a fixed code still has to belong to a real,
+    // unexpired challenge and to an allowlisted test number. The helper refuses
+    // everything when the provider is not `mock` or the env is production.
+    const fixedCodeAccepted =
+      !digestMatches &&
+      mockFixedCodeApplies({
+        provider: this.delivery.provider,
+        nodeEnv: this.config.get<string>("NODE_ENV") ?? process.env.NODE_ENV,
+        phone,
+        code,
+        fixedCode: this.mockFixedCode,
+        allowedPhones: this.mockAllowedPhones,
+      });
+    const valid = digestMatches || fixedCodeAccepted;
 
     if (!valid) {
       auditAuth(this.logger, "otp.verify", "failure", {
@@ -179,7 +238,11 @@ export class OtpService {
       if (consumed.count !== 1) {
         throw new UnauthorizedException("The verification code is invalid or expired.");
       }
-      const existingAccount = await tx.user.findUnique({ where: { phone }, include: { sellerProfile: true } });
+      const existingAccount = await tx.user.findFirst({
+        where: { phone: { in: phoneVariants } },
+        include: { sellerProfile: true },
+        orderBy: { phoneVerifiedAt: "asc" },
+      });
       let accountId: string;
       let accountPhone: string | null;
       let accountRole: UserRole;

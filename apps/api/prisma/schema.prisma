@@ -324,6 +324,12 @@ model OtpChallenge {
   consumedAt DateTime?
   attempts   Int        @default(0)
   createdAt  DateTime   @default(now())
+  /// Delivery path that handled this challenge: mock | bulksmsbd | generic.
+  provider   String?
+  /// PENDING until the gateway accepts the message, then ACCEPTED or MOCKED.
+  providerStatus String?
+  /// When the provider accepted (or mocked) the message.
+  sentAt     DateTime?
 
   @@index([phone, purpose, createdAt])
   @@index([expiresAt])

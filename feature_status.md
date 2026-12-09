@@ -62,7 +62,7 @@ path works but whose operational or provider half does not.
 | # | Domain | Classification | Evidence (source / endpoint / test) | Gap that keeps it from COMPLETE |
 |---|---|---|---|---|
 | 1 | Storefront and catalogue | COMPLETE (local; production deployment not verified) | `apps/web/src/app/{products,categories,deals,stores,p}/**`; `modules/catalog` (`GET /catalog/products`, `/:slug`, `/categories`, `/stores`); demo catalogue seed; token-AND search with relevance ranking and unit tests (`catalog/search-rank.ts` + `search-rank.spec.ts`); Playwright suite in `apps/web/e2e` — 84 passing checks / 2 intentional skips against `next build` + `next start` on desktop and mobile — run by the `Storefront & Social E2E` workflow | No screenshot/visual-regression baseline; no screen-reader audit; a search whose result set exceeds the ranked 300-row window falls back to newest-first paging |
-| 2 | Accounts and authentication | COMPLETE (OTP SMS BLOCKED) | `modules/auth` (OTP, sessions, demo, rate limits); 46 auth cases in 4 suites pass; prod demo sign-in refused by default | `OtpDeliveryService` needs a real `OTP_DELIVERY_URL`/token; no SMS vendor configured here |
+| 2 | Accounts and authentication | COMPLETE (free mock OTP; live SMS needs credentials) | `modules/auth` (OTP, sessions, demo, rate limits); `OTP_PROVIDER=mock` sends nothing and exposes `/auth/otp/dev-inbox` in development only; `bulksmsbd` posts the documented form; production refuses mock at startup; 117 Jest tests in 16 suites pass | No real BulkSMSBD key/Sender ID here, so no live SMS; seeded phones are still stored in local format |
 | 3 | Cart and checkout | COMPLETE | `customer-commerce.service.ts` (cart, wishlist, `POST /checkout`, `POST /checkout/quote`) | Variant lines, per-seller delivery pricing, server-authoritative totals, COD + SSLCommerz, idempotent; wallet top-up and saved cards still unimplemented |
 | 4 | Orders and lifecycle | PARTIAL | `withSerializableRetry` checkout, seller accept/reject, expiry worker, shipment, delivery, cancellation, returns; `OrderEvent` audit | No online-payment-driven transition, no partial cancellation, no dispute/chargeback state |
 | 5 | Inventory and variants | PARTIAL | Conditional `updateMany({stockOnHand: {gte}})` decrement inside the order transaction; restore in customer cancel, seller reject and expiry sweep (all status-guarded) | `CartItem`/`OrderItem` carry no `variantId`; variant stock is only summed into `Product.stockOnHand` |
@@ -248,3 +248,96 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   were repointed to `/social/create` and `/social/me`.
 - **Docs:** `docs/social-studio.md` and `docs/social/ui-ux-guideline.md` updated.
   Collections and collaboration management currently have API but no UI.
+
+## Account proxy trusted-origin fix (2026-12-09, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **Cause:** `apps/web/src/app/api/account/[...path]/route.ts` carried a second,
+  private same-origin check that compared only the `Origin` host with the
+  request `Host`. Behind a proxy or on any non-localhost hostname the two differ,
+  so every cookie-authenticated account write (add to cart, address save,
+  checkout, cancel, wishlist) was refused with `403 Cross-site request rejected`
+  even after login. The auth and payments proxies already used the shared
+  allowlist, so sign-in worked while the order pipeline did not.
+- **Fix:** the account proxy now imports `isSameOriginRequest` and
+  `noStoreHeaders` from `apps/web/src/lib/same-origin.ts`; the duplicate check is
+  deleted. `apps/api/.env.example` documents `ANAN_APP_ORIGIN` and
+  `ANAN_TRUSTED_ORIGINS` for the web process.
+- **Verified locally (PostgreSQL 19 disposable database, 49/49 migrations,
+  `prisma db seed`):** demo sign-in → cart add with variant → `/checkout` quote
+  with per-seller delivery → COD order → `/orders/:id` tracking page, driven in
+  a real browser against `next build` + `next start`. `tsc --noEmit` 0,
+  `next build` 0, `vitest same-origin` 17/17, `nest build` 0.
+- **Not verified:** OTP SMS sign-in (no SMS credential configured; the request
+  endpoint answers 503, as designed), SSLCommerz online payment, production
+  deployment.
+
+## OTP SMS delivery through BulkSMSBD (2026-12-09, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **Change:** `apps/api/src/modules/auth/otp-delivery.service.ts` now sends the
+  verification code through `https://bulksmsbd.net/api/smsapi` when
+  `BULKSMSBD_API_KEY` and `BULKSMSBD_SENDER_ID` are set. Request body is
+  form-urlencoded (`api_key`, `senderid`, `number`, `message`, `type=text`);
+  E.164 numbers become `88017XXXXXXXX`; success is `response_code: 202`.
+  `BULKSMSBD_API_URL` overrides the endpoint. The previous generic JSON adapter
+  (`OTP_DELIVERY_URL` + `OTP_DELIVERY_TOKEN`) still works and is used only when
+  the BulkSMSBD pair is absent.
+- **Safety:** the raw code is never logged. A provider error logs the response
+  code and provider message only, answers 503, and deletes the challenge row in
+  `OtpService.request`, so no usable code is left behind.
+- **Config:** `apps/api/src/app.module.ts` validates the three new variables;
+  `apps/api/.env.example` documents them. `docs/auth/customer-otp.md` has the
+  provider section, error codes and the Bengali-mask (1012) note.
+- **Verified:** `nest build` 0. A local mock endpoint drove the compiled
+  service: no config → 503; `+8801700000000` → `8801700000000`; body carries
+  `api_key`, `senderid`, `number`, `type=text` and the code in `message`;
+  `response_code: 202` resolves; `response_code: 1007` answers 503 and logs a
+  warning with the provider message only. BulkSMSBD is chosen over the generic
+  adapter when both are configured.
+- **Not verified:** a live SMS (no real `BULKSMSBD_API_KEY`/`BULKSMSBD_SENDER_ID`
+  in this environment, and an API key must never be committed or pasted into a
+  chat). Save both values as project secrets, restart the API, then request a
+  code for a real number.
+
+## OTP verification system: free mock provider + BulkSMSBD (2026-12-09, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **Provider switch:** `OTP_PROVIDER` = `mock` | `bulksmsbd` | `generic` | `none` | `auto`.
+  `auto` uses real credentials when they exist and the mock otherwise. In
+  production the resolved provider is never `mock`, and the API refuses to start
+  when `OTP_PROVIDER=mock` (config error names the allowed values).
+- **Free development path:** `OtpDeliveryService` keeps the mocked message in
+  process memory and logs `"event":"otp.delivery","reason":"mock"` with a masked
+  phone and no code. `GET /api/v1/auth/otp/dev-inbox?phone=+880…` returns the
+  message only while the mock is active; it answers 404 otherwise.
+  `OTP_MOCK_FIXED_CODE` works only with the mock, outside production, for the
+  allowlisted demo numbers, and only when a live challenge exists.
+- **Real path:** BulkSMSBD form post over HTTPS with certificate checks, 10 s
+  timeout, `88017…` number conversion, `202` = gateway accepted, every other
+  code (1001–1032) answers 503 with a mapped meaning in the log and deletes the
+  challenge. HTTP 200 alone is never treated as delivery. The generic JSON
+  adapter remains as a fallback.
+- **Endpoints:** `POST /auth/otp/send` and `POST /auth/otp/resend` added as
+  aliases of `POST /auth/otp/request`, so resend cannot bypass the cooldown.
+  New limits: `OTP_EXPIRY_SECONDS` (300), `OTP_RESEND_COOLDOWN_SECONDS` (60),
+  `OTP_MAX_ATTEMPTS` (5, `AUTH_OTP_MAX_ATTEMPTS` still wins).
+- **Phone identity:** incoming numbers are normalised to E.164 for challenges,
+  and user lookups accept both `+88017…` and `017…`, which fixes admin and
+  seller OTP login for the seeded demo accounts.
+- **Database:** migration `20261209130000_otp_provider_tracking` adds
+  `provider`, `providerStatus` and `sentAt` to `OtpChallenge`.
+- **Docs:** `docs/authentication/otp-system.md` (architecture, dev setup,
+  BulkSMSBD, env table, API, DB, security, tests, production checklist,
+  troubleshooting); links from `docs/README.md` and `docs/auth/customer-otp.md`;
+  two new open risks in `known_issues.md`.
+- **Verified locally (disposable PostgreSQL 19, 50/50 migrations, seed, API
+  running from `dist`):** mock flow for customer (existing and new), seller and
+  admin with the fixed code; random code read from dev-inbox and verified;
+  wrong code 400; replayed code 401; expired code 401; five wrong attempts burn
+  the code (401 afterwards); purpose mismatch 401; resend inside cooldown 429;
+  invalid phone 400; the OTP response and the audit log never contain the code;
+  `OTP_PROVIDER=mock` with `NODE_ENV=production` exits 1 with the config error;
+  with `OTP_PROVIDER=bulksmsbd` pointed at a local fake gateway the form body is
+  correct, `202` completes verification and `providerStatus=ACCEPTED` is stored,
+  `1007` answers 503 and leaves no challenge row, and dev-inbox answers 404.
+  `nest build` 0, Jest 16 suites / 117 tests pass.
+- **Not verified:** a real SMS. No BulkSMSBD key or Sender ID is configured here
+  and no message reached `bulksmsbd.net`.

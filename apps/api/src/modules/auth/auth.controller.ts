@@ -1,11 +1,14 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, NotFoundException, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
 import { DemoLoginDto } from "./dto/demo-login.dto";
+import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
 import { RequestOtpDto } from "./dto/request-otp.dto";
 import { VerifyOtpDto } from "./dto/verify-otp.dto";
 import { DemoLoginService } from "./demo-login.service";
+import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
+import { toE164Bd } from "./phone";
 import { SessionService } from "./session.service";
 
 @Controller("auth")
@@ -15,6 +18,7 @@ export class AuthController {
     private readonly sessions: SessionService,
     private readonly demo: DemoLoginService,
     private readonly rateLimits: AuthRateLimitService,
+    private readonly delivery: OtpDeliveryService,
   ) {}
 
   /**
@@ -42,7 +46,12 @@ export class AuthController {
     );
   }
 
-  @Post("otp/request")
+  /**
+   * Send a code. `request`, `send` and `resend` are aliases: the resend rules
+   * (cooldown, per-purpose and per-phone windows) live in `OtpService` and
+   * apply to all three.
+   */
+  @Post(["otp/request", "otp/send", "otp/resend"])
   @HttpCode(HttpStatus.ACCEPTED)
   async request(
     @Body() input: RequestOtpDto,
@@ -51,6 +60,27 @@ export class AuthController {
   ) {
     await this.enforceIpLimit(request, response, "otp.request.ip", this.rateLimits.limits.otpRequestIp);
     return this.otp.request(input.phone, input.purpose);
+  }
+
+  /**
+   * Development only: read the last mocked SMS for a phone number.
+   *
+   * Returns 404 unless the mock provider is active (never in production), so a
+   * deployed API cannot leak a code. The mock message is held in process
+   * memory and disappears on restart.
+   */
+  @Get("otp/dev-inbox")
+  devInbox(@Query() query: DevInboxQueryDto) {
+    const message = this.delivery.lastMockMessage(toE164Bd(query.phone));
+    if (!message) {
+      throw new NotFoundException("No mocked verification message for this number.");
+    }
+    return {
+      mocked: true,
+      phone: message.phone,
+      message: message.message,
+      createdAt: message.createdAt.toISOString(),
+    };
   }
 
   @Post("otp/verify")
