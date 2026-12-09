@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -85,24 +86,6 @@ function matchRoute(path: string[], method: Method): string | null {
     return null;
   }
   return null;
-}
-
-function isSameOriginRequest(request: NextRequest): boolean {
-  const method = request.method.toUpperCase();
-  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  const host = request.headers.get("host");
-  if (!host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-function noStoreHeaders(): Record<string, string> {
-  return { "Cache-Control": "no-store, max-age=0", Pragma: "no-cache" };
 }
 
 function personal(response: NextResponse): NextResponse {
