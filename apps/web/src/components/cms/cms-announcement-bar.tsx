@@ -21,6 +21,12 @@ export function CmsAnnouncementBar() {
       .then((response) => (response.ok ? response.json() : null))
       .then((data: CmsAnnouncement | null) => {
         if (cancelled || !data) return;
+        // The API sends no body when nothing is published and the proxy answers
+        // with {}. Without this guard the bar paints an empty dark strip.
+        const titleText = (data.title ?? "").trim();
+        const messageText = (data.message ?? "").trim();
+        const ctaText = (data.ctaText ?? "").trim();
+        if (!titleText && !messageText && !ctaText) return;
         if (data.frequency === "ONCE" && window.localStorage.getItem(storageKey(data.id))) return;
         if (data.frequency === "SESSION" && window.sessionStorage.getItem(storageKey(data.id))) return;
         setAnnouncement(data);
@@ -53,9 +59,13 @@ export function CmsAnnouncementBar() {
       }}
     >
       <p className="mx-auto flex max-w-[1100px] flex-wrap items-center justify-center gap-x-2 gap-y-1 pr-6">
-        <span className="font-extrabold uppercase tracking-[.08em]">{announcement.title}</span>
-        <span className="font-medium opacity-90">{announcement.message}</span>
-        {clickHref && announcement.ctaText ? (
+        {announcement.title?.trim() ? (
+          <span className="font-extrabold uppercase tracking-[.08em]">{announcement.title}</span>
+        ) : null}
+        {announcement.message?.trim() ? (
+          <span className="font-medium opacity-90">{announcement.message}</span>
+        ) : null}
+        {clickHref && announcement.ctaText?.trim() ? (
           <a href={clickHref} className="underline underline-offset-2 hover:opacity-80">
             {announcement.ctaText}
           </a>

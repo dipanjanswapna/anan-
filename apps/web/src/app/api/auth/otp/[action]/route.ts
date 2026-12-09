@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { cookieSecure, isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 import { revokeSession } from "@/lib/session-revoke";
 
 const allowedActions = new Set(["request", "verify", "logout"]);
@@ -102,7 +102,7 @@ export async function POST(
     const expiresAt = new Date(String(payload.expiresAt));
     response.cookies.set("anan_session", issuedToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: cookieSecure(request),
       sameSite: "lax",
       path: "/",
       ...(Number.isNaN(expiresAt.getTime()) ? {} : { expires: expiresAt }),

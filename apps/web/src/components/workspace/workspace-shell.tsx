@@ -100,6 +100,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   // The server decides the role. This only shows what the session already says,
   // so a wrong label can never grant access.
   const [session, setSession] = useState<SessionRole | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
   const config = apps[app];
   const admin = app === "admin";
 
@@ -108,10 +109,19 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     fetch("/api/auth/otp/session", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
       .then((payload) => {
-        if (!alive || !payload?.user) return;
-        setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
+        if (!alive) return;
+        if (payload?.user) {
+          setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
+        } else {
+          // No valid session: send the visitor to the sign-in screen instead of
+          // letting the workspace fetch data and surface "sign-in required".
+          window.location.assign(config.login);
+        }
+        setAuthChecked(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setAuthChecked(true);
+      });
     return () => {
       alive = false;
     };
@@ -136,6 +146,17 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   }
 
   const groups = navigation[app];
+
+  if (!authChecked) {
+    return (
+      <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-white"}`}>
+        <p className="text-[12px] text-[#94969F]">Checking your session…</p>
+      </div>
+    );
+  }
+  if (!session) {
+    return null;
+  }
 
   return (
     <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-white"}`}>

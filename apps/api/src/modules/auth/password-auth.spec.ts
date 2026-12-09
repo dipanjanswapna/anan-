@@ -205,10 +205,10 @@ describe("PasswordAuthService", () => {
     ).toBe("ON_SIGNUP");
   });
 
-  it("sends the code at sign-up only under ON_SIGNUP, and never blocks the account on a delivery failure", async () => {
+  it("sends the code at sign-up for every phone account, and never blocks the account on a delivery failure", async () => {
     const underSignup = otpStub();
     const { prisma } = fakePrisma();
-    const created = await new PasswordAuthService(prisma, config({ OTP_VERIFICATION_POLICY: "ON_SIGNUP" }), underSignup as never).signup({
+    const created = await new PasswordAuthService(prisma, config(), underSignup as never).signup({
       phone: "01712345678",
       password: PASSWORD,
     });
@@ -217,7 +217,7 @@ describe("PasswordAuthService", () => {
     expect(created.requiresPhoneVerification).toBe(true);
 
     const failing = { request: jest.fn(async () => Promise.reject(new Error("down"))), consume: jest.fn() };
-    const second = await new PasswordAuthService(fakePrisma().prisma, config({ OTP_VERIFICATION_POLICY: "ON_SIGNUP" }), failing as never).signup({
+    const second = await new PasswordAuthService(fakePrisma().prisma, config(), failing as never).signup({
       phone: "01712345679",
       password: PASSWORD,
     });

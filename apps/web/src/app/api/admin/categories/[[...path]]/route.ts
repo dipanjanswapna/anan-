@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -21,6 +22,9 @@ async function proxy(request: NextRequest, context: Context) {
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
     if (upstream.status === 401) response.cookies.delete("anan_session");
+    // A saved change must show on the storefront at once, not after the cache
+    // window. The shop header, footer and category pages read the same tree.
+    if (upstream.ok && request.method !== "GET") revalidatePath("/", "layout");
     return response;
   } catch {
     return NextResponse.json({ message: "Category service unavailable." }, { status: 503 });

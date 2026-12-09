@@ -21,6 +21,6 @@ import { SessionService } from "./session.service";
     DemoLoginService,
     AuthRateLimitService,
   ],
-  exports: [AdminProvisioningService],
+  exports: [AdminProvisioningService, OtpService],
 })
 export class AuthModule {}

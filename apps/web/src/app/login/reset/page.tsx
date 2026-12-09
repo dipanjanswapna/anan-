@@ -11,7 +11,7 @@ export default function ResetPasswordPage() {
   return (
     <AuthLayout
       heading="Reset your password."
-      subheading="We send a one-time code to the mobile number on your ANAN account. After the code, choose a new password."
+      subheading="We send a one-time code by SMS to the mobile number on your account. After the code, choose a new password."
     >
       <PasswordAuthForm mode="reset" />
     </AuthLayout>

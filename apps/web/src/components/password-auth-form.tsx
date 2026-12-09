@@ -103,9 +103,14 @@ export function PasswordAuthForm({
           password,
         });
         if (!response.ok) throw new Error(String(data.message ?? "We could not create your account."));
-        if (data.otpSent === true) {
+        if (identity === "phone") {
+          // Every phone account verifies the number at sign-up.
           setStep("code");
-          setNotice("Check your SMS for the 6-digit code.");
+          setNotice(
+            data.otpSent === true
+              ? "Check your SMS for the 6-digit code. Your account is ready once the number is verified."
+              : "We could not send the code. Tap ‘Send a new code’ to try again.",
+          );
           return;
         }
         router.push("/account");
@@ -113,7 +118,9 @@ export function PasswordAuthForm({
         return;
       }
       // reset — step one asks for the code
-      const { response, data } = await post("reset/request", { phone: normalizePhone(identifier) });
+      const { response, data } = await post("reset/request", {
+        identifier: identity === "email" ? identifier.trim() : normalizePhone(identifier),
+      });
       if (!response.ok) throw new Error(String(data.message ?? "We could not send a reset code."));
       setStep("reset");
       setNotice(String(data.message ?? "If this number belongs to an account, a code has been sent."));
@@ -141,7 +148,11 @@ export function PasswordAuthForm({
         router.refresh();
         return;
       }
-      const { response, data } = await post("reset", { phone: normalizePhone(identifier), code, newPassword });
+      const { response, data } = await post("reset", {
+        identifier: identity === "email" ? identifier.trim() : normalizePhone(identifier),
+        code,
+        newPassword,
+      });
       if (!response.ok) throw new Error(String(data.message ?? "Your password could not be changed."));
       setStep("form");
       setPassword("");
@@ -164,7 +175,7 @@ export function PasswordAuthForm({
 
       {step === "code" ? (
         <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
-          <p className={noticeClass}>Code sent to <strong>{normalizePhone(identifier)}</strong>.</p>
+          <p className={noticeClass}>Code sent to the mobile number on <strong>{identity === "email" ? identifier.trim() : normalizePhone(identifier)}</strong>.</p>
           <div>
             <label className={label} htmlFor="pw-code">6-digit code</label>
             <input
@@ -179,10 +190,31 @@ export function PasswordAuthForm({
             />
             {fieldErrors.code ? <p className={errorText}>{fieldErrors.code}</p> : null}
           </div>
+          {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
           <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
             {busy ? "Verifying…" : "Verify number"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setError("");
+              setBusy(true);
+              try {
+                const { response, data } = await post("phone/request", {});
+                if (!response.ok) throw new Error(String(data.message ?? "We could not send a new code."));
+                setNotice("A new code is on its way. Check your SMS.");
+              } catch (cause) {
+                setError(cause instanceof Error ? cause.message : "We could not send a new code.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C]"
+          >
+            Send a new code
           </button>
         </form>
       ) : step === "reset" ? (

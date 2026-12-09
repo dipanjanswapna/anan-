@@ -34,7 +34,9 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 export async function getCategoryTree(): Promise<CatalogCategory[]> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
+    // A short window keeps the shop close to the admin panel; a saved category
+    // change also clears this cache at once (see the admin categories route).
+    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 60 } });
     if (!response.ok) return [];
     return (await response.json()) as CatalogCategory[];
   } catch {

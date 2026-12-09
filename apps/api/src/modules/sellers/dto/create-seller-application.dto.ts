@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsOptional, IsPhoneNumber, IsString, Length, MaxLength, MinLength } from "class-validator";
 
 export class CreateSellerApplicationDto {
   @IsString()
@@ -12,6 +12,11 @@ export class CreateSellerApplicationDto {
 
   @IsPhoneNumber("BD")
   phone!: string;
+
+  /** The 6-digit code sent to `phone`. The number must be verified first. */
+  @IsString()
+  @Length(6, 6)
+  code!: string;
 
   @IsString()
   @MinLength(2)

@@ -170,7 +170,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
-    return this.passwordAuth.requestPasswordReset(input.phone, this.rateLimits.clientIp(request));
+    return this.passwordAuth.requestPasswordReset(input.identifier, this.rateLimits.clientIp(request));
   }
 
   @Post("password/reset")

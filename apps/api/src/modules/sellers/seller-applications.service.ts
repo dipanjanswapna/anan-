@@ -1,14 +1,32 @@
 import { ConflictException, Injectable } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { OtpPurpose, Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { OtpService } from "../auth/otp.service";
 import { CreateSellerApplicationDto } from "./dto/create-seller-application.dto";
 
 @Injectable()
 export class SellerApplicationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly otp: OtpService,
+  ) {}
 
   async create(input: CreateSellerApplicationDto) {
+    const email = input.email.trim().toLowerCase();
+    const phone = input.phone.trim();
+    const existing = await this.prisma.sellerApplication.findFirst({
+      where: { OR: [{ email }, { phone }] },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException("An application already exists for this email address or phone number.");
+    }
+
+    // A seller must prove the mobile number before the application is filed.
+    // The code is consumed here, so one code opens exactly one application.
+    await this.otp.consume(phone, OtpPurpose.PHONE_VERIFICATION, input.code);
+
     const baseSlug = input.storeName
       .normalize("NFKD")
       .toLowerCase()
@@ -22,8 +40,8 @@ export class SellerApplicationsService {
       const application = await this.prisma.sellerApplication.create({
         data: {
           contactName: input.contactName.trim(),
-          email: input.email.trim().toLowerCase(),
-          phone: input.phone.trim(),
+          email,
+          phone,
           storeName: input.storeName.trim(),
           storeSlug,
           businessType: input.businessType.trim(),
@@ -32,7 +50,7 @@ export class SellerApplicationsService {
         select: { id: true, storeName: true, status: true, createdAt: true },
       });
       return {
-        message: "Your seller application has been received. Our team will review it.",
+        message: "Your seller application has been received. Your number is verified and our team will review it.",
         application,
       };
     } catch (error) {

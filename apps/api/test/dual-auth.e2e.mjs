@@ -125,11 +125,11 @@ await step("OTP request, verify and then the gate opens", async () => {
 });
 
 await step("password reset by SMS then sign in with the new password", async () => {
-  const requested = await call("/auth/password/reset/request", { method: "POST", body: { phone } });
+  const requested = await call("/auth/password/reset/request", { method: "POST", body: { identifier: phone } });
   expect(requested.status === 202, `request status ${requested.status}`);
   const code = await devCode(phone);
   expect(Boolean(code), "no mocked code");
-  const reset = await call("/auth/password/reset", { method: "POST", body: { phone, code, newPassword: NEW_PASSWORD } });
+  const reset = await call("/auth/password/reset", { method: "POST", body: { identifier: phone, code, newPassword: NEW_PASSWORD } });
   expect(reset.status === 200, `reset status ${reset.status} ${reset.data.message ?? ""}`);
   const oldLogin = await call("/auth/login", { method: "POST", body: { identifier: email, password: PASSWORD } });
   expect(oldLogin.status === 401, "old password still works");

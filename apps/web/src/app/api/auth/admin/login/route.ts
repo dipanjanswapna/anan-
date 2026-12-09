@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { cookieSecure, isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 
 function json(body: unknown, status: number): NextResponse {
   return NextResponse.json(body, { status, headers: noStoreHeaders() });
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   const expiresAt = new Date(String(payload.expiresAt));
   response.cookies.set("anan_session", sessionToken, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: cookieSecure(request),
     sameSite: "lax",
     path: "/",
     ...(Number.isNaN(expiresAt.getTime()) ? {} : { expires: expiresAt }),

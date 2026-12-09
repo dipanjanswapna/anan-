@@ -160,9 +160,10 @@ export class PasswordAuthService {
 
     const session = await this.issueSession(user.id);
     let otpSent = false;
-    if (this.verificationPolicy === "ON_SIGNUP" && phone) {
-      // A delivery failure must not lose the new account: the shopper can ask
-      // for another code from the verification screen.
+    if (phone) {
+      // Every customer proves the mobile number at sign-up, whatever the
+      // purchase policy says. A delivery failure must not lose the new
+      // account: the code screen can ask for another code.
       try {
         await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
         otpSent = true;
@@ -265,12 +266,30 @@ export class PasswordAuthService {
     return session.user;
   }
 
-  async requestPasswordReset(phoneInput: string, ip?: string | null) {
-    const phone = normalizePhoneKey(phoneInput);
-    if (!isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number.");
+  /**
+   * Find the account behind an email address or a mobile number.
+   * Returns the normalised phone, because every reset code goes out as SMS.
+   */
+  private async resetTarget(identifierInput: string) {
+    const identifier = identifierInput.trim();
+    if (!identifier) return null;
+    const isEmail = isEmailShape(identifier);
+    const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
+    const user = await this.prisma.user.findFirst({
+      where: { ...(isEmail ? { normalizedEmail: key } : { normalizedPhone: key }), isActive: true },
+      select: { id: true, email: true, phone: true, normalizedPhone: true },
+    });
+    if (!user) return null;
+    const phone = user.normalizedPhone ?? (user.phone ? normalizePhoneKey(user.phone) : null);
+    if (!phone || !isVerifiablePhone(phone)) return null;
+    return { id: user.id, email: user.email, phone };
+  }
+
+  async requestPasswordReset(identifier: string, ip?: string | null) {
     // Only an existing password account gets a code; the response is the same
     // either way so the endpoint cannot be used to list account owners.
-    const user = await this.prisma.user.findFirst({ where: { normalizedPhone: phone, isActive: true }, select: { id: true } });
+    const user = await this.resetTarget(identifier);
+    const phone = user?.phone ?? normalizePhoneKey(identifier);
     if (user) {
       try {
         await this.otp.request(phone, OtpPurpose.PASSWORD_RESET);
@@ -279,14 +298,14 @@ export class PasswordAuthService {
         auditAuth(this.logger, "password.reset.request", "failure", { reason: "delivery-failed" });
       }
     }
-    await this.logIdentity({ userId: user?.id, action: "PASSWORD_RESET", outcome: "success", identifier: phone, ip, detail: "code-requested" });
+    await this.logIdentity({ userId: user?.id, action: "PASSWORD_RESET", outcome: "success", identifier: user?.phone ?? identifier, ip, detail: "code-requested" });
     return { message: "If this number belongs to an account, a reset code has been sent." };
   }
 
-  async resetPassword(input: { phone: string; code: string; newPassword: string }, ip?: string | null) {
-    const phone = normalizePhoneKey(input.phone);
-    const user = await this.prisma.user.findFirst({ where: { normalizedPhone: phone }, select: { id: true, email: true, isActive: true } });
-    if (!user || !user.isActive) throw new BadRequestException("The code is invalid or expired.");
+  async resetPassword(input: { identifier: string; code: string; newPassword: string }, ip?: string | null) {
+    const user = await this.resetTarget(input.identifier);
+    if (!user) throw new BadRequestException("The code is invalid or expired.");
+    const phone = user.phone;
     await this.requirePasswordStrength(input.newPassword, user.email);
     await this.otp.consume(phone, OtpPurpose.PASSWORD_RESET, input.code);
     const passwordHash = await hashPassword(input.newPassword);

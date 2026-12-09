@@ -40,15 +40,17 @@ export class PasswordLoginDto {
 }
 
 export class PasswordResetRequestDto {
+  /** Email address or mobile number of the account. */
   @IsString()
-  @Length(5, 30)
-  phone!: string;
+  @Length(3, 254)
+  identifier!: string;
 }
 
 export class PasswordResetDto {
+  /** The same email address or mobile number used to ask for the code. */
   @IsString()
-  @Length(5, 30)
-  phone!: string;
+  @Length(3, 254)
+  identifier!: string;
 
   @IsString()
   @Length(6, 6)
@@ -61,6 +63,7 @@ export class PasswordResetDto {
 }
 
 export class ChangePhoneDto {
+
   @IsString()
   @Length(5, 30)
   phone!: string;

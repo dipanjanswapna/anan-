@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { demoLoginEnabled } from "@/lib/demo";
-import { isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
+import { cookieSecure, isSameOriginRequest, noStoreHeaders } from "@/lib/same-origin";
 import { revokeSession } from "@/lib/session-revoke";
 
 // Session responses are per-user and must never be cached by a browser, proxy
@@ -162,7 +162,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date(String(payload.expiresAt));
     response.cookies.set("anan_session", issuedToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: cookieSecure(request),
       sameSite: "lax",
       path: "/",
       ...(Number.isNaN(expiresAt.getTime()) ? {} : { expires: expiresAt }),

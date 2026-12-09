@@ -65,8 +65,8 @@ the next order asks for a code again.
 | --- | --- | --- |
 | `POST /auth/signup` | public | Create a CUSTOMER with email or phone + password. Returns a session. |
 | `POST /auth/login` | public | Email or phone + password. Optional `workspace` (`CUSTOMER`, `SELLER`, `ADMIN`); admin admits ADMIN and STAFF. |
-| `POST /auth/password/reset/request` | public | Send a reset code to the account's number. |
-| `POST /auth/password/reset` | public | Code + new password. Revokes every existing session. |
+| `POST /auth/password/reset/request` | public | `identifier` is an email address or a mobile number. Sends a reset code by SMS to the number on that account. |
+| `POST /auth/password/reset` | public | Same `identifier`, the code and the new password. Revokes every existing session. |
 | `POST /auth/phone/request` | session | Send a code to the signed-in account's own number. |
 | `POST /auth/phone/verify` | session | Prove the number; sets `phoneVerifiedAt`. |
 | `POST /auth/phone/change` | session + password | Save a new number, unverified. |
