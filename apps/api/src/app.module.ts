@@ -51,11 +51,35 @@ import { PaymentsModule } from "./modules/payments/payments.module";
         AUTH_OTP_VERIFY_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).default(5),
         AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        AUTH_ADMIN_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        // One-time founder bootstrap. Both values are read only by the seed;
+        // they are never printed. A super admin may then be added via CLI.
+        INITIAL_ADMIN_EMAIL: Joi.string().allow("").max(254).optional(),
+        INITIAL_ADMIN_PASSWORD: Joi.string().allow("").max(200).optional(),
+        ALLOW_INITIAL_ADMIN_SEED: Joi.string().valid("true", "false").optional(),
         // Client-IP trust policy: both must be set before X-Forwarded-For is read.
         AUTH_TRUSTED_PROXY_CIDRS: Joi.string().allow("").optional(),
         AUTH_TRUSTED_PROXY_HOPS: Joi.number().integer().min(0).max(10).default(0),
         OTP_DELIVERY_URL: Joi.string().uri().optional(),
         OTP_DELIVERY_TOKEN: Joi.string().optional(),
+        // OTP delivery switch. `mock` is free and stays in process; it is
+        // refused outright when NODE_ENV=production. `auto` uses real
+        // credentials when present and the mock otherwise (outside production).
+        OTP_PROVIDER: Joi.string().when("NODE_ENV", {
+          is: "production",
+          then: Joi.string().valid("bulksmsbd", "generic", "none", "auto").default("auto"),
+          otherwise: Joi.string().valid("mock", "bulksmsbd", "generic", "none", "auto").default("auto"),
+        }),
+        OTP_EXPIRY_SECONDS: Joi.number().integer().min(60).max(1800).default(300),
+        OTP_RESEND_COOLDOWN_SECONDS: Joi.number().integer().min(30).max(600).default(60),
+        OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).optional(),
+        OTP_MOCK_FIXED_CODE: Joi.string().allow("").pattern(/^\d{6}$/).optional(),
+        OTP_MOCK_ALLOWED_PHONES: Joi.string().allow("").optional(),
+        // BulkSMSBD (bulksmsbd.net) OTP delivery. Both values must be present;
+        // BulkSMSBD wins over the generic adapter when both are configured.
+        BULKSMSBD_API_KEY: Joi.string().allow("").optional(),
+        BULKSMSBD_SENDER_ID: Joi.string().allow("").max(60).optional(),
+        BULKSMSBD_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         AWS_REGION: Joi.string().allow("").optional(),
         AWS_S3_BUCKET: Joi.string().allow("").optional(),
         AWS_ACCESS_KEY_ID: Joi.string().allow("").optional(),

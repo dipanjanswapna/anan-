@@ -22,7 +22,49 @@ pink tint. No password fields exist — the flow is OTP only.
 - HMAC-SHA256 code digests; raw codes are never stored.
 - Five-minute expiry, 60-second resend cooldown, three requests per 15 minutes, and five verification attempts.
 - Atomic attempt increments and one-time challenge consumption.
-- SMS delivery is an adapter contract configured with `OTP_DELIVERY_URL` and `OTP_DELIVERY_TOKEN`; no provider is selected or credentials committed.
+- SMS delivery goes through `OtpDeliveryService`. Provider selection is by environment only; no credential is committed.
+
+## SMS provider
+
+The complete OTP contract — free mock provider, BulkSMSBD, environment
+variables, API, database and troubleshooting — is in
+[../authentication/otp-system.md](../authentication/otp-system.md). The short
+version:
+
+`apps/api/src/modules/auth/otp-delivery.service.ts` supports three providers
+selected by `OTP_PROVIDER`:
+
+0. **mock** (default outside production) — no SMS, no cost. Read the last mocked
+   message with `GET /auth/otp/dev-inbox?phone=+880…`; the API refuses to start
+   with `OTP_PROVIDER=mock` when `NODE_ENV=production`.
+1. **BulkSMSBD** (`https://bulksmsbd.net/api/smsapi`) — set `BULKSMSBD_API_KEY`
+   and `BULKSMSBD_SENDER_ID`. BulkSMSBD wins when both providers are set.
+2. **Generic JSON adapter** — set `OTP_DELIVERY_URL` and `OTP_DELIVERY_TOKEN`;
+   it must accept `{ "to": "+880...", "message": "..." }` with a Bearer token
+   and return 2xx.
+
+With neither configured, `POST /auth/otp/request` answers 503 and no challenge
+row is written. The code inside the stored challenge is deleted when delivery
+fails, so a failed SMS never leaves a usable code behind.
+
+BulkSMSBD details:
+
+- Request: `POST` with `application/x-www-form-urlencoded` and fields
+  `api_key`, `senderid`, `number`, `message`, `type=text`.
+- Number format: `88017XXXXXXXX` (country code, no plus). Stored E.164 numbers
+  are converted automatically.
+- Success is `response_code: 202`. Every other code (1002 wrong sender ID,
+  1007 no balance, 1032 IP not whitelisted, ...) answers 503 to the customer
+  and logs a warning with the provider code and message. The raw OTP is never
+  logged.
+- `BULKSMSBD_API_URL` overrides the endpoint if BulkSMSBD changes it.
+- The message body is exactly `Your ANAN verification code is 123456. It
+  expires in 5 minutes.` BulkSMSBD masking rules may require a Bengali body for
+  some Sender IDs; if the API answers 1012, change the text in
+  `otp-delivery.service.ts`.
+
+Send one test to a real number after you set the values, then verify with the
+code. Keep the 60-second resend cooldown in mind when you retry.
 
 ## Local configuration
 
@@ -47,3 +89,12 @@ so every screen behaves exactly as it does for a real user.
 - The demo card on `/login`, `/admin/login` and `/seller/login` is rendered only when
   `ANAN_DEMO_LOGIN` is not explicitly false in non-production builds.
 - Seeded accounts are created by `apps/api/prisma/seed.ts` (`seedDemoAccounts`).
+
+## Proxied and non-localhost origins
+
+Cookie-authenticated writes (OTP request/verify, demo sign-in, cart, addresses,
+checkout) accept the browser `Origin` only when it matches the request `Host` or
+an entry in `ANAN_APP_ORIGIN` / `ANAN_TRUSTED_ORIGINS` on the **web** process.
+Behind a reverse proxy, or on any hostname that is not `localhost:3000`, set
+these variables, or every write answers `403 Cross-site request rejected.` All
+web proxies now use the single check in `apps/web/src/lib/same-origin.ts`.

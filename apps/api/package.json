@@ -14,7 +14,9 @@
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
-    "prisma:seed": "prisma db seed"
+    "prisma:seed": "prisma db seed",
+    "admin:create": "tsx scripts/admin-create.ts",
+    "admin:seed": "tsx prisma/seed-admin.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",

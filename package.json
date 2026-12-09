@@ -14,7 +14,9 @@
     "build": "pnpm -r build",
     "lint": "pnpm --filter @anan/web lint",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "admin:create": "pnpm --filter @anan/api admin:create",
+    "admin:seed": "pnpm --filter @anan/api admin:seed"
   },
   "devDependencies": {
     "turbo": "^2.3.3",

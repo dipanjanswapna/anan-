@@ -425,9 +425,67 @@ seed, the built NestJS API and the Next.js dev server. Results:
   checking adapters; document raising `AUTH_DEMO_LOGIN_IP_LIMIT` for repeated local runs.
 - **State:** Open; scripts unchanged.
 
+### P2 — No real BulkSMSBD transaction observed
+- **Area:** Authentication/SMS delivery.
+- **Evidence:** `OtpDeliveryService` posts the documented BulkSMSBD form over HTTPS and is covered by
+  21 unit cases plus an end-to-end run against a local fake gateway (`202` accepted, `1007` rejected,
+  challenge removed, `providerStatus` written). No request has reached `bulksmsbd.net` from this
+  repository, because no real API key or approved Sender ID exists here.
+- **Impact:** Contract drift (field names, response body, IP allowlist, Bengali masking) would appear
+  only on the first real send.
+- **Action:** Set a rotated `BULKSMSBD_API_KEY` and `BULKSMSBD_SENDER_ID` as API secrets,
+  `OTP_PROVIDER=bulksmsbd`, then send one code to an authorised number and watch the log for
+  `reason":"provider-rejected"`.
+- **State:** Open; provider code verified against a fake gateway only.
+
+### P2 — Seeded demo accounts store local phone numbers, not E.164
+- **Area:** Authentication/data integrity.
+- **Evidence:** `prisma/seed.ts` writes `01700000000/1/2`, while OTP-created accounts store
+  `+88017…`. `OtpService` now normalises to E.164 for challenges and looks up both shapes, so admin and
+  seller OTP login works for the seeded numbers. The database still holds two rows for the same person
+  if an OTP sign-up used a seeded number before this fix.
+- **Impact:** Existing duplicate rows keep separate sessions and history; a unique phone constraint
+  cannot be added until data is merged.
+- **Action:** One-off data merge to E.164 plus a `User.phone` uniqueness review, then normalise the
+  seed to E.164.
+- **State:** Open; lookups fixed, stored data not migrated.
+
+### P1 — Administrator sign-in has no second factor
+- **Area:** Authentication/security.
+- **Evidence:** The founder seed and `pnpm admin:create` create email + password
+  accounts with scrypt hashes, IP rate limiting and server-side role checks. No
+  TOTP, WebAuthn or email second factor exists, and admin password sign-in has
+  no per-device session review.
+- **Impact:** One stolen administrator password gives full console access until
+  the account is deactivated.
+- **Action:** Add TOTP for ADMIN/STAFF, require re-authentication for sensitive
+  actions, and show active sessions for revocation.
+- **State:** Open; documented in `docs/authentication/admin-provisioning.md`.
+
+### P2 — Password hashing uses scrypt, not Argon2id
+- **Area:** Authentication/security.
+- **Evidence:** `apps/api/src/modules/auth/password.ts` uses Node's built-in
+  scrypt (N=16384, r=8, p=1, per-hash salt) because no Argon2id binding is a
+  dependency. The stored format carries its parameters.
+- **Impact:** Argon2id is the requested target; scrypt is memory-hard but not
+  the chosen standard. Changing later requires a rehash-on-login step.
+- **Action:** Add Argon2id and rehash on successful login, keeping scrypt
+  verification for old hashes.
+- **State:** Open; deviation documented.
+
+### P2 — Only one customer-role label is shown in the account portal
+- **Area:** Web UI.
+- **Evidence:** The admin and seller console headers show the session role and
+  email (`WorkspaceShell`). The customer account portal does not print the word
+  CUSTOMER; the role is visible in the API response and database only.
+- **Impact:** Cosmetic, but the role-identification requirement is only partly
+  reflected in the customer UI.
+- **Action:** Add a role line to the account portal profile card.
+- **State:** Open.
+
 ## Not verified — do not claim
 
-- Production AWS credentials, S3 bucket, CloudFront distribution, SMS provider or courier credentials are configured.
+- Production AWS credentials, S3 bucket, CloudFront distribution, BulkSMSBD (or any SMS provider) credentials or courier credentials are configured.
 - Production database migrations have been applied.
 - Real online payment collection or automated refunds work.
 - Backup restore, DR, availability SLO, load testing or formal security audit passed.

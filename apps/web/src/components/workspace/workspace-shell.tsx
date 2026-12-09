@@ -92,11 +92,30 @@ function isActive(item: NavItem, pathname: string) {
   return item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
+type SessionRole = { role: string; email: string | null; isSuperAdmin?: boolean };
+
 export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children: ReactNode }) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // The server decides the role. This only shows what the session already says,
+  // so a wrong label can never grant access.
+  const [session, setSession] = useState<SessionRole | null>(null);
   const config = apps[app];
   const admin = app === "admin";
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/auth/otp/session", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (!alive || !payload?.user) return;
+        setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -228,6 +247,14 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
               >
                 <LogOut size={13} aria-hidden /> Sign out
               </button>
+              {session ? (
+                <span className="hidden text-right sm:block" title={session.email ?? undefined}>
+                  <span className="block text-[10px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
+                    {session.isSuperAdmin ? "SUPER ADMIN" : session.role}
+                  </span>
+                  <span className="block max-w-[180px] truncate text-[10px] text-[#94969F]">{session.email ?? "Signed in"}</span>
+                </span>
+              ) : null}
               <span
                 className={`grid h-9 w-9 place-items-center rounded-[4px] text-[11px] font-extrabold ${
                   admin ? "bg-[#FF3F6C] text-white" : "bg-[#FFF0F4] text-[#FF3F6C]"

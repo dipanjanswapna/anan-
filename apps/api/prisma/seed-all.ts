@@ -9,6 +9,7 @@
  */
 
 import { main as seed } from "./seed.ts";
+import { seedInitialAdmin } from "./seed-admin.ts";
 import { main as seedDigital } from "./seed-digital.ts";
 import { seedCatalog } from "./seed-catalog.ts";
 import { seedSocial } from "./seed-social.ts";
@@ -18,6 +19,9 @@ async function main() {
   await seedCatalog();
   await seedSocial();
   await seedDigital();
+  // Founder bootstrap. Skipped unless INITIAL_ADMIN_EMAIL and
+  // INITIAL_ADMIN_PASSWORD are set; never resets an existing password.
+  await seedInitialAdmin();
 }
 
 main().catch((error) => {

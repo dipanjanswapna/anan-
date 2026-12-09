@@ -1,4 +1,6 @@
 import { Module } from "@nestjs/common";
+import { AdminLoginService } from "./admin-login.service";
+import { AdminProvisioningService } from "./admin-provisioning.service";
 import { AuthController } from "./auth.controller";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { DemoLoginService } from "./demo-login.service";
@@ -9,11 +11,14 @@ import { SessionService } from "./session.service";
 @Module({
   controllers: [AuthController],
   providers: [
+    AdminLoginService,
+    AdminProvisioningService,
     OtpDeliveryService,
     OtpService,
     SessionService,
     DemoLoginService,
     AuthRateLimitService,
   ],
+  exports: [AdminProvisioningService],
 })
 export class AuthModule {}
