@@ -71,6 +71,38 @@ export class SellerFinanceService {
   }
 
   /** Reverse the seller's net share of an externally completed refund. */
+  /**
+   * Debit the seller's share of a reversed delivery subsidy. The REFUND kind
+   * is already used by recordRefund for the item refund itself, and the ledger
+   * allows one entry per kind per seller order, so the subsidy share is
+   * posted as ADJUSTMENT with a description that names the reversal.
+   * Idempotent: a second call for the same seller order posts nothing.
+   */
+  async recordSubsidyReversalDebit(tx: Client, sellerOrderId: string, sellerSharePaisa: bigint, reference: string) {
+    if (sellerSharePaisa <= 0n) return { posted: false, reason: "no-seller-share" };
+    const order = await tx.sellerOrder.findUnique({
+      where: { id: sellerOrderId },
+      select: { sellerId: true },
+    });
+    if (!order) return { posted: false, reason: "missing-order" };
+    const existing = await tx.sellerLedgerEntry.findFirst({
+      where: { sellerOrderId, kind: "ADJUSTMENT" },
+      select: { id: true },
+    });
+    if (existing) return { posted: false, reason: "already-posted" };
+    await tx.sellerLedgerEntry.create({
+      data: {
+        sellerId: order.sellerId,
+        sellerOrderId,
+        kind: "ADJUSTMENT",
+        amountPaisa: -sellerSharePaisa,
+        availableAt: new Date(),
+        description: `Delivery subsidy reversal (${reference}); seller share of the waived delivery fee is clawed back.`,
+      },
+    });
+    return { posted: true, debitPaisa: sellerSharePaisa.toString() };
+  }
+
   async recordRefund(tx: Client, sellerOrderId: string, refundPaisa: bigint, reference: string) {
     if (refundPaisa <= 0n) return { posted: false, reason: "no-refund" };
     const order = await tx.sellerOrder.findUnique({

@@ -163,6 +163,11 @@ export class AdminNotificationsService {
             const existing = await tx.deliverySubsidyReversal.findUnique({ where: { returnRequestId: id } });
             if (!existing) {
               await tx.deliverySubsidyReversal.create({ data: { subsidyId: subsidy.id, sellerOrderId: request.sellerOrder.id, returnRequestId: id, refundAmountPaisa: amount, reversalPaisa: reversal, sellerSharePaisa: sellerShare, platformSharePaisa: platformShare, reason: "RETURN_REFUND" } });
+              // The seller's share of the waived fee is money the seller
+              // funded. It is debited from the seller ledger so the payout
+              // balance stays correct. The platform share is absorbed by
+              // ANAN and needs no ledger entry.
+              await this.finance.recordSubsidyReversalDebit(tx, request.sellerOrder.id, sellerShare, input.refundReference!.trim());
             }
           }
         }
