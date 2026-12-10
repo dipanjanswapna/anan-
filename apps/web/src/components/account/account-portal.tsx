@@ -191,6 +191,7 @@ function orderBadge(status: string) {
   if (status === "CANCELLED") return { label: "Cancelled", className: "border-[#FF5722] text-[#FF5722]" };
   if (status === "SHIPPED") return { label: "In transit", className: "border-[#FF905A] text-[#FF905A]" };
   if (status === "PROCESSING") return { label: "Processing", className: "border-[#FF905A] text-[#FF905A]" };
+  if (status === "PENDING_ADMIN_CONFIRMATION") return { label: "Awaiting confirmation", className: "border-[#94969F] text-[#535766]" };
   return { label: "On the way", className: "border-[#FF905A] text-[#FF905A]" };
 }
 
@@ -719,7 +720,7 @@ function OrdersSection({
     const needle = query.trim().toLowerCase();
     return orders.filter((order) => {
       if (threshold !== null && new Date(order.createdAt).getTime() < threshold) return false;
-      const onTheWay = ["PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED"].includes(order.status);
+      const onTheWay = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED"].includes(order.status);
       const returned = order.sellerOrders.some((seller) => seller.returnStatus || seller.returnRequest);
       if (status === "ON_THE_WAY" && !onTheWay) return false;
       if (status === "DELIVERED" && order.status !== "DELIVERED") return false;
@@ -911,9 +912,10 @@ function OrdersSection({
   );
 }
 
-const stepOrder = ["PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED"];
+const stepOrder = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED"];
 const stepLabels: Record<string, string> = {
-  PENDING_SELLER_ACCEPTANCE: "Order placed",
+  PENDING_ADMIN_CONFIRMATION: "Order placed",
+  PENDING_SELLER_ACCEPTANCE: "Seller notified",
   PROCESSING: "Processing",
   SHIPPED: "Shipped",
   DELIVERED: "Delivered",

@@ -127,8 +127,16 @@ export async function GET(
     const timeout = setTimeout(() => controller.abort(), 30_000);
     let upstream: Response;
     try {
+      // Forward the real device and network so the session row records them,
+      // not the Next server's loopback address.
+      const userAgent = request.headers.get("user-agent");
+      const forwardedFor = request.headers.get("x-forwarded-for");
       upstream = await fetch(`${apiBase}/auth/session`, {
-        headers: { authorization: `Bearer ${token}` },
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(userAgent ? { "user-agent": userAgent } : {}),
+          ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+        },
         cache: "no-store",
         redirect: "manual",
         signal: controller.signal,

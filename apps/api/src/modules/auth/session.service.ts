@@ -1,7 +1,24 @@
-import { Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import type { Request } from "express";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
+
+type SessionMeta = { ip: string | null; userAgent: string | null };
+
+/**
+ * Request facts that make a session recognisable later. The chain is read from
+ * `x-forwarded-for` first because the web app is the reverse proxy in front of
+ * the API; values are length-capped so a hostile header cannot bloat a row.
+ */
+function metaFrom(request?: Request): SessionMeta {
+  const forwarded = request?.headers["x-forwarded-for"];
+  const rawIp = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+  const ip = (rawIp?.split(",")[0]?.trim() || request?.ip || "").slice(0, 64) || null;
+  const rawAgent = request?.headers["user-agent"];
+  const userAgent = (Array.isArray(rawAgent) ? rawAgent[0] : rawAgent)?.slice(0, 300) || null;
+  return { ip, userAgent };
+}
 
 @Injectable()
 export class SessionService {
@@ -18,9 +35,13 @@ export class SessionService {
     return match[1];
   }
 
-  async current(authorization?: string) {
+  private hashToken(token: string): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
+
+  async current(authorization?: string, request?: Request) {
     const token = this.tokenFromHeader(authorization);
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = this.hashToken(token);
     const now = new Date();
     const session = await this.prisma.customerSession.findFirst({
       // An admin console session is a normal session row. Without ADMIN and
@@ -35,6 +56,8 @@ export class SessionService {
       select: {
         id: true,
         expiresAt: true,
+        userAgent: true,
+        ipAddress: true,
         user: {
           select: {
             id: true,
@@ -53,9 +76,17 @@ export class SessionService {
       auditAuth(this.logger, "session.read", "denied", { reason: "unknown-expired-or-ineligible" });
       throw new UnauthorizedException("Your session has expired. Please sign in again.");
     }
+    const meta = metaFrom(request);
     await this.prisma.customerSession.updateMany({
       where: { id: session.id, revokedAt: null, expiresAt: { gt: now } },
-      data: { lastUsedAt: now },
+      data: {
+        lastUsedAt: now,
+        // First contact wins for the "created from" facts, so a later request
+        // cannot rewrite where the session started.
+        ...(meta.ip && !session.ipAddress ? { ipAddress: meta.ip } : {}),
+        ...(meta.userAgent && !session.userAgent ? { userAgent: meta.userAgent } : {}),
+        ...(meta.ip ? { lastUsedIp: meta.ip } : {}),
+      },
     });
     return {
       authenticated: true,
@@ -74,7 +105,7 @@ export class SessionService {
 
   async revoke(authorization?: string) {
     const token = this.tokenFromHeader(authorization);
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = this.hashToken(token);
     const now = new Date();
     const result = await this.prisma.customerSession.updateMany({
       where: { tokenHash, revokedAt: null },
@@ -84,5 +115,143 @@ export class SessionService {
       reason: result.count === 1 ? "revoked" : "no-active-session",
     });
     return { authenticated: false, revoked: result.count === 1, message: "You have been signed out." };
+  }
+
+  /** Sessions that belong to the signed-in account, newest activity first. */
+  async list(authorization?: string, request?: Request) {
+    const token = this.tokenFromHeader(authorization);
+    const tokenHash = this.hashToken(token);
+    const now = new Date();
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: now }, user: { isActive: true } },
+      select: { id: true, userId: true },
+    });
+    if (!session) throw new UnauthorizedException("Your session has expired. Please sign in again.");
+
+    const meta = metaFrom(request);
+    await this.prisma.customerSession.updateMany({
+      where: { id: session.id, revokedAt: null },
+      data: { lastUsedAt: now, ...(meta.ip ? { lastUsedIp: meta.ip } : {}) },
+    });
+
+    const sessions = await this.prisma.customerSession.findMany({
+      where: { userId: session.userId, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: { lastUsedAt: "desc" },
+      take: 25,
+      select: { id: true, userAgent: true, ipAddress: true, lastUsedIp: true, lastUsedAt: true, createdAt: true, expiresAt: true },
+    });
+    return {
+      sessions: sessions.map((item) => ({
+        id: item.id,
+        current: item.id === session.id,
+        device: item.userAgent,
+        firstIp: item.ipAddress,
+        lastIp: item.lastUsedIp,
+        createdAt: item.createdAt.toISOString(),
+        lastUsedAt: item.lastUsedAt.toISOString(),
+        expiresAt: item.expiresAt.toISOString(),
+      })),
+    };
+  }
+
+  /** Sign out one of the account's own sessions, for example a lost phone. */
+  async revokeOne(authorization: string | undefined, sessionId: string) {
+    const token = this.tokenFromHeader(authorization);
+    const tokenHash = this.hashToken(token);
+    const own = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { userId: true },
+    });
+    if (!own) throw new UnauthorizedException("Your session has expired. Please sign in again.");
+    const result = await this.prisma.customerSession.updateMany({
+      where: { id: sessionId, userId: own.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (!result.count) throw new NotFoundException("That session is not active on this account.");
+    auditAuth(this.logger, "session.revoke_one", "success", { sessionId });
+    return { revoked: true, message: "That device has been signed out." };
+  }
+
+  async revokeOtherSessions(authorization: string | undefined) {
+    const token = this.tokenFromHeader(authorization);
+    const tokenHash = this.hashToken(token);
+    const own = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true, userId: true },
+    });
+    if (!own) throw new UnauthorizedException("Your session has expired. Please sign in again.");
+    const result = await this.prisma.customerSession.updateMany({
+      where: { userId: own.userId, id: { not: own.id }, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    auditAuth(this.logger, "session.revoke_others", "success", { count: result.count });
+    return { revoked: result.count, message: `${result.count} other session(s) signed out.` };
+  }
+
+  private async adminContext(authorization?: string) {
+    const token = this.tokenFromHeader(authorization);
+    const tokenHash = this.hashToken(token);
+    const session = await this.prisma.customerSession.findFirst({
+      where: {
+        tokenHash: tokenHash,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
+      },
+      select: { id: true, userId: true },
+    });
+    if (!session) throw new UnauthorizedException("An active administrator session is required.");
+    return session;
+  }
+
+  /** Admin console: every active session across all accounts. */
+  async adminList(authorization?: string, request?: Request) {
+    await this.adminContext(authorization);
+    const now = new Date();
+    const meta = metaFrom(request);
+    const sessions = await this.prisma.customerSession.findMany({
+      where: { revokedAt: null, expiresAt: { gt: now }, user: { isActive: true } },
+      orderBy: { lastUsedAt: "desc" },
+      take: 100,
+      select: {
+        id: true,
+        userAgent: true,
+        ipAddress: true,
+        lastUsedIp: true,
+        createdAt: true,
+        lastUsedAt: true,
+        expiresAt: true,
+        user: { select: { id: true, name: true, email: true, phone: true, role: true } },
+      },
+    });
+    void meta;
+    return {
+      sessions: sessions.map((item) => ({
+        id: item.id,
+        user: item.user,
+        device: item.userAgent,
+        firstIp: item.ipAddress,
+        lastIp: item.lastUsedIp,
+        createdAt: item.createdAt.toISOString(),
+        lastUsedAt: item.lastUsedAt.toISOString(),
+        expiresAt: item.expiresAt.toISOString(),
+      })),
+    };
+  }
+
+  /** Admin console: sign out one session after a lost-device or abuse report. */
+  async adminRevoke(authorization: string | undefined, sessionId: string) {
+    const admin = await this.adminContext(authorization);
+    if (sessionId === admin.id) throw new ForbiddenException("Sign out your own session from the account menu.");
+    const result = await this.prisma.customerSession.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (!result.count) throw new NotFoundException("That session is not active.");
+    await this.prisma.adminAuditLog.create({
+      data: { actorUserId: admin.userId, action: "SESSION_REVOKE", targetType: "CUSTOMER_SESSION", targetId: sessionId },
+    });
+    auditAuth(this.logger, "session.admin_revoke", "success", { sessionId, adminUserId: admin.userId });
+    return { revoked: true, message: "Session signed out." };
   }
 }

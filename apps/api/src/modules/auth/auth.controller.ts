@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, NotFoundException, Post, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, NotFoundException, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
@@ -226,8 +226,26 @@ export class AuthController {
   }
 
   @Get("session")
-  current(@Headers("authorization") authorization?: string) {
-    return this.sessions.current(authorization);
+  current(@Headers("authorization") authorization: string | undefined, @Req() request: Request) {
+    return this.sessions.current(authorization, request);
+  }
+
+  /** Devices signed in to this account, with the device and network seen. */
+  @Get("sessions")
+  listSessions(@Headers("authorization") authorization: string | undefined, @Req() request: Request) {
+    return this.sessions.list(authorization, request);
+  }
+
+  @Post("sessions/revoke-others")
+  @HttpCode(HttpStatus.OK)
+  revokeOtherSessions(@Headers("authorization") authorization?: string) {
+    return this.sessions.revokeOtherSessions(authorization);
+  }
+
+  @Post("sessions/:id/revoke")
+  @HttpCode(HttpStatus.OK)
+  revokeSession(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.sessions.revokeOne(authorization, id);
   }
 
   @Post("logout")

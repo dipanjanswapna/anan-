@@ -55,6 +55,7 @@ enum OtpPurpose {
 }
 
 enum OrderStatus {
+  PENDING_ADMIN_CONFIRMATION
   PENDING_SELLER_ACCEPTANCE
   PROCESSING
   SHIPPED
@@ -63,6 +64,7 @@ enum OrderStatus {
 }
 
 enum SellerOrderStatus {
+  AWAITING_ADMIN_CONFIRMATION
   PENDING_ACCEPTANCE
   ACCEPTED
   REJECTED
@@ -244,6 +246,11 @@ model CustomerSession {
   expiresAt  DateTime
   revokedAt  DateTime?
   lastUsedAt DateTime  @default(now())
+  /// Device and network seen when the session was first tracked, and the most
+  /// recent request. Used by the Admin sessions view to spot a stolen token.
+  userAgent  String?
+  ipAddress  String?
+  lastUsedIp String?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -714,6 +721,11 @@ model Order {
   deliveryFeePaisa  BigInt            @default(0)
   totalPaisa        BigInt
   addressSnapshot   Json
+  /// Cash-on-delivery orders wait for an Admin confirmation before sellers see
+  /// them as acceptable. Online payments skip this step.
+  codConfirmedAt       DateTime?
+  codConfirmedByUserId String?
+  codDeclinedReason    String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
   user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)

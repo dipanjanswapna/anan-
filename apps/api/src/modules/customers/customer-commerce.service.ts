@@ -499,11 +499,15 @@ export class CustomerCommerceService {
 
         const priced = await this.pricedCheckout(tx, userId, input);
         const { address, groups, quote, subtotalPaisa, deliveryFeePaisa, totalPaisa } = priced;
+        // Cash on delivery is confirmed by an Admin first, because an unpaid
+        // order cannot be recovered after a courier leaves. Online payments go
+        // straight to seller acceptance once the money is verified.
+        const cod = paymentMethod === "CASH_ON_DELIVERY";
         const created = await tx.order.create({
           data: {
             userId,
             idempotencyKey: input.idempotencyKey,
-            status: "PENDING_SELLER_ACCEPTANCE",
+            status: cod ? "PENDING_ADMIN_CONFIRMATION" : "PENDING_SELLER_ACCEPTANCE",
             paymentMethod,
             paymentStatus: "UNPAID",
             subtotalPaisa,
@@ -533,7 +537,9 @@ export class CustomerCommerceService {
               commissionRateBps: group.commissionRateBps,
               subtotalPaisa: group.subtotalPaisa,
               deliveryFeePaisa: group.deliveryFeePaisa,
-              acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+              status: cod ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
+              // A COD order only starts the seller clock after Admin approval.
+              acceptanceDeadlineAt: cod ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
             },
           });
           await tx.orderItem.createMany({
@@ -664,7 +670,9 @@ export class CustomerCommerceService {
       if (order.paymentStatus === "PAID") {
         throw new BadRequestException("This order is already paid online. Please contact support to cancel and refund it.");
       }
-      if (order.status !== "PENDING_SELLER_ACCEPTANCE" || order.sellerOrders.some((item) => item.status !== "PENDING_ACCEPTANCE")) {
+      const cancellableStatuses = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
+      const cancellableSellerStatuses = ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"];
+      if (!cancellableStatuses.includes(order.status) || order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status))) {
         throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
       }
 
@@ -674,7 +682,7 @@ export class CustomerCommerceService {
         }
       }
       await tx.sellerOrder.updateMany({
-        where: { orderId: order.id, status: "PENDING_ACCEPTANCE" },
+        where: { orderId: order.id, status: { in: ["PENDING_ACCEPTANCE", "AWAITING_ADMIN_CONFIRMATION"] } },
         data: { status: "CANCELLED" },
       });
       await tx.order.update({

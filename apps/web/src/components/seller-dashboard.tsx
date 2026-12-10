@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Clock3, ImageIcon, LoaderCircle, Package, Plus, RotateCcw, Store, X } from "lucide-react";
+import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RotateCcw, Store, X } from "lucide-react";
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
@@ -202,8 +202,17 @@ export function SellerDashboard() {
                     }`}>
                       {order.status.replaceAll("_", " ")}
                     </span>
+                    <Link href={`/seller/orders/${encodeURIComponent(order.id)}/invoice`} className="mt-2 flex items-center justify-end gap-1 text-[10.5px] font-bold text-[#FF3F6C] underline">
+                      <FileText size={12} aria-hidden /> Invoice
+                    </Link>
                   </div>
                 </div>
+
+                {order.status === "AWAITING_ADMIN_CONFIRMATION" ? (
+                  <p className="border-t border-[#EAEAEC] px-5 py-3 text-[10.5px] text-[#535766]">
+                    ANAN Admin is confirming this cash-on-delivery order. You can accept it after that.
+                  </p>
+                ) : null}
 
                 <div className="grid gap-4 border-t border-[#EAEAEC] px-5 py-4 sm:grid-cols-2">
                   <div>

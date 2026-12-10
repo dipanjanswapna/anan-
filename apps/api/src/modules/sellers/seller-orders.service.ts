@@ -77,6 +77,9 @@ export class SellerOrdersService {
         include: { items: true, order: { select: { id: true } } },
       });
       if (!item) throw new NotFoundException("Seller order not found.");
+      if (item.status === "AWAITING_ADMIN_CONFIRMATION") {
+        throw new ConflictException("ANAN Admin must confirm this cash-on-delivery order before you accept it.");
+      }
       if (item.status !== "PENDING_ACCEPTANCE") throw new ConflictException("This order is no longer awaiting acceptance.");
 
       const expired = action === "accept" && item.acceptanceDeadlineAt !== null && item.acceptanceDeadlineAt <= now;
@@ -234,6 +237,62 @@ export class SellerOrdersService {
       return updated;
     });
     return { shipment: result };
+  }
+
+  /** Printable invoice for one seller order. Shows only this seller's goods. */
+  async invoice(authorization: string | undefined, sellerOrderId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const sellerOrder = await this.prisma.sellerOrder.findFirst({
+      where: { id: sellerOrderId, sellerId: seller.id },
+      include: {
+        seller: { select: { storeName: true, storeSlug: true, contactPhone: true, contactEmail: true } },
+        shipment: { select: { courierName: true, trackingNumber: true } },
+        items: { orderBy: { id: "asc" } },
+        order: {
+          select: {
+            id: true, createdAt: true, status: true, paymentMethod: true, paymentStatus: true,
+            addressSnapshot: true, user: { select: { name: true, phone: true, email: true } },
+          },
+        },
+      },
+    });
+    if (!sellerOrder) throw new NotFoundException("Seller order not found.");
+    const linesTotal = sellerOrder.items.reduce((sum, line) => sum + line.lineTotalPaisa, 0n);
+    return {
+      invoice: {
+        number: `ANAN-${sellerOrder.id.slice(-8).toUpperCase()}`,
+        issuedAt: new Date().toISOString(),
+        seller: sellerOrder.seller,
+        order: {
+          id: sellerOrder.order.id,
+          createdAt: sellerOrder.order.createdAt.toISOString(),
+          status: sellerOrder.order.status,
+          paymentMethod: sellerOrder.order.paymentMethod,
+          paymentStatus: sellerOrder.order.paymentStatus,
+        },
+        sellerOrder: { id: sellerOrder.id, status: sellerOrder.status },
+        customer: sellerOrder.order.user,
+        address: sellerOrder.order.addressSnapshot,
+        shipment: sellerOrder.shipment,
+        items: sellerOrder.items.map((line) => ({
+          id: line.id,
+          productNameEn: line.productNameEn,
+          productNameBn: line.productNameBn,
+          variantColorName: line.variantColorName,
+          variantSize: line.variantSize,
+          variantSku: line.variantSku,
+          quantity: line.quantity,
+          unitPricePaisa: line.unitPricePaisa.toString(),
+          lineTotalPaisa: line.lineTotalPaisa.toString(),
+        })),
+        linesTotalPaisa: linesTotal.toString(),
+        deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
+        subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
+        // What the seller is paid for this parcel: goods after discounts plus
+        // the delivery fee it collected from the buyer.
+        totalPaisa: (sellerOrder.subtotalPaisa + sellerOrder.deliveryFeePaisa).toString(),
+      },
+    };
   }
 
   async listReturnRequests(authorization?: string) {

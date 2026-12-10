@@ -11,6 +11,7 @@ import { SellerOrderExpiryWorker } from "./seller-order-expiry.worker";
 import { AdminNotificationsController } from "./admin-notifications.controller";
 import { AdminNotificationsService } from "./admin-notifications.service";
 import { AdminOrdersController } from "./admin-orders.controller";
+import { AdminOrdersService } from "./admin-orders.service";
 import { AdminReturnsController } from "./admin-returns.controller";
 import { ProductImagesController } from "./product-images.controller";
 import { ProductImagesService } from "./product-images.service";
@@ -40,6 +41,7 @@ import { AdminMembershipService } from "./admin-membership.service";
     SellerOrdersService,
     AdminSellerApplicationsService,
     AdminNotificationsService,
+    AdminOrdersService,
     SellerOrderExpiryWorker,
     ProductImagesService,
     SellerProductsService,

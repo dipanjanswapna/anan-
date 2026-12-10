@@ -34,6 +34,7 @@ const tone = (status: string) => {
   if (status === "CANCELLED") return "bg-rose-50 text-rose-700";
   if (status === "SHIPPED") return "bg-sky-50 text-sky-700";
   if (status === "PROCESSING" || status === "PENDING_SELLER_ACCEPTANCE") return "bg-[#fff4e8] text-[#b35c1e]";
+  if (status === "PENDING_ADMIN_CONFIRMATION") return "bg-[#f0f0f2] text-[#535766]";
   return "bg-[#f3eefb] text-brand-700";
 };
 
@@ -121,7 +122,9 @@ export function CustomerOrders() {
         <div className="mt-5 space-y-3">
           {orders.map((order) => {
             const itemCount = order.sellerOrders.reduce((sum, seller) => sum + seller.items.length, 0);
-            const canCancel = order.status === "PENDING_SELLER_ACCEPTANCE" && order.sellerOrders.every((seller) => seller.status === "PENDING_ACCEPTANCE");
+            const canCancel =
+              ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"].includes(order.status) &&
+              order.sellerOrders.every((seller) => ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"].includes(seller.status));
             return (
               <article key={order.id} className="rounded-2xl border border-[#eeeaf3] bg-white p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">

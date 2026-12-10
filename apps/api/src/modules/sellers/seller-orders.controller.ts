@@ -18,6 +18,11 @@ export class SellerOrdersController {
     return this.orders.dashboard(authorization);
   }
 
+  @Get("orders/:id/invoice")
+  invoice(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.orders.invoice(authorization, id);
+  }
+
   @Post("orders/:id/shipment")
   upsertShipment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: UpsertShipmentDto) {
     return this.orders.upsertShipment(authorization, id, input);

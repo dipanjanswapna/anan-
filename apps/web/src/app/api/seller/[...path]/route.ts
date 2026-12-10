@@ -17,6 +17,9 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (path.length === 3 && path[0] === "orders" && idPattern.test(path[1]) && ["accept", "reject"].includes(path[2]) && method === "POST") {
     upstreamPath = `/sellers/me/orders/${path[1]}/${path[2]}`;
   }
+  if (path.length === 3 && path[0] === "orders" && idPattern.test(path[1]) && path[2] === "invoice" && method === "GET") {
+    upstreamPath = `/sellers/me/orders/${path[1]}/invoice`;
+  }
 
   if (path.length === 1 && path[0] === "products") {
     if (method === "GET" || method === "POST") {

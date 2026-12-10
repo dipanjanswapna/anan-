@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
-const statuses = new Set(["PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"]);
+const statuses = new Set(["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"]);
 
 export async function GET(request: NextRequest) {
   const token = request.cookies.get("anan_session")?.value;
