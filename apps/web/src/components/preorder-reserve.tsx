@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, LoaderCircle, Minus, Plus } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatTaka } from "@/lib/format";
 
 export type PreOrderInfo = {
@@ -58,7 +58,47 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ reservationCode: string; advanceDuePaisa: string } | null>(null);
+  const [done, setDone] = useState<{ id: string; reservationCode: string; advanceDuePaisa: string; codDuePaisa: string } | null>(null);
+  const [addresses, setAddresses] = useState<Array<{ id: string; label: string; recipientName: string; phone: string; addressLine: string; district: string; isDefault: boolean }>>([]);
+  const [addressId, setAddressId] = useState("");
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/account/me/addresses", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        const rows = (payload.addresses ?? []) as typeof addresses;
+        if (cancelled) return;
+        setAddresses(rows);
+        setAddressId(rows.find((row) => row.isDefault)?.id ?? rows[0]?.id ?? "");
+      } catch { /* address list is optional until reserving */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  async function payAdvance() {
+    if (!done) return;
+    setPaying(true);
+    setPayError("");
+    try {
+      const response = await fetch(`/api/payments/sslcommerz/preorder/${encodeURIComponent(done.id)}/initiate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Online payment could not start.");
+      window.location.assign(payload.gatewayUrl);
+    } catch (reason) {
+      setPayError(reason instanceof Error ? reason.message : "Online payment could not start.");
+    } finally {
+      setPaying(false);
+    }
+  }
 
   const unitPrice = BigInt(pricePaisa || info.priceSnapshotPaisa);
   const advance = useMemo(() => advanceFor(info, unitPrice, quantity), [info, unitPrice, quantity]);
@@ -73,7 +113,7 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
       const response = await fetch("/api/account/me/preorders", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ productId, quantity, ...(note.trim() ? { note: note.trim() } : {}) }),
+        body: JSON.stringify({ productId, quantity, ...(addressId ? { addressId } : {}), ...(note.trim() ? { note: note.trim() } : {}) }),
       });
       if (response.status === 401) {
         router.push(`/login?next=${encodeURIComponent(window.location.pathname)}`);
@@ -82,8 +122,10 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The pre-order was not saved.");
       setDone({
+        id: payload.reservation?.id ?? "",
         reservationCode: payload.reservation?.reservationCode ?? "saved",
         advanceDuePaisa: payload.reservation?.advanceDuePaisa ?? "0",
+        codDuePaisa: payload.reservation?.outstandingPaisa ?? "0",
       });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The pre-order was not saved.");
@@ -117,10 +159,19 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
           <p className="text-[12px] font-bold text-[#03A685]">Pre-order saved · {done.reservationCode}</p>
           <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">
             {BigInt(done.advanceDuePaisa) > 0n
-              ? `Pay ${formatTaka(done.advanceDuePaisa)} advance to the seller to confirm it.`
-              : "No advance is needed for this campaign."}
+              ? `Pay ${formatTaka(done.advanceDuePaisa)} advance now with card, bKash or bank. The rest (${formatTaka(done.codDuePaisa)}) is cash on delivery.`
+              : `No advance is needed. The seller calls you to confirm, then the full ${formatTaka(done.codDuePaisa)} is cash on delivery.`}
           </p>
-          <Link href="/account/preorders" className="mt-2 inline-block text-[11px] font-bold text-[#FF3F6C] underline">View my pre-orders</Link>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {BigInt(done.advanceDuePaisa) > 0n && done.id ? (
+              <button type="button" onClick={() => void payAdvance()} disabled={paying} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-3 text-[11.5px] font-bold text-white disabled:opacity-60">
+                {paying ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
+                {paying ? "Opening gateway…" : "Pay advance online"}
+              </button>
+            ) : null}
+            <Link href="/account/preorders" className="text-[11px] font-bold text-[#FF3F6C] underline">View my pre-orders</Link>
+          </div>
+          {payError ? <p role="alert" className="mt-1 text-[11px] text-rose-700">{payError}</p> : null}
         </div>
       ) : open ? (
         <>
@@ -144,11 +195,22 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
           </div>
 
           <label className="mt-2 block text-[11px] font-semibold text-[#535766]">
+            Delivery address
+            <select value={addressId} onChange={(event) => setAddressId(event.target.value)} className="mt-1 h-9 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]">
+              {addresses.length === 0 ? <option value="">No saved address — add one in your account</option> : null}
+              {addresses.map((row) => (
+                <option key={row.id} value={row.id}>{row.label} · {row.recipientName} · {row.addressLine}, {row.district}</option>
+              ))}
+            </select>
+            {addresses.length === 0 ? <span className="mt-1 block text-[10.5px] text-[#94969F]">The reservation becomes a delivery order, so it needs an address. <Link href="/account/addresses" className="font-bold text-[#FF3F6C] underline">Add an address</Link></span> : null}
+          </label>
+
+          <label className="mt-2 block text-[11px] font-semibold text-[#535766]">
             Note for the seller (optional)
             <input value={note} onChange={(event) => setNote(event.target.value)} maxLength={300} className="mt-1 h-9 w-full rounded-[4px] border border-[#D4D5D9] px-2 text-[12px] outline-none focus:border-[#FF3F6C]" />
           </label>
 
-          <button type="button" onClick={() => void reserve()} disabled={busy} className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-[#282C3F] text-[12px] font-bold uppercase tracking-[.06em] text-white disabled:opacity-60">
+          <button type="button" onClick={() => void reserve()} disabled={busy || addresses.length === 0} className="mt-2 inline-flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-[#282C3F] text-[12px] font-bold uppercase tracking-[.06em] text-white disabled:opacity-60">
             {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden /> : <CalendarClock size={15} aria-hidden />}
             {busy ? "Reserving…" : `Pre-order now${advance > 0n ? ` · ${formatTaka(advance.toString())} advance` : ""}`}
           </button>

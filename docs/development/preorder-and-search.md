@@ -150,3 +150,56 @@ categories for the instant dropdown (`components/search-box.tsx`, proxied at
   refused with 409.
 - Not verified: a real payment gateway for the advance. Advance money is
   recorded after it is received; gateway collection is a later step.
+
+## Pre-order as an order, gateway advance and COD
+
+Migration `20261211120000_preorder_orders_and_gateway` adds the order link and
+the gateway fields.
+
+- A reservation now creates a real `Order` + `SellerOrder` + `OrderItem` with the
+  customer's saved delivery address (`addressId`, or the default address). The
+  price is the campaign snapshot. No product stock is taken at reservation time;
+  the stock moves when the parcel is packed.
+- The order is `PENDING_ADMIN_CONFIRMATION` when the campaign asks for no
+  advance, so a person calls the customer before a cash-on-delivery parcel goes
+  out. With an advance it goes straight to seller acceptance.
+- `Order.codDuePaisa` is the cash still due at the door. Recording or receiving
+  an advance lowers it. Courier booking uses `codDuePaisa` (`totalPaisa` when it
+  is null), so a customer who paid an advance is never asked for the full price
+  again.
+- Delivery fee on a pre-order order is 0 until a courier is booked.
+- Cancelling a reservation cancels its order while it waits for acceptance and
+  opens exactly one `PreOrderRefund`.
+
+### Online advance (SSLCommerz)
+
+`POST /payments/sslcommerz/preorder/:reservationId/initiate` starts a hosted
+checkout for `advanceDuePaisa - paidPaisa` only. The browser never sends an
+amount. `PaymentAttempt.preOrderAdvance` marks the attempt, and the IPN settles
+the reservation: a `PreOrderPayment` row (method `GATEWAY`), the reservation
+payment status, `Order.paymentStatus` and `Order.codDuePaisa`. A failed or
+cancelled advance never cancels the pre-order.
+
+`POST /admin/preorders/refunds/:refundId/gateway-refund` returns an online
+advance through the provider. Cancelling a reservation that was paid online
+tries this automatically; if the money came by hand the refund row waits for
+Admin, who records the real payment.
+
+Environment (API only, never in the browser):
+
+```dotenv
+SSLCOMMERZ_STORE_ID=
+SSLCOMMERZ_STORE_PASSWORD=
+SSLCOMMERZ_IS_LIVE=false
+ANAN_PUBLIC_WEB_URL=https://your-web-host
+ANAN_PUBLIC_API_URL=https://your-api-host
+```
+
+Without the two credentials the initiate call answers 503 with a clear message,
+and the customer can still reserve and pay the advance by hand.
+
+### Contact buttons
+
+Seller order cards, pre-order customer rows and the Admin order list show small
+`Call` and `WhatsApp` buttons. `wa.me` is used only for a valid BD mobile
+number, with a short pre-filled message.

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarClock, Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RefreshCw, RotateCcw, Store, Truck, X } from "lucide-react";
 import { confirmAction } from "@/components/confirm-dialog";
 import { formatDateTime, formatTaka } from "@/lib/format";
+import { ContactActions } from "@/components/contact-actions";
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
@@ -391,6 +392,9 @@ export function SellerDashboard() {
                   <div>
                     <p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#94969F]">Delivery details</p>
                     <p className="mt-1 text-[11.5px] text-[#535766]">{order.order.addressSnapshot.recipientName || "Customer"} · {order.order.addressSnapshot.phone || ""}</p>
+                    <div className="mt-1.5">
+                      <ContactActions phone={order.order.addressSnapshot.phone} name={order.order.addressSnapshot.recipientName} orderRef={order.id.slice(-8).toUpperCase()} />
+                    </div>
                     <p className="mt-0.5 text-[11px] text-[#94969F]">
                       {[order.order.addressSnapshot.addressLine, order.order.addressSnapshot.upazila, order.order.addressSnapshot.district].filter(Boolean).join(", ")}
                     </p>

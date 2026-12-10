@@ -217,6 +217,143 @@ export class PaymentsService {
   }
 
   /**
+   * Start a hosted checkout that collects only the pre-order advance. The
+   * amount is read from the reservation, so the browser can never set it.
+   */
+  async initiatePreOrderAdvance(authorization: string | undefined, reservationId: string) {
+    const userId = await resolveCustomerId(this.prisma, authorization);
+    await assertPhoneVerified(this.prisma, userId);
+    const reservation = await this.prisma.preOrderReservation.findFirst({
+      where: { id: reservationId, customerId: userId },
+      include: {
+        order: true,
+        campaign: { select: { product: { select: { nameEn: true } } } },
+      },
+    });
+    if (!reservation) throw new NotFoundException("Reservation not found.");
+    if (["CANCELLED", "EXPIRED", "FULFILLED"].includes(reservation.status)) {
+      throw new BadRequestException("This reservation is closed.");
+    }
+    if (!reservation.order) throw new BadRequestException("This reservation has no delivery order yet.");
+    const orderId = reservation.order.id;
+    const amountPaisa = reservation.advanceDuePaisa - reservation.paidPaisa;
+    if (amountPaisa <= 0n) throw new BadRequestException("No advance is due on this reservation.");
+
+    let config: ReturnType<SslCommerzClient["publicConfig"]>;
+    try {
+      config = this.client.publicConfig();
+    } catch (error) {
+      this.unavailable(error);
+    }
+
+    const active = await this.prisma.paymentAttempt.findFirst({
+      where: {
+        orderId,
+        preOrderAdvance: true,
+        status: "INITIATED",
+        gatewayUrl: { not: null },
+        amountPaisa,
+        createdAt: { gt: new Date(Date.now() - ATTEMPT_REUSE_WINDOW_MS) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (active?.gatewayUrl) {
+      return { attemptId: active.id, gatewayUrl: active.gatewayUrl, amountPaisa: amountPaisa.toString(), currency: "BDT", replayed: true };
+    }
+
+    const address = (reservation.addressSnapshot ?? reservation.order.addressSnapshot ?? {}) as Record<string, unknown>;
+    const customer = await this.prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true, phone: true } });
+    const customerName =
+      (typeof address.recipientName === "string" && address.recipientName.trim()) || customer?.name || "ANAN customer";
+    const phone = (typeof address.phone === "string" && address.phone.trim()) || customer?.phone || "";
+    const attempt = await this.prisma.paymentAttempt.create({
+      data: {
+        orderId,
+        userId,
+        amountPaisa,
+        currency: "BDT",
+        tranId: this.newTranId(),
+        preOrderAdvance: true,
+      },
+    });
+    const reference = encodeURIComponent(reservation.id);
+    try {
+      const session = await this.client.init({
+        tranId: attempt.tranId,
+        amountPaisa,
+        successUrl: `${config.webPublicUrl}/account/preorders?paid=${reference}`,
+        failUrl: `${config.webPublicUrl}/account/preorders?failed=${reference}`,
+        cancelUrl: `${config.webPublicUrl}/account/preorders?cancelled=${reference}`,
+        ipnUrl: `${config.apiPublicUrl}/api/v1/payments/sslcommerz/ipn`,
+        customer: {
+          name: customerName.slice(0, 50),
+          email: (customer?.email || "customer@anan.example").slice(0, 50),
+          phone: phone.slice(0, 20),
+          address1: [address.addressLine, address.area].filter((part) => typeof part === "string" && part).join(", ").slice(0, 50) || "Dhaka",
+          city: (typeof address.district === "string" && address.district) || "Dhaka",
+          postcode: (typeof address.postalCode === "string" && address.postalCode) || "1000",
+          country: "Bangladesh",
+        },
+        productName: `Pre-order advance — ${reservation.campaign.product.nameEn}`.slice(0, 100),
+        productCategory: "preorder",
+      });
+      const updated = await this.prisma.paymentAttempt.update({
+        where: { id: attempt.id },
+        data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+      });
+      return { attemptId: updated.id, gatewayUrl: session.gatewayUrl, amountPaisa: amountPaisa.toString(), currency: "BDT", replayed: false };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The payment gateway did not accept the request.";
+      await this.prisma.paymentAttempt
+        .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
+        .catch(() => undefined);
+      this.unavailable(error);
+    }
+  }
+
+  /**
+   * Return an online pre-order advance through the provider. Returns
+   * `{ gateway: false }` when the money was not collected online, so the
+   * Admin keeps the manual refund path.
+   */
+  async refundPreOrderAdvance(refundId: string) {
+    const refund = await this.prisma.preOrderRefund.findUnique({
+      where: { id: refundId },
+      include: { reservation: { select: { id: true, reservationCode: true, payments: true } } },
+    });
+    if (!refund) throw new NotFoundException("Refund not found.");
+    if (refund.status === "PAID") return { gateway: true, message: "This refund is already paid." };
+    const payment = refund.reservation.payments.find((row) => row.method === "GATEWAY" && row.gatewayBankTranId);
+    if (!payment?.gatewayBankTranId) {
+      return { gateway: false, message: "This advance was not paid online. Return the money by hand and mark the refund paid." };
+    }
+    const result = await this.client.refund({
+      bankTranId: payment.gatewayBankTranId,
+      amountPaisa: refund.amountPaisa,
+      remarks: `Pre-order ${refund.reservation.reservationCode}`,
+    });
+    if (!result.ok) return { gateway: false, message: `The gateway did not accept the refund: ${result.message}` };
+    await this.prisma.preOrderRefund.update({
+      where: { id: refund.id },
+      data: { status: "PAID", reference: result.reference, gatewayRefundRef: result.reference, processedAt: new Date() },
+    });
+    await this.prisma.preOrderPayment.updateMany({
+      where: { reservationId: refund.reservationId, method: "GATEWAY" },
+      data: { refundedPaisa: refund.amountPaisa },
+    });
+    await this.prisma.preOrderEvent.create({
+      data: {
+        campaignId: refund.campaignId,
+        reservationId: refund.reservationId,
+        actorRole: "GATEWAY",
+        action: "REFUND_PAID",
+        summary: `Advance refunded through the gateway (${result.reference ?? "no reference"}).`,
+      },
+    });
+    return { gateway: true, message: "The gateway accepted the refund." };
+  }
+
+  /**
    * Handle an SSLCommerz IPN. Returns normally (HTTP 200) for anything the
    * provider must not retry — duplicates, ignored notifications and rejected
    * mismatches — and throws 503 only for transient provider failures, so a
@@ -269,7 +406,9 @@ export class PaymentsService {
         where: { id: attempt.id, status: "INITIATED" },
         data: { status: terminal, failureReason: payload.status.slice(0, 300) },
       });
-      if (changed.count === 1) await this.releaseUnpaidOrder(attempt.orderId, `PAYMENT_${terminal}`);
+      // A failed advance must never cancel the pre-order itself; the customer
+      // simply owes the advance and can try again.
+      if (changed.count === 1 && !attempt.preOrderAdvance) await this.releaseUnpaidOrder(attempt.orderId, `PAYMENT_${terminal}`);
       await this.markNotification(notification.id, "PROCESSED", null, attempt.id);
       return { received: true, status: terminal };
     }
@@ -367,6 +506,60 @@ export class PaymentsService {
         },
       });
       if (marked.count !== 1) return { alreadyPaid: true };
+      if (attempt.preOrderAdvance) {
+        const reservation = await tx.preOrderReservation.findFirst({
+          where: { orderId: attempt.orderId },
+          select: {
+            id: true, campaignId: true, quantity: true, unitPricePaisa: true,
+            advanceDuePaisa: true, paidPaisa: true, orderId: true, reservationCode: true,
+          },
+        });
+        if (reservation) {
+          const paid = reservation.paidPaisa + attempt.amountPaisa;
+          const total = reservation.unitPricePaisa * BigInt(reservation.quantity);
+          const outstanding = total > paid ? total - paid : 0n;
+          const advanceCleared = reservation.advanceDuePaisa <= paid;
+          await tx.preOrderReservation.update({
+            where: { id: reservation.id },
+            data: {
+              paidPaisa: paid,
+              paymentStatus: advanceCleared ? "PAID" : "PARTIALLY_PAID",
+            },
+          });
+          await tx.preOrderPayment.create({
+            data: {
+              reservationId: reservation.id,
+              amountPaisa: attempt.amountPaisa,
+              method: "GATEWAY",
+              reference: attempt.tranId,
+              status: "PAID",
+              gatewayTranId: attempt.tranId,
+              gatewayBankTranId: validation.bankTranId,
+              recordedByRole: "GATEWAY",
+            },
+          });
+          if (reservation.orderId) {
+            await tx.order.update({
+              where: { id: reservation.orderId },
+              data: {
+                // The rest is collected as cash at the door.
+                paymentStatus: outstanding === 0n ? "PAID" : "PARTIALLY_PAID",
+                codDuePaisa: outstanding,
+              },
+            });
+          }
+          await tx.preOrderEvent.create({
+            data: {
+              campaignId: reservation.campaignId,
+              reservationId: reservation.id,
+              actorRole: "GATEWAY",
+              action: "ADVANCE_PAID_ONLINE",
+              summary: `Online advance received for ${reservation.reservationCode}. ${outstanding === 0n ? "Fully paid." : "The balance is cash on delivery."}`,
+            },
+          });
+        }
+        return { alreadyPaid: false, preOrder: true };
+      }
       await tx.order.updateMany({
         where: { id: attempt.orderId, paymentStatus: { not: "PAID" } },
         data: { paymentStatus: "PAID" },

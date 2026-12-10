@@ -113,6 +113,12 @@ export class CreateReservationDto {
   @MaxLength(64)
   productId!: string;
 
+  /** Saved delivery address. The reservation becomes an order, so it needs one. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  addressId?: string;
+
   @Type(() => Number)
   @IsInt()
   @Min(1)

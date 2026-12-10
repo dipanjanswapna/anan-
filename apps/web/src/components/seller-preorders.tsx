@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, LoaderCircle, PackageCheck } from "lucide-react";
 import { formatTaka, formatDateTime } from "@/lib/format";
+import { ContactActions } from "@/components/contact-actions";
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -215,7 +216,11 @@ export function SellerPreOrders() {
                 <tbody>
                   {campaign.customers.map((row) => (
                     <tr key={row.id} className="border-t border-[#F5F5F6]">
-                      <td className="py-2 pr-2"><b>{row.customer.name}</b><span className="block text-[10.5px] text-[#94969F]">{row.customer.phone ?? "—"} · {row.reservationCode}</span></td>
+                      <td className="py-2 pr-2">
+                        <b>{row.customer.name}</b>
+                        <span className="block text-[10.5px] text-[#94969F]">{row.customer.phone ?? "—"} · {row.reservationCode}</span>
+                        <span className="mt-1 block"><ContactActions phone={row.customer.phone} name={row.customer.name} orderRef={row.reservationCode} size="xs" /></span>
+                      </td>
                       <td className="pr-2">{row.quantity}</td>
                       <td className="pr-2">{formatTaka(row.advanceDuePaisa)}</td>
                       <td className="pr-2">{formatTaka(row.paidPaisa)}</td>

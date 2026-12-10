@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BadgeCheck, FileText, RefreshCw, ShieldCheck, Truck, XCircle } from "lucide-react";
 import { confirmAction } from "@/components/confirm-dialog";
+import { ContactActions } from "@/components/contact-actions";
 
 type Shipment = { courierName: string; trackingNumber: string | null; status: string; trackingUrl: string | null; events: { id: string; status: string; description: string; occurredAt: string }[] } | null;
 type SellerOrder = { id: string; status: string; seller: { storeName: string; storeSlug: string }; shipment: Shipment };
@@ -71,7 +72,7 @@ export function AdminOrders() {
     {notice && <p role="status" className="mt-5 flex items-center gap-2 rounded-[4px] bg-emerald-50 p-3 text-sm text-emerald-800"><BadgeCheck size={16}/>{notice}</p>}
     {loading ? <p className="py-20 text-center text-sm text-[#535766]">Loading orders…</p> : !orders.length ? <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-12 text-center text-sm text-[#535766]">No orders in this view.</div> :
       <div className="mt-6 space-y-4">{orders.map((order) => <article key={order.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-extrabold text-[#282C3F]">Order #{order.id.slice(-8).toUpperCase()}</h2><p className="mt-1 text-xs text-[#535766]">{new Date(order.createdAt).toLocaleString("en-BD")} · {order.customer.name || "Customer"} · {order.customer.phone || "No phone"}</p></div><div className="text-right"><p className="font-extrabold text-[#282C3F]">{money(order.totalPaisa)}</p><p className="mt-1 text-xs text-[#535766]">{pretty(order.status)} · {method(order.paymentMethod)} · Payment {pretty(order.paymentStatus)}</p><Link href={`/admin/orders/${encodeURIComponent(order.id)}/invoice`} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 underline"><FileText size={12}/> Invoice</Link></div></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-extrabold text-[#282C3F]">Order #{order.id.slice(-8).toUpperCase()}</h2><p className="mt-1 text-xs text-[#535766]">{new Date(order.createdAt).toLocaleString("en-BD")} · {order.customer.name || "Customer"} · {order.customer.phone || "No phone"}</p><div className="mt-1"><ContactActions phone={order.customer.phone} name={order.customer.name} orderRef={order.id.slice(-8).toUpperCase()} size="xs" /></div></div><div className="text-right"><p className="font-extrabold text-[#282C3F]">{money(order.totalPaisa)}</p><p className="mt-1 text-xs text-[#535766]">{pretty(order.status)} · {method(order.paymentMethod)} · Payment {pretty(order.paymentStatus)}</p><Link href={`/admin/orders/${encodeURIComponent(order.id)}/invoice`} className="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-brand-700 underline"><FileText size={12}/> Invoice</Link></div></div>
 
         {order.status === "PENDING_ADMIN_CONFIRMATION" ? (
           <section className="mt-4 rounded-[4px] border border-[#FFF0D9] bg-[#FFFBF3] p-4">

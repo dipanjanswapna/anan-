@@ -117,7 +117,7 @@ export class CustomerPreOrderController {
 
   @Post()
   create(@Headers("authorization") authorization: string | undefined, @Body() input: CreateReservationDto) {
-    return this.preOrders.createReservation(authorization, input.productId, input.quantity, input.note);
+    return this.preOrders.createReservation(authorization, input.productId, input.quantity, input.note, input.addressId);
   }
 
   @Post(":reservationId/cancel")
@@ -174,6 +174,11 @@ export class AdminPreOrderController {
   @Get("refunds")
   refunds(@Headers("authorization") authorization?: string) {
     return this.preOrders.adminRefunds(authorization);
+  }
+
+  @Post("refunds/:refundId/gateway-refund")
+  gatewayRefund(@Headers("authorization") authorization: string | undefined, @Param("refundId") refundId: string) {
+    return this.preOrders.refundThroughGateway(authorization, refundId);
   }
 
   @Patch("refunds/:refundId")

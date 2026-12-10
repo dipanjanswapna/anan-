@@ -14,6 +14,7 @@ type Reservation = {
   cancelledReason: string | null; createdAt: string;
   payments: { id: string; amountPaisa: string; method: string; createdAt: string }[];
   refund?: { amountPaisa: string; status: string; reference: string | null } | null;
+  order?: { id: string; status: string; paymentStatus: string; codDuePaisa: string | null } | null;
   campaign: {
     status: string; startAt: string; endAt: string; balanceDueTiming: string;
     product: { id: string; nameEn: string; slug: string; images: { storageKey: string }[] };
@@ -27,6 +28,23 @@ export function CustomerPreOrders() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [paying, setPaying] = useState("");
+
+  async function payAdvance(id: string) {
+    setPaying(id); setError("");
+    try {
+      const response = await fetch(`/api/payments/sslcommerz/preorder/${encodeURIComponent(id)}/initiate`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Online payment could not start.");
+      window.location.assign(payload.gatewayUrl);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Online payment could not start.");
+    } finally {
+      setPaying("");
+    }
+  }
 
   const load = useCallback(async () => {
     const response = await fetch("/api/account/me/preorders", { cache: "no-store" });
@@ -105,7 +123,16 @@ export function CustomerPreOrders() {
             </p>
           ) : null}
 
+          {row.order?.codDuePaisa ? (
+            <p className="mt-1 text-[11px] text-[#535766]">Cash due at delivery <b className="text-[#282C3F]">{formatTaka(row.order.codDuePaisa)}</b></p>
+          ) : null}
+
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            {row.status === "RESERVED" && BigInt(row.advanceDuePaisa) > BigInt(row.paidPaisa) ? (
+              <button type="button" onClick={() => void payAdvance(row.id)} disabled={paying === row.id} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FF5C86] px-3 text-[11px] font-bold text-white disabled:opacity-60">
+                {paying === row.id ? "Opening gateway…" : `Pay ${formatTaka((BigInt(row.advanceDuePaisa) - BigInt(row.paidPaisa)).toString())} advance`}
+              </button>
+            ) : null}
             <details className="text-[11px] text-[#535766]">
               <summary className="cursor-pointer font-bold text-[#282C3F]">Terms you agreed to</summary>
               <p className="mt-1 whitespace-pre-line leading-5">{row.termsSnapshot}</p>

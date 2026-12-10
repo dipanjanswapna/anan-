@@ -34,6 +34,15 @@ export class PaymentsController {
     return this.payments.initiate(authorization, input.orderId);
   }
 
+  /** Collect only the advance of one pre-order reservation. */
+  @Post("preorder/:reservationId/initiate")
+  preOrderAdvance(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("reservationId") reservationId: string,
+  ) {
+    return this.payments.initiatePreOrderAdvance(authorization, reservationId);
+  }
+
   @Post("ipn")
   @HttpCode(200)
   ipn(@Body() body: Record<string, unknown>, @Headers("content-type") contentType?: string) {

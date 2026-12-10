@@ -283,6 +283,32 @@ export class SslCommerzClient {
   }
 
   /**
+   * Ask the provider to return money for a settled transaction. The bank
+   * transaction id comes from the validated payment, never from the browser.
+   */
+  async refund(input: { bankTranId: string; amountPaisa: bigint; remarks: string }): Promise<{ ok: boolean; reference: string | null; message: string }> {
+    const config = this.config();
+    if (input.amountPaisa <= 0n) throw new SslCommerzError("A refund needs a positive amount.", false);
+    const query = new URLSearchParams({
+      bank_tran_id: input.bankTranId,
+      refund_amount: paisaToBdt(input.amountPaisa),
+      refund_remarks: input.remarks.slice(0, 200),
+      store_id: config.storeId,
+      store_passwd: config.storePassword,
+      format: "json",
+    });
+    const payload = await this.request(
+      `${this.baseUrl(config.isLive)}/validator/api/merchantTransIDvalidationAPI.php?${query.toString()}`,
+      { method: "GET" },
+      config.timeoutMs,
+    );
+    const status = asText(payload.status).toUpperCase();
+    const reference = asText(payload.refund_ref_id) || asText(payload.refund_id) || null;
+    if (status === "SUCCESS" || status === "SUCCESSFUL") return { ok: true, reference, message: "The gateway accepted the refund." };
+    return { ok: false, reference, message: asText(payload.errorReason) || asText(payload.failedreason) || status || "The gateway refused the refund." };
+  }
+
+  /**
    * Authoritative order validation. An IPN is never trusted on its own: the
    * validated status, transaction ID, amount and currency all come from here.
    */

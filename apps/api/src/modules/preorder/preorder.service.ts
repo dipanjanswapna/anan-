@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { Prisma } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { PaymentsService } from "../payments/payments.service";
 import {
   PreOrderSettingsDto,
   RecordAdvanceDto,
@@ -20,7 +21,10 @@ type SellerContext = { sellerId: string; userId: string; verified: boolean; stor
 
 @Injectable()
 export class PreOrderService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentsService,
+  ) {}
 
   /* ------------------------------------------------------------------ */
   /* Auth helpers                                                        */
@@ -542,6 +546,16 @@ export class PreOrderService {
         where: { id: reservation.id },
         data: { paidPaisa: paid, paymentStatus: reservationPaymentStatus(reservation.advanceDuePaisa, paid) },
       });
+      // The delivery order now owes only what is left, and cash is collected
+      // for that part at the door.
+      const order = await tx.preOrderReservation.findUnique({ where: { id: reservation.id }, select: { orderId: true } });
+      if (order?.orderId) {
+        const outstanding = total > paid ? total - paid : 0n;
+        await tx.order.update({
+          where: { id: order.orderId },
+          data: { paymentStatus: outstanding === 0n ? "PAID" : "PARTIALLY_PAID", codDuePaisa: outstanding },
+        });
+      }
       await tx.preOrderEvent.create({
         data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: "SELLER", action: "ADVANCE_RECEIVED", summary: `Advance payment recorded.` },
       });
@@ -565,25 +579,58 @@ export class PreOrderService {
         where: { id: reservation.id },
         data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled. Any advance refund is handled by ANAN Admin." },
       });
-      await this.openRefund(tx, reservation, reason?.trim() || "Reservation cancelled after an advance was received.");
+      const refund = await this.openRefund(tx, reservation, reason?.trim() || "Reservation cancelled after an advance was received.");
       await tx.preOrderEvent.create({
         data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: role, action: "CANCELLED", summary: reason?.trim() || "Reservation cancelled." },
       });
+      // A cancelled pre-order must not ship, so its delivery order is closed.
+      const reservationOrder = await tx.preOrderReservation.findUnique({ where: { id: reservation.id }, select: { orderId: true } });
+      if (reservationOrder?.orderId) {
+        await tx.order.updateMany({
+          where: { id: reservationOrder.orderId, status: { in: ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"] } },
+          data: { status: "CANCELLED" },
+        });
+        await tx.sellerOrder.updateMany({
+          where: { orderId: reservationOrder.orderId, status: { in: ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"] } },
+          data: { status: "CANCELLED", rejectionReason: "Pre-order cancelled" },
+        });
+      }
+      return refund;
+    }).then(async (refund) => {
+      // Online advances go back through the provider right away. If the money
+      // came by hand, the refund row simply waits for Admin.
+      if (refund) await this.payments.refundPreOrderAdvance(refund.id).catch(() => undefined);
+      return refund;
     });
-    return { cancelled: true, message: "Reservation cancelled. Any advance is queued for refund by ANAN Admin." };
+    return { cancelled: true, message: "Reservation cancelled. An online advance is refunded automatically; a hand-paid advance waits for Admin." };
   }
 
   /* ------------------------------------------------------------------ */
   /* Customer                                                            */
   /* ------------------------------------------------------------------ */
 
-  async createReservation(authorization: string | undefined, productId: string, quantity: number, note?: string) {
+  /**
+   * A reservation is a real order: it keeps the shipping address and turns the
+   * unpaid part into cash on delivery. The order is created now, and the seller
+   * ships it once the stock arrives and the campaign is allocated.
+   */
+  async createReservation(
+    authorization: string | undefined,
+    productId: string,
+    quantity: number,
+    note?: string,
+    addressId?: string,
+  ) {
     const { customerId } = await this.customerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, status: "APPROVED", visibility: "PUBLIC", seller: { status: "APPROVED" } },
-      select: { id: true, pricePaisa: true, nameEn: true },
+      select: { id: true, pricePaisa: true, nameEn: true, nameBn: true, sellerId: true },
     });
     if (!product) throw new NotFoundException("This product is not available.");
+    const address = addressId
+      ? await this.prisma.customerAddress.findFirst({ where: { id: addressId, userId: customerId } })
+      : await this.prisma.customerAddress.findFirst({ where: { userId: customerId }, orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }] });
+    if (!address) throw new BadRequestException("Add a delivery address before you pre-order.");
     const campaign = await this.prisma.preOrderCampaign.findUnique({
       where: { productId },
       select: {
@@ -616,11 +663,65 @@ export class PreOrderService {
     const unitPricePaisa = campaign.priceSnapshotPaisa;
     const advanceDue = advanceDuePaisa(campaign, unitPricePaisa, quantity);
     const reservation = await this.prisma.$transaction(async (tx) => {
+      const lineTotal = unitPricePaisa * BigInt(quantity);
+      const addressSnapshot = {
+        recipientName: address.recipientName,
+        phone: address.phone,
+        division: address.division,
+        district: address.district,
+        upazila: address.upazila,
+        area: address.area,
+        addressLine: address.addressLine,
+        postalCode: address.postalCode,
+        label: address.label,
+      };
+      const code = this.reservationCode();
+      // No advance means the seller calls first, so the order waits for Admin
+      // confirmation exactly like a normal cash-on-delivery order.
+      const awaitingConfirmation = advanceDue === 0n;
+      const order = await tx.order.create({
+        data: {
+          userId: customerId,
+          idempotencyKey: `preorder-${code}`,
+          status: awaitingConfirmation ? "PENDING_ADMIN_CONFIRMATION" : "PENDING_SELLER_ACCEPTANCE",
+          paymentMethod: "CASH_ON_DELIVERY",
+          paymentStatus: "UNPAID",
+          subtotalPaisa: lineTotal,
+          deliveryFeePaisa: 0n,
+          totalPaisa: lineTotal,
+          codDuePaisa: lineTotal,
+          addressSnapshot,
+        },
+      });
+      const sellerOrder = await tx.sellerOrder.create({
+        data: {
+          orderId: order.id,
+          sellerId: product.sellerId,
+          status: awaitingConfirmation ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
+          subtotalPaisa: lineTotal,
+          deliveryFeePaisa: 0n,
+          acceptanceDeadlineAt: awaitingConfirmation ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
+        },
+      });
+      await tx.orderItem.create({
+        data: {
+          orderId: order.id,
+          sellerOrderId: sellerOrder.id,
+          productId: product.id,
+          productNameEn: product.nameEn,
+          productNameBn: product.nameBn,
+          quantity,
+          unitPricePaisa,
+          lineTotalPaisa: lineTotal,
+        },
+      });
       const created = await tx.preOrderReservation.create({
         data: {
           campaignId: campaign.id,
           customerId,
-          reservationCode: this.reservationCode(),
+          reservationCode: code,
+          orderId: order.id,
+          addressSnapshot,
           quantity,
           unitPricePaisa,
           advanceDuePaisa: advanceDue,
@@ -636,7 +737,7 @@ export class PreOrderService {
       await tx.preOrderEvent.create({
         data: {
           campaignId: campaign.id, reservationId: created.id, actorRole: "CUSTOMER", action: "RESERVED",
-          summary: `${quantity} unit${quantity === 1 ? "" : "s"} reserved for ${product.nameEn}. Advance due ${advanceDue.toString()} paisa.`,
+          summary: `${quantity} unit${quantity === 1 ? "" : "s"} reserved for ${product.nameEn}. Advance due ${advanceDue.toString()} paisa.${advanceDue === 0n ? " Seller calls before the cash-on-delivery parcel ships." : " The balance is paid at delivery."}`,
         },
       });
       return created;
@@ -659,6 +760,7 @@ export class PreOrderService {
         id: true, reservationCode: true, quantity: true, unitPricePaisa: true, advanceDuePaisa: true, paidPaisa: true,
         status: true, paymentStatus: true, termsSnapshot: true, expectedDeliveryFrom: true, expectedDeliveryTo: true,
         cancelledReason: true, createdAt: true, refund: { select: { id: true, amountPaisa: true, status: true, reference: true, processedAt: true } },
+        order: { select: { id: true, status: true, paymentStatus: true, totalPaisa: true, codDuePaisa: true } },
         payments: { orderBy: { createdAt: "desc" }, select: { id: true, amountPaisa: true, method: true, createdAt: true } },
         campaign: {
           select: {
@@ -674,6 +776,9 @@ export class PreOrderService {
         ...this.serializeReservation(row),
         payments: row.payments.map((payment) => ({ ...payment, amountPaisa: payment.amountPaisa.toString() })),
         refund: row.refund ? { ...row.refund, amountPaisa: row.refund.amountPaisa.toString() } : null,
+        order: row.order
+          ? { ...row.order, totalPaisa: row.order.totalPaisa.toString(), codDuePaisa: row.order.codDuePaisa?.toString() ?? null }
+          : null,
         campaign: row.campaign,
       })),
     };
@@ -693,10 +798,25 @@ export class PreOrderService {
         where: { id: reservation.id },
         data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled by you. Any advance refund is handled by ANAN Admin." },
       });
-      await this.openRefund(tx, { ...reservation, customerId }, "Customer cancelled the reservation.");
+      const opened = await this.openRefund(tx, { ...reservation, customerId }, "Customer cancelled the reservation.");
       await tx.preOrderEvent.create({
         data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: "CUSTOMER", action: "CANCELLED", summary: "Customer cancelled the reservation." },
       });
+      const reservationOrder = await tx.preOrderReservation.findUnique({ where: { id: reservation.id }, select: { orderId: true } });
+      if (reservationOrder?.orderId) {
+        await tx.order.updateMany({
+          where: { id: reservationOrder.orderId, status: { in: ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"] } },
+          data: { status: "CANCELLED" },
+        });
+        await tx.sellerOrder.updateMany({
+          where: { orderId: reservationOrder.orderId, status: { in: ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"] } },
+          data: { status: "CANCELLED", rejectionReason: "Pre-order cancelled" },
+        });
+      }
+      return opened;
+    }).then(async (opened) => {
+      if (opened) await this.payments.refundPreOrderAdvance(opened.id).catch(() => undefined);
+      return opened;
     });
     return {
       cancelled: true,
@@ -881,6 +1001,18 @@ export class PreOrderService {
     return { campaign: this.serializeCampaign(saved), message: "Campaign completed. Regular sale is open again." };
   }
 
+  /** Send one advance back through the provider. Admin only. */
+  async refundThroughGateway(authorization: string | undefined, refundId: string) {
+    await this.adminContext(authorization);
+    const result = await this.payments.refundPreOrderAdvance(refundId);
+    if (!result.gateway) throw new ConflictException(result.message);
+    const refund = await this.prisma.preOrderRefund.findUnique({ where: { id: refundId } });
+    return {
+      refund: refund ? { ...refund, amountPaisa: refund.amountPaisa.toString() } : null,
+      message: result.message,
+    };
+  }
+
   /* ------------------------------------------------------------------ */
   /* Admin                                                               */
   /* ------------------------------------------------------------------ */
@@ -947,15 +1079,21 @@ export class PreOrderService {
       select: {
         id: true, amountPaisa: true, status: true, reason: true, reference: true, processedAt: true, createdAt: true,
         customer: { select: { id: true, name: true, phone: true } },
-        reservation: { select: { id: true, reservationCode: true, quantity: true, paidPaisa: true } },
+        reservation: {
+          select: {
+            id: true, reservationCode: true, quantity: true, paidPaisa: true,
+            payments: { select: { method: true, gatewayBankTranId: true } },
+          },
+        },
         campaign: { select: { id: true, product: { select: { nameEn: true, slug: true } }, seller: { select: { storeName: true } } } },
       },
     });
     return {
-      refunds: rows.map((row) => ({
+      refunds: rows.map(({ reservation, ...row }) => ({
         ...row,
         amountPaisa: row.amountPaisa.toString(),
-        reservation: { ...row.reservation, paidPaisa: row.reservation.paidPaisa.toString() },
+        gatewayEligible: reservation.payments.some((payment) => payment.method === "GATEWAY" && Boolean(payment.gatewayBankTranId)),
+        reservation: { id: reservation.id, reservationCode: reservation.reservationCode, quantity: reservation.quantity, paidPaisa: reservation.paidPaisa.toString() },
       })),
       totals: {
         requested: rows.filter((row) => row.status === "REQUESTED").length,

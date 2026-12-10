@@ -69,7 +69,9 @@ export async function GET(request: NextRequest, context: Context) {
 export async function POST(request: NextRequest, context: Context) {
   if (!isSameOriginRequest(request)) return reply({ message: "Cross-site request rejected." }, 403);
   const { path } = await context.params;
-  if (!(path.length === 1 && path[0] === "initiate")) return reply({ message: "Not found." }, 404);
+  const regular = path.length === 1 && path[0] === "initiate";
+  const preOrderAdvance = path.length === 3 && path[0] === "preorder" && idPattern.test(path[1] ?? "") && path[2] === "initiate";
+  if (!regular && !preOrderAdvance) return reply({ message: "Not found." }, 404);
 
   const token = request.cookies.get("anan_session")?.value;
   if (!token) return reply({ message: "Please sign in to continue." }, 401);
@@ -82,7 +84,10 @@ export async function POST(request: NextRequest, context: Context) {
   } catch {
     return reply({ message: "Invalid JSON body." }, 400);
   }
-  return upstream("/payments/sslcommerz/initiate", {
+  const target = preOrderAdvance
+    ? `/payments/sslcommerz/preorder/${path[1]}/initiate`
+    : "/payments/sslcommerz/initiate";
+  return upstream(target, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(body),

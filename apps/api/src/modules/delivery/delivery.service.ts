@@ -1237,6 +1237,7 @@ export class DeliveryService {
             paymentMethod: true,
             paymentStatus: true,
             totalPaisa: true,
+            codDuePaisa: true,
             addressSnapshot: true,
             user: { select: { name: true, phone: true } },
           },
@@ -1314,7 +1315,12 @@ export class DeliveryService {
     }
     const merchantOrderId = `ANAN-${sellerOrder.id.slice(-10).toUpperCase()}`;
     const itemDescription = sellerOrder.items.map((i) => `${i.productNameEn} x${i.quantity}`).join(", ").slice(0, 200) || "ANAN order";
-    const codAmountPaisa = sellerOrder.order.paymentMethod === "CASH_ON_DELIVERY" ? sellerOrder.order.totalPaisa : 0n;
+    // A pre-order that already took an advance only collects the balance at the
+    // door, so the courier must never ask for the full price again.
+    const codAmountPaisa =
+      sellerOrder.order.paymentMethod === "CASH_ON_DELIVERY"
+        ? (sellerOrder.order.codDuePaisa ?? sellerOrder.order.totalPaisa)
+        : 0n;
     const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + i.quantity, 0);
 
     let pathaoAuthToken: string | null = null;

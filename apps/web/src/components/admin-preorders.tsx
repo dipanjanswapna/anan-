@@ -21,6 +21,7 @@ type ChangeRequest = {
 };
 type Refund = {
   id: string; amountPaisa: string; status: string; reason: string | null; reference: string | null; createdAt: string;
+  gatewayEligible?: boolean;
   customer: { name: string | null; phone: string | null };
   reservation: { reservationCode: string; quantity: number };
   campaign: { product: { nameEn: string }; seller: { storeName: string } };
@@ -255,6 +256,9 @@ export function AdminPreOrders() {
                   {refund.status === "REQUESTED" && (
                     <button type="button" onClick={() => void send(`/api/admin/preorders/refunds/${refund.id}`, "PATCH", { action: "APPROVE" }, `ra-${refund.id}`, "Refund approved.")} disabled={!!busy} className="h-8 rounded-lg border border-[#EAEAEC] px-3 text-[11.5px] font-bold text-[#535766] disabled:opacity-50">Approve</button>
                   )}
+                  {refund.gatewayEligible ? (
+                    <button type="button" onClick={() => void send(`/api/admin/preorders/refunds/${refund.id}/gateway-refund`, "POST", {}, `rg-${refund.id}`, "Refund sent to the gateway.")} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#BFE7D6] bg-[#F5FBF7] px-3 text-[11.5px] font-bold text-[#2E7D5B] disabled:opacity-50">Refund via gateway</button>
+                  ) : null}
                   <button type="button" onClick={() => void send(`/api/admin/preorders/refunds/${refund.id}`, "PATCH", { action: "PAID", reference: references[refund.id] }, `rp-${refund.id}`, "Refund marked paid.")} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-3 text-[11.5px] font-bold text-white disabled:opacity-50"><RefreshCcw size={12} /> Mark paid</button>
                   <button type="button" onClick={() => void send(`/api/admin/preorders/refunds/${refund.id}`, "PATCH", { action: "REJECT" }, `rr-${refund.id}`, "Refund rejected.")} disabled={!!busy} className="h-8 rounded-lg border border-rose-200 px-3 text-[11.5px] font-bold text-rose-700 disabled:opacity-50">Reject</button>
                 </div>

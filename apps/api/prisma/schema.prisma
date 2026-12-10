@@ -93,6 +93,7 @@ enum ReturnRequestStatus {
 
 enum PaymentStatus {
   UNPAID
+  PARTIALLY_PAID
   PAID
   REFUNDED
 }
@@ -262,31 +263,31 @@ model CustomerSession {
 }
 
 model CustomerAddress {
-  id            String   @id @default(cuid())
-  userId        String
-  label         String   @default("Home")
-  recipientName String
-  phone         String
-  division      String
-  district      String
-  upazila       String
-  area          String
-  addressLine   String
-  postalCode    String?
+  id                String   @id @default(cuid())
+  userId            String
+  label             String   @default("Home")
+  recipientName     String
+  phone             String
+  division          String
+  district          String
+  upazila           String
+  area              String
+  addressLine       String
+  postalCode        String?
   /// Stable IDs from the single Bangladesh geocode dataset (data/geo). The
   /// text columns above stay authoritative for display and old data.
-  divisionId         Int?
-  districtId         Int?
-  upazilaId          Int?
-  unionId            Int?
-  cityCorporationId  Int?
-  postcodeId         Int?
-  latitude           Float?
-  longitude          Float?
-  isDefault     Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  divisionId        Int?
+  districtId        Int?
+  upazilaId         Int?
+  unionId           Int?
+  cityCorporationId Int?
+  postcodeId        Int?
+  latitude          Float?
+  longitude         Float?
+  isDefault         Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isDefault, createdAt])
 }
@@ -329,35 +330,35 @@ enum DeliverySubsidyFunding {
 /// when scope is WHOLE_SHIPMENT). COUPON rules are DiscountCampaign rows
 /// with shippingDiscountPercent, so they are not duplicated here.
 model DeliveryFreeRule {
-  id                  String                  @id @default(cuid())
-  name                String
-  kind                String                  @default("MIN_ORDER")
-  scope               String                  @default("WHOLE_SHIPMENT")
-  funding             DeliverySubsidyFunding  @default(PLATFORM)
-  sellerSharePercent  Int?
-  thresholdPaisa      BigInt?
-  minQuantity         Int                     @default(1)
-  minOrderPaisa       BigInt?
-  maxSubsidyPaisa     BigInt?
-  divisions           String[]
-  sellerId            String?
-  startsAt            DateTime?
-  endsAt              DateTime?
-  isActive            Boolean                 @default(true)
+  id                 String                   @id @default(cuid())
+  name               String
+  kind               String                   @default("MIN_ORDER")
+  scope              String                   @default("WHOLE_SHIPMENT")
+  funding            DeliverySubsidyFunding   @default(PLATFORM)
+  sellerSharePercent Int?
+  thresholdPaisa     BigInt?
+  minQuantity        Int                      @default(1)
+  minOrderPaisa      BigInt?
+  maxSubsidyPaisa    BigInt?
+  divisions          String[]
+  sellerId           String?
+  startsAt           DateTime?
+  endsAt             DateTime?
+  isActive           Boolean                  @default(true)
   /// Seller-created offers start PENDING_APPROVAL when approval is on and
   /// only ACTIVE rules price at checkout. Admin-created rules start ACTIVE.
-  status              String                  @default("ACTIVE")
-  requiresApproval    Boolean                 @default(true)
-  createdByUserId     String
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
+  status             String                   @default("ACTIVE")
+  requiresApproval   Boolean                  @default(true)
+  createdByUserId    String
+  createdAt          DateTime                 @default(now())
+  updatedAt          DateTime                 @updatedAt
   /// Deal side of a coupon combination: may a coupon apply on top of this
   /// free-delivery deal? False removes the deal when a coupon gives a
   /// shipping benefit on the same shipment.
-  allowCouponsOnTop   Boolean                 @default(true)
-  seller              SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  targets             DeliveryFreeRuleTarget[]
-  subsidies           DeliverySubsidy[]
+  allowCouponsOnTop  Boolean                  @default(true)
+  seller             SellerProfile?           @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  targets            DeliveryFreeRuleTarget[]
+  subsidies          DeliverySubsidy[]
 
   @@index([kind, isActive, startsAt, endsAt])
   @@index([sellerId, isActive])
@@ -365,12 +366,12 @@ model DeliveryFreeRule {
 }
 
 model DeliveryFreeRuleTarget {
-  id        String           @id @default(cuid())
-  ruleId    String
-  kind      String
-  targetId  String
-  mode      String           @default("INCLUDE")
-  rule      DeliveryFreeRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  id       String           @id @default(cuid())
+  ruleId   String
+  kind     String
+  targetId String
+  mode     String           @default("INCLUDE")
+  rule     DeliveryFreeRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
 
   @@unique([ruleId, kind, targetId, mode])
   @@index([ruleId])
@@ -380,7 +381,7 @@ model DeliveryFreeRuleTarget {
 /// Written at order placement; refund handling reads it instead of guessing
 /// who funded the waived fee.
 model DeliverySubsidy {
-  id                  String                  @id @default(cuid())
+  id                  String                    @id @default(cuid())
   orderId             String
   sellerOrderId       String
   sellerId            String
@@ -390,14 +391,14 @@ model DeliverySubsidy {
   weightSharePaisa    BigInt
   amountPaisa         BigInt
   funding             DeliverySubsidyFunding
-  sellerSharePaisa    BigInt                  @default(0)
-  platformSharePaisa  BigInt                  @default(0)
+  sellerSharePaisa    BigInt                    @default(0)
+  platformSharePaisa  BigInt                    @default(0)
   baseFeePaisa        BigInt
   finalFeePaisa       BigInt
-  billableWeightGrams Int                     @default(0)
-  createdAt           DateTime                @default(now())
-  rule                DeliveryFreeRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
-  sellerOrder         SellerOrder             @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  billableWeightGrams Int                       @default(0)
+  createdAt           DateTime                  @default(now())
+  rule                DeliveryFreeRule?         @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  sellerOrder         SellerOrder               @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   reversals           DeliverySubsidyReversal[]
 
   @@index([orderId])
@@ -425,18 +426,18 @@ enum RiderAssignmentStatus {
 /// ANAN own-rider network member. The linked User account reuses the STAFF
 /// role, and the rider dashboard authorises against this profile only.
 model Rider {
-  id            String      @id @default(cuid())
-  userId        String      @unique
+  id            String               @id @default(cuid())
+  userId        String               @unique
   name          String
-  phone         String      @unique
-  vehicleType   String      @default("Motorbike")
+  phone         String               @unique
+  vehicleType   String               @default("Motorbike")
   vehicleNumber String?
   coverageArea  String?
-  status        RiderStatus @default(AVAILABLE)
-  isActive      Boolean     @default(true)
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status        RiderStatus          @default(AVAILABLE)
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   assignments   DeliveryAssignment[]
 
   @@index([status, isActive])
@@ -445,30 +446,30 @@ model Rider {
 /// One rider assignment for one shipment (SellerOrder). Assignment history is
 /// kept; only one assignment is active (not delivered/failed/cancelled) at a time.
 model DeliveryAssignment {
-  id            String                @id @default(cuid())
-  sellerOrderId String
-  riderId       String
-  status        RiderAssignmentStatus @default(ASSIGNED)
-  assignedByUserId String?
-  note          String?
-  pickedUpAt    DateTime?
-  outForDeliveryAt DateTime?
-  deliveredAt   DateTime?
-  failedAt      DateTime?
-  cancelledAt   DateTime?
-  failureReason String?
+  id                String                @id @default(cuid())
+  sellerOrderId     String
+  riderId           String
+  status            RiderAssignmentStatus @default(ASSIGNED)
+  assignedByUserId  String?
+  note              String?
+  pickedUpAt        DateTime?
+  outForDeliveryAt  DateTime?
+  deliveredAt       DateTime?
+  failedAt          DateTime?
+  cancelledAt       DateTime?
+  failureReason     String?
   /// COD cash the rider collected from the customer, and when.
   codCollectedPaisa BigInt?
-  codReceivedAt   DateTime?
+  codReceivedAt     DateTime?
   /// Delivery proof: free-text proof note (photo upload stays out of scope).
   deliveryProofNote String?
   deliveryProofAt   DateTime?
   /// Which delivery attempt this assignment is (1 = first try).
-  attemptNumber   Int                 @default(1)
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
-  sellerOrder   SellerOrder           @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  rider         Rider                 @relation(fields: [riderId], references: [id], onDelete: Restrict)
+  attemptNumber     Int                   @default(1)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  sellerOrder       SellerOrder           @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  rider             Rider                 @relation(fields: [riderId], references: [id], onDelete: Restrict)
 
   @@index([riderId, status, createdAt])
   @@index([sellerOrderId, createdAt])
@@ -477,82 +478,82 @@ model DeliveryAssignment {
 /// Immutable record of a subsidy reversal on refund. Written once per
 /// return request that refunds a subsidised shipment.
 model DeliverySubsidyReversal {
-  id                  String                   @id @default(cuid())
-  subsidyId           String
-  sellerOrderId       String
-  returnRequestId     String?                  @unique
-  refundAmountPaisa   BigInt
-  reversalPaisa       BigInt
-  sellerSharePaisa    BigInt                   @default(0)
-  platformSharePaisa  BigInt                   @default(0)
-  reason              String                   @default("RETURN_REFUND")
-  createdAt           DateTime                 @default(now())
-  subsidy             DeliverySubsidy          @relation(fields: [subsidyId], references: [id], onDelete: Restrict)
-  sellerOrder         SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  returnRequest       ReturnRequest?           @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
+  id                 String          @id @default(cuid())
+  subsidyId          String
+  sellerOrderId      String
+  returnRequestId    String?         @unique
+  refundAmountPaisa  BigInt
+  reversalPaisa      BigInt
+  sellerSharePaisa   BigInt          @default(0)
+  platformSharePaisa BigInt          @default(0)
+  reason             String          @default("RETURN_REFUND")
+  createdAt          DateTime        @default(now())
+  subsidy            DeliverySubsidy @relation(fields: [subsidyId], references: [id], onDelete: Restrict)
+  sellerOrder        SellerOrder     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  returnRequest      ReturnRequest?  @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
 
   @@index([sellerOrderId, createdAt])
   @@index([createdAt])
 }
 
 model SellerProfile {
-  id                String              @id @default(cuid())
-  userId            String              @unique
-  storeName         String
-  storeSlug         String              @unique
-  status            SellerStatus        @default(PENDING)
-  verificationNotes String?
+  id                 String                    @id @default(cuid())
+  userId             String                    @unique
+  storeName          String
+  storeSlug          String                    @unique
+  status             SellerStatus              @default(PENDING)
+  verificationNotes  String?
   // Storefront identity and branding. `SellerProfile` is the store; a second
   // 1:1 Store table would only duplicate seller ownership.
-  tagline           String?
-  description       String?
-  logoUrl           String?
-  bannerUrl         String?
-  businessCategory  String?
-  contactEmail      String?
-  contactPhone      String?
-  address           String?
-  city              String?
-  division          String?
-  district          String?
-  upazila           String?
-  postalCode        String?
-  divisionId        Int?
-  districtId        Int?
-  upazilaId         Int?
-  postcodeId        Int?
-  socialLinks       Json?
-  themeColor        String              @default("#7C3AED")
-  productLayout     String              @default("GRID")
+  tagline            String?
+  description        String?
+  logoUrl            String?
+  bannerUrl          String?
+  businessCategory   String?
+  contactEmail       String?
+  contactPhone       String?
+  address            String?
+  city               String?
+  division           String?
+  district           String?
+  upazila            String?
+  postalCode         String?
+  divisionId         Int?
+  districtId         Int?
+  upazilaId          Int?
+  postcodeId         Int?
+  socialLinks        Json?
+  themeColor         String                    @default("#7C3AED")
+  productLayout      String                    @default("GRID")
   /// [{ key, enabled }] preset storefront sections in display order.
-  sections          Json?
-  isPublished       Boolean             @default(true)
-  featured          Boolean             @default(false)
-  verifiedAt        DateTime?
-  commissionRateBps Int                 @default(0)
-  user              User                @relation(fields: [userId], references: [id], onDelete: Restrict)
-  products          Product[]
-  orders            SellerOrder[]
-  digitalProducts   DigitalProduct[]
-  followers         StoreFollower[]
-  policies          StorePolicy[]
-  verifications     StoreVerification[]
-  collections       StoreCollection[]
-  announcements     StoreAnnouncement[]
-  slugHistory       StoreSlugHistory[]
-  reviewReplies     StoreReviewReply[]
-  ledgerEntries     SellerLedgerEntry[]
-  payouts           SellerPayout[]
-  chatConversations Conversation[]
-  discountCampaigns DiscountCampaign[]
-  deliveryFreeRules DeliveryFreeRule[]
-  courierAccounts   SellerCourierAccount[]
-  pickupAddresses   SellerPickupAddress[]
+  sections           Json?
+  isPublished        Boolean                   @default(true)
+  featured           Boolean                   @default(false)
+  verifiedAt         DateTime?
+  commissionRateBps  Int                       @default(0)
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  products           Product[]
+  orders             SellerOrder[]
+  digitalProducts    DigitalProduct[]
+  followers          StoreFollower[]
+  policies           StorePolicy[]
+  verifications      StoreVerification[]
+  collections        StoreCollection[]
+  announcements      StoreAnnouncement[]
+  slugHistory        StoreSlugHistory[]
+  reviewReplies      StoreReviewReply[]
+  ledgerEntries      SellerLedgerEntry[]
+  payouts            SellerPayout[]
+  chatConversations  Conversation[]
+  discountCampaigns  DiscountCampaign[]
+  deliveryFreeRules  DeliveryFreeRule[]
+  courierAccounts    SellerCourierAccount[]
+  pickupAddresses    SellerPickupAddress[]
   courierPreferences SellerCourierPreferences?
-  codSettlements    CodSettlement[]
-  preOrderCampaigns PreOrderCampaign[]
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  codSettlements     CodSettlement[]
+  preOrderCampaigns  PreOrderCampaign[]
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
 
   @@index([status, createdAt])
 }
@@ -577,20 +578,20 @@ model SellerApplication {
 }
 
 model OtpChallenge {
-  id         String     @id @default(cuid())
-  phone      String
-  purpose    OtpPurpose
-  codeHash   String
-  expiresAt  DateTime
-  consumedAt DateTime?
-  attempts   Int        @default(0)
-  createdAt  DateTime   @default(now())
+  id             String     @id @default(cuid())
+  phone          String
+  purpose        OtpPurpose
+  codeHash       String
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  attempts       Int        @default(0)
+  createdAt      DateTime   @default(now())
   /// Delivery path that handled this challenge: mock | bulksmsbd | generic.
-  provider   String?
+  provider       String?
   /// PENDING until the gateway accepts the message, then ACCEPTED or MOCKED.
   providerStatus String?
   /// When the provider accepted (or mocked) the message.
-  sentAt     DateTime?
+  sentAt         DateTime?
 
   @@index([phone, purpose, createdAt])
   @@index([expiresAt])
@@ -916,35 +917,40 @@ model WishlistItem {
 }
 
 model Order {
-  id                String            @id @default(cuid())
-  userId            String
-  idempotencyKey    String
-  status            OrderStatus       @default(PENDING_SELLER_ACCEPTANCE)
-  paymentMethod     PaymentMethod     @default(CASH_ON_DELIVERY)
-  paymentStatus     PaymentStatus     @default(UNPAID)
-  subtotalPaisa     BigInt
-  discountPaisa     BigInt            @default(0)
-  promoCode         String?
-  deliveryFeePaisa  BigInt            @default(0)
-  totalPaisa        BigInt
-  addressSnapshot   Json
+  id                   String               @id @default(cuid())
+  userId               String
+  idempotencyKey       String
+  status               OrderStatus          @default(PENDING_SELLER_ACCEPTANCE)
+  paymentMethod        PaymentMethod        @default(CASH_ON_DELIVERY)
+  paymentStatus        PaymentStatus        @default(UNPAID)
+  subtotalPaisa        BigInt
+  discountPaisa        BigInt               @default(0)
+  promoCode            String?
+  deliveryFeePaisa     BigInt               @default(0)
+  totalPaisa           BigInt
+  /// Cash the courier must still collect. A pre-order that already took an
+  /// advance keeps only the outstanding balance here; normal COD leaves it null
+  /// so `totalPaisa` stays the amount to collect.
+  codDuePaisa          BigInt?
+  preOrderReservation  PreOrderReservation?
+  addressSnapshot      Json
   /// Cash-on-delivery orders wait for an Admin confirmation before sellers see
   /// them as acceptable. Online payments skip this step.
   codConfirmedAt       DateTime?
   codConfirmedByUserId String?
   codDeclinedReason    String?
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  user              User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  sellerOrders      SellerOrder[]
-  items             OrderItem[]
-  events            OrderEvent[]
-  chatConversations Conversation[]
-  chatMessages      ChatMessage[]
-  promoRedemptions  PromoRedemption[]
-  orderDiscounts    OrderDiscount[]
-  paymentAttempts   PaymentAttempt[]
-  mfsPayments       MfsPayment[]
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  user                 User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sellerOrders         SellerOrder[]
+  items                OrderItem[]
+  events               OrderEvent[]
+  chatConversations    Conversation[]
+  chatMessages         ChatMessage[]
+  promoRedemptions     PromoRedemption[]
+  orderDiscounts       OrderDiscount[]
+  paymentAttempts      PaymentAttempt[]
+  mfsPayments          MfsPayment[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
@@ -952,12 +958,12 @@ model Order {
 }
 
 model SellerOrder {
-  id                   String              @id @default(cuid())
+  id                   String                    @id @default(cuid())
   orderId              String
   sellerId             String
-  status               SellerOrderStatus   @default(PENDING_ACCEPTANCE)
+  status               SellerOrderStatus         @default(PENDING_ACCEPTANCE)
   /// Hybrid delivery mode chosen for this shipment (own rider or courier).
-  deliveryMode         DeliveryMode        @default(EXTERNAL_COURIER)
+  deliveryMode         DeliveryMode              @default(EXTERNAL_COURIER)
   /// Immutable pricing snapshot: base fee, waived fee and billable weight.
   deliveryBaseFeePaisa BigInt?
   deliverySubsidyPaisa BigInt?
@@ -972,13 +978,13 @@ model SellerOrder {
   parcelHeightCm       Int?
   rejectionReason      String?
   /// Commission rate snapshot at checkout, so later Admin edits cannot rewrite history.
-  commissionRateBps    Int                 @default(0)
+  commissionRateBps    Int                       @default(0)
   subtotalPaisa        BigInt
-  deliveryFeePaisa     BigInt              @default(0)
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
-  order                Order               @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  seller               SellerProfile       @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  deliveryFeePaisa     BigInt                    @default(0)
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  order                Order                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  seller               SellerProfile             @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   items                OrderItem[]
   shipment             CourierShipment?
   deliverySubsidies    DeliverySubsidy[]
@@ -1197,26 +1203,26 @@ enum CourierProvider {
 }
 
 model CourierShipment {
-  id                  String           @id @default(cuid())
-  sellerOrderId       String           @unique
-  courierName         String
-  trackingNumber      String
-  trackingUrl         String?
-  status              ShipmentStatus   @default(LABEL_CREATED)
-  estimatedDeliveryAt DateTime?
-  shippedAt           DateTime?
-  deliveredAt         DateTime?
+  id                          String                   @id @default(cuid())
+  sellerOrderId               String                   @unique
+  courierName                 String
+  trackingNumber              String
+  trackingUrl                 String?
+  status                      ShipmentStatus           @default(LABEL_CREATED)
+  estimatedDeliveryAt         DateTime?
+  shippedAt                   DateTime?
+  deliveredAt                 DateTime?
   /// RouteXpress provider that booked this parcel, plus the consignment and
   /// merchant references the courier returned. Null for a parcel a seller
   /// entered by hand, which keeps the old manual flow working unchanged.
-  provider            CourierProvider?
-  consignmentId       String?
-  merchantOrderId     String?
-  providerStatus      String?
-  codAmountPaisa      BigInt?
-  deliveryChargePaisa BigInt?
-  bookedAt            DateTime?
-  cancelledAt         DateTime?
+  provider                    CourierProvider?
+  consignmentId               String?
+  merchantOrderId             String?
+  providerStatus              String?
+  codAmountPaisa              BigInt?
+  deliveryChargePaisa         BigInt?
+  bookedAt                    DateTime?
+  cancelledAt                 DateTime?
   /// Seller-controlled booking: the seller's own courier account + pickup point.
   sellerCourierAccountId      String?
   pickupAddressId             String?
@@ -1225,13 +1231,13 @@ model CourierShipment {
   parcelWidthCm               Int?
   parcelHeightCm              Int?
   readyAt                     DateTime?
-  bookingReference            String?   @unique
-  idempotencyKey              String?   @unique
-  bookingAttempts             Int       @default(0)
+  bookingReference            String?                  @unique
+  idempotencyKey              String?                  @unique
+  bookingAttempts             Int                      @default(0)
   lastBookingError            String?
   failureReason               DeliveryFailureReason?
   lastFailedAttemptAt         DateTime?
-  failedAttemptCount          Int       @default(0)
+  failedAttemptCount          Int                      @default(0)
   bookingHistory              CourierBookingAttempt[]
   failureAttempts             DeliveryFailureAttempt[]
   codSettlement               CodSettlement?
@@ -1240,12 +1246,12 @@ model CourierShipment {
   actualCourierChargePaisa    BigInt?
   /// Snapshot of the customer delivery charge for this shipment.
   customerDeliveryChargePaisa BigInt?
-  createdAt           DateTime         @default(now())
-  updatedAt           DateTime           @updatedAt
-  sellerOrder         SellerOrder      @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  sellerCourierAccount SellerCourierAccount? @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
-  pickupAddress       SellerPickupAddress? @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
-  events              ShipmentEvent[]
+  createdAt                   DateTime                 @default(now())
+  updatedAt                   DateTime                 @updatedAt
+  sellerOrder                 SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  sellerCourierAccount        SellerCourierAccount?    @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
+  pickupAddress               SellerPickupAddress?     @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
+  events                      ShipmentEvent[]
 
   @@index([status, updatedAt])
   @@index([courierName, trackingNumber])
@@ -1265,24 +1271,24 @@ model CourierShipment {
 /// as an encrypted JSON blob (AES-256-GCM, key from the server secret) and are
 /// never returned by the API. One row per seller + provider.
 model SellerCourierAccount {
-  id                   String          @id @default(cuid())
+  id                   String                     @id @default(cuid())
   sellerId             String
   provider             CourierProvider
-  label                String          @default("")
+  label                String                     @default("")
   /// Encrypted JSON of the provider credential fields. Empty = not configured.
-  credentialsEncrypted String          @default("")
+  credentialsEncrypted String                     @default("")
   /// Field names that were saved, e.g. ["STEADFAST_API_KEY","STEADFAST_API_SECRET"].
-  encryptedFields      String          @default("")
+  encryptedFields      String                     @default("")
   apiBaseUrl           String?
-  isActive             Boolean         @default(true)
-  isDefault            Boolean         @default(false)
+  isActive             Boolean                    @default(true)
+  isDefault            Boolean                    @default(false)
   /// UNTESTED | CONNECTED | FAILED
-  connectionStatus     String          @default("UNTESTED")
+  connectionStatus     String                     @default("UNTESTED")
   lastTestedAt         DateTime?
   lastTestError        String?
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt
-  seller               SellerProfile   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  createdAt            DateTime                   @default(now())
+  updatedAt            DateTime                   @updatedAt
+  seller               SellerProfile              @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   shipments            CourierShipment[]
   bookingAttempts      CourierBookingAttempt[]
   preferences          SellerCourierPreferences[]
@@ -1296,23 +1302,23 @@ model SellerCourierAccount {
 /// successful booking keeps the earlier failures visible for audit. The
 /// shipment row keeps only the latest error as a fast summary.
 model CourierBookingAttempt {
-  id                   String           @id @default(cuid())
-  shipmentId           String
-  sellerOrderId        String
-  provider             CourierProvider
+  id                     String                @id @default(cuid())
+  shipmentId             String
+  sellerOrderId          String
+  provider               CourierProvider
   sellerCourierAccountId String?
   /// Provider told us the parcel exists (true) or rejected/failed (false).
-  success              Boolean
+  success                Boolean
   /// Courier consignment/tracking reference returned on success.
-  providerReference    String?
+  providerReference      String?
   /// Safe provider error code or short status text, when the provider gave one.
-  failureCode          String?
-  failureMessage       String?
-  attemptNumber        Int
-  idempotencyKey       String
-  createdAt            DateTime         @default(now())
-  shipment             CourierShipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
-  sellerCourierAccount SellerCourierAccount? @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
+  failureCode            String?
+  failureMessage         String?
+  attemptNumber          Int
+  idempotencyKey         String
+  createdAt              DateTime              @default(now())
+  shipment               CourierShipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  sellerCourierAccount   SellerCourierAccount? @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
 
   @@index([shipmentId, createdAt])
   @@index([sellerOrderId, createdAt])
@@ -1321,22 +1327,22 @@ model CourierBookingAttempt {
 /// A pickup point a seller ships from (shop, warehouse, home). The courier
 /// collects the parcel here. Sellers may keep several and choose per parcel.
 model SellerPickupAddress {
-  id         String        @id @default(cuid())
-  sellerId   String
-  label      String        @default("")
+  id          String                     @id @default(cuid())
+  sellerId    String
+  label       String                     @default("")
   contactName String?
-  phone      String?
+  phone       String?
   addressLine String
-  area       String?
-  upazila    String?
-  district   String?
-  division   String?
-  postalCode String?
-  isDefault  Boolean       @default(false)
-  createdAt  DateTime      @default(now())
-  updatedAt  DateTime      @updatedAt
-  seller     SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  shipments  CourierShipment[]
+  area        String?
+  upazila     String?
+  district    String?
+  division    String?
+  postalCode  String?
+  isDefault   Boolean                    @default(false)
+  createdAt   DateTime                   @default(now())
+  updatedAt   DateTime                   @updatedAt
+  seller      SellerProfile              @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shipments   CourierShipment[]
   preferences SellerCourierPreferences[]
 
   @@index([sellerId])
@@ -1345,21 +1351,21 @@ model SellerPickupAddress {
 /// Per-seller courier defaults: which courier and pickup to use, and whether
 /// booking is manual per order or automatic once the parcel is ready.
 model SellerCourierPreferences {
-  id                       String                @id @default(cuid())
-  sellerId                 String                @unique
-  defaultCourierAccountId  String?
-  defaultPickupAddressId   String?
+  id                      String                @id @default(cuid())
+  sellerId                String                @unique
+  defaultCourierAccountId String?
+  defaultPickupAddressId  String?
   /// MANUAL | AUTOMATIC. AUTOMATIC books with the seller's default courier
   /// as soon as the parcel is marked ready (only with the seller's own
   /// tested, active account).
-  bookingMode              String                @default("MANUAL")
-  serviceType              String                @default("STANDARD")
-  codEnabled               Boolean               @default(true)
-  createdAt                DateTime              @default(now())
-  updatedAt                DateTime              @updatedAt
-  seller                   SellerProfile         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  defaultCourierAccount    SellerCourierAccount? @relation(fields: [defaultCourierAccountId], references: [id], onDelete: SetNull)
-  defaultPickupAddress     SellerPickupAddress?  @relation(fields: [defaultPickupAddressId], references: [id], onDelete: SetNull)
+  bookingMode             String                @default("MANUAL")
+  serviceType             String                @default("STANDARD")
+  codEnabled              Boolean               @default(true)
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+  seller                  SellerProfile         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  defaultCourierAccount   SellerCourierAccount? @relation(fields: [defaultCourierAccountId], references: [id], onDelete: SetNull)
+  defaultPickupAddress    SellerPickupAddress?  @relation(fields: [defaultPickupAddressId], references: [id], onDelete: SetNull)
 }
 
 model CourierSetting {
@@ -1408,29 +1414,29 @@ model ShipmentEvent {
 }
 
 model ReturnRequest {
-  id                    String              @id @default(cuid())
-  sellerOrderId         String              @unique
-  customerId            String
-  reason                String
-  details               String?
-  status                ReturnRequestStatus @default(REQUESTED)
-  sellerNotes           String?
-  reviewedAt            DateTime?
-  adminNotes            String?
-  adminReviewedAt       DateTime?
-  adminReviewedByUserId String?
-  refundReference       String?
-  refundMethod          String?
-  refundAmountPaisa     BigInt?
-  subsidyReversalPaisa  BigInt?
-  subsidySellerSharePaisa BigInt?
+  id                        String                   @id @default(cuid())
+  sellerOrderId             String                   @unique
+  customerId                String
+  reason                    String
+  details                   String?
+  status                    ReturnRequestStatus      @default(REQUESTED)
+  sellerNotes               String?
+  reviewedAt                DateTime?
+  adminNotes                String?
+  adminReviewedAt           DateTime?
+  adminReviewedByUserId     String?
+  refundReference           String?
+  refundMethod              String?
+  refundAmountPaisa         BigInt?
+  subsidyReversalPaisa      BigInt?
+  subsidySellerSharePaisa   BigInt?
   subsidyPlatformSharePaisa BigInt?
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
-  sellerOrder           SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
-  customer              User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  subsidyReversal       DeliverySubsidyReversal?
-  returnShipment        ReturnShipment?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+  sellerOrder               SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  customer                  User                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subsidyReversal           DeliverySubsidyReversal?
+  returnShipment            ReturnShipment?
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
@@ -1440,17 +1446,17 @@ model ReturnRequest {
 /// courier event are kept forever so a reattempt or address correction can
 /// be reviewed later. The shipment row keeps only the latest reason.
 model DeliveryFailureAttempt {
-  id          String                @id @default(cuid())
-  shipmentId  String
-  sellerOrderId String
-  reason      DeliveryFailureReason
-  note        String?
-  source      String                @default("COURIER")
+  id             String                @id @default(cuid())
+  shipmentId     String
+  sellerOrderId  String
+  reason         DeliveryFailureReason
+  note           String?
+  source         String                @default("COURIER")
   /// COURIER = provider event, SELLER_MANUAL = seller reported it.
   providerStatus String?
-  occurredAt  DateTime              @default(now())
-  createdAt   DateTime              @default(now())
-  shipment    CourierShipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  occurredAt     DateTime              @default(now())
+  createdAt      DateTime              @default(now())
+  shipment       CourierShipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
 
   @@index([shipmentId, occurredAt])
   @@index([sellerOrderId, occurredAt])
@@ -1461,27 +1467,27 @@ model DeliveryFailureAttempt {
 /// written only from verified courier data, a rider collection record, or
 /// an Admin reconciliation action with an audit log entry.
 model CodSettlement {
-  id                  String            @id @default(cuid())
-  shipmentId          String?           @unique
-  sellerOrderId       String            @unique
-  sellerId            String
-  status              CodSettlementStatus @default(EXPECTED)
-  expectedAmountPaisa BigInt
+  id                   String              @id @default(cuid())
+  shipmentId           String?             @unique
+  sellerOrderId        String              @unique
+  sellerId             String
+  status               CodSettlementStatus @default(EXPECTED)
+  expectedAmountPaisa  BigInt
   collectedAmountPaisa BigInt?
-  collectedAt         DateTime?
-  remittedAmountPaisa BigInt?
-  remittedAt          DateTime?
-  sellerPayablePaisa  BigInt?
-  commissionPaisa     BigInt?
-  adjustmentPaisa     BigInt            @default(0)
-  discrepancyNote     String?
-  settledAt           DateTime?
-  settledByUserId     String?
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
-  shipment            CourierShipment?  @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
-  sellerOrder         SellerOrder       @relation(fields: [sellerOrderId], references: [id], onDelete: Cascade)
-  seller              SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  collectedAt          DateTime?
+  remittedAmountPaisa  BigInt?
+  remittedAt           DateTime?
+  sellerPayablePaisa   BigInt?
+  commissionPaisa      BigInt?
+  adjustmentPaisa      BigInt              @default(0)
+  discrepancyNote      String?
+  settledAt            DateTime?
+  settledByUserId      String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  shipment             CourierShipment?    @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  sellerOrder          SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Cascade)
+  seller               SellerProfile       @relation(fields: [sellerId], references: [id], onDelete: Restrict)
 
   @@index([sellerId, status, createdAt])
   @@index([status, createdAt])
@@ -1490,37 +1496,37 @@ model CodSettlement {
 /// The parcel travelling back after an approved return. Tracked apart from
 /// the original shipment; events land in ShipmentEvent-shaped rows here.
 model ReturnShipment {
-  id                    String               @id @default(cuid())
-  returnRequestId       String               @unique
-  originalShipmentId    String?
-  provider              CourierProvider?
-  courierName           String?
-  trackingNumber        String?
-  trackingUrl           String?
-  status                ReturnShipmentStatus @default(REQUESTED)
-  providerStatus        String?
-  pickupWindowNote      String?
-  sellerReceivedAt      DateTime?
-  sellerConditionNote   String?
-  createdAt             DateTime             @default(now())
-  updatedAt             DateTime             @updatedAt
-  returnRequest         ReturnRequest        @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
-  originalShipment      CourierShipment?     @relation(fields: [originalShipmentId], references: [id], onDelete: SetNull)
-  events                ReturnShipmentEvent[]
+  id                  String                @id @default(cuid())
+  returnRequestId     String                @unique
+  originalShipmentId  String?
+  provider            CourierProvider?
+  courierName         String?
+  trackingNumber      String?
+  trackingUrl         String?
+  status              ReturnShipmentStatus  @default(REQUESTED)
+  providerStatus      String?
+  pickupWindowNote    String?
+  sellerReceivedAt    DateTime?
+  sellerConditionNote String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  returnRequest       ReturnRequest         @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  originalShipment    CourierShipment?      @relation(fields: [originalShipmentId], references: [id], onDelete: SetNull)
+  events              ReturnShipmentEvent[]
 
   @@index([status, updatedAt])
 }
 
 /// Append-only timeline for a return parcel (courier or manual updates).
 model ReturnShipmentEvent {
-  id             String                  @id @default(cuid())
+  id               String               @id @default(cuid())
   returnShipmentId String
-  status         ReturnShipmentStatus
-  description    String?
-  source         String                  @default("SYSTEM")
-  occurredAt     DateTime                @default(now())
-  createdAt      DateTime                @default(now())
-  returnShipment ReturnShipment          @relation(fields: [returnShipmentId], references: [id], onDelete: Cascade)
+  status           ReturnShipmentStatus
+  description      String?
+  source           String               @default("SYSTEM")
+  occurredAt       DateTime             @default(now())
+  createdAt        DateTime             @default(now())
+  returnShipment   ReturnShipment       @relation(fields: [returnShipmentId], references: [id], onDelete: Cascade)
 
   @@index([returnShipmentId, occurredAt])
 }
@@ -3558,68 +3564,68 @@ model StoreReviewReply {
 // ---------------------------------------------------------------------------
 
 model DiscountCampaign {
-  id                  String                 @id @default(cuid())
-  name                String
-  description         String?
-  channel             DiscountChannel        @default(ALL)
-  kind                DiscountValueType
-  value               Int
+  id                           String                 @id @default(cuid())
+  name                         String
+  description                  String?
+  channel                      DiscountChannel        @default(ALL)
+  kind                         DiscountValueType
+  value                        Int
   /// Buy X Get Y: buy `buyQuantity`, get `getQuantity` free (or at
   /// `getDiscountPercent` off). Only used when kind is BUY_X_GET_Y.
-  buyQuantity         Int?
-  getQuantity         Int?
-  getDiscountPercent  Int                    @default(100)
+  buyQuantity                  Int?
+  getQuantity                  Int?
+  getDiscountPercent           Int                    @default(100)
   /// Percentage off the delivery fee when this coupon also discounts
   /// shipping (0–100; 0 = product discount only).
-  shippingDiscountPercent Int                @default(0)
+  shippingDiscountPercent      Int                    @default(0)
   /// Cap on the shipping discount, in paisa. Null means no cap.
-  maxShippingDiscountPaisa BigInt?
+  maxShippingDiscountPaisa     BigInt?
   /// ACTUAL = catalogue price, DISCOUNTED = price after earlier discounts.
-  applyDiscountTo     DiscountApplyBasis     @default(ACTUAL)
+  applyDiscountTo              DiscountApplyBasis     @default(ACTUAL)
   /// Restrict to these signed-in customer emails (empty = everyone).
-  eligibleEmails      String[]               @default([])
+  eligibleEmails               String[]               @default([])
   /// Restrict to these signed-in customer phone numbers, country code
   /// included (empty = everyone). Email OR phone may match.
-  eligiblePhones      String[]               @default([])
+  eligiblePhones               String[]               @default([])
   /// Combinations: may this coupon apply together with product discounts
   /// (product-scoped deals), order discounts (campaigns/loyalty) and other
   /// shipping discounts. Both sides must agree: the other discount's own
   /// stackable setting must also allow it. Shipping stays best-value-wins.
-  combineWithProductDiscounts  Boolean        @default(true)
-  combineWithOrderDiscounts    Boolean        @default(true)
-  combineWithShippingDiscounts Boolean        @default(true)
+  combineWithProductDiscounts  Boolean                @default(true)
+  combineWithOrderDiscounts    Boolean                @default(true)
+  combineWithShippingDiscounts Boolean                @default(true)
   /// Restrict to these payment methods (empty = every method).
-  paymentMethods      String[]               @default([])
+  paymentMethods               String[]               @default([])
   /// First order only (same guard as newCustomersOnly, kept explicit for
   /// the coupon form). Restored on refund per restoreOnRefund.
-  firstOrderOnly      Boolean                @default(false)
-  maxDiscountPaisa    BigInt?
-  minOrderPaisa       BigInt                 @default(0)
-  priority            Int                    @default(0)
-  stackable           Boolean                @default(false)
-  autoApply           Boolean                @default(false)
-  walletVisible       Boolean                @default(false)
-  newCustomersOnly    Boolean                @default(false)
-  loyaltyTiers        LoyaltyTier[]          @default([])
-  status              DiscountCampaignStatus @default(DRAFT)
-  startsAt            DateTime?
-  endsAt              DateTime?
-  totalUsageLimit     Int?
+  firstOrderOnly               Boolean                @default(false)
+  maxDiscountPaisa             BigInt?
+  minOrderPaisa                BigInt                 @default(0)
+  priority                     Int                    @default(0)
+  stackable                    Boolean                @default(false)
+  autoApply                    Boolean                @default(false)
+  walletVisible                Boolean                @default(false)
+  newCustomersOnly             Boolean                @default(false)
+  loyaltyTiers                 LoyaltyTier[]          @default([])
+  status                       DiscountCampaignStatus @default(DRAFT)
+  startsAt                     DateTime?
+  endsAt                       DateTime?
+  totalUsageLimit              Int?
   /// Max uses per customer. Null = unlimited. 0 in forms means unlimited.
   /// Database default stays 1 from the pricing engine migration; the app
   /// always sets this column explicitly (0 in forms becomes null).
-  perCustomerLimit    Int?                 @default(1)
-  discountBudgetPaisa BigInt?
-  restoreOnRefund     Boolean                @default(true)
+  perCustomerLimit             Int?                   @default(1)
+  discountBudgetPaisa          BigInt?
+  restoreOnRefund              Boolean                @default(true)
   /// Campaign tags for Admin/Seller filtering only; no pricing effect.
-  tags                String[]               @default([])
-  terms               String?
-  createdByUserId     String?
+  tags                         String[]               @default([])
+  terms                        String?
+  createdByUserId              String?
   /// Owning seller for seller-created coupons. Null = platform (Admin)
   /// coupon. A seller coupon is always scoped to that seller's products.
-  sellerProfileId     String?
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
+  sellerProfileId              String?
+  createdAt                    DateTime               @default(now())
+  updatedAt                    DateTime               @updatedAt
 
   rules          DiscountRule[]
   eligibility    DiscountEligibility[]
@@ -3805,30 +3811,32 @@ model CouponCollection {
 /// from the trusted order total at initiation and re-checked against the
 /// provider's validated amount, never taken from the browser.
 model PaymentAttempt {
-  id            String               @id @default(cuid())
-  orderId       String
-  userId        String
-  provider      PaymentProvider      @default(SSLCOMMERZ)
-  status        PaymentAttemptStatus @default(INITIATED)
-  currency      String               @default("BDT")
-  amountPaisa   BigInt
-  tranId        String               @unique
-  sessionKey    String?
-  gatewayUrl    String?
-  valId         String?
-  bankTranId    String?
+  id              String               @id @default(cuid())
+  orderId         String
+  userId          String
+  provider        PaymentProvider      @default(SSLCOMMERZ)
+  status          PaymentAttemptStatus @default(INITIATED)
+  currency        String               @default("BDT")
+  amountPaisa     BigInt
+  tranId          String               @unique
+  sessionKey      String?
+  gatewayUrl      String?
+  valId           String?
+  bankTranId      String?
   /// Card brand reported by the provider (VISA, MASTER, MOBILE BANKING, ...).
   /// Never a card number: PAN, CVV and OTP are never requested or stored.
-  cardBrand     String?
-  riskLevel     Int?
-  failureReason String?
-  paidAt        DateTime?
-  validatedAt   DateTime?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  cardBrand       String?
+  riskLevel       Int?
+  failureReason   String?
+  paidAt          DateTime?
+  validatedAt     DateTime?
+  /// True when this attempt collects a pre-order advance, not the whole order.
+  preOrderAdvance Boolean              @default(false)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
-  order         Order                   @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  user          User                    @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
   notifications PaymentNotification[]
 
   @@index([orderId])
@@ -3854,7 +3862,7 @@ model PaymentNotification {
   receivedAt  DateTime                 @default(now())
   processedAt DateTime?
 
-  attempt     PaymentAttempt?          @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+  attempt PaymentAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
 
   @@index([tranId])
 }
@@ -3936,7 +3944,6 @@ model MfsIncomingSms {
   @@index([receivedAt])
 }
 
-
 enum PaymentAttemptStatus {
   INITIATED
   PAID
@@ -4003,10 +4010,10 @@ enum PreOrderPaymentMethod {
 }
 
 model PreOrderCampaign {
-  id                   String               @id @default(cuid())
-  productId            String               @unique
+  id                   String                  @id @default(cuid())
+  productId            String                  @unique
   sellerId             String
-  status               PreOrderStatus       @default(PENDING_APPROVAL)
+  status               PreOrderStatus          @default(PENDING_APPROVAL)
   startAt              DateTime
   endAt                DateTime?
   expectedStockArrival DateTime?
@@ -4015,10 +4022,10 @@ model PreOrderCampaign {
   minQuantity          Int?
   maxQuantity          Int?
   targetQuantity       Int?
-  advanceType          PreOrderAdvanceType  @default(NONE)
+  advanceType          PreOrderAdvanceType     @default(NONE)
   advancePercent       Int?
   advancePaisa         BigInt?
-  balanceDueTiming     PreOrderBalanceTiming @default(ON_STOCK_ARRIVAL)
+  balanceDueTiming     PreOrderBalanceTiming   @default(ON_STOCK_ARRIVAL)
   description          String?
   terms                String?
   /// Declared up front so allocation is never silently decided by advance size.
@@ -4032,10 +4039,10 @@ model PreOrderCampaign {
   stockArrivedAt       DateTime?
   closedAt             DateTime?
   completedAt          DateTime?
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
-  product              Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
-  seller               SellerProfile        @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  product              Product                 @relation(fields: [productId], references: [id], onDelete: Cascade)
+  seller               SellerProfile           @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   reservations         PreOrderReservation[]
   events               PreOrderEvent[]
   changeRequests       PreOrderChangeRequest[]
@@ -4046,16 +4053,16 @@ model PreOrderCampaign {
 }
 
 model PreOrderReservation {
-  id                   String                  @id @default(cuid())
+  id                   String                    @id @default(cuid())
   campaignId           String
   customerId           String
-  reservationCode      String                  @unique
+  reservationCode      String                    @unique
   quantity             Int
   unitPricePaisa       BigInt
-  advanceDuePaisa      BigInt                  @default(0)
-  paidPaisa            BigInt                  @default(0)
+  advanceDuePaisa      BigInt                    @default(0)
+  paidPaisa            BigInt                    @default(0)
   status               PreOrderReservationStatus @default(RESERVED)
-  paymentStatus        PreOrderPaymentStatus   @default(NO_PAYMENT_REQUIRED)
+  paymentStatus        PreOrderPaymentStatus     @default(NO_PAYMENT_REQUIRED)
   termsSnapshot        String
   expectedDeliveryFrom DateTime?
   expectedDeliveryTo   DateTime?
@@ -4063,10 +4070,15 @@ model PreOrderReservation {
   cancelledReason      String?
   allocatedAt          DateTime?
   fulfilledAt          DateTime?
-  createdAt            DateTime                @default(now())
-  updatedAt            DateTime                @updatedAt
-  campaign             PreOrderCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  customer             User                    @relation("CustomerPreOrders", fields: [customerId], references: [id], onDelete: Cascade)
+  /// The delivery order created with this reservation. It carries the shipping
+  /// address and the cash still due at the door.
+  orderId              String?                   @unique
+  addressSnapshot      Json?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  order                Order?                    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  campaign             PreOrderCampaign          @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer             User                      @relation("CustomerPreOrders", fields: [customerId], references: [id], onDelete: Cascade)
   payments             PreOrderPayment[]
   refund               PreOrderRefund?
   events               PreOrderEvent[]
@@ -4077,31 +4089,34 @@ model PreOrderReservation {
 }
 
 model PreOrderPayment {
-  id               String                @id @default(cuid())
-  reservationId    String
-  amountPaisa      BigInt
-  method           PreOrderPaymentMethod @default(MANUAL_MFS)
-  reference        String?
-  status           PreOrderPaymentStatus @default(PAID)
-  refundedPaisa    BigInt                @default(0)
-  recordedByUserId String?
-  recordedByRole   String
-  createdAt        DateTime              @default(now())
-  reservation      PreOrderReservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  id                String                @id @default(cuid())
+  reservationId     String
+  amountPaisa       BigInt
+  method            PreOrderPaymentMethod @default(MANUAL_MFS)
+  reference         String?
+  status            PreOrderPaymentStatus @default(PAID)
+  refundedPaisa     BigInt                @default(0)
+  /// Provider transaction reference for an online advance, used for refunds.
+  gatewayTranId     String?
+  gatewayBankTranId String?
+  recordedByUserId  String?
+  recordedByRole    String
+  createdAt         DateTime              @default(now())
+  reservation       PreOrderReservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([reservationId, createdAt])
 }
 
 /// Append-only campaign history: every state change leaves a row.
 model PreOrderEvent {
-  id            String             @id @default(cuid())
+  id            String               @id @default(cuid())
   campaignId    String
   reservationId String?
   actorRole     String
   action        String
   summary       String
-  createdAt     DateTime           @default(now())
-  campaign      PreOrderCampaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  createdAt     DateTime             @default(now())
+  campaign      PreOrderCampaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   reservation   PreOrderReservation? @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, createdAt])
@@ -4152,6 +4167,8 @@ model PreOrderRefund {
   status            PreOrderRefundStatus @default(REQUESTED)
   reason            String?
   reference         String?
+  /// Gateway refund reference once the provider accepts the refund request.
+  gatewayRefundRef  String?
   processedByUserId String?
   processedAt       DateTime?
   createdAt         DateTime             @default(now())
