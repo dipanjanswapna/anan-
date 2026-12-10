@@ -4,6 +4,23 @@ import { useCallback, useEffect, useState } from "react";
 import { formatDateTime, formatTaka } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
 import { CouponCategoryPicker, CouponProductPicker } from "@/components/coupon-pickers";
+import { CalendarClock, Coins, Layers, Percent, SlidersHorizontal, Target, Ticket, Truck } from "lucide-react";
+import {
+  CouponFormModal,
+  CouponFormSection,
+  CouponLivePreview,
+  CouponRadioOption,
+  CouponSwitch,
+  couponDateNote,
+  couponFieldInput,
+  couponFieldLabel,
+  couponFieldStackInput,
+  couponHint,
+  couponLimitNote,
+  couponOfferText,
+  couponScopeNote,
+  couponShippingNote,
+} from "@/components/coupon-form-ui";
 
 type Campaign = {
   id: string;
@@ -497,18 +514,38 @@ export function AdminPromotions() {
             <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#FF3F6C] px-4 text-[12px] font-extrabold text-white">+ New campaign</button>
           </div>
           {formOpen && (
-            <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/50 p-3 sm:p-6" role="presentation" onClick={resetForm}>
-              <form onSubmit={submit} onClick={(event) => event.stopPropagation()} className="mx-auto w-full max-w-5xl rounded-[6px] border border-[#EAEAEC] bg-white p-4 shadow-2xl sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[14px] font-extrabold text-[#282C3F]">{editingId ? "Edit campaign" : "New campaign"}</h2>
-              {editingId && (
-                <button type="button" onClick={resetForm} className="text-[11px] font-bold text-[#FF3F6C] underline">
-                  Cancel edit
-                </button>
+            <CouponFormModal
+              title={editingId ? "Edit campaign" : "New campaign"}
+              eyebrow="Admin · Pricing & promotions"
+              onClose={resetForm}
+              onSubmit={submit}
+              submitLabel={editingId ? "Save changes" : "Create coupon"}
+              busy={busy}
+              cancelLabel="Cancel"
+              preview={(
+                <CouponLivePreview
+                  data={{
+                    name: form.name,
+                    finalCode: editingId ? (campaigns.find((row) => row.id === editingId)?.codes[0]?.code ?? "") : "",
+                    offer: couponOfferText(form),
+                    shippingNote: couponShippingNote(form),
+                    active: form.status === "ACTIVE",
+                    dateNote: couponDateNote(form),
+                    limitNote: couponLimitNote(form),
+                    scopeNote: couponScopeNote({
+                      products: eligibility.filter((row) => row.kind === "PRODUCT" && row.mode === "INCLUDE").length,
+                      categories: eligibility.filter((row) => row.kind === "CATEGORY" && row.mode === "INCLUDE").length,
+                      minRequirement: form.minRequirement,
+                      minOrderTaka: form.minOrderTaka,
+                      minQuantity: form.minQuantity,
+                    }),
+                    isEditing: Boolean(editingId),
+                  }}
+                />
               )}
-            </div>
-
-            <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            >
+              <CouponFormSection icon={<Ticket size={16} aria-hidden />} title="Basics" description="Name this platform offer and choose where it works.">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <label className="block">
                 <span className="field-label">Campaign name *</span>
                 <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="field-input" required minLength={2} maxLength={120} />
@@ -894,17 +931,9 @@ export function AdminPromotions() {
               </div>
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="submit" disabled={busy} className="h-10 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white disabled:opacity-60">
-                {busy ? "Saving…" : editingId ? "Save changes" : "Create coupon"}
-              </button>
-              <button type="button" onClick={() => resetForm()} disabled={busy} className="h-10 rounded-[4px] border border-[#E4E5E9] px-5 text-[12px] font-bold text-[#535766]">
-                Cancel
-              </button>
-              <span className="text-[11px] text-[#94969F]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden.</span>
-            </div>
-              </form>
-            </div>
+            <p className="mt-3 text-[11px] text-[#94969F]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden. Codes are added later from the campaign row.</p>
+              </CouponFormSection>
+            </CouponFormModal>
           )}
 
           {summary?.abuse?.length ? (
