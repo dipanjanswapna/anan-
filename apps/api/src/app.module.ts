@@ -19,6 +19,7 @@ import { FinanceModule } from "./modules/finance/finance.module";
 import { ChatModule } from "./modules/chat/chat.module";
 import { CmsModule } from "./modules/cms/cms.module";
 import { PaymentsModule } from "./modules/payments/payments.module";
+import { DeliveryModule } from "./modules/delivery/delivery.module";
 
 @Module({
   imports: [
@@ -113,6 +114,31 @@ import { PaymentsModule } from "./modules/payments/payments.module";
         // Public origins used for success/fail/cancel redirects and the IPN URL.
         ANAN_PUBLIC_WEB_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         ANAN_PUBLIC_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        // RouteXpress courier credentials. Empty means that courier stays off.
+        STEADFAST_API_KEY: Joi.string().allow("").optional(),
+        STEADFAST_API_SECRET: Joi.string().allow("").optional(),
+        STEADFAST_WEBHOOK_SECRET: Joi.string().allow("").max(200).optional(),
+        PATHAO_API_KEY: Joi.string().allow("").optional(),
+        PATHAO_API_SECRET: Joi.string().allow("").optional(),
+        PATHAO_USERNAME: Joi.string().allow("").optional(),
+        PATHAO_PASSWORD: Joi.string().allow("").optional(),
+        PATHAO_WEBHOOK_INTEGRATION_SECRET: Joi.string().allow("").max(200).optional(),
+        REDX_API_KEY: Joi.string().allow("").optional(),
+        REDX_ENVIRONMENT: Joi.string().valid("production", "development").default("production"),
+        REDX_WEBHOOK_ACCESS_TOKEN: Joi.string().allow("").max(200).optional(),
+        CARRYBEE_CLIENT_ID: Joi.string().allow("").optional(),
+        CARRYBEE_CLIENT_SECRET: Joi.string().allow("").optional(),
+        CARRYBEE_CLIENT_CONTEXT: Joi.string().allow("").optional(),
+        CARRYBEE_ENVIRONMENT: Joi.string().valid("production", "sandbox").default("sandbox"),
+        CARRYBEE_WEBHOOK_SECRET: Joi.string().allow("").max(200).optional(),
+        PAPERFLY_USERNAME: Joi.string().allow("").optional(),
+        PAPERFLY_PASSWORD: Joi.string().allow("").optional(),
+        PAPERFLY_API_KEY: Joi.string().allow("").optional(),
+        PAPERFLY_WEBHOOK_SECRET: Joi.string().allow("").max(200).optional(),
+        ECOURIER_API_KEY: Joi.string().allow("").optional(),
+        ECOURIER_API_SECRET: Joi.string().allow("").optional(),
+        ECOURIER_USER_ID: Joi.string().allow("").optional(),
+        ECOURIER_ENVIRONMENT: Joi.string().valid("production", "sandbox").default("sandbox"),
       }),
     }),
     PrismaModule,
@@ -133,6 +159,7 @@ import { PaymentsModule } from "./modules/payments/payments.module";
     ChatModule,
     CmsModule,
     PaymentsModule,
+    DeliveryModule,
   ],
 })
 export class AppModule {}

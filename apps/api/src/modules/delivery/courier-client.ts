@@ -1,0 +1,607 @@
+import { Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import RouteXpress, {
+  type CarrybeeWebhookPayload,
+  type PathaoWebhookPayload,
+  type PaperflyWebhookPayload,
+  type RedXWebhookPayload,
+  type SteadfastWebhookPayload,
+} from "routexpress-bd";
+import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, type CourierProvider } from "./courier-providers";
+
+/**
+ * Thin wrapper over the RouteXpress unified client.
+ *
+ * RouteXpress is an ES module (`"type": "module"`). Nest compiles this API to
+ * CommonJS, so the default import cannot be used directly; the package is loaded
+ * with a dynamic `import()` and cached after the first call. One client is built
+ * per call out of the env credentials that are actually present, so a courier
+ * without keys is simply absent instead of failing at boot.
+ *
+ * RouteXpress returns an `ErrorResponse` object (`{ status, message }`) instead
+ * of throwing on provider failures. Every method here converts that into a real
+ * `Error` so callers handle one failure shape.
+ */
+
+export type CourierBooking = {
+  consignmentId: string;
+  trackingNumber: string;
+  trackingUrl: string | null;
+  codAmountPaisa: bigint | null;
+  deliveryChargePaisa: bigint | null;
+  providerStatus: string | null;
+  raw: unknown;
+};
+
+export type CourierStatusUpdate = {
+  providerStatus: string;
+  mapping: "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED" | "LABEL_CREATED" | "UNKNOWN";
+  description: string | null;
+};
+
+type RouteXpressInstance = InstanceType<typeof RouteXpress>;
+
+@Injectable()
+export class CourierClient {
+  private readonly logger = new Logger(CourierClient.name);
+  private modulePromise: Promise<{ default: typeof RouteXpress }> | null = null;
+
+  constructor(private readonly config: ConfigService) {}
+
+  private loadModule() {
+    if (!this.modulePromise) {
+      this.modulePromise = import("routexpress-bd") as Promise<{ default: typeof RouteXpress }>;
+    }
+    return this.modulePromise;
+  }
+
+  private async buildClient(providers: CourierProvider[]): Promise<RouteXpressInstance> {
+    const { default: RouteXpressClient } = await this.loadModule();
+    const wanted = new Set(providers);
+    const creds = (p: CourierProvider) => readCredentials(p);
+    const config: ConstructorParameters<typeof RouteXpress>[0] = {};
+    const webhookBase = (this.config.get<string>("ANAN_PUBLIC_API_URL") ?? "").replace(/\/$/, "");
+
+    if (wanted.has("STEADFAST")) {
+      const c = creds("STEADFAST");
+      config.steadfast = { apiKey: c["STEADFAST_API_KEY"]!, apiSecret: c["STEADFAST_API_SECRET"]! };
+    }
+    if (wanted.has("PATHAO")) {
+      const c = creds("PATHAO");
+      config.pathao = {
+        apiKey: c["PATHAO_API_KEY"]!,
+        apiSecret: c["PATHAO_API_SECRET"]!,
+        username: c["PATHAO_USERNAME"]!,
+        password: c["PATHAO_PASSWORD"]!,
+      };
+    }
+    if (wanted.has("REDX")) {
+      const c = creds("REDX");
+      config.redx = {
+        apiKey: c["REDX_API_KEY"]!,
+        environment: (process.env.REDX_ENVIRONMENT === "development" ? "development" : "production") as "production" | "development",
+      };
+    }
+    if (wanted.has("CARRYBEE")) {
+      const c = creds("CARRYBEE");
+      config.carrybee = {
+        clientId: c["CARRYBEE_CLIENT_ID"]!,
+        clientSecret: c["CARRYBEE_CLIENT_SECRET"]!,
+        clientContext: c["CARRYBEE_CLIENT_CONTEXT"]!,
+        environment: (process.env.CARRYBEE_ENVIRONMENT === "production" ? "production" : "sandbox") as "sandbox" | "production",
+      };
+    }
+    if (wanted.has("PAPERFLY")) {
+      const c = creds("PAPERFLY");
+      config.paperfly = {
+        username: c["PAPERFLY_USERNAME"]!,
+        password: c["PAPERFLY_PASSWORD"]!,
+        apiKey: c["PAPERFLY_API_KEY"]!,
+      };
+    }
+    if (wanted.has("ECOURIER")) {
+      const c = creds("ECOURIER");
+      config.ecourier = {
+        apiKey: c["ECOURIER_API_KEY"]!,
+        apiSecret: c["ECOURIER_API_SECRET"]!,
+        userId: c["ECOURIER_USER_ID"]!,
+        environment: (process.env.ECOURIER_ENVIRONMENT === "production" ? "production" : "sandbox") as "sandbox" | "production",
+      };
+    }
+
+    if (webhookBase) {
+      config.webhooks = {
+        steadfast: {
+          enabled: wanted.has("STEADFAST"),
+          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/steadfast`,
+          apiSecret: process.env.STEADFAST_WEBHOOK_SECRET ?? "",
+        },
+        pathao: {
+          enabled: wanted.has("PATHAO"),
+          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/pathao`,
+          integrationSecret: process.env.PATHAO_WEBHOOK_INTEGRATION_SECRET ?? "",
+        },
+        redx: {
+          enabled: wanted.has("REDX"),
+          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/redx`,
+          apiAccessToken: process.env.REDX_WEBHOOK_ACCESS_TOKEN ?? "",
+        },
+        carrybee: {
+          enabled: wanted.has("CARRYBEE"),
+          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/carrybee`,
+          webhookSecret: process.env.CARRYBEE_WEBHOOK_SECRET ?? "",
+        },
+        paperfly: {
+          enabled: wanted.has("PAPERFLY"),
+          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/paperfly`,
+          webhookSecret: process.env.PAPERFLY_WEBHOOK_SECRET ?? "",
+        },
+      };
+    }
+    return new RouteXpressClient(config);
+  }
+
+  /** Throw the provider's message when RouteXpress returned an error object. */
+  private unwrap<T>(result: T, provider: CourierProvider): T {
+    if (result && typeof result === "object") {
+      const maybe = result as { status?: unknown; message?: unknown; success?: unknown };
+      const looksLikeError =
+        typeof maybe.status === "number" &&
+        maybe.status >= 400 &&
+        typeof maybe.message === "string" &&
+        !("data" in result) &&
+        !("consignment_id" in result) &&
+        !("tracking_id" in result);
+      if (looksLikeError) {
+        throw new Error(`${provider} rejected the request (HTTP ${maybe.status}): ${maybe.message}`);
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Book one parcel with one courier. `input` is already in ANAN terms (taka as
+   * paisa); each provider payload below is the only place that knows the
+   * courier's own field names.
+   */
+  async book(
+    provider: CourierProvider,
+    input: {
+      merchantOrderId: string;
+      recipientName: string;
+      recipientPhone: string;
+      recipientAddress: string;
+      codAmountPaisa: bigint;
+      itemDescription: string;
+      itemQuantity: number;
+      storeId: string;
+      storeName: string;
+      cityId?: number | null;
+      zoneId?: number | null;
+      areaId?: number | null;
+      deliveryAreaId?: number | null;
+      deliveryAreaName?: string | null;
+      recipientCity?: string | null;
+      recipientThana?: string | null;
+      recipientArea?: string | null;
+      recipientZip?: string | null;
+      pathaoAuthToken?: string | null;
+    },
+  ): Promise<CourierBooking> {
+    const client = await this.buildClient([provider]);
+    const slug = COURIER_SLUGS[provider];
+    const codTaka = Number(input.codAmountPaisa) / 100;
+
+    switch (provider) {
+      case "STEADFAST": {
+        const result = this.unwrap(
+          await client.createOrder("steadfast", {
+            order_details: {
+              invoice: input.merchantOrderId,
+              recipient_name: input.recipientName,
+              recipient_phone: input.recipientPhone,
+              recipient_address: input.recipientAddress,
+              cod_amount: codTaka,
+              item_description: input.itemDescription,
+              total_lot: input.itemQuantity,
+              delivery_type: 0,
+            },
+          }),
+          provider,
+        );
+        const row = result as { consignment_id?: number | string; tracking_code?: string; cod_amount?: number; status?: string };
+        return {
+          consignmentId: String(row.consignment_id ?? ""),
+          trackingNumber: String(row.tracking_code ?? row.consignment_id ?? ""),
+          trackingUrl: row.tracking_code ? `https://steadfast.com.bd/tracking/${row.tracking_code}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: null,
+          providerStatus: row.status ?? null,
+          raw: result,
+        };
+      }
+      case "PATHAO": {
+        if (!input.pathaoAuthToken) throw new Error("Pathao needs a merchant access token. Create one in Seller settings first (Pathao token).");
+        if (!input.storeId) throw new Error("Pathao needs a store. Save your Pathao store ID in Seller settings first.");
+        if (!input.cityId || !input.zoneId) throw new Error("Pathao needs the recipient city and zone IDs. Add them in Seller settings (Pathao city / zone) first.");
+        const result = this.unwrap(
+          await client.createOrder("pathao", {
+            authToken: input.pathaoAuthToken,
+            store_id: Number(input.storeId),
+            merchant_order_id: input.merchantOrderId,
+            recipient_name: input.recipientName,
+            recipient_phone: input.recipientPhone,
+            recipient_address: input.recipientAddress,
+            recipient_city: input.cityId,
+            recipient_zone: input.zoneId,
+            ...(input.areaId ? { recipient_area: input.areaId } : {}),
+            delivery_type: 48,
+            item_type: 2,
+            item_quantity: input.itemQuantity,
+            item_weight: 0.5,
+            item_description: input.itemDescription,
+            amount_to_collect: codTaka,
+          } as never),
+          provider,
+        );
+        const row = result as { data?: { consignment_id?: string; delivery_fee?: number; order_status?: string } };
+        const consignment = String(row.data?.consignment_id ?? "");
+        return {
+          consignmentId: consignment,
+          trackingNumber: consignment,
+          trackingUrl: consignment ? `https://pathao.com/track/${consignment}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: row.data?.delivery_fee != null ? BigInt(Math.round(Number(row.data.delivery_fee) * 100)) : null,
+          providerStatus: row.data?.order_status ?? null,
+          raw: result,
+        };
+      }
+      case "REDX": {
+        if (!input.deliveryAreaId) throw new Error("REDX needs a delivery area ID. Add your REDX delivery area ID in Seller settings first.");
+        const result = this.unwrap(
+          await client.createOrder("redx", {
+            customer_name: input.recipientName,
+            customer_phone: input.recipientPhone,
+            delivery_area: input.deliveryAreaName ?? input.recipientCity ?? "Bangladesh",
+            delivery_area_id: input.deliveryAreaId,
+            customer_address: input.recipientAddress,
+            merchant_invoice_id: input.merchantOrderId,
+            cash_collection_amount: String(codTaka),
+            parcel_weight: "1",
+            instruction: input.itemDescription,
+            value: String(codTaka),
+            ...(input.storeId ? { pickup_store_id: input.storeId } : {}),
+            parcel_details_json: [{ name: input.itemDescription, category: "General", value: String(codTaka) }],
+          } as never),
+          provider,
+        );
+        const row = result as { tracking_id?: string };
+        const tracking = String(row.tracking_id ?? "");
+        return {
+          consignmentId: tracking,
+          trackingNumber: tracking,
+          trackingUrl: tracking ? `https://redx.com.bd/track/${tracking}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: null,
+          providerStatus: null,
+          raw: result,
+        };
+      }
+      case "CARRYBEE": {
+        if (!input.storeId) throw new Error("CarryBee needs a store ID. Save your CarryBee store ID in Seller settings first.");
+        const result = this.unwrap(
+          await client.createOrder("carrybee", {
+            store_id: input.storeId,
+            merchant_order_id: input.merchantOrderId,
+            delivery_type: 1,
+            product_type: 1,
+            recipient_phone: input.recipientPhone,
+            recipient_name: input.recipientName,
+            recipient_address: input.recipientAddress,
+            ...(input.cityId ? { city_id: input.cityId } : {}),
+            ...(input.zoneId ? { zone_id: input.zoneId } : {}),
+            ...(input.areaId ? { area_id: input.areaId } : {}),
+            item_weight: 500,
+            item_quantity: input.itemQuantity,
+            collectable_amount: codTaka,
+            product_description: input.itemDescription,
+          } as never),
+          provider,
+        );
+        const row = result as { order?: { consignment_id?: string; delivery_fee?: string | number; cod_fee?: number } };
+        const consignment = String(row.order?.consignment_id ?? "");
+        return {
+          consignmentId: consignment,
+          trackingNumber: consignment,
+          trackingUrl: consignment ? `https://carrybee.com/track/${consignment}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: row.order?.delivery_fee != null ? BigInt(Math.round(Number(row.order.delivery_fee) * 100)) : null,
+          providerStatus: null,
+          raw: result,
+        };
+      }
+      case "PAPERFLY": {
+        const result = this.unwrap(
+          await client.createPaperflyOrder({
+            merchantOrderReference: input.merchantOrderId,
+            storeName: input.storeName || "ANAN seller",
+            productBrief: input.itemDescription,
+            packagePrice: String(codTaka),
+            max_weight: "1",
+            customerName: input.recipientName,
+            customerAddress: input.recipientAddress,
+            customerPhone: input.recipientPhone,
+            orderType: "regular",
+          }),
+          provider,
+        );
+        const row = result as { success?: { tracking_number?: string } };
+        const tracking = String(row.success?.tracking_number ?? "");
+        return {
+          consignmentId: tracking,
+          trackingNumber: tracking,
+          trackingUrl: tracking ? `https://www.paperfly.com.bd/track/${tracking}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: null,
+          providerStatus: null,
+          raw: result,
+        };
+      }
+      case "ECOURIER": {
+        const result = this.unwrap(
+          await client.createEcourierOrder({
+            recipient_name: input.recipientName,
+            recipient_mobile: input.recipientPhone,
+            recipient_city: input.recipientCity ?? "Dhaka",
+            recipient_thana: input.recipientThana ?? input.recipientArea ?? "Unknown",
+            recipient_area: input.recipientArea ?? input.recipientThana ?? "Unknown",
+            recipient_address: input.recipientAddress,
+            package_code: input.merchantOrderId,
+            product_price: codTaka,
+            payment_method: input.codAmountPaisa > 0n ? "COD" : "Cash",
+            recipient_zip: input.recipientZip ?? "",
+            number_of_item: input.itemQuantity,
+            comments: input.itemDescription,
+          }),
+          provider,
+        );
+        const row = result as { ID?: string; message?: string };
+        const ref = String(row.ID ?? "");
+        if (ref && /error|fail/i.test(String(row.message ?? ""))) throw new Error(`EcoCourier rejected the booking: ${row.message}`);
+        return {
+          consignmentId: ref,
+          trackingNumber: ref,
+          trackingUrl: ref ? `https://ecourier.com.bd/track/${ref}` : null,
+          codAmountPaisa: input.codAmountPaisa,
+          deliveryChargePaisa: null,
+          providerStatus: row.message ?? null,
+          raw: result,
+        };
+      }
+    }
+    void slug;
+    throw new Error(`Unknown courier provider: ${provider}`);
+  }
+
+  /** Cancel a booked parcel where the courier supports it. */
+  async cancel(provider: CourierProvider, consignmentId: string, reason: string, merchantOrderId?: string): Promise<void> {
+    const client = await this.buildClient([provider]);
+    switch (provider) {
+      case "STEADFAST": {
+        // Steadfast has no cancel call in RouteXpress; the seller returns the
+        // parcel through the return-request endpoint instead.
+        await this.unwrap(await client.createSteadfastReturnRequest({ consignment_id: Number(consignmentId), reason }), provider);
+        return;
+      }
+      case "CARRYBEE":
+        this.unwrap(await client.cancelCarrybeeOrder(consignmentId, reason), provider);
+        return;
+      case "PAPERFLY":
+        this.unwrap(await client.cancelPaperflyOrder(merchantOrderId ?? consignmentId), provider);
+        return;
+      case "ECOURIER":
+        this.unwrap(await client.cancelEcourierOrder(consignmentId, reason), provider);
+        return;
+      case "REDX": {
+        this.unwrap(await client.updateParcel(consignmentId, { property_name: "status", new_value: "cancelled", reason }), provider);
+        return;
+      }
+      case "PATHAO":
+        throw new Error("Pathao does not expose a parcel cancellation call. Cancel it from the Pathao merchant panel.");
+    }
+  }
+
+  /** Live status for one booked parcel, mapped to ANAN shipment statuses. */
+  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, pathaoAuthToken?: string | null): Promise<CourierStatusUpdate> {
+    const client = await this.buildClient([provider]);
+    switch (provider) {
+      case "STEADFAST": {
+        const result = this.unwrap(await client.getOrderStatus({ provider: "steadfast", data: { consignment_id: consignmentId } }), provider);
+        const row = result as { delivery_status?: string; status?: number };
+        return mapProviderStatus(provider, String(row.delivery_status ?? row.status ?? ""));
+      }
+      case "PATHAO": {
+        if (!pathaoAuthToken) throw new Error("Pathao status needs the merchant access token.");
+        const result = this.unwrap(
+          await client.getOrderStatus({ provider: "pathao", data: { consignment_id: consignmentId, authToken: pathaoAuthToken } }),
+          provider,
+        );
+        const row = result as Record<string, unknown>;
+        const status = String(row.order_status ?? row.status ?? row.delivery_status ?? "");
+        return mapProviderStatus(provider, status);
+      }
+      case "REDX": {
+        const result = this.unwrap(await client.getParcelInfoByTrackingCode(consignmentId), provider);
+        const row = result as { status?: string };
+        return mapProviderStatus(provider, String(row.status ?? ""));
+      }
+      case "CARRYBEE": {
+        const result = this.unwrap(await client.getCarrybeeOrderDetails(consignmentId), provider);
+        const row = result as { transfer_status?: string; payment_status?: string };
+        return mapProviderStatus(provider, String(row.transfer_status ?? ""));
+      }
+      case "PAPERFLY": {
+        const result = this.unwrap(await client.trackPaperflyOrder(merchantOrderId ?? consignmentId), provider);
+        const row = result as { success?: { trackingStatus?: Array<Record<string, string | null>> } };
+        const journey = row.success?.trackingStatus?.[0];
+        if (!journey) return mapProviderStatus(provider, "");
+        const latest =
+          (journey.Returned && "RETURNED") ||
+          (journey.Delivered && "DELIVERED") ||
+          (journey.PickedForDelivery && "OUT_FOR_DELIVERY") ||
+          (journey.inTransit && "IN_TRANSIT") ||
+          (journey.Pick && "PICKED_UP") ||
+          "LABEL_CREATED";
+        return { providerStatus: String(latest), mapping: latest as CourierStatusUpdate["mapping"], description: null };
+      }
+      case "ECOURIER": {
+        const result = this.unwrap(await client.trackEcourierOrder(merchantOrderId, consignmentId), provider);
+        const row = result as { query_data?: Array<{ status?: string[][] }> | string };
+        const first = Array.isArray(row.query_data) ? row.query_data[0] : null;
+        const statusRow = first?.status?.[0];
+        const status = Array.isArray(statusRow) ? String(statusRow[statusRow.length - 1] ?? "") : "";
+        return mapProviderStatus(provider, status);
+      }
+    }
+  }
+
+  /** Pathao merchant token, used to book and to read status. Never stored. */
+  async createPathaoToken(provider: CourierProvider = "PATHAO"): Promise<string> {
+    const client = await this.buildClient([provider]);
+    const result = this.unwrap(await client.createPathaoToken(), provider);
+    const row = result as { access_token?: string };
+    if (!row.access_token) throw new Error("Pathao did not return an access token.");
+    return row.access_token;
+  }
+
+  // ------------------------------------------------------------ webhooks
+
+  async verifyWebhook(
+    provider: CourierProvider,
+    body: string | object,
+    headers: Record<string, string | undefined>,
+  ): Promise<{ valid: boolean; error?: string }> {
+    const setting = COURIER_WEBHOOK_SECRET_ENV[provider];
+    const expected = (process.env[setting] ?? "").trim();
+    if (!expected) return { valid: false, error: `${setting} is not set, so this webhook is closed.` };
+    const client = await this.buildClient([provider]);
+
+    try {
+      switch (provider) {
+        case "STEADFAST": {
+          const handler = client.getSteadfastWebhook();
+          const result = handler.verify(body, headers);
+          return result;
+        }
+        case "PATHAO": {
+          const handler = client.getPathaoWebhook();
+          const bySecret = handler.verify(body, headers);
+          if (bySecret.valid) return bySecret;
+          return handler.verifySignature(body, headers);
+        }
+        case "REDX": {
+          const handler = client.getRedXWebhook();
+          return handler.verify(body, headers);
+        }
+        case "CARRYBEE": {
+          const handler = client.getCarrybeeWebhook();
+          return handler.verify(body, headers);
+        }
+        case "PAPERFLY": {
+          const handler = client.getPaperflyWebhook();
+          return handler.verify(body, headers);
+        }
+        case "ECOURIER":
+          // EcoCourier exposes no webhook; the status poll covers it.
+          return { valid: false, error: "EcoCourier does not send webhooks." };
+      }
+    } catch (error) {
+      return { valid: false, error: error instanceof Error ? error.message : "Webhook verification needs the courier credentials first." };
+    }
+  }
+
+  /** Parse a verified webhook body into one normalized status update. */
+  parseWebhook(provider: CourierProvider, body: unknown): { consignment: string; merchantOrderId: string | null; update: CourierStatusUpdate } | null {
+    const record = (body ?? {}) as Record<string, unknown>;
+    switch (provider) {
+      case "STEADFAST": {
+        const payload = record as unknown as SteadfastWebhookPayload;
+        const statusText = payload.notification_type === "delivery_status" ? payload.status : "tracking_update";
+        return {
+          consignment: String((payload as { consignment_id?: unknown }).consignment_id ?? ""),
+          merchantOrderId: String((payload as { invoice?: unknown }).invoice ?? "") || null,
+          update: mapProviderStatus(provider, String(statusText), String((payload as { tracking_message?: unknown }).tracking_message ?? "") || null),
+        };
+      }
+      case "PATHAO": {
+        const payload = record as unknown as PathaoWebhookPayload;
+        return {
+          consignment: String(payload.consignment_id ?? ""),
+          merchantOrderId: String(payload.merchant_order_id ?? "") || null,
+          update: mapProviderStatus(provider, String(payload.event ?? "")),
+        };
+      }
+      case "REDX": {
+        const payload = record as unknown as RedXWebhookPayload;
+        return {
+          consignment: String(payload.tracking_number ?? ""),
+          merchantOrderId: String(payload.invoice_number ?? "") || null,
+          update: mapProviderStatus(provider, String(payload.status ?? ""), String(payload.message_en ?? "") || null),
+        };
+      }
+      case "CARRYBEE": {
+        const payload = record as unknown as CarrybeeWebhookPayload;
+        return {
+          consignment: String(payload.consignment_id ?? ""),
+          merchantOrderId: String(payload.merchant_order_id ?? "") || null,
+          update: mapProviderStatus(provider, String(payload.event ?? ""), String(payload.remarks ?? payload.reason ?? "") || null),
+        };
+      }
+      case "PAPERFLY": {
+        const payload = record as unknown as PaperflyWebhookPayload;
+        const data = payload.data ?? ({} as PaperflyWebhookPayload["data"]);
+        return {
+          consignment: String(data.barcode ?? data.order_number ?? ""),
+          merchantOrderId: String(data.merchant_order_reference ?? "") || null,
+          update: mapProviderStatus(provider, String(payload.event ?? data.status ?? ""), String(data.journey ?? "") || null),
+        };
+      }
+      case "ECOURIER":
+        return null;
+    }
+  }
+}
+
+export const COURIER_WEBHOOK_SECRET_ENV: Record<CourierProvider, string> = {
+  STEADFAST: "STEADFAST_WEBHOOK_SECRET",
+  PATHAO: "PATHAO_WEBHOOK_INTEGRATION_SECRET",
+  REDX: "REDX_WEBHOOK_ACCESS_TOKEN",
+  CARRYBEE: "CARRYBEE_WEBHOOK_SECRET",
+  PAPERFLY: "PAPERFLY_WEBHOOK_SECRET",
+  ECOURIER: "ECOURIER_WEBHOOK_SECRET",
+};
+
+/**
+ * Map every courier's own status vocabulary onto the ANAN shipment statuses.
+ * Unknown words stay UNKNOWN, so a new courier status never silently marks a
+ * parcel delivered.
+ */
+export function mapProviderStatus(provider: CourierProvider, rawStatus: string, description?: string | null): CourierStatusUpdate {
+  const text = String(rawStatus ?? "").trim().toLowerCase().replace(/[_\-\s]+/g, " ");
+  const has = (...words: string[]) => words.some((w) => text.includes(w));
+
+  let mapping: CourierStatusUpdate["mapping"] = "UNKNOWN";
+  if (has("delivered")) mapping = "DELIVERED";
+  else if (has("return", "returned to merchant", "paid return")) mapping = "RETURNED";
+  else if (has("delivery failed", "failed", "cancel")) mapping = "DELIVERY_FAILED";
+  else if (has("out for delivery", "assigned for delivery", "picked for delivery", "delivery in progress", "pickedupfordelivery")) mapping = "OUT_FOR_DELIVERY";
+  else if (has("in transit", "intransit", "on the way", "at sorting", "received at", "ready for delivery")) mapping = "IN_TRANSIT";
+  else if (has("picked", "pickup")) mapping = "PICKED_UP";
+  else if (has("created", "pending", "label", "booked", "hold", "on hold")) mapping = "LABEL_CREATED";
+
+  return {
+    providerStatus: String(rawStatus ?? ""),
+    mapping,
+    description: description ?? (String(rawStatus ?? "").trim() || null),
+  };
+}

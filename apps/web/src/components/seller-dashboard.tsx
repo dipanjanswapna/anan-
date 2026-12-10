@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RotateCcw, Store, X } from "lucide-react";
+import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RefreshCw, RotateCcw, Store, Truck, X } from "lucide-react";
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
+  shipment?: { id: string; courierName?: string; trackingNumber?: string; trackingUrl?: string | null; status?: string; providerStatus?: string | null } | null;
   order: { id: string; createdAt: string; addressSnapshot: { recipientName?: string; phone?: string; district?: string; upazila?: string; addressLine?: string } };
   items: Array<{
     id: string;
@@ -38,6 +39,10 @@ const quickLinks = [
 
 export function SellerDashboard() {
   const [data, setData] = useState<Payload | null>(null);
+  const [couriers, setCouriers] = useState<Array<{ provider: string; label: string; enabled: boolean; ready: boolean }>>([]);
+  const [bookingFor, setBookingFor] = useState("");
+  const [bookingChoice, setBookingChoice] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -49,7 +54,17 @@ export function SellerDashboard() {
     if (!response.ok) throw new Error(payload.message || "Unable to load seller dashboard.");
     setData(payload);
   };
-  useEffect(() => { void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load dashboard.")).finally(() => setLoading(false)); }, []);
+  useEffect(() => {
+    void load().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load dashboard.")).finally(() => setLoading(false));
+    void (async () => {
+      try {
+        const response = await fetch("/api/seller/delivery/couriers", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        setCouriers(Array.isArray(payload.couriers) ? payload.couriers : []);
+      } catch { /* courier list is optional */ }
+    })();
+  }, []);
   useEffect(() => {
     void (async () => {
       try {
@@ -62,6 +77,56 @@ export function SellerDashboard() {
       }
     })();
   }, []);
+
+  async function bookDelivery(id: string) {
+    const provider = bookingChoice[id] || couriers.find((c) => c.enabled && c.ready)?.provider || "";
+    if (!provider) { setError("No courier is switched on. Ask the Admin to turn one on in Delivery settings."); return; }
+    setBusy(`book:${id}`); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/seller/delivery/orders/${id}/book`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ provider }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Delivery booking failed.");
+      setNotice(payload.message ?? "Parcel booked.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Delivery booking failed.");
+    } finally { setBusy(""); }
+  }
+
+  async function refreshDelivery(id: string) {
+    setBusy(`refresh:${id}`); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/seller/delivery/orders/${id}/refresh-status`, { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Status refresh failed.");
+      setNotice(payload.message ?? "Status refreshed.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Status refresh failed.");
+    } finally { setBusy(""); }
+  }
+
+  async function cancelBooking(id: string) {
+    if (!window.confirm("Cancel the courier booking?")) return;
+    setBusy(`cancel:${id}`); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/seller/delivery/orders/${id}/cancel-booking`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Booking cancel failed.");
+      setNotice(payload.message ?? "Booking cancelled.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Booking cancel failed.");
+    } finally { setBusy(""); }
+  }
 
   async function action(id: string, kind: "accept" | "reject") {
     setBusy(id); setError("");
@@ -178,6 +243,7 @@ export function SellerDashboard() {
         </div>
 
         {error ? <p role="alert" className="mt-4 rounded-[4px] border border-[#FFD4C7] bg-[#FFF4F0] p-3 text-[11.5px] text-[#B23A18]">{error}</p> : null}
+        {notice ? <p role="status" className="mt-4 rounded-[4px] border border-[#BFEAD8] bg-[#EAF7F3] p-3 text-[11.5px] text-[#037A62]">{notice}</p> : null}
 
         {!data.orders.length ? (
           <div className="mt-5 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
@@ -238,6 +304,43 @@ export function SellerDashboard() {
                     </p>
                   </div>
                 </div>
+
+                {order.shipment?.trackingNumber ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEC] px-5 py-3.5 text-[11.5px] text-[#535766]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Truck size={14} className="text-[#FF3F6C]" aria-hidden />
+                      <span><strong className="text-[#282C3F]">{order.shipment.courierName ?? "Courier"}</strong> · {order.shipment.trackingNumber}{order.shipment.providerStatus ? ` · ${order.shipment.providerStatus}` : ""}</span>
+                      {order.shipment.trackingUrl ? <a href={order.shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className="font-bold text-[#FF3F6C] underline">Track</a> : null}
+                    </span>
+                    <span className="flex gap-2">
+                      <button disabled={busy === `refresh:${order.id}`} onClick={() => void refreshDelivery(order.id)} className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[#D4D5D9] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-[#535766] disabled:opacity-50">
+                        {busy === `refresh:${order.id}` ? <LoaderCircle size={11} className="animate-spin" aria-hidden /> : <RefreshCw size={11} aria-hidden />} Refresh status
+                      </button>
+                      <button disabled={busy === `cancel:${order.id}`} onClick={() => void cancelBooking(order.id)} className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[#FFD4C7] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-[#B23A18] disabled:opacity-50">
+                        Cancel booking
+                      </button>
+                    </span>
+                  </div>
+                ) : ["ACCEPTED", "PROCESSING", "SHIPPED"].includes(order.status) ? (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEC] px-5 py-3.5">
+                    <p className="inline-flex items-center gap-1.5 text-[10.5px] text-[#535766]">
+                      <Truck size={13} className="text-[#FF3F6C]" aria-hidden /> Book a courier for this parcel
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <select aria-label="Delivery partner" className="h-9 rounded-[4px] border border-[#D4D5D9] px-2 text-[11px] font-semibold text-[#282C3F]" value={bookingChoice[order.id] ?? couriers.find((c) => c.enabled && c.ready)?.provider ?? couriers.find((c) => c.enabled)?.provider ?? ""} onChange={(e) => setBookingChoice((current) => ({ ...current, [order.id]: e.target.value, }))}>
+                        {couriers.length === 0 ? <option value="">No courier switched on</option> : null}
+                        {couriers.map((courier) => (
+                          <option key={courier.provider} value={courier.provider} disabled={!courier.ready}>
+                            {courier.label}{courier.ready ? "" : courier.enabled ? " (keys missing)" : " (off)"}
+                          </option>
+                        ))}
+                      </select>
+                      <button disabled={busy === `book:${order.id}`} onClick={() => void bookDelivery(order.id)} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3.5 text-[10.5px] font-bold uppercase tracking-[.04em] text-white disabled:opacity-50">
+                        {busy === `book:${order.id}` ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Truck size={13} aria-hidden />} Book parcel
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 {order.status === "PENDING_ACCEPTANCE" ? (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEC] px-5 py-3.5">

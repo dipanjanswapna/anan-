@@ -47,6 +47,9 @@ importers:
       reflect-metadata:
         specifier: ^0.2.2
         version: 0.2.2
+      routexpress-bd:
+        specifier: ^1.2.1
+        version: 1.2.1(typescript@5.9.3)
       rxjs:
         specifier: ^7.8.1
         version: 7.8.2
@@ -3917,6 +3920,11 @@ packages:
     resolution: {integrity: sha512-EPuUg13X8CVxepomdqiQd4jepJXcXIoAqt3dJhJKzZwr6mI0MmWaK69GytKERYd/p719ZSTeMgDuQkixdyka3w==}
     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
     hasBin: true
+
+  routexpress-bd@1.2.1:
+    resolution: {integrity: sha512-qaS1QuzxVGdj1Yi6J7mOYHRMbQLmeRLwC+tlBT1g3sCIEit2mwTaa53WhZkK5iwFMGgZWIvk0sq6YNKbQJ47Pg==}
+    peerDependencies:
+      typescript: '>=4.0.0'
 
   run-async@2.4.1:
     resolution: {integrity: sha512-tvVnVv01b8c1RrA6Ep7JkStj85Guv/YrMcwqYQnwjsAS2cTmmPGBBjAjpCW7RrSodNSoE2/qg9O4bceNvUuDgQ==}
@@ -8876,6 +8884,10 @@ snapshots:
       '@rollup/rollup-win32-x64-gnu': 4.69.0
       '@rollup/rollup-win32-x64-msvc': 4.69.0
       fsevents: 2.3.3
+
+  routexpress-bd@1.2.1(typescript@5.9.3):
+    dependencies:
+      typescript: 5.9.3
 
   run-async@2.4.1: {}
 

@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgePercent, Bell, ChevronRight, CreditCard, Crown, FolderTree, Image as ImageIcon, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Store, Ticket, Wallet, X,
+  Store, Ticket, Truck, Wallet, X,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -53,6 +53,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       label: "Platform",
       items: [
         { href: "/admin/payments", label: "Payment settings", icon: CreditCard },
+        { href: "/admin/delivery", label: "Delivery settings", icon: Truck },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
       ],
     },
@@ -70,6 +71,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
     { label: "After-sales", items: [{ href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true }] },
+    { label: "Delivery", items: [{ href: "/seller/delivery", label: "Delivery details", icon: Truck, exact: true }] },
   ],
 };
 

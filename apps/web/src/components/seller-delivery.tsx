@@ -1,0 +1,181 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Check, LoaderCircle, Truck } from "lucide-react";
+
+type Identifiers = {
+  pathaoStoreId?: string;
+  pathaoCityId?: number;
+  pathaoZoneId?: number;
+  pathaoAreaId?: number;
+  redxStoreId?: string;
+  redxDeliveryAreaId?: number;
+  carrybeeStoreId?: string;
+  ecourierCity?: string;
+  ecourierThana?: string;
+  ecourierArea?: string;
+  ecourierZip?: string;
+};
+
+const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
+
+function numInput(value: number | undefined) {
+  return value === undefined ? "" : String(value);
+}
+function parseNum(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+export function SellerDelivery() {
+  const [values, setValues] = useState<Identifiers>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    const response = await fetch("/api/seller/delivery/identifiers", { cache: "no-store" });
+    if (response.status === 401) {
+      window.location.assign("/seller/login");
+      return;
+    }
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.message || "Unable to load delivery details.");
+    setValues((payload.identifiers ?? {}) as Identifiers);
+  }, []);
+
+  useEffect(() => {
+    void load()
+      .catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load delivery details."))
+      .finally(() => setLoading(false));
+  }, [load]);
+
+  async function save() {
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/seller/delivery/identifiers", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(values),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Delivery details were not saved.");
+      setNotice(payload.message ?? "Saved.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Delivery details were not saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const set = (patch: Partial<Identifiers>) => setValues((current) => ({ ...current, ...patch }));
+
+  if (loading) {
+    return (
+      <div className="p-6">
+        <p className="flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={15} className="animate-spin" /> Loading delivery details…</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6">
+      <header>
+        <p className="text-[11px] font-bold uppercase tracking-[.16em] text-brand-600">Seller Centre</p>
+        <h1 className="mt-1 text-2xl font-extrabold text-[#24143f]">Delivery details</h1>
+        <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#7b6d8c]">
+          Save your courier store IDs once. When the Admin switches a courier on, you can book parcels with it from
+          your orders. Pathao needs a store ID plus the recipient city and zone IDs from the Pathao merchant panel;
+          REDX needs a delivery area ID; CarryBee needs a store ID; EcoCourier needs city, thana and area names.
+        </p>
+      </header>
+
+      {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
+
+      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> Pathao</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>
+            Pathao store ID
+            <input className={field} inputMode="numeric" placeholder="148430" value={values.pathaoStoreId ?? ""} onChange={(e) => set({ pathaoStoreId: e.target.value })} />
+          </label>
+          <label className={labelClass}>
+            Default city ID
+            <input className={field} inputMode="numeric" placeholder="1 (Dhaka)" value={numInput(values.pathaoCityId)} onChange={(e) => set({ pathaoCityId: parseNum(e.target.value) })} />
+          </label>
+          <label className={labelClass}>
+            Default zone ID
+            <input className={field} inputMode="numeric" placeholder="1" value={numInput(values.pathaoZoneId)} onChange={(e) => set({ pathaoZoneId: parseNum(e.target.value) })} />
+          </label>
+          <label className={labelClass}>
+            Default area ID (optional)
+            <input className={field} inputMode="numeric" placeholder="1" value={numInput(values.pathaoAreaId)} onChange={(e) => set({ pathaoAreaId: parseNum(e.target.value) })} />
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> REDX</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>
+            REDX pickup store ID (optional)
+            <input className={field} inputMode="numeric" placeholder="504839" value={values.redxStoreId ?? ""} onChange={(e) => set({ redxStoreId: e.target.value })} />
+          </label>
+          <label className={labelClass}>
+            REDX delivery area ID
+            <input className={field} inputMode="numeric" placeholder="1" value={numInput(values.redxDeliveryAreaId)} onChange={(e) => set({ redxDeliveryAreaId: parseNum(e.target.value) })} />
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> CarryBee</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>
+            CarryBee store ID
+            <input className={field} inputMode="numeric" placeholder="9922" value={values.carrybeeStoreId ?? ""} onChange={(e) => set({ carrybeeStoreId: e.target.value })} />
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
+        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> EcoCourier</h2>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>
+            City
+            <input className={field} placeholder="Dhaka" value={values.ecourierCity ?? ""} onChange={(e) => set({ ecourierCity: e.target.value })} />
+          </label>
+          <label className={labelClass}>
+            Thana
+            <input className={field} placeholder="Dhanmondi" value={values.ecourierThana ?? ""} onChange={(e) => set({ ecourierThana: e.target.value })} />
+          </label>
+          <label className={labelClass}>
+            Area
+            <input className={field} placeholder="Dhanmondi 15" value={values.ecourierArea ?? ""} onChange={(e) => set({ ecourierArea: e.target.value })} />
+          </label>
+          <label className={labelClass}>
+            Postcode (optional)
+            <input className={field} inputMode="numeric" placeholder="1209" value={values.ecourierZip ?? ""} onChange={(e) => set({ ecourierZip: e.target.value })} />
+          </label>
+        </div>
+      </section>
+
+      <button
+        type="button"
+        disabled={saving}
+        onClick={() => void save()}
+        className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#24143f] px-5 text-[11px] font-extrabold text-white disabled:opacity-60"
+      >
+        {saving ? <LoaderCircle size={13} className="animate-spin" /> : <Check size={13} />} Save delivery details
+      </button>
+    </div>
+  );
+}

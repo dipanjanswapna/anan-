@@ -78,7 +78,7 @@ type SellerOrder = {
   subtotalPaisa: string;
   items: OrderItem[];
   returnStatus?: string | null;
-  shipment?: { status: string; events: Array<{ id: string; status: string; note: string | null; occurredAt: string }> } | null;
+  shipment?: { status: string; courierName?: string; provider?: string | null; trackingNumber?: string; trackingUrl?: string | null; providerStatus?: string | null; events: Array<{ id: string; status: string; note?: string | null; description?: string | null; occurredAt: string }> } | null;
   returnRequest?: { id: string; status: string; reason: string } | null;
 };
 
@@ -1085,17 +1085,27 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                 </li>
               ))}
             </ul>
-            {seller.shipment?.events?.length ? (
+            {seller.shipment ? (
               <div className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Shipment updates</p>
-                <ul className="mt-1.5 space-y-1">
-                  {seller.shipment.events.map((event) => (
-                    <li key={event.id} className="text-[11px] text-[#535766]">
-                      <span className="font-semibold text-[#282C3F]">{prettyStatus(event.status)}</span> · {formatDateTime(event.occurredAt)}
-                      {event.note ? ` · ${event.note}` : ""}
-                    </li>
-                  ))}
-                </ul>
+                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">
+                  {seller.shipment.courierName ?? "Delivery"}{seller.shipment.trackingNumber ? ` · ${seller.shipment.trackingNumber}` : ""}
+                  {seller.shipment.providerStatus ? ` · ${seller.shipment.providerStatus}` : ""}
+                </p>
+                {seller.shipment.trackingUrl ? (
+                  <p className="mt-1 text-[11px]">
+                    <a href={seller.shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#FF3F6C] underline">Track with the courier</a>
+                  </p>
+                ) : null}
+                {seller.shipment.events?.length ? (
+                  <ul className="mt-1.5 space-y-1">
+                    {seller.shipment.events.map((event) => (
+                      <li key={event.id} className="text-[11px] text-[#535766]">
+                        <span className="font-semibold text-[#282C3F]">{prettyStatus(event.status)}</span> · {formatDateTime(event.occurredAt)}
+                        {event.note || event.description ? ` · ${event.note ?? event.description}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
             ) : null}
             {seller.returnRequest ? (

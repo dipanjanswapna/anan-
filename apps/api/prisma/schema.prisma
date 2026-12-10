@@ -922,23 +922,86 @@ enum ShipmentStatus {
   RETURNED
 }
 
+/// Bangladesh courier partners reached through the RouteXpress library.
+/// A seller books a parcel with one of these instead of typing a courier name
+/// by hand, so the tracking number, webhook and status mapping stay reliable.
+enum CourierProvider {
+  STEADFAST
+  PATHAO
+  REDX
+  CARRYBEE
+  PAPERFLY
+  ECOURIER
+}
+
 model CourierShipment {
-  id                  String          @id @default(cuid())
-  sellerOrderId       String          @unique
+  id                  String           @id @default(cuid())
+  sellerOrderId       String           @unique
   courierName         String
   trackingNumber      String
   trackingUrl         String?
-  status              ShipmentStatus  @default(LABEL_CREATED)
+  status              ShipmentStatus   @default(LABEL_CREATED)
   estimatedDeliveryAt DateTime?
   shippedAt           DateTime?
   deliveredAt         DateTime?
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @updatedAt
-  sellerOrder         SellerOrder     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  /// RouteXpress provider that booked this parcel, plus the consignment and
+  /// merchant references the courier returned. Null for a parcel a seller
+  /// entered by hand, which keeps the old manual flow working unchanged.
+  provider            CourierProvider?
+  consignmentId       String?
+  merchantOrderId     String?
+  providerStatus      String?
+  codAmountPaisa      BigInt?
+  deliveryChargePaisa BigInt?
+  bookedAt            DateTime?
+  cancelledAt         DateTime?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime           @updatedAt
+  sellerOrder         SellerOrder      @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   events              ShipmentEvent[]
 
   @@index([status, updatedAt])
   @@index([courierName, trackingNumber])
+  @@index([provider, consignmentId])
+  @@index([provider, trackingNumber])
+}
+
+/// One row per courier. `enabled` is the Admin switch the owner asked for: a
+/// switched-off courier is hidden from sellers and refuses new bookings, while
+/// parcels already booked with it keep tracking and webhooks.
+///
+/// Credentials live in server environment variables, one set per provider.
+/// The matching *_API_KEY / *_API_SECRET / *_USERNAME / *_PASSWORD fields here
+/// are bookkeeping only: they record that the env var is set, the store the
+/// parcels ship from through that courier, and the live/sandbox mode.
+model CourierSetting {
+  id              String          @id @default(cuid())
+  provider        CourierProvider @unique
+  enabled         Boolean         @default(false)
+  environment     String          @default("production")
+  storeId         String          @default("")
+  storeName       String          @default("")
+  webhookSecret   String          @default("")
+  hasCredentials  Boolean         @default(false)
+  updatedByUserId String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+}
+
+/// Raw courier status events. The unique (provider, dedupeKey) makes a retried
+/// webhook a no-op, because couriers retry until they hear a 2xx back.
+model CourierWebhookEvent {
+  id          String          @id @default(cuid())
+  provider    CourierProvider
+  dedupeKey   String
+  consignment String?
+  status      String?
+  rawBody     Json?
+  processed   Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+
+  @@unique([provider, dedupeKey])
+  @@index([provider, createdAt])
 }
 
 model ShipmentEvent {
