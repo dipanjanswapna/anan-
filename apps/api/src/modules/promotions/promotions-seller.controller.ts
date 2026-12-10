@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post } from "@nestjs/common";
 import { SellerCouponDto, UpdateSellerCouponDto } from "./dto/promotions.dto";
 import { PromotionsService } from "./promotions.service";
 
@@ -33,6 +33,11 @@ export class PromotionsSellerController {
     @Body() input: UpdateSellerCouponDto,
   ) {
     return this.promotions.sellerUpdateCoupon(authorization, id, input as unknown as Record<string, unknown>);
+  }
+
+  @Delete(":id")
+  remove(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.promotions.sellerDeleteCoupon(authorization, id);
   }
 
   @Post(":id/status")

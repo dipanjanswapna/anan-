@@ -257,6 +257,21 @@ export function SellerPromotions() {
     }
   }
 
+  async function deleteCoupon(coupon: Coupon) {
+    const hint = coupon.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its code. You cannot undo this.";
+    if (!window.confirm(`Delete coupon \"${coupon.name}\" (${coupon.codes[0]?.code ?? "no code"})?\n\n${hint}`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await api(`/api/seller/promotions/${coupon.id}`, { method: "DELETE" });
+      if (editingId === coupon.id) resetForm();
+      setNotice("Coupon deleted.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete the coupon.");
+    }
+  }
+
   const stats = new Map((analytics?.coupons ?? []).map((row) => [row.campaignId, row]));
 
   return (
@@ -578,6 +593,9 @@ export function SellerPromotions() {
                     </button>
                     <button type="button" onClick={() => void toggleStatus(coupon)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#FF3F6C]">
                       {coupon.status === "ACTIVE" ? "Deactivate" : "Activate"}
+                    </button>
+                    <button type="button" onClick={() => void deleteCoupon(coupon)} className="rounded border border-[#f3d2dc] px-2 py-1 text-[10px] font-bold text-[#c21e45]">
+                      Delete
                     </button>
                   </div>
                 </td>

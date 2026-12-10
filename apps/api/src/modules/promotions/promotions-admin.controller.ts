@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import {
   CreateCampaignDto,
   GeneratePromoCodesDto,
@@ -39,6 +39,11 @@ export class PromotionsAdminController {
     @Body() input: UpdateCampaignDto,
   ) {
     return this.promotions.updateCampaign(authorization, id, input as unknown as Record<string, unknown>);
+  }
+
+  @Delete("campaigns/:id")
+  remove(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.promotions.deleteCampaign(authorization, id);
   }
 
   @Post("campaigns/:id/status")

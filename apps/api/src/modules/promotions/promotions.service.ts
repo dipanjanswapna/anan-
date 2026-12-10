@@ -1469,6 +1469,59 @@ export class PromotionsService {
   // Admin console reads.
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // Deletion. A coupon that has been reserved or redeemed on a real order
+  // keeps its DiscountCampaign row (PromoRedemption.campaign is
+  // onDelete: Restrict) so order history, finance and refunds keep the
+  // discount snapshot. Delete is refused for those with a clear message;
+  // the caller can pause and hide it instead. A coupon that was never used
+  // is deleted together with its codes, eligibility, rules, counters and
+  // wallet collections (all Cascade), so the code text can be re-created.
+  // -------------------------------------------------------------------------
+
+  private async deleteCampaignIfUnused(tx: Tx, campaignId: string, actorUserId: string, name: string) {
+    const [reserved, redeemed] = await Promise.all([
+      tx.promoRedemption.count({ where: { campaignId, status: "RESERVED" } }),
+      tx.promoRedemption.count({ where: { campaignId, status: "REDEEMED" } }),
+    ]);
+    if (reserved > 0 || redeemed > 0) {
+      throw new ConflictException(
+        reserved > 0
+          ? "This coupon is on a live order (reserved). Cancel or finish that order first, or pause the coupon instead."
+          : "This coupon was already used on a real order, so it cannot be deleted. Pause or expire it instead — the discount stays on past orders for refunds and invoices.",
+      );
+    }
+    await tx.discountCampaign.delete({ where: { id: campaignId } });
+    await this.audit(tx, {
+      actorUserId,
+      action: "CAMPAIGN_DELETED",
+      detail: { campaignId, name },
+    });
+  }
+
+  async deleteCampaign(authorization: string | undefined, id: string) {
+    const actor = await this.authAdmin(authorization);
+    const existing = await this.prisma.discountCampaign.findUnique({
+      where: { id },
+      select: { id: true, name: true, sellerProfileId: true },
+    });
+    if (!existing) throw new NotFoundException("Coupon not found.");
+    if (existing.sellerProfileId) throw new ForbiddenException("A seller coupon is deleted by the seller in the Seller Centre.");
+    await this.prisma.$transaction((tx) => this.deleteCampaignIfUnused(tx, id, actor.userId, existing.name));
+    return { id, deleted: true, message: "Coupon deleted." };
+  }
+
+  async sellerDeleteCoupon(authorization: string | undefined, id: string) {
+    const seller = await this.sellerContext(authorization);
+    const existing = await this.prisma.discountCampaign.findUnique({
+      where: { id, sellerProfileId: seller.id },
+      select: { id: true, name: true },
+    });
+    if (!existing) throw new NotFoundException("Coupon not found in your store.");
+    await this.prisma.$transaction((tx) => this.deleteCampaignIfUnused(tx, id, seller.userId, existing.name));
+    return { id, deleted: true, message: "Coupon deleted." };
+  }
+
   private async sellerContext(authorization?: string) {
     return this.storeAuth.seller(authorization);
   }

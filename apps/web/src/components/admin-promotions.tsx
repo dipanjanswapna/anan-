@@ -406,6 +406,21 @@ export function AdminPromotions() {
     }
   }
 
+  async function deleteCampaign(campaign: Campaign) {
+    const hint = campaign.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its codes. You cannot undo this.";
+    if (!window.confirm(`Delete coupon \"${campaign.name}\"?\n\n${hint}`)) return;
+    setError("");
+    setNotice("");
+    try {
+      await api(`campaigns/${campaign.id}`, { method: "DELETE" });
+      if (editingId === campaign.id) resetForm();
+      setNotice("Coupon deleted.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to delete the coupon.");
+    }
+  }
+
   async function revokeCode(id: string) {
     setError("");
     try {
@@ -990,6 +1005,9 @@ export function AdminPromotions() {
                             className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#3155a6]"
                           >
                             Codes ({campaign.codes.length})
+                          </button>
+                          <button type="button" onClick={() => void deleteCampaign(campaign)} className="rounded border border-[#f3d2dc] px-2 py-1 text-[10px] font-bold text-[#c21e45]">
+                            Delete
                           </button>
                           </>
                         ) : (
