@@ -6,7 +6,7 @@ When `AWS_S3_BUCKET` is missing, the API switches to a local driver instead of f
 
 - `POST /sellers/me/products/:productId/images/direct` and `POST /admin/products/:productId/images/direct` accept `{ contentType, altText, colorName?, dataBase64 }`. The browser resizes photos to 1600 px JPEG before sending; the API caps the payload at 16 MB (`app.useBodyParser`), verifies magic bytes, and writes to `MEDIA_LOCAL_DIR` (default `<api cwd>/.media`).
 - `GET /media/*` serves stored bytes with a path-traversal guard; the storefront proxies this at `/api/media/*` so preview hostnames do not need to expose the API port.
-- `POST .../images/upload` returns `{ mode: "direct" }` in this mode; `complete` is only used for the S3 flow. Seller images are `PENDING` until Admin approval. Admin uploads through `/admin/products/:id/images/direct` are auto-approved.
+- `POST .../images/upload` returns `{ mode: "direct" }` in this mode; `complete` is only used for the S3 flow. Uploads are `APPROVED` at once — Admin does not review product media. When the product has colours, `colorName` is required and must match a variant; the first picture on the product becomes the default picture everywhere.
 - `apps/api/.media/` is git-ignored. Local files are not CDN-backed, not scanned for malware and do not survive a host rebuild.
 
 ## Workflow (S3 mode)
@@ -15,8 +15,8 @@ When `AWS_S3_BUCKET` is missing, the API switches to a local driver instead of f
 2. The API creates an unpredictable object key under `products/{sellerId}/{productId}/` and signs the URL with AWS Signature Version 4.
 3. The browser uploads directly to S3; image bytes do not pass through the NestJS API.
 4. The seller calls the completion endpoint. The API performs a signed S3 HEAD request and checks the stored content type and exact byte count against the upload request.
-5. The image is stored as `PENDING` and is not returned by the public catalogue.
-6. Admin/authorized staff review the image. Approval makes it visible to catalogue APIs and product JSON-LD; rejection requires a reason.
+5. The image is stored as `APPROVED` and is visible in the catalogue, gallery and product JSON-LD at once.
+6. The first image on a product is the default picture used on listing cards and share previews.
 7. Up to 8 image records per product; JPEG, PNG, WebP and AVIF; maximum 10 MiB per image; alt text required.
 
 ## API
@@ -24,11 +24,9 @@ When `AWS_S3_BUCKET` is missing, the API switches to a local driver instead of f
 - `POST /api/v1/sellers/me/products/:productId/images/upload` — body: `{ "contentType": "image/webp", "sizeBytes": 12345, "altText": "..." }`; returns a signed PUT URL, storage key and expiry.
 - Browser sends `PUT` to the returned URL with the matching `Content-Type` header and file bytes.
 - `POST /api/v1/sellers/me/products/:productId/images/complete` — body: `{ "storageKey": "...", "contentType": "...", "sizeBytes": 12345, "altText": "..." }`.
-- `GET /api/v1/sellers/me/products/:productId/images` — seller's own image moderation state.
-- `GET /api/v1/admin/product-images?status=PENDING` — Admin review queue.
-- `PATCH /api/v1/admin/product-images/:id/review` — body: `{ "action": "APPROVE" }` or `{ "action": "REJECT", "notes": "..." }`.
+- `GET /api/v1/sellers/me/products/:productId/images` — seller's own image library.
 
-The web UI is at `/seller/products/{productId}/images` and `/admin/product-images`.
+The uploader is inside the Add-a-product form and the product editor (`SellerProductImages`). There is no separate images page and no Admin image queue.
 
 ## Required configuration
 

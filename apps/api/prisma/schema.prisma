@@ -847,7 +847,9 @@ model ProductImage {
   colorName        String?
   sortOrder        Int                @default(0)
   isPrimary        Boolean            @default(false)
-  status           ProductImageStatus @default(PENDING)
+  /// Kept for old rows only. Uploads are visible at once; Admin never reviews
+  /// product media.
+  status           ProductImageStatus @default(APPROVED)
   rejectionReason  String?
   reviewedAt       DateTime?
   reviewedByUserId String?

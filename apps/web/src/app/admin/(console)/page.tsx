@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminLiveQueues } from "@/components/admin-live-queues";
 import {
-  ArrowRight, BadgePercent, Bell, Crown, ImageIcon, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
+  ArrowRight, BadgePercent, Bell, Crown, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
   ShoppingBag, Sparkles, Store, Truck, Wallet,
 } from "lucide-react";
 
@@ -19,13 +19,6 @@ const decisions = [
     detail: "Approve or reject seller listings before they reach the public catalogue.",
     action: "Review listings",
     icon: PackageCheck,
-  },
-  {
-    href: "/admin/product-images",
-    title: "Image moderation",
-    detail: "Clear the photography queue so approved listings can show their photos.",
-    action: "Open image queue",
-    icon: ImageIcon,
   },
   {
     href: "/admin/seller-applications",

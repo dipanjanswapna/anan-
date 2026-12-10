@@ -7,7 +7,7 @@
 - Seller endpoints require an approved seller session (`role = SELLER`, `sellerProfile.status = APPROVED`). The seller is derived from the session token; a client-supplied seller id is never trusted.
 - Every read and write is scoped by `sellerId`, so a seller cannot view or modify another store's product.
 - Admin endpoints require `role = ADMIN`, or `STAFF` with the `PRODUCT_REVIEW` permission row in `AdminPermission`.
-- Review actions (product and image) write an `AdminAuditLog` row; product decisions are also mirrored into `ProductChangeLog`.
+- Product review actions write an `AdminAuditLog` row; product decisions are also mirrored into `ProductChangeLog`.
 - Unapproved products never appear in public APIs: catalogue queries require `status = APPROVED`, `visibility = PUBLIC`, an approved seller and an active category.
 
 ## Lifecycle
@@ -23,7 +23,7 @@ APPROVED → seller edits shopper-facing content → PENDING_APPROVAL (listing p
 
 Rules enforced in `seller-products.service.ts`:
 
-- Submitting requires at least one **approved** product image.
+- Submitting requires at least one product image. Pictures are live at once and never reviewed one by one.
 - Only `DRAFT`, `CHANGES_REQUESTED` and `REJECTED` products can be submitted; Admin may review `PENDING_APPROVAL` (and publish its own `DRAFT`).
 - `REQUEST_CHANGES` requires a written note. It moves a pending listing to `CHANGES_REQUESTED` without rejecting it; the seller can edit in place and resubmit. `REJECT` also requires a reason and is reserved for listings that should not return without a substantive correction.
 - Editing an `APPROVED` product's content (name, description, price, category, media, variants, specs, SEO) moves it back to `PENDING_APPROVAL`, clears `publishedAt` and pauses the public page until re-approval. This is the "no change without approval" rule.
@@ -55,14 +55,13 @@ Per product (server-generated, never trusted from the client):
 | `POST` | `/sellers/me/products/:productId/submit` | Submit a draft, changes-requested or rejected product for review |
 | `POST` | `/sellers/me/products/:productId/archive` | Archive a product (delists it) |
 | `POST` | `/sellers/me/products/:productId/restore` | Restore an archived product as a draft |
-| `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (pending review) |
-| `GET` | `/sellers/me/products/:productId/images` | Own image library with review status |
+| `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (colour-bound, live at once) |
+| `GET` | `/sellers/me/products/:productId/images` | Own image library, grouped by colour |
 | `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue with per-status counts; defaults to `PENDING_APPROVAL` |
 | `GET` | `/admin/products/sellers` | Approved sellers the Admin can author listings for |
 | `POST` | `/admin/products` | Admin creates a product on a seller's behalf (`sellerId`, optional `publishNow`) |
 | `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REQUEST_CHANGES" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }`; `REQUEST_CHANGES` and `REJECT` require notes |
-| `POST` | `/admin/products/:productId/images/direct` | Admin image upload, auto-approved |
-| `PATCH` | `/admin/product-images/:id/review` | `{ action: "APPROVE" \| "REJECT", notes? }` |
+| `POST` | `/admin/products/:productId/images/direct` | Admin image upload, live at once |
 | `GET` | `/products/:productId/reviews` | Published reviews + rating summary |
 | `GET` | `/products/:productId/reviews/eligibility` | Why the viewer can/cannot review (`SIGN_IN`, `NOT_PURCHASED`, `ALREADY_REVIEWED`, `ELIGIBLE`) |
 | `POST` | `/products/:productId/reviews` | Verified-buyer review (one per customer per product) |
@@ -76,7 +75,7 @@ Per product (server-generated, never trusted from the client):
 `apps/web/src/components/product-builder.tsx` is shared by seller create/edit and Admin create:
 
 - **A. Basic information** — English/Bangla name, brand, category, short + long description, tags, search keywords.
-- **B. Media** — image upload is on the dedicated images page; the builder links to it. Product video URL and image review status live here.
+- **B. Media** — picture upload sits inside the same form: match each photo to a colour/SKU. The first photo is the default. Product video URL lives here too.
 - **C. Pricing** — regular price, sale price, cost price, live discount readout (all integer paisa).
 - **D. Inventory** — SKU base, barcode, stock, low-stock alert, tracking toggle, warehouse.
 - **E. Variants** — colour list (`Name:#hex`) × size list generator, per-variant SKU/price/stock, size chart editor.
@@ -102,10 +101,9 @@ Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`.
 
 - `/seller/products` — status counts, filters, search, submit/archive/restore, Admin change-request and rejection notes.
 - `/seller/products/new` — full Product Studio, saves a private draft.
-- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, images summary, public link.
-- `/seller/products/[productId]/images` — client-side downscale, direct upload, review status.
+- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, inline picture uploader by colour, public link.
 - `/admin/products` — review queue with tabs (awaiting/changes requested/live/suspended/rejected/drafts/archived), approve, request-changes-with-note, reject-with-reason, suspend, restore, publish draft.
-- `/admin/products/new` — Admin authoring: seller picker, full studio, image upload (auto-approved), approve & publish.
+- `/admin/products/new` — Admin authoring: seller picker, full studio, image upload by colour (live at once), approve & publish after reading the listing summary.
 - `/admin/product-images` — image moderation.
 
 ## Database

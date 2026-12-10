@@ -7,6 +7,7 @@ import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
 import { formatDateTime, prettyStatus } from "@/lib/format";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
 import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
+import { SellerProductImages } from "@/components/seller-product-images";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
 type ChangeLog = { id: string; actorRole: string; action: string; summary: string; createdAt: string };
@@ -51,6 +52,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preOrder, setPreOrder] = useState<PreOrderDraft>(emptyPreOrderDraft());
+  const [createdId, setCreatedId] = useState("");
 
   async function create(payload: ProductPayload) {
     setBusy(true);
@@ -74,7 +76,9 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
           setError(reason instanceof Error ? `Draft saved, but pre-order was not set up: ${reason.message}` : "Draft saved, but pre-order was not set up.");
         }
       }
-      router.push(`/seller/products/${data.product.id}?created=1`);
+      // Stay on this page so the seller can add pictures straight away.
+      setCreatedId(data.product.id as string);
+      router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the product.");
     } finally {
@@ -84,9 +88,26 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
 
   return (
     <div className="mt-1">
-      <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
-      {busy && <p className="mt-2 text-[11px] text-[#94969F]">Saving the draft and its pre-order settings…</p>}
-      <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
+      {createdId ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-[#DDEEDF] bg-[#F6FBF7] p-4 sm:p-5">
+            <p className="text-[13px] font-extrabold text-[#2E7D5B]">Draft saved</p>
+            <p className="mt-1 text-[11.5px] leading-5 text-[#5F6F66]">Add a picture for every colour, then submit the listing for Admin review. Admin looks at the whole listing once — never at single pictures.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href={`/seller/products/${createdId}`} className="inline-flex h-9 items-center rounded-xl bg-[#2E7D5B] px-3 text-[11.5px] font-bold text-white">Open the listing</Link>
+              <Link href="/seller/products" className="inline-flex h-9 items-center rounded-xl border border-[#DDEEDF] px-3 text-[11.5px] font-bold text-[#3C6B54]">All products</Link>
+            </div>
+          </div>
+          <SellerProductImages productId={createdId} embedded />
+        </div>
+      ) : (
+        <>
+          <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
+          {busy && <p className="mt-2 text-[11px] text-[#94969F]">Saving the draft and its pre-order settings…</p>}
+          <p className="mt-4 rounded-xl border border-dashed border-[#E5E8EF] bg-[#FCFCFD] px-4 py-3 text-[11.5px] leading-5 text-[#8C92A0]">After you save the draft, the picture uploader opens here. Each picture is matched to a colour and its SKU — no separate page.</p>
+          <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
+        </>
+      )}
     </div>
   );
 }
@@ -191,6 +212,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
           />
         )}
         {locked && error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+        {!locked ? <SellerProductImages productId={product.id} /> : null}
       </div>
 
       <aside className="space-y-4">
@@ -248,7 +270,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
               </div>
             )) : <p className="text-[11px] text-[#535766]">No images yet. Images need Admin approval before they appear publicly.</p>}
           </div>
-          <Link href={`/seller/products/${product.id}/images`} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300"><ImageIcon size={14} aria-hidden /> Manage images</Link>
+          <p className="mt-3 text-[10.5px] leading-4 text-[#94969F]">Add or replace pictures in the uploader below. They are live at once.</p>
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">

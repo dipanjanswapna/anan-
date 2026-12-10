@@ -83,9 +83,6 @@ export class SellerOrdersService {
         include: { items: true, order: { select: { id: true } } },
       });
       if (!item) throw new NotFoundException("Seller order not found.");
-      if (item.status === "AWAITING_ADMIN_CONFIRMATION") {
-        throw new ConflictException("ANAN Admin must confirm this cash-on-delivery order before you accept it.");
-      }
       if (item.status !== "PENDING_ACCEPTANCE") throw new ConflictException("This order is no longer awaiting acceptance.");
 
       const expired = action === "accept" && item.acceptanceDeadlineAt !== null && item.acceptanceDeadlineAt <= now;

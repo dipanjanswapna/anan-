@@ -29,6 +29,8 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
   const [file, setFile] = useState<File | null>(null);
   const [altText, setAltText] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [colour, setColour] = useState("");
+  const [colours, setColours] = useState<string[]>([]);
 
   useEffect(() => {
     void api("/api/admin/products/sellers")
@@ -54,6 +56,10 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ...payload, sellerId, publishNow }),
       });
+      const rows = Array.isArray(payload.variants) ? payload.variants : [];
+      const names = Array.from(new Set(rows.map((variant) => variant.colorName).filter(Boolean)));
+      setColours(names);
+      setColour(names[0] ?? "");
       setCreated(data.product as CreatedProduct);
       setMessage(data.message || "Product created.");
     } catch (reason) {
@@ -81,14 +87,14 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
       const data = await api(`/api/admin/products/${created.id}/images/direct`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ contentType: prepared.contentType, altText: altText.trim(), dataBase64: prepared.dataUrl.slice(prepared.dataUrl.indexOf(",") + 1) }),
+        body: JSON.stringify({ contentType: prepared.contentType, altText: altText.trim(), ...(colour ? { colorName: colour } : {}), dataBase64: prepared.dataUrl.slice(prepared.dataUrl.indexOf(",") + 1) }),
       });
       setImages((current) => [...current, data.image as UploadedImage]);
       setFile(null);
       setAltText("");
       const input = document.getElementById("admin-product-image-file") as HTMLInputElement | null;
       if (input) input.value = "";
-      setMessage("Image stored and approved. The listing can now be published.");
+      setMessage("Image added. It is live as soon as the listing is published.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Image upload failed.");
     } finally {
@@ -155,8 +161,15 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <h2 className="flex items-center gap-2 text-sm font-extrabold text-[#282C3F]"><ImagePlus size={15} aria-hidden /> Product images</h2>
-          <p className="mt-1 text-[11px] leading-5 text-[#535766]">An image uploaded by Admin is approved on upload, so the listing can go live immediately.</p>
+          <p className="mt-1 text-[11px] leading-5 text-[#535766]">Pictures go live with the listing. The first picture becomes the default picture across the shop.</p>
           <div className="mt-4 grid gap-3">
+            {colours.length > 0 && (
+              <label className="block text-[11px] font-bold text-[#535766]">Colour / SKU
+                <select value={colour} onChange={(event) => setColour(event.target.value)} className="mt-1.5 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-sm outline-none focus:border-brand-400">
+                  {colours.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
+            )}
             <label className="block text-[11px] font-bold text-[#535766]">Image file
               <input id="admin-product-image-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={(event) => setFile(event.target.files?.[0] || null)} className="mt-1.5 block w-full text-[11px] file:mr-2 file:rounded file:border-0 file:bg-[#F5F5F6] file:px-2.5 file:py-1.5 file:text-[11px] file:font-bold file:text-brand-700" />
             </label>
@@ -164,7 +177,7 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
               <input value={altText} onChange={(event) => setAltText(event.target.value)} maxLength={180} placeholder="Describe the product" className="mt-1.5 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-sm outline-none focus:border-brand-400" />
             </label>
             <button onClick={() => void uploadImage()} disabled={uploading || !file} className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300 disabled:opacity-50">
-              {uploading ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <ImagePlus size={14} aria-hidden />} Upload & approve image
+              {uploading ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <ImagePlus size={14} aria-hidden />} Upload image
             </button>
           </div>
           {images.length > 0 && (
@@ -199,7 +212,7 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
           </label>
           <label className="flex items-start gap-2.5 pb-1 text-[12px] font-semibold leading-5 text-[#535766]">
             <input type="checkbox" checked={publishNow} onChange={(event) => setPublishNow(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#FF3F6C]" />
-            Publish immediately after creation (an approved image is still required)
+            Publish immediately after creation (at least one picture is still required)
           </label>
         </div>
       </section>

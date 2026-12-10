@@ -448,11 +448,11 @@ export class SellerProductsService {
     });
 
     if (publishNow) {
-      const approved = await this.prisma.productImage.count({ where: { productId: product.id, status: "APPROVED" } });
-      if (approved < 1) {
+      const images = await this.prisma.productImage.count({ where: { productId: product.id } });
+      if (images < 1) {
         return {
           product: this.serialize(product),
-          message: "Draft saved. Publish is only possible once at least one product image is approved.",
+          message: "Draft saved. Add at least one picture before publishing.",
         };
       }
       const published = await this.prisma.product.update({

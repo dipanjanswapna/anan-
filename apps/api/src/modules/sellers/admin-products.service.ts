@@ -90,8 +90,11 @@ export class AdminProductsService {
           reviewedAt: true, publishedAt: true, createdAt: true, updatedAt: true,
           seller: { select: { id: true, storeName: true, storeSlug: true } },
           category: { select: { id: true, nameEn: true, slug: true } },
-          images: { orderBy: { sortOrder: "asc" }, select: { id: true, storageKey: true, altText: true, status: true, isPrimary: true } },
-          variants: { select: { id: true } },
+          images: { orderBy: { sortOrder: "asc" }, select: { id: true, storageKey: true, altText: true, colorName: true, status: true, isPrimary: true } },
+          variants: {
+            orderBy: { createdAt: "asc" },
+            select: { id: true, sku: true, colorName: true, colorHex: true, size: true, stockOnHand: true, pricePaisa: true },
+          },
           _count: { select: { variants: true, reviews: true } },
         },
       }),
@@ -110,6 +113,7 @@ export class AdminProductsService {
         createdAt: product.createdAt.toISOString(),
         updatedAt: product.updatedAt.toISOString(),
         images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
+        variants: product.variants.map((variant) => ({ ...variant, pricePaisa: variant.pricePaisa?.toString() ?? null })),
       })),
       counts,
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
@@ -132,9 +136,7 @@ export class AdminProductsService {
           status: true,
           nameEn: true,
           seller: { select: { userId: true } },
-          // Only APPROVED media is public, so approving a listing whose images all
-          // await or failed review would publish an image-less product page.
-          _count: { select: { images: { where: { status: "APPROVED" } } } },
+          _count: { select: { images: true } },
         },
       });
       if (!product) throw new NotFoundException("Product not found.");
@@ -149,7 +151,7 @@ export class AdminProductsService {
           if (product.status !== "PENDING_APPROVAL" && product.status !== "DRAFT") {
             throw new ConflictException("Only products awaiting approval or Admin drafts can be published.");
           }
-          if (approvedImages < 1) throw new ConflictException("Approve at least one product image before publishing this product.");
+          if (approvedImages < 1) throw new ConflictException("This product has no picture yet. Ask the seller to add one.");
           status = "APPROVED";
           summary = "Approved and published to the catalogue.";
           message = "Product approved and published to the public catalogue.";

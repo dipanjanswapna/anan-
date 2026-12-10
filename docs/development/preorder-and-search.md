@@ -160,9 +160,8 @@ the gateway fields.
   customer's saved delivery address (`addressId`, or the default address). The
   price is the campaign snapshot. No product stock is taken at reservation time;
   the stock moves when the parcel is packed.
-- The order is `PENDING_ADMIN_CONFIRMATION` when the campaign asks for no
-  advance, so a person calls the customer before a cash-on-delivery parcel goes
-  out. With an advance it goes straight to seller acceptance.
+- The order goes to `PENDING_SELLER_ACCEPTANCE` even when the campaign asks for no
+  advance. The seller calls the buyer, then accepts the order within 24 hours.
 - `Order.codDuePaisa` is the cash still due at the door. Recording or receiving
   an advance lowers it. Courier booking uses `codDuePaisa` (`totalPaisa` when it
   is null), so a customer who paid an advance is never asked for the full price

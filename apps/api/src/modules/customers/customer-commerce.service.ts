@@ -718,15 +718,14 @@ export class CustomerCommerceService {
 
         const priced = await this.pricedCheckout(tx, userId, { ...input, paymentMethod });
         const { address, groups, quote, subtotalPaisa, deliveryFeePaisa, totalPaisa } = priced;
-        // Cash on delivery is confirmed by an Admin first, because an unpaid
-        // order cannot be recovered after a courier leaves. Online payments go
-        // straight to seller acceptance once the money is verified.
+        // Every order goes straight to the seller. The seller calls the buyer
+        // when needed; Admin does not approve orders.
         const cod = paymentMethod === "CASH_ON_DELIVERY";
         const created = await tx.order.create({
           data: {
             userId,
             idempotencyKey: input.idempotencyKey,
-            status: cod ? "PENDING_ADMIN_CONFIRMATION" : "PENDING_SELLER_ACCEPTANCE",
+            status: "PENDING_SELLER_ACCEPTANCE",
             paymentMethod,
             paymentStatus: "UNPAID",
             subtotalPaisa,
@@ -759,9 +758,8 @@ export class CustomerCommerceService {
               deliveryBaseFeePaisa: group.baseFeePaisa,
               deliverySubsidyPaisa: group.shippingDiscountPaisa,
               billableWeightGrams: group.billableWeightGrams,
-              status: cod ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
-              // A COD order only starts the seller clock after Admin approval.
-              acceptanceDeadlineAt: cod ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
+              status: "PENDING_ACCEPTANCE",
+              acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
             },
           });
           await tx.orderItem.createMany({

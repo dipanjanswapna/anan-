@@ -241,15 +241,23 @@ export class ProductImagesService {
     const colorName = typeof input.colorName === "string" && input.colorName.trim() ? input.colorName.trim().slice(0, 40) : null;
     const product = await this.prisma.product.findFirst({
       where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
-      select: { id: true, sellerId: true },
+      select: { id: true, sellerId: true, variants: { select: { colorName: true } } },
     });
     if (!product) throw new NotFoundException("Product not found.");
     const storageKey = `products/${product.sellerId}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
     const sizeBytes = await this.storeLocalImage({ storageKey, contentType: input.contentType, dataBase64: input.dataBase64 });
+    const colours = new Set(product.variants.map((variant) => variant.colorName));
+    if (colours.size > 0 && !colorName) {
+      throw new ConflictException("Choose the colour this photo shows.");
+    }
+    if (colorName && colours.size > 0 && !colours.has(colorName)) {
+      throw new ConflictException("That colour is not on this product. Add the colour and SKU first.");
+    }
     const image = await this.prisma.$transaction(async (tx) => {
       const count = await tx.productImage.count({ where: { productId } });
       if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
-      const approvedPrimary = await tx.productImage.count({ where: { productId, status: "APPROVED", isPrimary: true } });
+      // The first photo is the default picture everywhere in the app.
+      const primary = await tx.productImage.count({ where: { productId, isPrimary: true } });
       return tx.productImage.create({
         data: {
           productId,
@@ -259,18 +267,20 @@ export class ProductImagesService {
           altText,
           colorName,
           sortOrder: count,
-          // An Admin upload is already moderated by the reviewer who made it.
-          ...(asAdmin ? { status: "APPROVED" as const, isPrimary: approvedPrimary === 0, reviewedAt: new Date(), reviewedByUserId: admin?.userId } : {}),
+          status: "APPROVED",
+          isPrimary: primary === 0,
+          reviewedAt: new Date(),
+          reviewedByUserId: asAdmin ? admin?.userId ?? null : null,
         },
       });
     }, { isolationLevel: "Serializable" });
     return {
       image: { ...image, publicUrl: this.publicUrl(image.storageKey) },
-      message: asAdmin ? "Image stored and approved." : "Image uploaded and submitted for Admin review.",
+      message: "Image added. It is live in the catalogue at once.",
     };
   }
 
-  async completeUpload(authorization: string | undefined, productId: string, input: { storageKey: string; contentType: string; sizeBytes: number; altText: string }) {
+  async completeUpload(authorization: string | undefined, productId: string, input: { storageKey: string; contentType: string; sizeBytes: number; altText: string; colorName?: string }) {
     const seller = await this.sellerContext(authorization);
     const keyPrefix = `products/${seller.id}/${productId}/`;
     if (!input || typeof input.storageKey !== "string" || !input.storageKey.startsWith(keyPrefix) || !/^[0-9a-f-]{36}[.](jpg|png|webp|avif)$/.test(input.storageKey.slice(keyPrefix.length))) {
@@ -281,8 +291,16 @@ export class ProductImagesService {
     }
     const altText = typeof input.altText === "string" ? input.altText.trim() : "";
     if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
-    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, sellerId: seller.id },
+      select: { id: true, variants: { select: { colorName: true } } },
+    });
     if (!product) throw new NotFoundException("Product not found in your store.");
+    const colorName = typeof input.colorName === "string" && input.colorName.trim() ? input.colorName.trim().slice(0, 40) : null;
+    const colours = new Set(product.variants.map((variant) => variant.colorName));
+    if (colours.size > 0 && (!colorName || !colours.has(colorName))) {
+      throw new ConflictException("Choose the colour this photo shows.");
+    }
     const existing = await this.prisma.productImage.findUnique({ where: { storageKey: input.storageKey } });
     if (existing) {
       if (existing.productId !== productId) throw new ConflictException("This image key is already associated with another product.");
@@ -292,11 +310,15 @@ export class ProductImagesService {
     const image = await this.prisma.$transaction(async (tx) => {
       const count = await tx.productImage.count({ where: { productId } });
       if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
+      const primary = await tx.productImage.count({ where: { productId, isPrimary: true } });
       return tx.productImage.create({
-        data: { productId, storageKey: input.storageKey, contentType: input.contentType, sizeBytes: input.sizeBytes, altText, sortOrder: count },
+        data: {
+          productId, storageKey: input.storageKey, contentType: input.contentType, sizeBytes: input.sizeBytes,
+          altText, colorName, sortOrder: count, status: "APPROVED", isPrimary: primary === 0, reviewedAt: new Date(),
+        },
       });
     }, { isolationLevel: "Serializable" });
-    return { image: { ...image, publicUrl: this.publicUrl(image.storageKey) }, message: "Image uploaded and submitted for admin review." };
+    return { image: { ...image, publicUrl: this.publicUrl(image.storageKey) }, message: "Image added. It is live in the catalogue at once." };
   }
 
   private publicUrl(storageKey: string) {
@@ -309,46 +331,5 @@ export class ProductImagesService {
     if (!product) throw new NotFoundException("Product not found in your store.");
     const images = await this.prisma.productImage.findMany({ where: { productId }, orderBy: { sortOrder: "asc" } });
     return { images: images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) })) };
-  }
-
-  async listForReview(authorization: string | undefined, status?: string) {
-    await this.adminContext(authorization);
-    const allowed = ["PENDING", "APPROVED", "REJECTED"];
-    if (status && !allowed.includes(status)) throw new ConflictException("Invalid image status filter.");
-    const images = await this.prisma.productImage.findMany({
-      where: status ? { status: status as "PENDING" | "APPROVED" | "REJECTED" } : { status: "PENDING" },
-      orderBy: { createdAt: "asc" },
-      take: 100,
-      include: { product: { select: { id: true, nameEn: true, slug: true, seller: { select: { storeName: true, storeSlug: true } } } } },
-    });
-    return { images: images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) })) };
-  }
-
-  async review(authorization: string | undefined, imageId: string, input: { action: "APPROVE" | "REJECT"; notes?: string }) {
-    const actor = await this.adminContext(authorization);
-    if (!input || !["APPROVE", "REJECT"].includes(input.action)) throw new ConflictException("Choose approve or reject.");
-    const notes = typeof input.notes === "string" ? input.notes.trim() : "";
-    if (notes.length > 1000 || (input.action === "REJECT" && !notes)) throw new ConflictException("A rejection reason is required and must be 1,000 characters or fewer.");
-    return this.prisma.$transaction(async (tx) => {
-      const image = await tx.productImage.findUnique({ where: { id: imageId }, select: { id: true, productId: true, status: true } });
-      if (!image) throw new NotFoundException("Product image not found.");
-      if (image.status !== "PENDING") throw new ConflictException("This image has already been reviewed.");
-      if (input.action === "APPROVE") {
-        const primary = await tx.productImage.count({ where: { productId: image.productId, status: "APPROVED", isPrimary: true } });
-        await tx.productImage.update({
-          where: { id: image.id },
-          data: { status: "APPROVED", isPrimary: primary === 0, reviewedAt: new Date(), reviewedByUserId: actor.userId, rejectionReason: null },
-        });
-      } else {
-        await tx.productImage.update({
-          where: { id: image.id },
-          data: { status: "REJECTED", isPrimary: false, rejectionReason: notes, reviewedAt: new Date(), reviewedByUserId: actor.userId },
-        });
-      }
-      await tx.adminAuditLog.create({
-        data: { actorUserId: actor.userId, action: input.action === "APPROVE" ? "PRODUCT_IMAGE_APPROVED" : "PRODUCT_IMAGE_REJECTED", targetType: "PRODUCT_IMAGE", targetId: image.id, metadata: { productId: image.productId, notes: notes || null } },
-      });
-      return { id: image.id, status: input.action === "APPROVE" ? "APPROVED" : "REJECTED" };
-    }, { isolationLevel: "Serializable" });
   }
 }

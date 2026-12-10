@@ -676,14 +676,11 @@ export class PreOrderService {
         label: address.label,
       };
       const code = this.reservationCode();
-      // No advance means the seller calls first, so the order waits for Admin
-      // confirmation exactly like a normal cash-on-delivery order.
-      const awaitingConfirmation = advanceDue === 0n;
       const order = await tx.order.create({
         data: {
           userId: customerId,
           idempotencyKey: `preorder-${code}`,
-          status: awaitingConfirmation ? "PENDING_ADMIN_CONFIRMATION" : "PENDING_SELLER_ACCEPTANCE",
+          status: "PENDING_SELLER_ACCEPTANCE",
           paymentMethod: "CASH_ON_DELIVERY",
           paymentStatus: "UNPAID",
           subtotalPaisa: lineTotal,
@@ -697,10 +694,10 @@ export class PreOrderService {
         data: {
           orderId: order.id,
           sellerId: product.sellerId,
-          status: awaitingConfirmation ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
+          status: "PENDING_ACCEPTANCE",
           subtotalPaisa: lineTotal,
           deliveryFeePaisa: 0n,
-          acceptanceDeadlineAt: awaitingConfirmation ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
+          acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         },
       });
       await tx.orderItem.create({

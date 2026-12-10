@@ -367,12 +367,6 @@ export function SellerDashboard() {
                   </div>
                 </div>
 
-                {order.status === "AWAITING_ADMIN_CONFIRMATION" ? (
-                  <p className="border-t border-[#EAEAEC] px-5 py-3 text-[10.5px] text-[#535766]">
-                    ANAN Admin is confirming this cash-on-delivery order. You can accept it after that.
-                  </p>
-                ) : null}
-
                 <div className="grid gap-4 border-t border-[#EAEAEC] px-5 py-4 sm:grid-cols-2">
                   <div>
                     <p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#94969F]">Items</p>

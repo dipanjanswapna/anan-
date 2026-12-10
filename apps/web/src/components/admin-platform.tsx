@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle, Bell, CheckCircle2, Clock3, ImageIcon, LoaderCircle, PackageCheck,
+  AlertCircle, Bell, CheckCircle2, Clock3, LoaderCircle, PackageCheck,
   RotateCcw, Save, ShoppingBag, Store,
 } from "lucide-react";
 
@@ -37,7 +37,6 @@ const statusTone: Record<CapabilityStatus, string> = {
 };
 const queueCards = [
   { key: "products" as const, label: "Listings awaiting review", href: "/admin/products", icon: PackageCheck },
-  { key: "images" as const, label: "Images awaiting review", href: "/admin/product-images", icon: ImageIcon },
   { key: "applications" as const, label: "Seller applications", href: "/admin/seller-applications", icon: Store },
   { key: "returns" as const, label: "Returns to action", href: "/admin/returns", icon: RotateCcw },
   { key: "orders" as const, label: "Orders awaiting sellers", href: "/admin/orders", icon: ShoppingBag },

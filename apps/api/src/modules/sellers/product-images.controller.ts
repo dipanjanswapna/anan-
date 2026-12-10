@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
-import { CompleteProductImageDto, DirectProductImageDto, PrepareProductImageDto, ReviewProductImageDto } from "./dto/product-image.dto";
+import { CompleteProductImageDto, DirectProductImageDto, PrepareProductImageDto } from "./dto/product-image.dto";
 import { localMediaRoot, ProductImagesService } from "./product-images.service";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -59,20 +59,6 @@ export class ProductImagesController {
     @Param("productId") productId: string,
   ) {
     return this.images.listSellerImages(authorization, productId);
-  }
-
-  @Get("admin/product-images")
-  listForReview(@Headers("authorization") authorization?: string, @Query("status") status?: string) {
-    return this.images.listForReview(authorization, status);
-  }
-
-  @Patch("admin/product-images/:id/review")
-  review(
-    @Headers("authorization") authorization: string | undefined,
-    @Param("id") id: string,
-    @Body() input: ReviewProductImageDto,
-  ) {
-    return this.images.review(authorization, id, input);
   }
 
   /**

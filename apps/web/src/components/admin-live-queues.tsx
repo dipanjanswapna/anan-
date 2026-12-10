@@ -4,13 +4,12 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 
 type Counts = {
-  products: number; images: number; applications: number; returns: number;
+  products: number; applications: number; returns: number;
   orders: number; notifications: number; sellers: number;
 };
 
 const cards = [
   { key: "products" as const, label: "Listings to review", href: "/admin/products" },
-  { key: "images" as const, label: "Images to review", href: "/admin/product-images" },
   { key: "applications" as const, label: "Seller applications", href: "/admin/seller-applications" },
   { key: "returns" as const, label: "Returns to action", href: "/admin/returns" },
   { key: "orders" as const, label: "Awaiting seller", href: "/admin/orders" },
