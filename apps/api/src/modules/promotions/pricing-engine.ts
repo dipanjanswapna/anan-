@@ -18,7 +18,9 @@
 
 export type DiscountChannel = "PHYSICAL" | "DIGITAL";
 export type DiscountPhase = "PRODUCT" | "CAMPAIGN" | "PROMO" | "LOYALTY";
-export type DiscountValueKind = "PERCENT" | "FIXED";
+export type DiscountValueKind = "PERCENT" | "FIXED" | "FIXED_PRICE" | "BUY_X_GET_Y";
+/** ACTUAL = catalogue price before earlier discounts; DISCOUNTED = price after them. */
+export type DiscountBasis = "ACTUAL" | "DISCOUNTED";
 
 export const DISCOUNT_PHASES: DiscountPhase[] = ["PRODUCT", "CAMPAIGN", "PROMO", "LOYALTY"];
 
@@ -42,8 +44,14 @@ export type PricingCandidate = {
   name: string;
   phase: DiscountPhase;
   kind: DiscountValueKind;
-  /** Percent (1–100) for PERCENT, paisa for FIXED. */
+  /** Percent (1–100) for PERCENT, paisa for FIXED and FIXED_PRICE. */
   value: number;
+  /** BUY_X_GET_Y only: buy this many, get `getQuantity` at `getDiscountPercent` off. */
+  buyQuantity?: number | null;
+  getQuantity?: number | null;
+  getDiscountPercent?: number | null;
+  /** Which price the discount is computed on. Defaults to DISCOUNTED. */
+  applyBasis?: DiscountBasis;
   maxDiscountPaisa: bigint | null;
   minOrderPaisa: bigint;
   stackable: boolean;
@@ -152,12 +160,15 @@ export function priceCart(input: { lines: PricingLine[]; candidates: PricingCand
     });
     const eligible = eligibleKeys.map((key) => byKey.get(key)!).filter((line) => line.netPaisa > BigInt(0));
 
-    if (subtotalPaisa < candidate.minOrderPaisa || eligible.reduce((sum, line) => sum + line.grossPaisa, BigInt(0)) <= BigInt(0)) {
-      if (subtotalPaisa < candidate.minOrderPaisa) {
-        skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "MIN_ORDER" });
-      } else {
-        skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "NO_ELIGIBLE_LINES" });
-      }
+    // The minimum is judged on the items this discount applies to, not on
+    // the whole cart, so an unrelated product cannot unlock a coupon.
+    const eligibleGrossPaisa = eligible.reduce((sum, line) => sum + line.grossPaisa, BigInt(0));
+    if (eligibleGrossPaisa < candidate.minOrderPaisa) {
+      skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "MIN_ORDER" });
+      continue;
+    }
+    if (eligibleGrossPaisa <= BigInt(0)) {
+      skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "NO_ELIGIBLE_LINES" });
       continue;
     }
     if (!eligible.length) {
@@ -169,16 +180,54 @@ export function priceCart(input: { lines: PricingLine[]; candidates: PricingCand
       continue;
     }
 
-    const basePaisa = eligible.reduce((sum, line) => sum + line.netPaisa, BigInt(0));
-    if (basePaisa <= BigInt(0)) {
+    const netBasePaisa = eligible.reduce((sum, line) => sum + line.netPaisa, BigInt(0));
+    if (netBasePaisa <= BigInt(0)) {
       skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "NO_ELIGIBLE_LINES" });
       continue;
     }
+    // ACTUAL prices the coupon on the catalogue amount, ignoring discounts
+    // already applied in earlier phases; DISCOUNTED (the default) prices it
+    // on what remains. Either way the result is clamped to what is left.
+    const basisIsActual = candidate.applyBasis === "ACTUAL";
+    const basePaisa = basisIsActual ? eligibleGrossPaisa : netBasePaisa;
 
-    let amountPaisa =
-      candidate.kind === "PERCENT"
-        ? (basePaisa * BigInt(Math.min(Math.max(candidate.value, 0), 100))) / BigInt(100)
-        : BigInt(Math.max(candidate.value, 0));
+    let amountPaisa: bigint;
+    if (candidate.kind === "PERCENT") {
+      amountPaisa = (basePaisa * BigInt(Math.min(Math.max(candidate.value, 0), 100))) / BigInt(100);
+    } else if (candidate.kind === "FIXED_PRICE") {
+      // `value` is the final price in paisa for the eligible items.
+      amountPaisa = basePaisa - BigInt(Math.max(candidate.value, 0));
+    } else if (candidate.kind === "BUY_X_GET_Y") {
+      const buy = Math.max(candidate.buyQuantity ?? 0, 1);
+      const get = Math.max(candidate.getQuantity ?? 0, 0);
+      const percentOff = Math.min(Math.max(candidate.getDiscountPercent ?? 100, 0), 100);
+      const inputLineByKey = new Map(input.lines.map((line) => [line.key, line]));
+      const totalUnits = eligible.reduce((sum, line) => sum + BigInt(inputLineByKey.get(line.key)?.quantity ?? 1), BigInt(0));
+      const freeUnits = get > 0 ? (totalUnits / BigInt(buy + get)) * BigInt(get) : BigInt(0);
+      // The cheapest units are the free ones, priced on the chosen basis.
+      const units = eligible
+        .map((line) => {
+          const quantity = BigInt(Math.max(inputLineByKey.get(line.key)?.quantity ?? 1, 0));
+          const unitPaisa = basisIsActual
+            ? inputLineByKey.get(line.key)?.unitPricePaisa ?? BigInt(0)
+            : quantity > BigInt(0)
+              ? line.netPaisa / quantity
+              : BigInt(0);
+          return { quantity, unitPaisa };
+        })
+        .sort((a, b) => (a.unitPaisa < b.unitPaisa ? -1 : a.unitPaisa > b.unitPaisa ? 1 : 0));
+      let remainingFree = freeUnits;
+      let freeValuePaisa = BigInt(0);
+      for (const unit of units) {
+        if (remainingFree <= BigInt(0)) break;
+        const taken = unit.quantity < remainingFree ? unit.quantity : remainingFree;
+        freeValuePaisa += taken * unit.unitPaisa;
+        remainingFree -= taken;
+      }
+      amountPaisa = (freeValuePaisa * BigInt(percentOff)) / BigInt(100);
+    } else {
+      amountPaisa = BigInt(Math.max(candidate.value, 0));
+    }
 
     if (candidate.maxDiscountPaisa !== null && amountPaisa > candidate.maxDiscountPaisa) {
       amountPaisa = candidate.maxDiscountPaisa;
@@ -186,9 +235,8 @@ export function priceCart(input: { lines: PricingLine[]; candidates: PricingCand
     if (candidate.budgetPaisa !== null && amountPaisa > candidate.budgetPaisa) {
       amountPaisa = candidate.budgetPaisa;
     }
-    if (amountPaisa > basePaisa) amountPaisa = basePaisa;
-
     const orderRemaining = lines.reduce((sum, line) => sum + line.netPaisa, BigInt(0));
+    if (amountPaisa > netBasePaisa) amountPaisa = netBasePaisa;
     if (amountPaisa > orderRemaining) amountPaisa = orderRemaining;
 
     if (amountPaisa <= BigInt(0)) {

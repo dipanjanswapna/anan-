@@ -8,8 +8,19 @@ type Campaign = {
   name: string;
   description: string | null;
   channel: "PHYSICAL" | "DIGITAL" | "ALL";
-  kind: "PERCENT" | "FIXED";
+  kind: "PERCENT" | "FIXED" | "FIXED_PRICE" | "BUY_X_GET_Y";
   value: number;
+  buyQuantity: number | null;
+  getQuantity: number | null;
+  getDiscountPercent: number;
+  shippingDiscountPercent: number;
+  applyDiscountTo: "ACTUAL" | "DISCOUNTED";
+  eligibleEmails: string[];
+  paymentMethods: string[];
+  firstOrderOnly: boolean;
+  tags: string[];
+  sellerProfileId: string | null;
+  ownerType: "PLATFORM" | "SELLER";
   maxDiscountPaisa: string | null;
   minOrderPaisa: string;
   priority: number;
@@ -70,7 +81,8 @@ type Eligibility = { kind: string; targetId: string; mode: "INCLUDE" | "EXCLUDE"
 type Rule = { type: string; threshold: number; targets: string };
 
 const CHANNELS = ["ALL", "PHYSICAL", "DIGITAL"] as const;
-const KINDS = ["PERCENT", "FIXED"] as const;
+const KINDS = ["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"] as const;
+const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
 const STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "EXPIRED"] as const;
 const TIERS = ["BRONZE", "SILVER", "GOLD", "PLATINUM"] as const;
 const ELIGIBILITY_KINDS = ["PRODUCT", "CATEGORY", "PLAN", "SELLER", "PRODUCT_TYPE", "DIGITAL_TYPE"] as const;
@@ -108,6 +120,15 @@ const emptyForm = {
   channel: "ALL" as (typeof CHANNELS)[number],
   kind: "PERCENT" as (typeof KINDS)[number],
   value: "10",
+  buyQuantity: "2",
+  getQuantity: "1",
+  getDiscountPercent: "100",
+  shippingDiscountPercent: "0",
+  applyDiscountTo: "ACTUAL" as "ACTUAL" | "DISCOUNTED",
+  eligibleEmailsText: "",
+  paymentMethods: [] as string[],
+  firstOrderOnly: false,
+  tagsText: "",
   maxDiscountTaka: "",
   minOrderTaka: "",
   priority: "0",
@@ -139,7 +160,15 @@ export function AdminPromotions() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [openCodes, setOpenCodes] = useState<string | null>(null);
-  const [codeDraft, setCodeDraft] = useState({ code: "", prefix: "", count: "5", totalUsageLimit: "", perCustomerLimit: "" });
+  const [tagFilter, setTagFilter] = useState("");
+  const [codeDraft, setCodeDraft] = useState({ code: "", prefix: "ANAN_", count: "5", totalUsageLimit: "", perCustomerLimit: "" });
+
+  const generateCode = () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let body = "";
+    for (let index = 0; index < 8; index += 1) body += alphabet[Math.floor(Math.random() * alphabet.length)];
+    setCodeDraft((draft) => ({ ...draft, code: `${draft.prefix || ""}${body}`.toUpperCase() }));
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -217,7 +246,16 @@ export function AdminPromotions() {
         description: form.description || undefined,
         channel: form.channel,
         kind: form.kind,
-        value: form.kind === "PERCENT" ? Number(form.value) : paisa(form.value),
+        value: form.kind === "BUY_X_GET_Y" ? 0 : form.kind === "PERCENT" ? Number(form.value) : paisa(form.value),
+        buyQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.buyQuantity || "0") : undefined,
+        getQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.getQuantity || "0") : undefined,
+        getDiscountPercent: form.kind === "BUY_X_GET_Y" ? Number(form.getDiscountPercent || "100") : undefined,
+        shippingDiscountPercent: Number(form.shippingDiscountPercent || "0"),
+        applyDiscountTo: form.applyDiscountTo,
+        eligibleEmails: form.eligibleEmailsText.split(/[,\s]+/).map((value) => value.trim()).filter(Boolean),
+        paymentMethods: form.paymentMethods,
+        firstOrderOnly: form.firstOrderOnly,
+        tags: form.tagsText.split(",").map((value) => value.trim()).filter(Boolean),
         maxDiscountPaisa: form.maxDiscountTaka ? paisa(form.maxDiscountTaka) : undefined,
         minOrderPaisa: form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
         priority: Number(form.priority || "0"),
@@ -266,6 +304,15 @@ export function AdminPromotions() {
       channel: campaign.channel,
       kind: campaign.kind,
       value: campaign.kind === "PERCENT" ? String(campaign.value) : taka(String(campaign.value)),
+      buyQuantity: campaign.buyQuantity === null ? "2" : String(campaign.buyQuantity),
+      getQuantity: campaign.getQuantity === null ? "1" : String(campaign.getQuantity),
+      getDiscountPercent: String(campaign.getDiscountPercent),
+      shippingDiscountPercent: String(campaign.shippingDiscountPercent),
+      applyDiscountTo: campaign.applyDiscountTo,
+      eligibleEmailsText: campaign.eligibleEmails.join(", "),
+      paymentMethods: campaign.paymentMethods,
+      firstOrderOnly: campaign.firstOrderOnly,
+      tagsText: campaign.tags.join(", "),
       maxDiscountTaka: taka(campaign.maxDiscountPaisa),
       minOrderTaka: taka(campaign.minOrderPaisa),
       priority: String(campaign.priority),
@@ -312,7 +359,7 @@ export function AdminPromotions() {
           ...(codeDraft.perCustomerLimit ? { perCustomerLimit: Number(codeDraft.perCustomerLimit) } : {}),
         }),
       });
-      setCodeDraft({ code: "", prefix: "", count: "5", totalUsageLimit: "", perCustomerLimit: "" });
+      setCodeDraft({ code: "", prefix: "ANAN_", count: "5", totalUsageLimit: "", perCustomerLimit: "" });
       setNotice("Promo codes generated.");
       await load();
     } catch (cause) {
@@ -412,14 +459,42 @@ export function AdminPromotions() {
                 <select value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as typeof form.kind })} className="field-input">
                   {KINDS.map((value) => (
                     <option key={value} value={value}>
-                      {value === "PERCENT" ? "Percentage" : "Fixed amount"}
+                      {value === "PERCENT" ? "Percentage (%)" : value === "FIXED" ? "Flat discount (৳)" : value === "FIXED_PRICE" ? "Fixed price" : "Buy X Get Y"}
                     </option>
                   ))}
                 </select>
               </label>
+              {form.kind !== "BUY_X_GET_Y" ? (
+                <label className="block">
+                  <span className="field-label">{form.kind === "PERCENT" ? "Percent off" : form.kind === "FIXED_PRICE" ? "Final price (৳)" : "Amount off (৳)"}</span>
+                  <input type="number" min={1} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} className="field-input" required />
+                </label>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block">
+                    <span className="field-label">Buy X</span>
+                    <input type="number" min={1} value={form.buyQuantity} onChange={(event) => setForm({ ...form, buyQuantity: event.target.value })} className="field-input" required />
+                  </label>
+                  <label className="block">
+                    <span className="field-label">Get Y</span>
+                    <input type="number" min={1} value={form.getQuantity} onChange={(event) => setForm({ ...form, getQuantity: event.target.value })} className="field-input" required />
+                  </label>
+                  <label className="block">
+                    <span className="field-label">Get % off</span>
+                    <input type="number" min={0} max={100} value={form.getDiscountPercent} onChange={(event) => setForm({ ...form, getDiscountPercent: event.target.value })} className="field-input" />
+                  </label>
+                </div>
+              )}
               <label className="block">
-                <span className="field-label">{form.kind === "PERCENT" ? "Percent off" : "Amount off (৳)"}</span>
-                <input type="number" min={1} value={form.value} onChange={(event) => setForm({ ...form, value: event.target.value })} className="field-input" required />
+                <span className="field-label">Apply discount to</span>
+                <select value={form.applyDiscountTo} onChange={(event) => setForm({ ...form, applyDiscountTo: event.target.value as "ACTUAL" | "DISCOUNTED" })} className="field-input">
+                  <option value="ACTUAL">Actual price</option>
+                  <option value="DISCOUNTED">Discounted price</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="field-label">Shipping discount %</span>
+                <input type="number" min={0} max={100} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="0" />
               </label>
               <label className="block">
                 <span className="field-label">Maximum discount (৳)</span>
@@ -431,11 +506,11 @@ export function AdminPromotions() {
               </label>
               <label className="block">
                 <span className="field-label">Total usage limit</span>
-                <input type="number" min={1} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="Unlimited" />
+                <input type="number" min={1} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="0 = unlimited" />
               </label>
               <label className="block">
                 <span className="field-label">Per-customer limit</span>
-                <input type="number" min={1} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" />
+                <input type="number" min={1} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" placeholder="0 = unlimited" />
               </label>
               <label className="block">
                 <span className="field-label">Discount budget (৳)</span>
@@ -469,12 +544,49 @@ export function AdminPromotions() {
               </label>
             </div>
 
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block">
+                <span className="field-label">Tags (comma separated)</span>
+                <input value={form.tagsText} onChange={(event) => setForm({ ...form, tagsText: event.target.value })} className="field-input" placeholder="Summer Sale, Eid Campaign" />
+              </label>
+              <label className="block">
+                <span className="field-label">Restrict to specific emails (comma separated)</span>
+                <input value={form.eligibleEmailsText} onChange={(event) => setForm({ ...form, eligibleEmailsText: event.target.value })} className="field-input" placeholder="Empty = everyone" />
+              </label>
+              <div>
+                <span className="field-label">Allow payment methods (empty = all)</span>
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {COUPON_PAYMENT_METHODS.map((method) => (
+                    <label key={method} className="flex items-center gap-1 text-[10.5px] font-semibold text-[#535766]">
+                      <input
+                        type="checkbox"
+                        checked={form.paymentMethods.includes(method)}
+                        onChange={(event) =>
+                          setForm({
+                            ...form,
+                            paymentMethods: event.target.checked ? [...form.paymentMethods, method] : form.paymentMethods.filter((value) => value !== method),
+                          })
+                        }
+                        className="accent-[#FF3F6C]"
+                      />
+                      {method}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <label className="block">
+                <span className="field-label">Combines with</span>
+                <span className="mt-1 block text-[11px] leading-5 text-[#94969F]">Use the checkboxes below: product discounts, order discounts and shipping discounts stack only when every side allows it (stackable).</span>
+              </label>
+            </div>
+
             <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
               {[
                 ["stackable", "Stackable with other discounts"],
                 ["autoApply", "Apply automatically (no code)"],
                 ["walletVisible", "Show collectible code in customer wallet"],
                 ["newCustomersOnly", "First order only"],
+                ["firstOrderOnly", "First order only (coupon rule)"],
                 ["restoreOnRefund", "Restore usage after a refund"],
               ].map(([key, label]) => (
                 <label key={key} className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
@@ -623,9 +735,15 @@ export function AdminPromotions() {
               </div>
             </div>
 
-            <button type="submit" disabled={busy} className="mt-4 h-10 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white disabled:opacity-60">
-              {busy ? "Saving…" : editingId ? "Save changes" : "Create campaign"}
-            </button>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button type="submit" disabled={busy} className="h-10 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white disabled:opacity-60">
+                {busy ? "Saving…" : editingId ? "Save changes" : "Create coupon"}
+              </button>
+              <button type="button" onClick={() => resetForm()} disabled={busy} className="h-10 rounded-[4px] border border-[#E4E5E9] px-5 text-[12px] font-bold text-[#535766]">
+                Cancel
+              </button>
+              <span className="text-[11px] text-[#94969F]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden.</span>
+            </div>
           </form>
 
           {summary?.abuse?.length ? (
@@ -643,6 +761,11 @@ export function AdminPromotions() {
           ) : null}
 
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
+            <div className="flex flex-wrap items-center gap-2 border-b border-[#EAEAEC] px-3 py-2.5">
+              <span className="text-[11px] font-bold text-[#535766]">Filter by tag</span>
+              <input value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} placeholder="e.g. Eid" className="h-8 w-44 rounded border border-[#E4E5E9] px-2 text-[11px]" />
+              {tagFilter ? <button type="button" onClick={() => setTagFilter("")} className="text-[11px] font-bold text-[#FF3F6C] underline">Clear</button> : null}
+            </div>
             <table className="w-full min-w-[980px] text-left text-[11.5px]">
               <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#94969F]">
                 <tr>
@@ -656,18 +779,26 @@ export function AdminPromotions() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F2F4]">
-                {campaigns.map((campaign) => (
+                {campaigns.filter((campaign) => !tagFilter.trim() || campaign.tags.some((tag) => tag.toLowerCase().includes(tagFilter.trim().toLowerCase()))).map((campaign) => (
                   <tr key={campaign.id} className="align-top">
                     <td className="px-3 py-2.5">
                       <p className="font-bold text-[#282C3F]">{campaign.name}</p>
                       <p className="text-[10.5px] text-[#94969F]">
-                        {campaign.channel} · {campaign.autoApply ? "automatic" : campaign.walletVisible ? "wallet code" : "code required"}
+                        {campaign.channel} · {campaign.ownerType === "SELLER" ? "Seller coupon" : "Platform"} · {campaign.autoApply ? "automatic" : campaign.walletVisible ? "wallet code" : "code required"}
                       </p>
+                      {campaign.tags.length ? <p className="mt-0.5 text-[10px] text-[#94969F]">{campaign.tags.join(" · ")}</p> : null}
                     </td>
                     <td className="px-3 py-2.5">
-                      {campaign.kind === "PERCENT" ? `${campaign.value}%` : formatTaka(campaign.value)}
+                      {campaign.kind === "PERCENT"
+                        ? `${campaign.value}%`
+                        : campaign.kind === "BUY_X_GET_Y"
+                          ? `Buy ${campaign.buyQuantity ?? "?"} Get ${campaign.getQuantity ?? "?"} (${campaign.getDiscountPercent}% off)`
+                          : campaign.kind === "FIXED_PRICE"
+                            ? `Fixed ${formatTaka(campaign.value)}`
+                            : formatTaka(campaign.value)}
                       {campaign.maxDiscountPaisa ? <span className="block text-[10px] text-[#94969F]">max {formatTaka(campaign.maxDiscountPaisa)}</span> : null}
                       {campaign.minOrderPaisa !== "0" ? <span className="block text-[10px] text-[#94969F]">min {formatTaka(campaign.minOrderPaisa)}</span> : null}
+                      {campaign.shippingDiscountPercent > 0 ? <span className="block text-[10px] text-[#94969F]">−{campaign.shippingDiscountPercent}% delivery</span> : null}
                       {!campaign.stackable ? <span className="block text-[10px] text-[#d92c52]">not stackable</span> : null}
                     </td>
                     <td className="px-3 py-2.5 text-[10.5px] text-[#535766]">
@@ -690,10 +821,12 @@ export function AdminPromotions() {
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap gap-1.5">
-                        <button type="button" onClick={() => edit(campaign)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#535766]">
-                          Edit
-                        </button>
-                        {campaign.status === "ACTIVE" ? (
+                        {campaign.ownerType !== "SELLER" ? (
+                          <>
+                            <button type="button" onClick={() => edit(campaign)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#535766]">
+                              Edit
+                            </button>
+                            {campaign.status === "ACTIVE" ? (
                           <button type="button" onClick={() => void setStatus(campaign, "PAUSED")} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#8a5a00]">
                             Pause
                           </button>
@@ -702,18 +835,28 @@ export function AdminPromotions() {
                             Activate
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setOpenCodes(openCodes === campaign.id ? null : campaign.id)}
-                          className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#3155a6]"
-                        >
-                          Codes ({campaign.codes.length})
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setOpenCodes(openCodes === campaign.id ? null : campaign.id)}
+                            className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#3155a6]"
+                          >
+                            Codes ({campaign.codes.length})
+                          </button>
+                          </>
+                        ) : (
+                          <span className="text-[10px] text-[#94969F]">Managed by seller</span>
+                        )}
                       </div>
                       {openCodes === campaign.id && (
                         <div className="mt-2 w-[320px] rounded border border-[#EAEAEC] bg-[#FAFAFB] p-2">
-                          <div className="grid grid-cols-2 gap-1.5">
-                            <input value={codeDraft.code} onChange={(event) => setCodeDraft({ ...codeDraft, code: event.target.value })} placeholder="Exact code (optional)" className="col-span-2 h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
+                          <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Coupon code</p>
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                            <div className="col-span-2 flex gap-1.5">
+                              <input value={codeDraft.code} onChange={(event) => setCodeDraft({ ...codeDraft, code: event.target.value.toUpperCase() })} placeholder="ANAN_SUMMER25" className="h-8 min-w-0 flex-1 rounded border border-[#E4E5E9] px-2 font-mono text-[10.5px]" />
+                              <button type="button" onClick={generateCode} className="h-8 shrink-0 rounded bg-[#EEF4FF] px-2 text-[10px] font-bold text-[#3155a6]">
+                                Generate code
+                              </button>
+                            </div>
                             <input value={codeDraft.prefix} onChange={(event) => setCodeDraft({ ...codeDraft, prefix: event.target.value })} placeholder="Prefix" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
                             <input type="number" min={1} max={500} value={codeDraft.count} onChange={(event) => setCodeDraft({ ...codeDraft, count: event.target.value })} placeholder="Count" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
                             <input type="number" min={1} value={codeDraft.totalUsageLimit} onChange={(event) => setCodeDraft({ ...codeDraft, totalUsageLimit: event.target.value })} placeholder="Total limit" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />

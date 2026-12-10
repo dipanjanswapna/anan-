@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { randomInt } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { DiscountApplyBasis, Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { DigitalAuth } from "../digital/digital-auth";
+import { StoreAuth } from "../stores/store-auth.service";
 import {
   type DiscountPhase,
   type DiscountValueKind,
@@ -36,6 +37,9 @@ export type PricedCart = {
   price: PriceResult;
   promoCode: string | null;
   promoCodeId: string | null;
+  /** Shipping discount percent (0–100) from the applied coupon, if any. */
+  shippingDiscountPercent: number;
+  shippingCampaignId: string | null;
 };
 
 const CAMPAIGN_INCLUDE = {
@@ -112,6 +116,7 @@ export class PromotionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: DigitalAuth,
+    private readonly storeAuth: StoreAuth,
   ) {}
 
   // -------------------------------------------------------------------------
@@ -119,12 +124,13 @@ export class PromotionsService {
   // -------------------------------------------------------------------------
 
   private async customerContext(tx: Tx, userId: string) {
-    const [physicalOrders, digitalOrders, loyalty] = await Promise.all([
+    const [physicalOrders, digitalOrders, loyalty, account] = await Promise.all([
       tx.order.count({ where: { userId, status: { not: "CANCELLED" } } }),
       tx.digitalOrder.count({ where: { userId, status: { not: "CANCELLED" } } }),
       tx.loyaltyAccount.findUnique({ where: { userId }, select: { tier: true } }),
+      tx.user.findUnique({ where: { id: userId }, select: { email: true } }),
     ]);
-    return { isNewCustomer: physicalOrders + digitalOrders === 0, tier: loyalty?.tier ?? "BRONZE" };
+    return { isNewCustomer: physicalOrders + digitalOrders === 0, tier: loyalty?.tier ?? "BRONZE", email: account?.email ?? null };
   }
 
   private async resolveCode(tx: Tx, raw: string, now: Date): Promise<{ code: ResolvedCode; campaign: CampaignWithConfig }> {
@@ -162,7 +168,7 @@ export class PromotionsService {
    * Read-only eligibility state. An automatic campaign that is exhausted is
    * simply not offered, while an explicit promo code reports why it failed.
    */
-  private async usageState(tx: Tx, campaigns: CampaignWithConfig[], code: ResolvedCode | null, userId: string, tier: string, isNewCustomer: boolean) {
+  private async usageState(tx: Tx, campaigns: CampaignWithConfig[], code: ResolvedCode | null, userId: string, tier: string, isNewCustomer: boolean, email: string | null = null) {
     const scopeKeys = [
       ...campaigns.map((campaign) => `campaign:${campaign.id}`),
       ...(code ? [`code:${code.id}`] : []),
@@ -193,10 +199,14 @@ export class PromotionsService {
         blockers.set(campaign.id, `You have already used “${campaign.name}”.`);
       } else if (campaign.discountBudgetPaisa !== null && (counter?.discountPaisa ?? BigInt(0)) >= campaign.discountBudgetPaisa) {
         blockers.set(campaign.id, `The discount budget for “${campaign.name}” is used up.`);
-      } else if (campaign.newCustomersOnly && !isNewCustomer) {
+      } else if ((campaign.newCustomersOnly || campaign.firstOrderOnly) && !isNewCustomer) {
         blockers.set(campaign.id, `“${campaign.name}” is available for first orders only.`);
       } else if (campaign.loyaltyTiers.length && !campaign.loyaltyTiers.includes(tier as never)) {
         blockers.set(campaign.id, `“${campaign.name}” is available for ${campaign.loyaltyTiers.join(", ")} members.`);
+      } else if (campaign.eligibleEmails.length && !email) {
+        blockers.set(campaign.id, `“${campaign.name}” is available only for selected customers.`);
+      } else if (campaign.eligibleEmails.length && !campaign.eligibleEmails.map((value) => value.trim().toLowerCase()).includes(email!.trim().toLowerCase())) {
+        blockers.set(campaign.id, `“${campaign.name}” is not available for this account.`);
       }
     }
 
@@ -269,6 +279,10 @@ export class PromotionsService {
       phase,
       kind: campaign.kind as DiscountValueKind,
       value: campaign.value,
+      buyQuantity: campaign.buyQuantity,
+      getQuantity: campaign.getQuantity,
+      getDiscountPercent: campaign.getDiscountPercent,
+      applyBasis: campaign.applyDiscountTo as "ACTUAL" | "DISCOUNTED",
       maxDiscountPaisa: campaign.maxDiscountPaisa,
       minOrderPaisa,
       stackable: campaign.stackable,
@@ -286,7 +300,7 @@ export class PromotionsService {
    */
   async quote(
     tx: Tx,
-    input: { userId: string; channel: "PHYSICAL" | "DIGITAL"; lines: PricingLine[]; promoCode?: string | null },
+    input: { userId: string; channel: "PHYSICAL" | "DIGITAL"; lines: PricingLine[]; promoCode?: string | null; paymentMethod?: string | null },
   ): Promise<PricedCart> {
     if (!input.lines.length) throw new BadRequestException("There is nothing to price.");
     const categoryIds = [...new Set(input.lines.map((line) => line.categoryId).filter((id): id is string => Boolean(id)))];
@@ -314,6 +328,9 @@ export class PromotionsService {
       if (resolved.campaign.channel !== "ALL" && resolved.campaign.channel !== input.channel) {
         throw new BadRequestException("This promo code does not apply to this type of order.");
       }
+      if (input.paymentMethod && resolved.campaign.paymentMethods.length && !resolved.campaign.paymentMethods.includes(input.paymentMethod)) {
+        throw new BadRequestException("This coupon works only with a different payment method.");
+      }
     }
 
     const campaigns = await tx.discountCampaign.findMany({
@@ -328,7 +345,7 @@ export class PromotionsService {
       include: CAMPAIGN_INCLUDE,
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     });
-    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null };
+    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null };
 
     const codeCampaignId = resolvedCode?.campaignId ?? null;
     const inWindowCampaigns = campaigns.filter((campaign) => withinWindow(now, campaign.startsAt, campaign.endsAt));
@@ -344,6 +361,7 @@ export class PromotionsService {
       input.userId,
       context.tier,
       context.isNewCustomer,
+      context.email,
     );
     if (codeBlocker) throw new BadRequestException(codeBlocker);
     const activeCampaigns = inWindowCampaigns.filter(
@@ -385,7 +403,17 @@ export class PromotionsService {
       throw new BadRequestException("This promo code could not be applied to this order.");
     }
 
-    return { price, promoCode: appliedCode, promoCodeId: price.applications.some((row) => row.promoCodeId === promoCodeId) ? promoCodeId : null };
+    const appliedPromoCodeId = price.applications.some((row) => row.promoCodeId === promoCodeId) ? promoCodeId : null;
+    const shippingCampaign = activeCampaigns.find(
+      (campaign) => campaign.id === codeCampaignId && campaign.shippingDiscountPercent > 0 && price.applications.some((row) => row.campaignId === campaign.id),
+    );
+    return {
+      price,
+      promoCode: appliedCode,
+      promoCodeId: appliedPromoCodeId,
+      shippingDiscountPercent: shippingCampaign?.shippingDiscountPercent ?? 0,
+      shippingCampaignId: shippingCampaign?.id ?? null,
+    };
   }
 
   private async nextSequence(tx: Tx, orderKey: string): Promise<number> {
@@ -412,6 +440,7 @@ export class PromotionsService {
       digitalOrderId?: string;
       commitNow?: boolean;
       commitReason?: string;
+      paymentMethod?: string | null;
     },
   ): Promise<void> {
     const applications = input.quote.price.applications;
@@ -421,8 +450,22 @@ export class PromotionsService {
     const campaignMap = new Map(campaigns.map((campaign) => [campaign.id, campaign]));
     const owner = await this.customerContext(tx, input.userId);
     if (!owner.isNewCustomer) {
-      const restricted = campaigns.find((campaign) => campaign.newCustomersOnly);
+      const restricted = campaigns.find((campaign) => campaign.newCustomersOnly || campaign.firstOrderOnly);
       if (restricted) throw new BadRequestException(`“${restricted.name}” is available for first orders only.`);
+    }
+    for (const campaign of campaigns) {
+      if (campaign.eligibleEmails.length) {
+        const allowed = campaign.eligibleEmails.map((value) => value.trim().toLowerCase());
+        if (!owner.email || !allowed.includes(owner.email.trim().toLowerCase())) {
+          throw new BadRequestException(`“${campaign.name}” is not available for this account.`);
+        }
+      }
+      // The discount snapshot must never be written for a payment method the
+      // coupon does not allow. Checkout prices before it knows the method it
+      // will finally use, so the order transaction re-checks here.
+      if (input.paymentMethod && campaign.paymentMethods.length && !campaign.paymentMethods.includes(input.paymentMethod)) {
+        throw new BadRequestException(`“${campaign.name}” works only with a different payment method.`);
+      }
     }
 
     let sequence = await this.nextSequence(tx, input.orderKey);
@@ -616,6 +659,9 @@ export class PromotionsService {
       terms: code.campaign.terms,
       loyaltyTiers: code.campaign.loyaltyTiers,
       newCustomersOnly: code.campaign.newCustomersOnly,
+      firstOrderOnly: code.campaign.firstOrderOnly,
+      shippingDiscountPercent: code.campaign.shippingDiscountPercent,
+      tags: code.campaign.tags,
       collected,
     };
   }
@@ -934,6 +980,17 @@ export class PromotionsService {
       channel: campaign.channel,
       kind: campaign.kind,
       value: campaign.value,
+      buyQuantity: campaign.buyQuantity,
+      getQuantity: campaign.getQuantity,
+      getDiscountPercent: campaign.getDiscountPercent,
+      shippingDiscountPercent: campaign.shippingDiscountPercent,
+      applyDiscountTo: campaign.applyDiscountTo,
+      eligibleEmails: campaign.eligibleEmails,
+      paymentMethods: campaign.paymentMethods,
+      firstOrderOnly: campaign.firstOrderOnly,
+      tags: campaign.tags,
+      sellerProfileId: campaign.sellerProfileId,
+      ownerType: campaign.sellerProfileId ? "SELLER" : "PLATFORM",
       maxDiscountPaisa: campaign.maxDiscountPaisa?.toString() ?? null,
       minOrderPaisa: campaign.minOrderPaisa.toString(),
       priority: campaign.priority,
@@ -967,6 +1024,44 @@ export class PromotionsService {
       startsAt: code.startsAt?.toISOString() ?? null,
       endsAt: code.endsAt?.toISOString() ?? null,
       createdAt: code.createdAt.toISOString(),
+    };
+  }
+
+  private normalizeCouponFields(input: Record<string, unknown>) {
+    const kind = typeof input.kind === "string" ? input.kind : "";
+    const value = typeof input.value === "number" ? input.value : undefined;
+    if (kind === "PERCENT" && (value === undefined || value < 1 || value > 100)) {
+      throw new BadRequestException("A percentage discount must be between 1 and 100.");
+    }
+    if ((kind === "FIXED" || kind === "FIXED_PRICE") && (value === undefined || value < 1)) {
+      throw new BadRequestException("Enter a discount amount of at least ৳0.01.");
+    }
+    if (kind === "BUY_X_GET_Y") {
+      const buy = typeof input.buyQuantity === "number" ? input.buyQuantity : 0;
+      const get = typeof input.getQuantity === "number" ? input.getQuantity : 0;
+      if (buy < 1 || get < 1) throw new BadRequestException("Buy X Get Y needs Buy and Get quantities.");
+    }
+    const shippingPercent = typeof input.shippingDiscountPercent === "number" ? input.shippingDiscountPercent : 0;
+    if (shippingPercent < 0 || shippingPercent > 100) throw new BadRequestException("Shipping discount must be between 0 and 100 percent.");
+    const emails = Array.isArray(input.eligibleEmails)
+      ? [...new Set(input.eligibleEmails.filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))]
+      : [];
+    const methods = Array.isArray(input.paymentMethods)
+      ? [...new Set(input.paymentMethods.filter((value): value is string => typeof value === "string").map((value) => value.trim().toUpperCase()).filter(Boolean))]
+      : [];
+    const tags = Array.isArray(input.tags)
+      ? [...new Set(input.tags.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean))].slice(0, 20)
+      : [];
+    return {
+      buyQuantity: kind === "BUY_X_GET_Y" ? Math.trunc(input.buyQuantity as number) : null,
+      getQuantity: kind === "BUY_X_GET_Y" ? Math.trunc(input.getQuantity as number) : null,
+      getDiscountPercent: kind === "BUY_X_GET_Y" ? Math.trunc(typeof input.getDiscountPercent === "number" ? input.getDiscountPercent : 100) : 100,
+      shippingDiscountPercent: Math.trunc(shippingPercent),
+      applyDiscountTo: (input.applyDiscountTo === "ACTUAL" ? "ACTUAL" : "DISCOUNTED") as DiscountApplyBasis,
+      eligibleEmails: emails,
+      paymentMethods: methods,
+      firstOrderOnly: input.firstOrderOnly === true,
+      tags,
     };
   }
 
@@ -1047,6 +1142,7 @@ export class PromotionsService {
   async createCampaign(authorization: string | undefined, input: Record<string, any>) {
     const actor = await this.authAdmin(authorization);
     const { startsAt, endsAt } = this.normalizePayload(input);
+    const coupon = this.normalizeCouponFields(input);
     const created = await this.prisma.$transaction(async (tx) => {
       const campaign = await tx.discountCampaign.create({
         data: {
@@ -1054,7 +1150,8 @@ export class PromotionsService {
           description: input.description?.trim() || null,
           channel: input.channel ?? "ALL",
           kind: input.kind,
-          value: input.value,
+          value: input.value ?? 0,
+          ...coupon,
           maxDiscountPaisa: toBigInt(input.maxDiscountPaisa),
           minOrderPaisa: BigInt(input.minOrderPaisa ?? 0),
           priority: input.priority ?? 0,
@@ -1091,6 +1188,7 @@ export class PromotionsService {
     const actor = await this.authAdmin(authorization);
     const existing = await this.prisma.discountCampaign.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Campaign not found.");
+    if (existing.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     const { startsAt, endsAt } = this.normalizePayload({
       kind: input.kind ?? existing.kind,
       value: input.value,
@@ -1101,6 +1199,7 @@ export class PromotionsService {
       endsAt: input.endsAt !== undefined ? input.endsAt : existing.endsAt?.toISOString() ?? null,
     });
 
+    const coupon = this.normalizeCouponFields({ ...input, kind: input.kind ?? existing.kind, value: input.value ?? existing.value });
     await this.prisma.$transaction(async (tx) => {
       await tx.discountCampaign.update({
         where: { id },
@@ -1110,6 +1209,15 @@ export class PromotionsService {
           ...(input.channel !== undefined ? { channel: input.channel } : {}),
           ...(input.kind !== undefined ? { kind: input.kind } : {}),
           ...(input.value !== undefined ? { value: input.value } : {}),
+          ...(input.buyQuantity !== undefined ? { buyQuantity: coupon.buyQuantity } : {}),
+          ...(input.getQuantity !== undefined ? { getQuantity: coupon.getQuantity } : {}),
+          ...(input.getDiscountPercent !== undefined ? { getDiscountPercent: coupon.getDiscountPercent } : {}),
+          ...(input.shippingDiscountPercent !== undefined ? { shippingDiscountPercent: coupon.shippingDiscountPercent } : {}),
+          ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
+          ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
+          ...(input.paymentMethods !== undefined ? { paymentMethods: coupon.paymentMethods } : {}),
+          ...(input.firstOrderOnly !== undefined ? { firstOrderOnly: coupon.firstOrderOnly } : {}),
+          ...(input.tags !== undefined ? { tags: coupon.tags } : {}),
           ...(input.maxDiscountPaisa !== undefined ? { maxDiscountPaisa: toBigInt(input.maxDiscountPaisa) } : {}),
           ...(input.minOrderPaisa !== undefined ? { minOrderPaisa: BigInt(input.minOrderPaisa) } : {}),
           ...(input.priority !== undefined ? { priority: input.priority } : {}),
@@ -1141,8 +1249,9 @@ export class PromotionsService {
 
   async setStatus(authorization: string | undefined, id: string, status: string) {
     const actor = await this.authAdmin(authorization);
-    const existing = await this.prisma.discountCampaign.findUnique({ where: { id }, select: { id: true, status: true, name: true } });
+    const existing = await this.prisma.discountCampaign.findUnique({ where: { id }, select: { id: true, status: true, name: true, sellerProfileId: true } });
     if (!existing) throw new NotFoundException("Campaign not found.");
+    if (existing.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     await this.prisma.$transaction(async (tx) => {
       await tx.discountCampaign.update({ where: { id }, data: { status: status as never } });
       await this.audit(tx, {
@@ -1208,6 +1317,7 @@ export class PromotionsService {
     const actor = await this.authAdmin(authorization);
     const campaign = await this.prisma.discountCampaign.findUnique({ where: { id: campaignId } });
     if (!campaign) throw new NotFoundException("Campaign not found.");
+    if (campaign.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     const created = await this.prisma.$transaction((tx) => this.generateCodesInTx(tx, campaign, actor.userId, input));
     return { codes: created, message: `${created.length} code(s) created.` };
   }
@@ -1235,8 +1345,9 @@ export class PromotionsService {
 
   async revokeCode(authorization: string | undefined, codeId: string) {
     const actor = await this.authAdmin(authorization);
-    const code = await this.prisma.promoCode.findUnique({ where: { id: codeId }, select: { id: true, code: true, campaignId: true } });
+    const code = await this.prisma.promoCode.findUnique({ where: { id: codeId }, select: { id: true, code: true, campaignId: true, campaign: { select: { sellerProfileId: true } } } });
     if (!code) throw new NotFoundException("Promo code not found.");
+    if (code.campaign.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     await this.prisma.$transaction(async (tx) => {
       await tx.promoCode.update({ where: { id: codeId }, data: { isActive: false } });
       await this.audit(tx, {
@@ -1248,6 +1359,246 @@ export class PromotionsService {
       });
     });
     return { revoked: true, message: `${code.code} can no longer be redeemed.` };
+  }
+
+  // -------------------------------------------------------------------------
+  // Seller coupons (vendor workspace)
+  //
+  // A seller coupon is a DiscountCampaign owned by that SellerProfile. It is
+  // always PHYSICAL, never auto-applied, and its eligibility is forced to the
+  // seller's own products (plus any categories the seller picked, which are
+  // verified to belong to their products). Codes use the ANAN_ prefix by
+  // default and sales analytics come from the same OrderDiscount ledger the
+  // Admin console reads.
+  // -------------------------------------------------------------------------
+
+  private async sellerContext(authorization?: string) {
+    return this.storeAuth.seller(authorization);
+  }
+
+  private sellerCouponView(campaign: CampaignWithConfig & { _count?: { redemptions: number } }) {
+    return {
+      ...this.campaignView(campaign),
+      codes: campaign.codes.map((code) => this.codeView(code)),
+      redemptionCount: campaign._count?.redemptions ?? 0,
+    };
+  }
+
+  async sellerListCoupons(authorization?: string) {
+    const seller = await this.sellerContext(authorization);
+    const campaigns = await this.prisma.discountCampaign.findMany({
+      where: { sellerProfileId: seller.id },
+      include: { ...CAMPAIGN_INCLUDE, _count: { select: { redemptions: true } }, counters: { select: { scopeKey: true, usedCount: true, discountPaisa: true } } },
+      orderBy: [{ createdAt: "desc" }],
+      take: 100,
+    });
+    return {
+      coupons: campaigns.map((campaign) => ({
+        ...this.sellerCouponView(campaign),
+        usedCount: campaign.counters.find((row) => row.scopeKey === `campaign:${campaign.id}`)?.usedCount ?? 0,
+      })),
+    };
+  }
+
+  async sellerCreateCoupon(authorization: string | undefined, input: Record<string, any>) {
+    const seller = await this.sellerContext(authorization);
+    const { startsAt, endsAt } = this.normalizePayload(input);
+    const coupon = this.normalizeCouponFields(input);
+    const categoryIds = Array.isArray(input.categoryIds) ? [...new Set(input.categoryIds.map(String))] : [];
+    const productIds = Array.isArray(input.productIds) ? [...new Set(input.productIds.map(String))] : [];
+    const created = await this.prisma.$transaction(async (tx) => {
+      const eligibility: Array<{ kind: string; targetId: string; mode: string }> = [
+        { kind: "SELLER", targetId: seller.id, mode: "INCLUDE" },
+      ];
+      if (productIds.length) {
+        const owned = await tx.product.findMany({ where: { id: { in: productIds }, sellerId: seller.id }, select: { id: true } });
+        if (owned.length !== productIds.length) throw new BadRequestException("One of the selected products does not belong to your store.");
+        for (const id of productIds) eligibility.push({ kind: "PRODUCT", targetId: id, mode: "INCLUDE" });
+      }
+      if (categoryIds.length) {
+        const ownedCategories = await tx.product.findMany({
+          where: { sellerId: seller.id, categoryId: { in: categoryIds } },
+          select: { categoryId: true },
+        });
+        const valid = new Set(ownedCategories.map((row) => row.categoryId).filter(Boolean) as string[]);
+        for (const id of categoryIds) {
+          if (!valid.has(id)) throw new BadRequestException("One of the selected categories has none of your products.");
+          eligibility.push({ kind: "CATEGORY", targetId: id, mode: "INCLUDE" });
+        }
+      }
+      const rules: Array<{ type: string; threshold: number; targets?: string[] }> = [];
+      if (typeof input.minOrderPaisa === "number" && input.minOrderPaisa > 0) rules.push({ type: "MIN_ORDER", threshold: input.minOrderPaisa });
+      if (typeof input.minQuantity === "number" && input.minQuantity > 0) rules.push({ type: "QUANTITY", threshold: input.minQuantity });
+      const campaign = await tx.discountCampaign.create({
+        data: {
+          name: input.name.trim(),
+          description: input.description?.trim() || null,
+          channel: "PHYSICAL",
+          kind: input.kind,
+          value: input.value ?? 0,
+          ...coupon,
+          paymentMethods: [],
+          maxDiscountPaisa: toBigInt(input.maxDiscountPaisa),
+          minOrderPaisa: BigInt(0),
+          priority: 0,
+          stackable: input.stackable ?? false,
+          autoApply: false,
+          walletVisible: input.walletVisible ?? true,
+          newCustomersOnly: false,
+          loyaltyTiers: [],
+          status: input.isActive === false ? "DRAFT" : "ACTIVE",
+          startsAt,
+          endsAt,
+          totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null,
+          perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : 1,
+          discountBudgetPaisa: null,
+          restoreOnRefund: true,
+          terms: input.description?.trim() || null,
+          sellerProfileId: seller.id,
+          createdByUserId: seller.userId,
+        },
+      });
+      await this.writeConfig(tx, campaign.id, eligibility, rules);
+      await this.audit(tx, {
+        campaignId: campaign.id,
+        actorUserId: seller.userId,
+        action: "CAMPAIGN_CREATED",
+        detail: { name: campaign.name, kind: campaign.kind, value: campaign.value, sellerProfileId: seller.id },
+      });
+      const codes = await this.generateCodesInTx(tx, campaign, seller.userId, {
+        code: typeof input.code === "string" ? input.code : undefined,
+        prefix: typeof input.prefix === "string" ? input.prefix : "ANAN_",
+        count: 1,
+        length: typeof input.codeLength === "number" ? input.codeLength : 8,
+        totalUsageLimit: campaign.totalUsageLimit ?? undefined,
+        perCustomerLimit: campaign.perCustomerLimit,
+      });
+      return { campaign, codes };
+    });
+    return { coupon: { id: created.campaign.id, name: created.campaign.name, status: created.campaign.status }, codes: created.codes, message: "Coupon created." };
+  }
+
+  async sellerUpdateCoupon(authorization: string | undefined, id: string, input: Record<string, any>) {
+    const seller = await this.sellerContext(authorization);
+    const existing = await this.prisma.discountCampaign.findUnique({ where: { id, sellerProfileId: seller.id } });
+    if (!existing) throw new NotFoundException("Coupon not found in your store.");
+    const { startsAt, endsAt } = this.normalizePayload({
+      kind: input.kind ?? existing.kind,
+      value: input.value ?? existing.value,
+      minOrderPaisa: input.minOrderPaisa,
+      startsAt: input.startsAt !== undefined ? input.startsAt : existing.startsAt?.toISOString() ?? null,
+      endsAt: input.endsAt !== undefined ? input.endsAt : existing.endsAt?.toISOString() ?? null,
+    });
+    const coupon = this.normalizeCouponFields({ ...input, kind: input.kind ?? existing.kind, value: input.value ?? existing.value });
+    const categoryIds = Array.isArray(input.categoryIds) ? [...new Set(input.categoryIds.map(String))] : undefined;
+    const productIds = Array.isArray(input.productIds) ? [...new Set(input.productIds.map(String))] : undefined;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.discountCampaign.update({
+        where: { id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+          ...(input.description !== undefined ? { description: input.description?.trim() || null } : {}),
+          ...(input.kind !== undefined ? { kind: input.kind } : {}),
+          ...(input.value !== undefined ? { value: input.value } : {}),
+          ...(input.kind !== undefined || input.buyQuantity !== undefined ? { buyQuantity: coupon.buyQuantity } : {}),
+          ...(input.kind !== undefined || input.getQuantity !== undefined ? { getQuantity: coupon.getQuantity } : {}),
+          ...(input.kind !== undefined || input.getDiscountPercent !== undefined ? { getDiscountPercent: coupon.getDiscountPercent } : {}),
+          ...(input.shippingDiscountPercent !== undefined ? { shippingDiscountPercent: coupon.shippingDiscountPercent } : {}),
+          ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
+          ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
+          ...(input.firstOrderOnly !== undefined ? { firstOrderOnly: coupon.firstOrderOnly } : {}),
+          ...(input.tags !== undefined ? { tags: coupon.tags } : {}),
+          ...(input.maxDiscountPaisa !== undefined ? { maxDiscountPaisa: toBigInt(input.maxDiscountPaisa) } : {}),
+          ...(input.stackable !== undefined ? { stackable: input.stackable } : {}),
+          ...(input.walletVisible !== undefined ? { walletVisible: input.walletVisible } : {}),
+          ...(input.isActive !== undefined ? { status: input.isActive ? "ACTIVE" : "DRAFT" } : {}),
+          ...(input.startsAt !== undefined ? { startsAt } : {}),
+          ...(input.endsAt !== undefined ? { endsAt } : {}),
+          ...(input.totalUsageLimit !== undefined ? { totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null } : {}),
+          ...(input.perCustomerLimit !== undefined ? { perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : 1 } : {}),
+        },
+      });
+      if (categoryIds !== undefined || productIds !== undefined) {
+        const eligibility: Array<{ kind: string; targetId: string; mode: string }> = [
+          { kind: "SELLER", targetId: seller.id, mode: "INCLUDE" },
+        ];
+        if (productIds?.length) {
+          const owned = await tx.product.findMany({ where: { id: { in: productIds }, sellerId: seller.id }, select: { id: true } });
+          if (owned.length !== productIds.length) throw new BadRequestException("One of the selected products does not belong to your store.");
+          for (const productId of productIds) eligibility.push({ kind: "PRODUCT", targetId: productId, mode: "INCLUDE" });
+        }
+        if (categoryIds?.length) {
+          const ownedCategories = await tx.product.findMany({ where: { sellerId: seller.id, categoryId: { in: categoryIds } }, select: { categoryId: true } });
+          const valid = new Set(ownedCategories.map((row) => row.categoryId).filter(Boolean) as string[]);
+          for (const categoryId of categoryIds) {
+            if (!valid.has(categoryId)) throw new BadRequestException("One of the selected categories has none of your products.");
+            eligibility.push({ kind: "CATEGORY", targetId: categoryId, mode: "INCLUDE" });
+          }
+        }
+        const rules: Array<{ type: string; threshold: number; targets?: string[] }> = [];
+        if (typeof input.minOrderPaisa === "number" && input.minOrderPaisa > 0) rules.push({ type: "MIN_ORDER", threshold: input.minOrderPaisa });
+        if (typeof input.minQuantity === "number" && input.minQuantity > 0) rules.push({ type: "QUANTITY", threshold: input.minQuantity });
+        await this.writeConfig(tx, id, eligibility, rules);
+      }
+      await this.audit(tx, { campaignId: id, actorUserId: seller.userId, action: "CAMPAIGN_UPDATED", detail: { changed: Object.keys(input) } });
+    });
+    return { updated: true, message: "Coupon updated." };
+  }
+
+  async sellerSetCouponStatus(authorization: string | undefined, id: string, active: boolean) {
+    const seller = await this.sellerContext(authorization);
+    const existing = await this.prisma.discountCampaign.findUnique({ where: { id, sellerProfileId: seller.id }, select: { id: true, status: true, name: true } });
+    if (!existing) throw new NotFoundException("Coupon not found in your store.");
+    const status = active ? "ACTIVE" : "DRAFT";
+    await this.prisma.$transaction(async (tx) => {
+      await tx.discountCampaign.update({ where: { id }, data: { status: status as never } });
+      await this.audit(tx, { campaignId: id, actorUserId: seller.userId, action: "CAMPAIGN_STATUS_CHANGED", detail: { from: existing.status, to: status, name: existing.name } });
+    });
+    return { id, status, message: active ? "Coupon activated." : "Coupon deactivated." };
+  }
+
+  async sellerCouponAnalytics(authorization?: string) {
+    const seller = await this.sellerContext(authorization);
+    const campaigns = await this.prisma.discountCampaign.findMany({ where: { sellerProfileId: seller.id }, select: { id: true, name: true } });
+    const ids = campaigns.map((row) => row.id);
+    if (!ids.length) return { coupons: [], totals: { discountPaisa: "0", orders: 0, redemptions: 0 } };
+    const [stats, redemptions] = await Promise.all([
+      this.prisma.orderDiscount.groupBy({ by: ["campaignId"], where: { campaignId: { in: ids } }, _sum: { amountPaisa: true }, _count: { _all: true } }),
+      this.prisma.promoRedemption.groupBy({ by: ["campaignId", "status"], where: { campaignId: { in: ids } }, _count: { _all: true } }),
+    ]);
+    const statMap = new Map(stats.map((row) => [row.campaignId, row]));
+    const redemptionMap = new Map<string, number>();
+    for (const row of redemptions) redemptionMap.set(`${row.campaignId}:${row.status}`, row._count._all);
+    return {
+      coupons: campaigns.map((campaign) => ({
+        campaignId: campaign.id,
+        name: campaign.name,
+        discountPaisa: (statMap.get(campaign.id)?._sum.amountPaisa ?? BigInt(0)).toString(),
+        orders: statMap.get(campaign.id)?._count._all ?? 0,
+        redeemed: redemptionMap.get(`${campaign.id}:REDEEMED`) ?? 0,
+        reserved: redemptionMap.get(`${campaign.id}:RESERVED`) ?? 0,
+        released: redemptionMap.get(`${campaign.id}:RELEASED`) ?? 0,
+      })),
+      totals: {
+        discountPaisa: stats.reduce((sum, row) => sum + (row._sum.amountPaisa ?? BigInt(0)), BigInt(0)).toString(),
+        orders: stats.reduce((sum, row) => sum + row._count._all, 0),
+        redemptions: [...redemptionMap.values()].reduce((sum, value) => sum + value, 0),
+      },
+    };
+  }
+
+  async sellerProductsForCoupon(authorization?: string) {
+    const seller = await this.sellerContext(authorization);
+    const products = await this.prisma.product.findMany({
+      where: { sellerId: seller.id },
+      select: { id: true, nameEn: true, categoryId: true, category: { select: { id: true, nameEn: true } }, pricePaisa: true },
+      orderBy: { nameEn: "asc" },
+      take: 200,
+    });
+    return {
+      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: row.category.nameEn, pricePaisa: row.pricePaisa.toString() })),
+      categories: [...new Map(products.map((row) => [row.categoryId, row.category.nameEn] as const)).entries()].map(([id, nameEn]) => ({ id, nameEn })),
+    };
   }
 
   async listRedemptions(authorization: string | undefined, query: { campaignId?: string; status?: string; limit?: number }) {

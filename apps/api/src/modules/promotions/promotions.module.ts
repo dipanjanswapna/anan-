@@ -1,6 +1,8 @@
 import { Global, Module } from "@nestjs/common";
 import { DigitalModule } from "../digital/digital.module";
+import { StoresModule } from "../stores/stores.module";
 import { PromotionsAdminController } from "./promotions-admin.controller";
+import { PromotionsSellerController } from "./promotions-seller.controller";
 import { PromotionsController } from "./promotions.controller";
 import { PromotionsReservationWorker } from "./promotions-reservation.worker";
 import { PromotionsService } from "./promotions.service";
@@ -12,8 +14,8 @@ import { PromotionsService } from "./promotions.service";
  */
 @Global()
 @Module({
-  imports: [DigitalModule],
-  controllers: [PromotionsController, PromotionsAdminController],
+  imports: [DigitalModule, StoresModule],
+  controllers: [PromotionsController, PromotionsAdminController, PromotionsSellerController],
   providers: [PromotionsService, PromotionsReservationWorker],
   exports: [PromotionsService],
 })

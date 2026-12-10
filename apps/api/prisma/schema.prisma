@@ -353,6 +353,7 @@ model SellerProfile {
   ledgerEntries     SellerLedgerEntry[]
   payouts           SellerPayout[]
   chatConversations Conversation[]
+  discountCampaigns DiscountCampaign[]
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -2301,6 +2302,17 @@ enum DiscountChannel {
 enum DiscountValueType {
   PERCENT
   FIXED
+  FIXED_PRICE
+  BUY_X_GET_Y
+}
+
+/// Which price a discount is computed on. ACTUAL uses the catalogue price
+/// (ignoring any existing sale discount); DISCOUNTED uses the price after
+/// earlier discounts. The engine prices in fixed phase order, so a coupon
+/// never discounts the same paisa twice.
+enum DiscountApplyBasis {
+  ACTUAL
+  DISCOUNTED
 }
 
 enum DiscountCampaignStatus {
@@ -3075,6 +3087,23 @@ model DiscountCampaign {
   channel             DiscountChannel        @default(ALL)
   kind                DiscountValueType
   value               Int
+  /// Buy X Get Y: buy `buyQuantity`, get `getQuantity` free (or at
+  /// `getDiscountPercent` off). Only used when kind is BUY_X_GET_Y.
+  buyQuantity         Int?
+  getQuantity         Int?
+  getDiscountPercent  Int                    @default(100)
+  /// Percentage off the delivery fee when this coupon also discounts
+  /// shipping (0–100; 0 = product discount only).
+  shippingDiscountPercent Int                @default(0)
+  /// ACTUAL = catalogue price, DISCOUNTED = price after earlier discounts.
+  applyDiscountTo     DiscountApplyBasis     @default(ACTUAL)
+  /// Restrict to these signed-in customer emails (empty = everyone).
+  eligibleEmails      String[]               @default([])
+  /// Restrict to these payment methods (empty = every method).
+  paymentMethods      String[]               @default([])
+  /// First order only (same guard as newCustomersOnly, kept explicit for
+  /// the coupon form). Restored on refund per restoreOnRefund.
+  firstOrderOnly      Boolean                @default(false)
   maxDiscountPaisa    BigInt?
   minOrderPaisa       BigInt                 @default(0)
   priority            Int                    @default(0)
@@ -3090,8 +3119,13 @@ model DiscountCampaign {
   perCustomerLimit    Int                    @default(1)
   discountBudgetPaisa BigInt?
   restoreOnRefund     Boolean                @default(true)
+  /// Campaign tags for Admin/Seller filtering only; no pricing effect.
+  tags                String[]               @default([])
   terms               String?
   createdByUserId     String?
+  /// Owning seller for seller-created coupons. Null = platform (Admin)
+  /// coupon. A seller coupon is always scoped to that seller's products.
+  sellerProfileId     String?
   createdAt           DateTime               @default(now())
   updatedAt           DateTime               @updatedAt
 
@@ -3103,8 +3137,10 @@ model DiscountCampaign {
   auditLogs      DiscountAuditLog[]
   orderDiscounts OrderDiscount[]
   createdBy      User?                  @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  sellerProfile  SellerProfile?         @relation(fields: [sellerProfileId], references: [id], onDelete: Cascade)
 
   @@index([status, channel])
+  @@index([sellerProfileId, status])
   @@index([autoApply, status])
   @@index([startsAt, endsAt])
 }

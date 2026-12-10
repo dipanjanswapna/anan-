@@ -62,6 +62,7 @@ type PromoQuote = {
 };
 type DeliveryQuote = {
   totalPaisa: string;
+  shippingDiscountPaisa?: string;
   minDays: number;
   maxDays: number;
   sellers: {
@@ -69,6 +70,7 @@ type DeliveryQuote = {
     storeName: string;
     subtotalPaisa: string;
     deliveryFeePaisa: string;
+    shippingDiscountPaisa?: string;
     freeShippingApplied: boolean;
     minDays: number;
     maxDays: number;
@@ -825,7 +827,7 @@ export function CustomerCheckout() {
                   ))}
                 </div>
                 <div className="mt-4 border-t border-[#f2eef7] pt-3">
-                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Promo code</label>
+                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Coupon code</label>
                   <div className="mt-1.5 flex gap-1.5">
                     <input
                       id="checkout-promo"
@@ -870,6 +872,12 @@ export function CustomerCheckout() {
                       {delivery ? (delivery.totalPaisa === "0" ? "Free" : formatTaka(delivery.totalPaisa)) : "Choose an address"}
                     </dd>
                   </div>
+                  {delivery?.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
+                    <div className="flex justify-between gap-2 pl-2 text-[10px]">
+                      <dt className="text-[#a096ad]">Coupon delivery discount</dt>
+                      <dd className="font-bold text-[#0b6b56]">−{formatTaka(delivery.shippingDiscountPaisa)}</dd>
+                    </div>
+                  ) : null}
                   {delivery && delivery.sellers.length > 1
                     ? delivery.sellers.map((seller) => (
                         <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">

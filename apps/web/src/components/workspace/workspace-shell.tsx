@@ -68,6 +68,10 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       ],
     },
     { label: "Storefront", items: [{ href: "/seller/store", label: "Store profile", icon: Store, exact: true }] },
+    {
+      label: "Marketing",
+      items: [{ href: "/seller/promotions", label: "Coupons", icon: BadgePercent, exact: true }],
+    },
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
     { label: "After-sales", items: [{ href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true }] },

@@ -17,7 +17,9 @@ import {
 } from "class-validator";
 
 export const DISCOUNT_CHANNELS = ["PHYSICAL", "DIGITAL", "ALL"] as const;
-export const DISCOUNT_VALUE_TYPES = ["PERCENT", "FIXED"] as const;
+export const DISCOUNT_VALUE_TYPES = ["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"] as const;
+export const DISCOUNT_APPLY_BASES = ["ACTUAL", "DISCOUNTED"] as const;
+export const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
 export const DISCOUNT_CAMPAIGN_STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "EXPIRED"] as const;
 export const DISCOUNT_ELIGIBILITY_KINDS = ["PRODUCT", "CATEGORY", "PLAN", "SELLER", "PRODUCT_TYPE", "DIGITAL_TYPE"] as const;
 export const DISCOUNT_ELIGIBILITY_MODES = ["INCLUDE", "EXCLUDE"] as const;
@@ -111,11 +113,60 @@ export class CreateCampaignDto {
   @IsIn(DISCOUNT_VALUE_TYPES)
   kind!: (typeof DISCOUNT_VALUE_TYPES)[number];
 
-  /** Percent (1–100) or fixed paisa, depending on `kind`. */
+  /** Percent (1–100) for PERCENT; paisa for FIXED and FIXED_PRICE. Ignored for BUY_X_GET_Y. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  value?: number;
+
+  @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(100_000_000)
-  value!: number;
+  @Max(1000)
+  buyQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  getQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  getDiscountPercent?: number;
+
+  /** Percent off the delivery fee (0–100). 0 = product discount only. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  shippingDiscountPercent?: number;
+
+  @IsOptional()
+  @IsIn(DISCOUNT_APPLY_BASES)
+  applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
+
+  /** Only these customer emails may use the coupon (empty = everyone). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(254, { each: true })
+  eligibleEmails?: string[];
+
+  /** Only these payment methods may use the coupon (empty = all). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsIn(COUPON_PAYMENT_METHODS, { each: true })
+  paymentMethods?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  firstOrderOnly?: boolean;
 
   @IsOptional()
   @IsInt()
@@ -193,6 +244,14 @@ export class CreateCampaignDto {
   @MaxLength(1000)
   terms?: string;
 
+  /** Free-form campaign labels for filtering. No pricing effect. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
+
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(200)
@@ -235,9 +294,54 @@ export class UpdateCampaignDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(100_000_000)
   value?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  buyQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  getQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  getDiscountPercent?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  shippingDiscountPercent?: number;
+
+  @IsOptional()
+  @IsIn(DISCOUNT_APPLY_BASES)
+  applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(254, { each: true })
+  eligibleEmails?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(6)
+  @IsIn(COUPON_PAYMENT_METHODS, { each: true })
+  paymentMethods?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  firstOrderOnly?: boolean;
 
   /** `null` clears a cap or budget. */
   @IsOptional()
@@ -309,6 +413,13 @@ export class UpdateCampaignDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsArray()
   @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => DiscountEligibilityDto)
@@ -320,6 +431,282 @@ export class UpdateCampaignDto {
   @ValidateNested({ each: true })
   @Type(() => DiscountRuleDto)
   rules?: DiscountRuleDto[];
+}
+
+export class SellerCouponDto {
+  @IsString()
+  @Length(2, 120)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+
+  @IsIn(["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"])
+  kind!: string;
+
+  /** Percent for PERCENT; paisa for FIXED / FIXED_PRICE. Ignored for BUY_X_GET_Y. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  value?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  buyQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  getQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  getDiscountPercent?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  shippingDiscountPercent?: number;
+
+  @IsOptional()
+  @IsIn(DISCOUNT_APPLY_BASES)
+  applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  minOrderPaisa?: number;
+
+  /** Minimum quantity of eligible items required. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  minQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  maxDiscountPaisa?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  totalUsageLimit?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  perCustomerLimit?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(254, { each: true })
+  eligibleEmails?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  firstOrderOnly?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  stackable?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  walletVisible?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  startsAt?: string | null;
+
+  @IsOptional()
+  endsAt?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @Length(1, 64, { each: true })
+  categoryIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @Length(1, 64, { each: true })
+  productIds?: string[];
+
+  /** One exact code to create with the coupon, or omit to generate one. */
+  @IsOptional()
+  @IsString()
+  @Length(3, 32)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: "A coupon code may contain letters, numbers, hyphen and underscore." })
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 12)
+  @Matches(/^[A-Za-z0-9]*$/, { message: "A prefix may contain letters and numbers only." })
+  prefix?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(4)
+  @Max(24)
+  codeLength?: number;
+}
+
+export class UpdateSellerCouponDto {
+  @IsOptional()
+  @IsString()
+  @Length(2, 120)
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+
+  @IsOptional()
+  @IsIn(["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"])
+  kind?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  value?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  buyQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  getQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  getDiscountPercent?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  shippingDiscountPercent?: number;
+
+  @IsOptional()
+  @IsIn(DISCOUNT_APPLY_BASES)
+  applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  minOrderPaisa?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  minQuantity?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000_000)
+  maxDiscountPaisa?: number;
+
+  @IsOptional()
+  totalUsageLimit?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  perCustomerLimit?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(254, { each: true })
+  eligibleEmails?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  firstOrderOnly?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  stackable?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  walletVisible?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  startsAt?: string | null;
+
+  @IsOptional()
+  endsAt?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @Length(1, 64, { each: true })
+  categoryIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @Length(1, 64, { each: true })
+  productIds?: string[];
 }
 
 export class SetCampaignStatusDto {

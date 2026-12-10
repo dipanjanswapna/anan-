@@ -126,6 +126,45 @@ describe("pricing engine", () => {
     expect(exhausted.skipped[0].reason).toBe("BUDGET_EXHAUSTED");
   });
 
+  it("sets a fixed final price for the eligible items", () => {
+    // ৳2,000 item with fixed price ৳1,499 → discount ৳501.
+    const result = priceCart({
+      lines: [line({ unitPricePaisa: BigInt(200000) })],
+      candidates: [candidate({ kind: "FIXED_PRICE", value: 149900 })],
+    });
+    expect(result.discountPaisa).toBe(BigInt(50100));
+    expect(result.totalPaisa).toBe(BigInt(149900));
+  });
+
+  it("gives the cheapest units free in Buy X Get Y", () => {
+    // Buy 2 Get 1 Free on three ৳1,000 items: the third is free.
+    const result = priceCart({
+      lines: [line({ key: "a", unitPricePaisa: BigInt(100000), quantity: 3 })],
+      candidates: [candidate({ kind: "BUY_X_GET_Y", value: 0, buyQuantity: 2, getQuantity: 1, getDiscountPercent: 100 })],
+    });
+    expect(result.discountPaisa).toBe(BigInt(100000));
+    expect(result.totalPaisa).toBe(BigInt(200000));
+
+    // Two units alone earn nothing, and a 50% get-discount halves the gift.
+    const half = priceCart({
+      lines: [line({ key: "a", unitPricePaisa: BigInt(100000), quantity: 2 })],
+      candidates: [candidate({ kind: "BUY_X_GET_Y", value: 0, buyQuantity: 1, getQuantity: 1, getDiscountPercent: 50 })],
+    });
+    expect(half.discountPaisa).toBe(BigInt(50000));
+  });
+
+  it("checks the minimum order on eligible items only", () => {
+    const result = priceCart({
+      lines: [
+        line({ key: "target", productId: "p1", unitPricePaisa: BigInt(50000) }),
+        line({ key: "other", productId: "p2", unitPricePaisa: BigInt(500000) }),
+      ],
+      candidates: [candidate({ minOrderPaisa: BigInt(100000), lineKeys: ["target"] })],
+    });
+    expect(result.discountPaisa).toBe(BigInt(0));
+    expect(result.skipped[0].reason).toBe("MIN_ORDER");
+  });
+
   it("allocates every paisa with the largest remainder", () => {
     const split = allocate(BigInt(100), [
       { key: "a", weight: BigInt(1) },

@@ -313,7 +313,7 @@ export class CustomerCommerceService {
   private async pricedCheckout(
     tx: Prisma.TransactionClient,
     userId: string,
-    input: { addressId: string; promoCode?: string },
+    input: { addressId: string; promoCode?: string; paymentMethod?: string | null },
   ) {
     const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, userId } });
     if (!address) throw new NotFoundException("Please select one of your saved delivery addresses.");
@@ -353,6 +353,8 @@ export class CustomerCommerceService {
       commissionRateBps: number;
       subtotalPaisa: bigint;
       deliveryFeePaisa: bigint;
+      shippingDiscountPaisa: bigint;
+      couponShippingDiscountPaisa: bigint;
       freeShippingApplied: boolean;
       minDays: number;
       maxDays: number;
@@ -409,6 +411,8 @@ export class CustomerCommerceService {
         commissionRateBps: product.seller.commissionRateBps,
         subtotalPaisa: 0n,
         deliveryFeePaisa: 0n,
+        shippingDiscountPaisa: 0n,
+        couponShippingDiscountPaisa: 0n,
         freeShippingApplied: false,
         minDays: deliveryRate.minDays,
         maxDays: deliveryRate.maxDays,
@@ -423,6 +427,7 @@ export class CustomerCommerceService {
       userId,
       channel: "PHYSICAL",
       promoCode: input.promoCode,
+      paymentMethod: input.paymentMethod ?? null,
       lines: cart.map((item) => ({
         key: `${item.productId}:${item.variant?.id ?? "base"}`,
         channel: "PHYSICAL" as const,
@@ -447,9 +452,17 @@ export class CustomerCommerceService {
       }
       // Each seller ships separately, so the zone rate applies per seller.
       const delivery = priceDelivery(deliveryRate, group.subtotalPaisa);
+      // A coupon may also discount shipping. The percent comes only from the
+      // applied coupon on the server, never from the browser.
+      const shippingPercent = quote.shippingDiscountPercent ?? 0;
+      const couponDiscount = delivery.feePaisa > BigInt(0) && shippingPercent > 0
+        ? (delivery.feePaisa * BigInt(Math.min(shippingPercent, 100))) / BigInt(100)
+        : BigInt(0);
       group.deliveryFeePaisa = delivery.feePaisa;
+      group.shippingDiscountPaisa = couponDiscount;
+      group.couponShippingDiscountPaisa = couponDiscount;
       group.freeShippingApplied = delivery.freeShippingApplied;
-      deliveryFeePaisa += delivery.feePaisa;
+      deliveryFeePaisa += delivery.feePaisa - couponDiscount;
       pricedGroups.push(group);
     }
 
@@ -480,9 +493,11 @@ export class CustomerCommerceService {
           totalPaisa: priced.totalPaisa.toString(),
           subtotalPaisa: priced.subtotalPaisa.toString(),
           promoCode: priced.quote.promoCode,
+          shippingDiscountPercent: priced.quote.shippingDiscountPercent ?? 0,
         },
         delivery: {
           totalPaisa: priced.deliveryFeePaisa.toString(),
+          shippingDiscountPaisa: priced.groups.reduce((sum, group) => sum + group.shippingDiscountPaisa, BigInt(0)).toString(),
           minDays,
           maxDays,
           sellers: priced.groups.map((group) => ({
@@ -490,6 +505,7 @@ export class CustomerCommerceService {
             storeName: group.storeName,
             subtotalPaisa: group.subtotalPaisa.toString(),
             deliveryFeePaisa: group.deliveryFeePaisa.toString(),
+            shippingDiscountPaisa: group.shippingDiscountPaisa.toString(),
             freeShippingApplied: group.freeShippingApplied,
             minDays: group.minDays,
             maxDays: group.maxDays,
@@ -538,7 +554,7 @@ export class CustomerCommerceService {
         });
         if (replay) return { order: replay, priced: null };
 
-        const priced = await this.pricedCheckout(tx, userId, input);
+        const priced = await this.pricedCheckout(tx, userId, { ...input, paymentMethod });
         const { address, groups, quote, subtotalPaisa, deliveryFeePaisa, totalPaisa } = priced;
         // Cash on delivery is confirmed by an Admin first, because an unpaid
         // order cannot be recovered after a courier leaves. Online payments go
@@ -577,7 +593,7 @@ export class CustomerCommerceService {
               sellerId: group.sellerId,
               commissionRateBps: group.commissionRateBps,
               subtotalPaisa: group.subtotalPaisa,
-              deliveryFeePaisa: group.deliveryFeePaisa,
+              deliveryFeePaisa: group.deliveryFeePaisa - group.couponShippingDiscountPaisa,
               status: cod ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
               // A COD order only starts the seller clock after Admin approval.
               acceptanceDeadlineAt: cod ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -594,6 +610,7 @@ export class CustomerCommerceService {
           channel: "PHYSICAL",
           orderKey: `PHYSICAL:${created.id}`,
           orderId: created.id,
+          paymentMethod,
           // Cash on delivery has no online payment step, so placement is the
           // payment commitment; cancellation restores the redemption. An online
           // or mobile money order keeps the coupon RESERVED until the payment is
