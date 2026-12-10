@@ -13,6 +13,7 @@ type Reservation = {
   termsSnapshot: string; expectedDeliveryFrom: string | null; expectedDeliveryTo: string | null;
   cancelledReason: string | null; createdAt: string;
   payments: { id: string; amountPaisa: string; method: string; createdAt: string }[];
+  refund?: { amountPaisa: string; status: string; reference: string | null } | null;
   campaign: {
     status: string; startAt: string; endAt: string; balanceDueTiming: string;
     product: { id: string; nameEn: string; slug: string; images: { storageKey: string }[] };
@@ -97,6 +98,12 @@ export function CustomerPreOrders() {
           ) : null}
           {row.payments.length ? <p className="mt-1 text-[11px] text-[#03A685]">Advance recorded: {row.payments.map((payment) => `${formatTaka(payment.amountPaisa)} on ${formatDateTime(payment.createdAt)}`).join(" · ")}</p> : null}
           {row.cancelledReason ? <p className="mt-1 text-[11px] text-rose-700">{row.cancelledReason}</p> : null}
+          {row.refund ? (
+            <p className="mt-1 text-[11px] text-amber-700">
+              Refund {row.refund.status === "PAID" ? "paid" : row.refund.status.toLowerCase()} · {formatTaka(row.refund.amountPaisa)}
+              {row.refund.reference ? ` · reference ${row.refund.reference}` : ""}
+            </p>
+          ) : null}
 
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <details className="text-[11px] text-[#535766]">

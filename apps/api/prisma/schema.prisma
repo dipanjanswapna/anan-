@@ -173,6 +173,7 @@ model User {
   chatMessages           ChatMessage[]
   chatAttachments        ChatAttachment[]
   preOrderReservations   PreOrderReservation[]     @relation("CustomerPreOrders")
+  preOrderRefunds        PreOrderRefund[]          @relation("CustomerPreOrderRefunds")
   chatReactions          ChatMessageReaction[]
   chatBlocksInitiated    ChatBlock[]               @relation("ChatBlocker")
   chatBlocksReceived     ChatBlock[]               @relation("ChatBlocked")
@@ -4030,12 +4031,15 @@ model PreOrderCampaign {
   stockArrivedQty      Int?
   stockArrivedAt       DateTime?
   closedAt             DateTime?
+  completedAt          DateTime?
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   product              Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
   seller               SellerProfile        @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   reservations         PreOrderReservation[]
   events               PreOrderEvent[]
+  changeRequests       PreOrderChangeRequest[]
+  refunds              PreOrderRefund[]
 
   @@index([sellerId, status])
   @@index([status, startAt])
@@ -4064,6 +4068,7 @@ model PreOrderReservation {
   campaign             PreOrderCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   customer             User                    @relation("CustomerPreOrders", fields: [customerId], references: [id], onDelete: Cascade)
   payments             PreOrderPayment[]
+  refund               PreOrderRefund?
   events               PreOrderEvent[]
 
   @@unique([campaignId, customerId])
@@ -4100,4 +4105,60 @@ model PreOrderEvent {
   reservation   PreOrderReservation? @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([campaignId, createdAt])
+}
+
+enum PreOrderChangeRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PreOrderRefundStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  REJECTED
+}
+
+/// A locked campaign cannot silently move its dates. The seller asks, and
+/// Admin approves or rejects with a note; old terms stay valid for customers
+/// who already reserved.
+model PreOrderChangeRequest {
+  id                String                      @id @default(cuid())
+  campaignId        String
+  requestedByUserId String?
+  proposedStartAt   DateTime
+  proposedEndAt     DateTime?
+  reason            String
+  status            PreOrderChangeRequestStatus @default(PENDING)
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  reviewNote        String?
+  createdAt         DateTime                    @default(now())
+  campaign          PreOrderCampaign            @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, status])
+  @@index([status, createdAt])
+}
+
+/// Advance money that must go back to a customer. The row opens when a paid
+/// reservation is cancelled and is only PAID when Admin records a real refund.
+model PreOrderRefund {
+  id                String               @id @default(cuid())
+  campaignId        String
+  reservationId     String               @unique
+  customerId        String
+  amountPaisa       BigInt
+  status            PreOrderRefundStatus @default(REQUESTED)
+  reason            String?
+  reference         String?
+  processedByUserId String?
+  processedAt       DateTime?
+  createdAt         DateTime             @default(now())
+  campaign          PreOrderCampaign     @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  reservation       PreOrderReservation  @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  customer          User                 @relation("CustomerPreOrderRefunds", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
 }

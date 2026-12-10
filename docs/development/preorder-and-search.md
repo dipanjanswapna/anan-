@@ -18,6 +18,10 @@ Migration `20261210235000_preorder_system` adds:
 | `PreOrderPayment` | each advance payment actually received, with who recorded it |
 | `PreOrderEvent` | append-only campaign history |
 
+Migration `20261211000000_preorder_requests_refunds` adds
+`PreOrderChangeRequest` (seller asks, Admin decides) and `PreOrderRefund`
+(one per cancelled paid reservation), plus `PreOrderCampaign.completedAt`.
+
 `Product.preOrderCampaign` and `SellerProfile.preOrderCampaigns` hold the
 relations. `User.preOrderReservations` is the customer side.
 
@@ -51,6 +55,15 @@ so the API refuses it.
   do not fit the arrived stock are cancelled with a visible reason.
 - Admin can approve, suspend or reject a campaign and see every campaign's
   demand and collected advance. Admin cannot change a seller's advance amount.
+- Once a campaign is closed or its stock has arrived, the seller cannot move
+  the dates silently: it sends a date change request (`PreOrderChangeRequest`)
+  and Admin approves or rejects it with a note.
+- Cancelling a reservation that has real advance money opens exactly one
+  `PreOrderRefund` row. Only Admin can move it `REQUESTED → APPROVED → PAID`
+  (with a reference) or `REJECTED`; the customer sees the same status.
+- The seller marks each allocated reservation as fulfilled, then completes the
+  campaign. `COMPLETED` removes the cart block, so regular sale resumes with the
+  stock that was not reserved.
 
 ### API
 
@@ -64,22 +77,32 @@ Seller — `/sellers/me/preorders`
 - `POST /:campaignId/start-fulfillment`
 - `POST /reservations/:id/payment` `{ amountPaisa, method, reference }`
 - `POST /reservations/:id/cancel`
+- `POST /reservations/:id/fulfil`
+- `POST /:campaignId/complete`
+- `POST /:campaignId/date-change` `{ proposedStartAt, proposedEndAt?, reason }`
+- `GET /summary` dashboard numbers, `GET /change-requests`
 
-Customer — `/customers/me/preorders`: `GET`, `POST`, `POST /:id/cancel`.
+Customer — `/customers/me/preorders`: `GET` (with each reservation's refund),
+`POST`, `POST /:id/cancel`.
 
 Admin — `/admin/preorders`: `GET`, `PATCH /:id/review` `{ action }`,
-`POST /reservations/:id/cancel`.
+`POST /reservations/:id/cancel`, `GET /change-requests`,
+`PATCH /change-requests/:id` `{ action, note? }`, `GET /refunds`,
+`PATCH /refunds/:id` `{ action: APPROVE|PAID|REJECT, reference? }`.
 
 The web app reaches them through `/api/seller/preorders/*`,
 `/api/account/me/preorders/*` and `/api/admin/preorders/*`.
 
 ### Screens
 
-- Seller: `Pre-order` card on the product page (toggle, dates, advance, terms,
-  lifecycle actions) and **Pre-orders** in the sidebar for all campaigns.
+- Seller: the **Enable Pre-order** toggle on the Add-a-product page and the
+  `Pre-order` card on the product page (dates, advance, terms, lifecycle
+  actions), **Pre-orders** in the sidebar, and a pre-order card on the
+  dashboard with demand, advance, target and the next stock arrival.
 - Customer: panel on the product page with the real advance split, and
   **My pre-orders** at `/account/preorders`.
-- Admin: **Pre-order control** at `/admin/preorders`.
+- Admin: **Pre-order control** at `/admin/preorders` with three tabs:
+  campaigns, date change requests and advance refunds.
 
 ## Catalogue search
 
@@ -120,5 +143,10 @@ categories for the instant dropdown (`components/search-box.tsx`, proxied at
   and the popularity/pre-order/rating filters answer.
 - Web `tsc`, `eslint` (0 errors), `next build` pass (`/seller/preorders`,
   `/admin/preorders`, `/account/preorders`, `/api/catalog/search/suggestions`).
+- `scripts/smoke-preorder-lifecycle.py` passes on the same database: the seller
+  summary answers, a date change request reaches Admin and the new dates apply,
+  a refund is approved and marked paid and the customer sees it, an allocated
+  reservation is fulfilled, the campaign completes, and a late date change is
+  refused with 409.
 - Not verified: a real payment gateway for the advance. Advance money is
   recorded after it is received; gateway collection is a later step.

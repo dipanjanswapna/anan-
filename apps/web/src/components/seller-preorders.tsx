@@ -10,6 +10,7 @@ const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replac
 type Customer = {
   id: string; reservationCode: string; quantity: number; unitPricePaisa: string; advanceDuePaisa: string; paidPaisa: string;
   outstandingPaisa: string; totalPaisa: string; status: string; paymentStatus: string; createdAt: string;
+  refund?: { amountPaisa: string; status: string; reference: string | null } | null;
   customer: { name: string; phone: string | null };
 };
 type Campaign = {
@@ -31,6 +32,8 @@ export function SellerPreOrders() {
   const [notice, setNotice] = useState("");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [stockQty, setStockQty] = useState<Record<string, string>>({});
+  const [dateOpen, setDateOpen] = useState("");
+  const [dateForm, setDateForm] = useState<{ startAt: string; endAt: string; reason: string }>({ startAt: "", endAt: "", reason: "" });
 
   const load = useCallback(async () => {
     const response = await fetch("/api/seller/preorders", { cache: "no-store" });
@@ -75,6 +78,36 @@ export function SellerPreOrders() {
       setAmounts((current) => ({ ...current, [reservationId]: "" }));
       await load();
       void campaignId;
+    });
+  }
+
+  async function fulfilReservation(reservationId: string) {
+    await act(`fulfil-${reservationId}`, async () => {
+      const response = await fetch(`/api/seller/preorders/reservations/${reservationId}/fulfil`, { method: "POST" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Reservation was not updated.");
+      setNotice(payload.message || "Reservation fulfilled.");
+      await load();
+    });
+  }
+
+  async function requestDateChange(campaignId: string) {
+    if (!dateForm.reason.trim()) { setError("Say why the dates must change."); return; }
+    await act(`date-${campaignId}`, async () => {
+      const response = await fetch(`/api/seller/preorders/${campaignId}/date-change`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          proposedStartAt: new Date(`${dateForm.startAt}T09:00:00`).toISOString(),
+          proposedEndAt: dateForm.endAt ? new Date(`${dateForm.endAt}T23:59:59`).toISOString() : null,
+          reason: dateForm.reason,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "The date change was not sent.");
+      setNotice(payload.message || "Date change sent to Admin.");
+      setDateOpen("");
+      setDateForm({ startAt: "", endAt: "", reason: "" });
+      await load();
     });
   }
 
@@ -152,7 +185,28 @@ export function SellerPreOrders() {
             {campaign.status === "ALLOCATING" && (
               <button type="button" onClick={() => void campaignAction(campaign.id, "start-fulfillment")} disabled={!!busy} className="h-9 rounded-lg bg-brand-600 px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Start fulfillment</button>
             )}
+            {campaign.status === "FULFILLING" && (
+              <button type="button" onClick={() => void campaignAction(campaign.id, "complete")} disabled={!!busy} className="h-9 rounded-lg bg-[#03A685] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Complete &amp; return to regular sale</button>
+            )}
+            {["CLOSED", "STOCK_ARRIVED"].includes(campaign.status) && (
+              <button type="button" onClick={() => setDateOpen(dateOpen === campaign.id ? "" : campaign.id)} className="h-9 rounded-lg border border-[#D4D5D9] px-3 text-[11.5px] font-bold text-[#282C3F]">Request date change</button>
+            )}
           </div>
+
+          {dateOpen === campaign.id && (
+            <div className="mt-2 grid gap-2 rounded-xl border border-[#EAEAEC] bg-[#FAFAFB] p-3 sm:grid-cols-[auto_auto_1fr_auto]">
+              <label className="text-[10px] font-bold uppercase text-[#94969F]">New start
+                <input type="date" value={dateForm.startAt} onChange={(e) => setDateForm((c) => ({ ...c, startAt: e.target.value }))} className="mt-1 block h-9 rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
+              </label>
+              <label className="text-[10px] font-bold uppercase text-[#94969F]">New end
+                <input type="date" value={dateForm.endAt} onChange={(e) => setDateForm((c) => ({ ...c, endAt: e.target.value }))} className="mt-1 block h-9 rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
+              </label>
+              <label className="text-[10px] font-bold uppercase text-[#94969F]">Reason for Admin
+                <input value={dateForm.reason} onChange={(e) => setDateForm((c) => ({ ...c, reason: e.target.value }))} placeholder="e.g. supplier delayed the shipment" className="mt-1 block h-9 w-full rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
+              </label>
+              <button type="button" onClick={() => void requestDateChange(campaign.id)} disabled={!!busy} className="mt-4 h-9 rounded-lg bg-[#282C3F] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Send request</button>
+            </div>
+          )}
 
           {campaign.customers.length ? (
             <div className="mt-3 overflow-x-auto">
@@ -166,7 +220,10 @@ export function SellerPreOrders() {
                       <td className="pr-2">{formatTaka(row.advanceDuePaisa)}</td>
                       <td className="pr-2">{formatTaka(row.paidPaisa)}</td>
                       <td className="pr-2">{formatTaka(row.outstandingPaisa)}</td>
-                      <td className="pr-2">{label(row.status)} · {label(row.paymentStatus)}</td>
+                      <td className="pr-2">
+                        {label(row.status)} · {label(row.paymentStatus)}
+                        {row.refund ? <span className="block text-[10.5px] text-amber-700">Refund {label(row.refund.status)} · {formatTaka(row.refund.amountPaisa)}</span> : null}
+                      </td>
                       <td>
                         {!["CANCELLED", "EXPIRED", "FULFILLED"].includes(row.status) ? (
                           <span className="flex items-center gap-1">
@@ -174,6 +231,8 @@ export function SellerPreOrders() {
                             <button type="button" onClick={() => void recordPayment(row.id, campaign.id)} disabled={busy === `pay-${row.id}`} className="h-8 rounded-lg bg-[#282C3F] px-2 text-[11px] font-bold text-white disabled:opacity-50">Record</button>
                             <button type="button" onClick={() => void cancelReservation(row.id)} disabled={!!busy} className="h-8 rounded-lg border border-rose-200 px-2 text-[11px] font-bold text-rose-700 disabled:opacity-50">Cancel</button>
                           </span>
+                        ) : row.status === "ALLOCATED" ? (
+                          <button type="button" onClick={() => void fulfilReservation(row.id)} disabled={!!busy} className="h-8 rounded-lg bg-[#03A685] px-2 text-[11px] font-bold text-white disabled:opacity-50">Mark fulfilled</button>
                         ) : <span className="text-[#94969F]">—</span>}
                       </td>
                     </tr>

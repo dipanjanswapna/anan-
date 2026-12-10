@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RefreshCw, RotateCcw, Store, Truck, X } from "lucide-react";
+import { CalendarClock, Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RefreshCw, RotateCcw, Store, Truck, X } from "lucide-react";
 import { confirmAction } from "@/components/confirm-dialog";
+import { formatDateTime, formatTaka } from "@/lib/format";
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
@@ -21,6 +22,11 @@ type SellerOrder = {
   }>;
 };
 type Payload = { seller: { storeName: string; storeSlug: string }; stats: { pending: number; active: number; completed: number }; orders: SellerOrder[] };
+type PreOrderSummary = {
+  campaigns: number; activeCampaigns: number; pendingApproval: number; totalReservations: number; reservedQuantity: number;
+  targetQuantity: number; paidCount: number; partialCount: number; unpaidCount: number; noPaymentCount: number; cancelled: number;
+  advanceCollectedPaisa: string; remainingPaisa: string; conversionPercent: number; nextStockArrival: string | null; nextStockProduct: string | null;
+};
 type Policy = { key: string; label: string; status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET"; summary: string };
 const policyKeys = ["catalogue.product_approval", "trust.seller_verification", "orders.acceptance_deadline", "seller.earnings_release", "seller.revenue_model"];
 const policyTone: Record<Policy["status"], string> = {
@@ -35,6 +41,7 @@ const money = (value: string) => { const paisa = BigInt(value); const whole = ne
 const quickLinks = [
   { href: "/seller/products/new", label: "Add a product", detail: "Create a draft listing", icon: Plus },
   { href: "/seller/products", label: "Manage products", detail: "Drafts, review, live", icon: Package },
+  { href: "/seller/preorders", label: "Pre-orders", detail: "Campaigns, advance, stock", icon: CalendarClock },
   { href: "/seller/returns", label: "Return requests", detail: "After-sales decisions", icon: RotateCcw },
   { href: "/seller/store", label: "Store profile", detail: "Branding, policies, reviews", icon: Store },
   { href: "/seller/delivery", label: "My courier partners", detail: "Your courier accounts & pickup", icon: Truck },
@@ -52,6 +59,7 @@ export function SellerDashboard() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [policies, setPolicies] = useState<Policy[]>([]);
+  const [preOrders, setPreOrders] = useState<PreOrderSummary | null>(null);
   const load = async () => {
     const response = await fetch("/api/seller/dashboard", { cache: "no-store" });
     if (response.status === 401) { window.location.assign("/seller/login"); return; }
@@ -68,6 +76,15 @@ export function SellerDashboard() {
         const payload = await response.json();
         setCouriers(Array.isArray(payload.couriers) ? payload.couriers : []);
       } catch { /* courier list is optional */ }
+    })();
+  }, []);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await fetch("/api/seller/preorders/summary", { cache: "no-store" });
+        if (!response.ok) return;
+        setPreOrders((await response.json()) as PreOrderSummary);
+      } catch { /* the pre-order card is optional */ }
     })();
   }, []);
   useEffect(() => {
@@ -235,6 +252,38 @@ export function SellerDashboard() {
           </article>
         ))}
       </section>
+
+      {preOrders && preOrders.campaigns > 0 ? (
+        <section aria-labelledby="preorder-overview" className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 id="preorder-overview" className="text-[14px] font-extrabold text-[#282C3F]">Pre-orders</h2>
+              <p className="mt-0.5 text-[11px] text-[#535766]">Demand, advance money and the next stock arrival across your campaigns.</p>
+            </div>
+            <Link href="/seller/preorders" className="text-[11px] font-bold text-brand-700 underline">Manage pre-orders</Link>
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ["Reservations", `${preOrders.totalReservations} (${preOrders.reservedQuantity} units)`],
+              ["Advance collected", formatTaka(preOrders.advanceCollectedPaisa)],
+              ["Still to collect", formatTaka(preOrders.remainingPaisa)],
+              ["Target reached", preOrders.targetQuantity ? `${Math.min(100, Math.round((preOrders.reservedQuantity / preOrders.targetQuantity) * 100))}%` : "No target"],
+              ["Paid · partial · unpaid", `${preOrders.paidCount} · ${preOrders.partialCount} · ${preOrders.unpaidCount + preOrders.noPaymentCount}`],
+              ["Advance-secured rate", `${preOrders.conversionPercent}%`],
+              ["Cancelled", String(preOrders.cancelled)],
+              ["Next stock", preOrders.nextStockArrival ? `${formatDateTime(preOrders.nextStockArrival)}${preOrders.nextStockProduct ? ` · ${preOrders.nextStockProduct}` : ""}` : "Not set"],
+            ].map(([title, value]) => (
+              <div key={title} className="rounded-[4px] bg-[#F5F5F6] p-3">
+                <p className="text-[9.5px] font-bold uppercase tracking-[.08em] text-[#94969F]">{title}</p>
+                <p className="mt-1 text-[12.5px] font-bold text-[#282C3F]">{value}</p>
+              </div>
+            ))}
+          </div>
+          {preOrders.pendingApproval > 0 && (
+            <p className="mt-3 text-[11px] text-amber-800">{preOrders.pendingApproval} campaign(s) wait for ANAN Admin approval.</p>
+          )}
+        </section>
+      ) : null}
 
       <section aria-label="Quick actions" className="grid gap-3 sm:grid-cols-3">
         {quickLinks.map((link) => (

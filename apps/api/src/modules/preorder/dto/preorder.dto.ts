@@ -157,3 +157,45 @@ export class RecordAdvanceDto {
   @MaxLength(120)
   reference?: string;
 }
+
+export const DATE_CHANGE_ACTIONS = ["APPROVE", "REJECT"] as const;
+export const REFUND_ACTIONS = ["APPROVE", "PAID", "REJECT"] as const;
+
+export class DateChangeRequestDto {
+  @IsDateString()
+  proposedStartAt!: string;
+
+  @IsOptional()
+  @ValidateIf((_, value) => value !== null && value !== "")
+  @IsDateString()
+  proposedEndAt?: string | null;
+
+  @IsString()
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class ReviewChangeRequestDto {
+  @IsIn(DATE_CHANGE_ACTIONS)
+  action!: (typeof DATE_CHANGE_ACTIONS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}
+
+export class ReviewRefundDto {
+  @IsIn(REFUND_ACTIONS)
+  action!: (typeof REFUND_ACTIONS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  reference?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+}

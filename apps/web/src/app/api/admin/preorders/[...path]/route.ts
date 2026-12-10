@@ -14,6 +14,15 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (path.length === 3 && path[0] === "reservations" && idPattern.test(path[1]) && path[2] === "cancel" && method === "POST") {
     upstreamPath = `/admin/preorders/reservations/${path[1]}/cancel`;
   }
+  if (path.length === 1 && ["change-requests", "refunds"].includes(path[0] ?? "") && method === "GET") {
+    upstreamPath = `/admin/preorders/${path[0]}`;
+  }
+  if (path.length === 2 && path[0] === "change-requests" && idPattern.test(path[1] ?? "") && method === "PATCH") {
+    upstreamPath = `/admin/preorders/change-requests/${path[1]}`;
+  }
+  if (path.length === 2 && path[0] === "refunds" && idPattern.test(path[1] ?? "") && method === "PATCH") {
+    upstreamPath = `/admin/preorders/refunds/${path[1]}`;
+  }
   if (!upstreamPath) return NextResponse.json({ message: "Not found." }, { status: 404 });
 
   const token = request.cookies.get("anan_session")?.value;

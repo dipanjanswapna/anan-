@@ -3,8 +3,11 @@ import {
   CancelReservationDto,
   ConfirmStockDto,
   CreateReservationDto,
+  DateChangeRequestDto,
   PreOrderSettingsDto,
   RecordAdvanceDto,
+  ReviewChangeRequestDto,
+  ReviewRefundDto,
 } from "./dto/preorder.dto";
 import { PreOrderService } from "./preorder.service";
 
@@ -15,6 +18,16 @@ export class SellerPreOrderController {
   @Get()
   list(@Headers("authorization") authorization?: string) {
     return this.preOrders.sellerCampaigns(authorization);
+  }
+
+  @Get("summary")
+  summary(@Headers("authorization") authorization?: string) {
+    return this.preOrders.sellerSummary(authorization);
+  }
+
+  @Get("change-requests")
+  changeRequests(@Headers("authorization") authorization?: string) {
+    return this.preOrders.sellerChangeRequests(authorization);
   }
 
   @Get("products/:productId")
@@ -72,6 +85,25 @@ export class SellerPreOrderController {
   ) {
     return this.preOrders.cancelReservation(authorization, reservationId, input.reason, "SELLER");
   }
+
+  @Post("reservations/:reservationId/fulfil")
+  fulfil(@Headers("authorization") authorization: string | undefined, @Param("reservationId") reservationId: string) {
+    return this.preOrders.fulfillReservation(authorization, reservationId);
+  }
+
+  @Post(":campaignId/complete")
+  complete(@Headers("authorization") authorization: string | undefined, @Param("campaignId") campaignId: string) {
+    return this.preOrders.completeCampaign(authorization, campaignId);
+  }
+
+  @Post(":campaignId/date-change")
+  requestDateChange(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("campaignId") campaignId: string,
+    @Body() input: DateChangeRequestDto,
+  ) {
+    return this.preOrders.requestDateChange(authorization, campaignId, input);
+  }
 }
 
 @Controller("customers/me/preorders")
@@ -123,5 +155,33 @@ export class AdminPreOrderController {
     @Body() input: CancelReservationDto,
   ) {
     return this.preOrders.cancelReservation(authorization, reservationId, input.reason, "ADMIN");
+  }
+
+  @Get("change-requests")
+  changeRequests(@Headers("authorization") authorization?: string) {
+    return this.preOrders.adminChangeRequests(authorization);
+  }
+
+  @Patch("change-requests/:requestId")
+  reviewChangeRequest(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("requestId") requestId: string,
+    @Body() input: ReviewChangeRequestDto,
+  ) {
+    return this.preOrders.reviewChangeRequest(authorization, requestId, input);
+  }
+
+  @Get("refunds")
+  refunds(@Headers("authorization") authorization?: string) {
+    return this.preOrders.adminRefunds(authorization);
+  }
+
+  @Patch("refunds/:refundId")
+  reviewRefund(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("refundId") refundId: string,
+    @Body() input: ReviewRefundDto,
+  ) {
+    return this.preOrders.reviewRefund(authorization, refundId, input);
   }
 }

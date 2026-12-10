@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
 import { formatDateTime, prettyStatus } from "@/lib/format";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
+import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
 type ChangeLog = { id: string; actorRole: string; action: string; summary: string; createdAt: string };
@@ -49,6 +50,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [preOrder, setPreOrder] = useState<PreOrderDraft>(emptyPreOrderDraft());
 
   async function create(payload: ProductPayload) {
     setBusy(true);
@@ -59,6 +61,19 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (preOrder.enabled) {
+        // The product now exists, so the pre-order settings can attach to it.
+        // A settings refusal must not hide the saved draft.
+        try {
+          await api(`/api/seller/preorders/products/${data.product.id}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(preOrderSettingsPayload(preOrder)),
+          });
+        } catch (reason) {
+          setError(reason instanceof Error ? `Draft saved, but pre-order was not set up: ${reason.message}` : "Draft saved, but pre-order was not set up.");
+        }
+      }
       router.push(`/seller/products/${data.product.id}?created=1`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the product.");
@@ -70,6 +85,8 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
   return (
     <div className="mt-1">
       <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
+      {busy && <p className="mt-2 text-[11px] text-[#94969F]">Saving the draft and its pre-order settings…</p>}
+      <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
     </div>
   );
 }
