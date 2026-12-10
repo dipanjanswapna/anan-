@@ -13,7 +13,7 @@ import { StoreAuth } from "./store-auth.service";
 const storeSelect = {
   id: true, storeName: true, storeSlug: true, status: true, tagline: true, description: true,
   logoUrl: true, bannerUrl: true, businessCategory: true, contactEmail: true, contactPhone: true,
-  address: true, city: true, socialLinks: true, themeColor: true, productLayout: true,
+  address: true, city: true, division: true, district: true, upazila: true, postalCode: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true, socialLinks: true, themeColor: true, productLayout: true,
   isPublished: true, featured: true, verifiedAt: true, commissionRateBps: true, verificationNotes: true,
   createdAt: true, updatedAt: true,
   user: { select: { id: true, name: true, email: true, phone: true, isActive: true } },

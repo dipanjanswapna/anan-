@@ -322,6 +322,14 @@ model SellerProfile {
   contactPhone      String?
   address           String?
   city              String?
+  division          String?
+  district          String?
+  upazila           String?
+  postalCode        String?
+  divisionId        Int?
+  districtId        Int?
+  upazilaId         Int?
+  postcodeId        Int?
   socialLinks       Json?
   themeColor        String              @default("#7C3AED")
   productLayout     String              @default("GRID")

@@ -59,4 +59,54 @@ export class UpdateSellerIdentifiersDto {
   @IsString()
   @Length(0, 20)
   ecourierZip?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 80)
+  division?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 80)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 80)
+  upazila?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  area?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 20)
+  postalCode?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  divisionId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  districtId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  upazilaId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  postcodeId?: number;
 }
+

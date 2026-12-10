@@ -104,6 +104,44 @@ export class UpdateStoreDto {
   @MaxLength(60)
   city?: string | null;
 
+  // Bangladesh location select (public/geo JSON IDs). Names are stored next to
+  // the IDs so store pages and courier pickup keep working without the JSON.
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  division?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  district?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  upazila?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  postalCode?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  divisionId?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  districtId?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  upazilaId?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  postcodeId?: number | null;
+
   @IsOptional()
   @IsObject()
   socialLinks?: Record<string, string> | null;

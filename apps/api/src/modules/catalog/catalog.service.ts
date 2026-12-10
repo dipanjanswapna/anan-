@@ -303,7 +303,7 @@ export class CatalogService {
       select: {
         id: true, storeName: true, storeSlug: true, tagline: true, description: true,
         logoUrl: true, bannerUrl: true, businessCategory: true, contactEmail: true,
-        contactPhone: true, address: true, city: true, socialLinks: true, themeColor: true,
+        contactPhone: true, address: true, city: true, division: true, district: true, upazila: true, postalCode: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true, socialLinks: true, themeColor: true,
         productLayout: true, sections: true, featured: true, verifiedAt: true, createdAt: true,
         products: {
           where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } },

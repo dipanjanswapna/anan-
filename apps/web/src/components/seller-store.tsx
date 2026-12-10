@@ -10,12 +10,16 @@ import {
   Store, Trash2, Users,
 } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
 type StoreProfile = {
   id: string; storeName: string; storeSlug: string; status: string; tagline: string | null;
   description: string | null; logoUrl: string | null; bannerUrl: string | null;
   businessCategory: string | null; contactEmail: string | null; contactPhone: string | null;
-  address: string | null; city: string | null; socialLinks: Record<string, string> | null;
+  address: string | null; city: string | null;
+  division: string | null; district: string | null; upazila: string | null; postalCode: string | null;
+  divisionId: number | null; districtId: number | null; upazilaId: number | null; postcodeId: number | null;
+  socialLinks: Record<string, string> | null;
   themeColor: string; productLayout: "GRID" | "LIST" | string; sections: string[] | null;
   isPublished: boolean; featured: boolean; verifiedAt: string | null; commissionRateBps: number;
   joinedAt: string; rating: { average: number; count: number }; followerCount: number;
@@ -107,6 +111,9 @@ export function SellerStore() {
   const [form, setForm] = useState({
     storeName: "", storeSlug: "", tagline: "", description: "", logoUrl: "", bannerUrl: "",
     businessCategory: "", contactEmail: "", contactPhone: "", address: "", city: "",
+    division: "", district: "", upazila: "", postalCode: "",
+    divisionId: undefined as number | undefined, districtId: undefined as number | undefined,
+    upazilaId: undefined as number | undefined, postcodeId: undefined as number | undefined,
     themeColor: "#7C3AED", productLayout: "GRID", isPublished: true,
     sections: [] as string[],
     socialLinks: { facebook: "", instagram: "", tiktok: "", youtube: "", x: "", linkedin: "", website: "", whatsapp: "" },
@@ -138,6 +145,14 @@ export function SellerStore() {
       contactPhone: store.contactPhone ?? "",
       address: store.address ?? "",
       city: store.city ?? "",
+      division: store.division ?? "",
+      district: store.district ?? "",
+      upazila: store.upazila ?? "",
+      postalCode: store.postalCode ?? "",
+      divisionId: store.divisionId ?? undefined,
+      districtId: store.districtId ?? undefined,
+      upazilaId: store.upazilaId ?? undefined,
+      postcodeId: store.postcodeId ?? undefined,
       themeColor: store.themeColor ?? "#7C3AED",
       productLayout: store.productLayout === "LIST" ? "LIST" : "GRID",
       isPublished: store.isPublished,
@@ -237,7 +252,15 @@ export function SellerStore() {
         contactEmail: form.contactEmail || null,
         contactPhone: form.contactPhone || null,
         address: form.address || null,
-        city: form.city || null,
+        city: form.city || (form.district ? `${form.upazila ? `${form.upazila}, ` : ""}${form.district}` : null),
+        division: form.division || null,
+        district: form.district || null,
+        upazila: form.upazila || null,
+        postalCode: form.postalCode || null,
+        divisionId: form.divisionId ?? null,
+        districtId: form.districtId ?? null,
+        upazilaId: form.upazilaId ?? null,
+        postcodeId: form.postcodeId ?? null,
         socialLinks: Object.fromEntries(Object.entries(form.socialLinks).filter(([, value]) => value.trim())),
       });
       apply(payload as Payload);
@@ -478,7 +501,25 @@ export function SellerStore() {
               <label className="text-[11px] font-bold text-[#5f5071]">Contact email<input type="email" value={form.contactEmail} onChange={(event) => setForm({ ...form, contactEmail: event.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dff0] px-3 py-2 text-sm font-normal outline-none focus:border-brand-500" /></label>
               <label className="text-[11px] font-bold text-[#5f5071]">Contact phone<input value={form.contactPhone} onChange={(event) => setForm({ ...form, contactPhone: event.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dff0] px-3 py-2 text-sm font-normal outline-none focus:border-brand-500" /></label>
               <label className="text-[11px] font-bold text-[#5f5071] sm:col-span-2">Business address<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dff0] px-3 py-2 text-sm font-normal outline-none focus:border-brand-500" /></label>
-              <label className="text-[11px] font-bold text-[#5f5071]">City<input value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dff0] px-3 py-2 text-sm font-normal outline-none focus:border-brand-500" /></label>
+              <div className="sm:col-span-2">
+                <p className="text-[11px] font-bold text-[#5f5071]">Store location<span className="ml-1 font-normal text-[#a89bb5]">pick division, district, upazila and post office</span></p>
+                <div className="mt-2 rounded-xl border border-[#eeeaf3] bg-[#fbfafc] p-3">
+                  <BangladeshAddressPicker
+                    value={form}
+                    onChange={(patch: GeoPatch) => setForm((current) => ({
+                      ...current,
+                      ...(patch.division !== undefined ? { division: patch.division } : {}),
+                      ...(patch.district !== undefined ? { district: patch.district } : {}),
+                      ...(patch.upazila !== undefined ? { upazila: patch.upazila } : {}),
+                      ...(patch.postalCode !== undefined ? { postalCode: patch.postalCode } : {}),
+                      ...(patch.divisionId !== undefined ? { divisionId: patch.divisionId } : {}),
+                      ...(patch.districtId !== undefined ? { districtId: patch.districtId } : {}),
+                      ...(patch.upazilaId !== undefined ? { upazilaId: patch.upazilaId } : {}),
+                      ...(patch.postcodeId !== undefined ? { postcodeId: patch.postcodeId } : {}),
+                    }))}
+                  />
+                </div>
+              </div>
               <label className="text-[11px] font-bold text-[#5f5071]">Product layout<select value={form.productLayout} onChange={(event) => setForm({ ...form, productLayout: event.target.value })} className="mt-1 w-full rounded-xl border border-[#e5dff0] bg-white px-3 py-2 text-sm font-normal"><option value="GRID">Grid</option><option value="LIST">List</option></select></label>
             </div>
           </div>

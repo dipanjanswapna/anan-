@@ -34,6 +34,40 @@ const EXTENSIONS: Record<string, string> = {
   "image/avif": "avif",
 };
 
+type GeoRow = { id: number; name?: string; divisionId?: number; districtId?: number; upazilaId?: number | null; postcode?: string };
+let geoCache: { divisions: GeoRow[]; districts: GeoRow[]; upazilas: GeoRow[]; postcodes: GeoRow[] } | null = null;
+
+async function loadGeoTables() {
+  if (geoCache) return geoCache;
+  const { readFile } = await import("node:fs/promises");
+  const { existsSync } = await import("node:fs");
+  const candidates = [
+    path.join(process.cwd(), "../web/public/geo"),
+    path.join(process.cwd(), "../../apps/web/public/geo"),
+    path.join(process.cwd(), "apps/web/public/geo"),
+    path.join(__dirname, "../../../web/public/geo"),
+    path.join(__dirname, "../../../../web/public/geo"),
+  ];
+  const root = candidates.find((candidate) => existsSync(path.join(candidate, "divisions.json")));
+  if (!root) {
+    return { divisions: [] as GeoRow[], districts: [] as GeoRow[], upazilas: [] as GeoRow[], postcodes: [] as GeoRow[] };
+  }
+  const read = async (name: string): Promise<GeoRow[]> => {
+    try {
+      const raw = await readFile(path.join(root, name), "utf8");
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed) ? (parsed as GeoRow[]) : [];
+    } catch {
+      return [];
+    }
+  };
+  const [divisions, districts, upazilas, postcodes] = await Promise.all([
+    read("divisions.json"), read("districts.json"), read("upazilas.json"), read("postcodes.json"),
+  ]);
+  geoCache = { divisions, districts, upazilas, postcodes };
+  return geoCache;
+}
+
 function cleanText(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -107,6 +141,8 @@ export class SellerStoreService {
     contactPhone: string | null;
     address: string | null;
     city: string | null;
+    district: string | null;
+    division: string | null;
     socialLinks: Prisma.JsonValue | null;
     verifiedAt: Date | null;
   }, policyCount: number) {
@@ -118,7 +154,7 @@ export class SellerStoreService {
       ["description", Boolean(store.description)],
       ["business category", Boolean(store.businessCategory)],
       ["contact email or phone", Boolean(store.contactEmail || store.contactPhone)],
-      ["address and city", Boolean(store.address && store.city)],
+      ["address and city", Boolean(store.address && (store.city || store.district || store.division))],
       ["social links", Boolean(store.socialLinks)],
       ["at least one policy", policyCount > 0],
       ["verification", Boolean(store.verifiedAt)],
@@ -138,7 +174,7 @@ export class SellerStoreService {
         select: {
           id: true, storeName: true, storeSlug: true, status: true, tagline: true, description: true,
           logoUrl: true, bannerUrl: true, businessCategory: true, contactEmail: true, contactPhone: true,
-          address: true, city: true, socialLinks: true, themeColor: true, productLayout: true, sections: true,
+          address: true, city: true, division: true, district: true, upazila: true, postalCode: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true, socialLinks: true, themeColor: true, productLayout: true, sections: true,
           isPublished: true, featured: true, verifiedAt: true, commissionRateBps: true, createdAt: true, updatedAt: true,
         },
       }),
@@ -199,6 +235,36 @@ export class SellerStoreService {
     if (input.contactPhone !== undefined) data.contactPhone = cleanText(input.contactPhone);
     if (input.address !== undefined) data.address = cleanText(input.address);
     if (input.city !== undefined) data.city = cleanText(input.city);
+    if (input.division !== undefined) data.division = cleanText(input.division);
+    if (input.district !== undefined) data.district = cleanText(input.district);
+    if (input.upazila !== undefined) data.upazila = cleanText(input.upazila);
+    if (input.postalCode !== undefined) data.postalCode = cleanText(input.postalCode);
+    // Division/district/upazila/postcode IDs come from the public geo JSON.
+    // Validate the chain so a stale or hand-edited ID cannot be saved.
+    const ids = { divisionId: input.divisionId, districtId: input.districtId, upazilaId: input.upazilaId, postcodeId: input.postcodeId };
+    const hasAnyId = Object.values(ids).some((value) => value !== undefined);
+    if (hasAnyId) {
+      const { divisions, districts, upazilas, postcodes } = await loadGeoTables();
+      const division = ids.divisionId != null ? divisions.find((row) => row.id === ids.divisionId) : undefined;
+      if (ids.divisionId != null && !division) throw new ConflictException("That division is not in the Bangladesh location list.");
+      const district = ids.districtId != null ? districts.find((row) => row.id === ids.districtId) : undefined;
+      if (ids.districtId != null && !district) throw new ConflictException("That district is not in the Bangladesh location list.");
+      if (district && division && district.divisionId !== division.id) throw new ConflictException("That district is not in the chosen division.");
+      const upazila = ids.upazilaId != null ? upazilas.find((row) => row.id === ids.upazilaId) : undefined;
+      if (ids.upazilaId != null && !upazila) throw new ConflictException("That upazila is not in the Bangladesh location list.");
+      if (upazila && district && upazila.districtId !== district.id) throw new ConflictException("That upazila is not in the chosen district.");
+      const postcode = ids.postcodeId != null ? postcodes.find((row) => row.id === ids.postcodeId) : undefined;
+      if (ids.postcodeId != null && !postcode) throw new ConflictException("That post office is not in the Bangladesh location list.");
+      if (postcode && upazila && postcode.upazilaId !== upazila.id) throw new ConflictException("That post office is not in the chosen upazila.");
+      if (division) data.division = division.name;
+      if (district) data.district = district.name;
+      if (upazila) data.upazila = upazila.name;
+      if (postcode) data.postalCode = postcode.postcode;
+      if (input.divisionId !== undefined) data.divisionId = input.divisionId;
+      if (input.districtId !== undefined) data.districtId = input.districtId;
+      if (input.upazilaId !== undefined) data.upazilaId = input.upazilaId;
+      if (input.postcodeId !== undefined) data.postcodeId = input.postcodeId;
+    }
     if (input.socialLinks !== undefined) data.socialLinks = sanitizeSocial(input.socialLinks) ?? Prisma.DbNull;
     if (input.themeColor !== undefined) data.themeColor = input.themeColor.toLowerCase();
     if (input.productLayout !== undefined) data.productLayout = input.productLayout;

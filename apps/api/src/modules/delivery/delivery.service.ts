@@ -57,6 +57,15 @@ type StoredIdentifiers = {
   ecourierThana?: string;
   ecourierArea?: string;
   ecourierZip?: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  area?: string;
+  postalCode?: string;
+  divisionId?: number;
+  districtId?: number;
+  upazilaId?: number;
+  postcodeId?: number;
 };
 
 const IDENTIFIER_KEY = "courier_identifiers";
@@ -267,6 +276,15 @@ export class DeliveryService {
       ecourierThana: str(value.ecourierThana),
       ecourierArea: str(value.ecourierArea),
       ecourierZip: str(value.ecourierZip),
+      division: str(value.division),
+      district: str(value.district),
+      upazila: str(value.upazila),
+      area: str(value.area),
+      postalCode: str(value.postalCode),
+      divisionId: num(value.divisionId),
+      districtId: num(value.districtId),
+      upazilaId: num(value.upazilaId),
+      postcodeId: num(value.postcodeId),
     };
   }
 
@@ -295,6 +313,15 @@ export class DeliveryService {
     apply("ecourierThana", input.ecourierThana);
     apply("ecourierArea", input.ecourierArea);
     apply("ecourierZip", input.ecourierZip);
+    apply("division", input.division);
+    apply("district", input.district);
+    apply("upazila", input.upazila);
+    apply("area", input.area);
+    apply("postalCode", input.postalCode);
+    apply("divisionId", input.divisionId);
+    apply("districtId", input.districtId);
+    apply("upazilaId", input.upazilaId);
+    apply("postcodeId", input.postcodeId);
 
     await this.prisma.cmsSetting.upsert({
       where: { key: `${IDENTIFIER_KEY}:${seller.id}` },

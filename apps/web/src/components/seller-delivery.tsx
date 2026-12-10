@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, LoaderCircle, Truck } from "lucide-react";
+import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
 type Identifiers = {
   pathaoStoreId?: string;
@@ -15,6 +16,15 @@ type Identifiers = {
   ecourierThana?: string;
   ecourierArea?: string;
   ecourierZip?: string;
+  division?: string;
+  district?: string;
+  upazila?: string;
+  area?: string;
+  postalCode?: string;
+  divisionId?: number;
+  districtId?: number;
+  upazilaId?: number;
+  postcodeId?: number;
 };
 
 const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
@@ -147,22 +157,43 @@ export function SellerDelivery() {
       </section>
 
       <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
-        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> EcoCourier</h2>
+        <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> EcoCourier — pickup location</h2>
+        <p className="mt-1 text-[11px] text-[#93879f]">Pick your real Bangladesh location. City becomes the district, thana becomes the upazila and area becomes the union or area you chose.</p>
+        <div className="mt-3">
+          <BangladeshAddressPicker
+            value={values}
+            onChange={(patch: GeoPatch) => set({
+              ...(patch.division !== undefined ? { division: patch.division } : {}),
+              ...(patch.district !== undefined ? { district: patch.district } : {}),
+              ...(patch.upazila !== undefined ? { upazila: patch.upazila } : {}),
+              ...(patch.area !== undefined ? { area: patch.area } : {}),
+              ...(patch.postalCode !== undefined ? { postalCode: patch.postalCode } : {}),
+              ...(patch.divisionId !== undefined ? { divisionId: patch.divisionId } : {}),
+              ...(patch.districtId !== undefined ? { districtId: patch.districtId } : {}),
+              ...(patch.upazilaId !== undefined ? { upazilaId: patch.upazilaId } : {}),
+              ...(patch.postcodeId !== undefined ? { postcodeId: patch.postcodeId } : {}),
+              ...(patch.district !== undefined ? { ecourierCity: patch.district } : {}),
+              ...(patch.upazila !== undefined ? { ecourierThana: patch.upazila } : {}),
+              ...(patch.area !== undefined ? { ecourierArea: patch.area } : {}),
+              ...(patch.postalCode !== undefined ? { ecourierZip: patch.postalCode } : {}),
+            })}
+          />
+        </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={labelClass}>
-            City
+            City (auto from district)
             <input className={field} placeholder="Dhaka" value={values.ecourierCity ?? ""} onChange={(e) => set({ ecourierCity: e.target.value })} />
           </label>
           <label className={labelClass}>
-            Thana
+            Thana (auto from upazila)
             <input className={field} placeholder="Dhanmondi" value={values.ecourierThana ?? ""} onChange={(e) => set({ ecourierThana: e.target.value })} />
           </label>
           <label className={labelClass}>
-            Area
+            Area (auto)
             <input className={field} placeholder="Dhanmondi 15" value={values.ecourierArea ?? ""} onChange={(e) => set({ ecourierArea: e.target.value })} />
           </label>
           <label className={labelClass}>
-            Postcode (optional)
+            Postcode (auto)
             <input className={field} inputMode="numeric" placeholder="1209" value={values.ecourierZip ?? ""} onChange={(e) => set({ ecourierZip: e.target.value })} />
           </label>
         </div>
