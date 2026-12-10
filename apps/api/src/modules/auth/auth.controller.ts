@@ -46,10 +46,10 @@ export class AuthController {
     response: Response,
     scope: AuthRateLimitScope,
     limit: number,
-  ): Promise<void> {
-    const ip = this.rateLimits.clientIp(request);
-    const decision = await this.rateLimits.consume(scope, ip ?? "unknown", limit);
-    if (decision.allowed) return;
+  ): Promise<string> {
+    const ip = this.rateLimits.clientIp(request) ?? "unknown";
+    const decision = await this.rateLimits.consume(scope, ip, limit);
+    if (decision.allowed) return ip;
     response.setHeader("Retry-After", String(decision.retryAfterSeconds));
     throw new HttpException(
       {
@@ -72,8 +72,12 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.enforceIpLimit(request, response, "otp.request.ip", this.rateLimits.limits.otpRequestIp);
-    return this.otp.request(input.phone, input.purpose);
+    const ip = await this.enforceIpLimit(request, response, "otp.request.ip", this.rateLimits.limits.otpRequestIp);
+    const sent = await this.otp.request(input.phone, input.purpose);
+    // A code that was actually sent is not an attack; hand the slot back so
+    // normal sign-ins never trip the "too many attempts" lockout.
+    await this.rateLimits.refund("otp.request.ip", ip);
+    return sent;
   }
 
   /**
@@ -104,8 +108,10 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.enforceIpLimit(request, response, "otp.verify.ip", this.rateLimits.limits.otpVerifyIp);
-    return this.otp.verify(input.phone, input.purpose, input.code);
+    const ip = await this.enforceIpLimit(request, response, "otp.verify.ip", this.rateLimits.limits.otpVerifyIp);
+    const verified = await this.otp.verify(input.phone, input.purpose, input.code);
+    await this.rateLimits.refund("otp.verify.ip", ip);
+    return verified;
   }
 
   /**
@@ -119,8 +125,10 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    return this.adminLogin.login(input.email, input.password);
+    const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    const loggedIn = await this.adminLogin.login(input.email, input.password);
+    await this.rateLimits.refund("admin.login.ip", ip);
+    return loggedIn;
   }
 
   @Post("demo")
@@ -130,8 +138,12 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.enforceIpLimit(request, response, "demo.signin.ip", this.rateLimits.limits.demoLoginIp);
-    return this.demo.signIn(input.role);
+    const ip = await this.enforceIpLimit(request, response, "demo.signin.ip", this.rateLimits.limits.demoLoginIp);
+    const signedIn = await this.demo.signIn(input.role);
+    // Demo sign-in is a fixed account with no secret to guess, so a success
+    // must never eat the budget. Only failures count against the limit.
+    await this.rateLimits.refund("demo.signin.ip", ip);
+    return signedIn;
   }
 
   /** Public customer sign-up. The server always creates a CUSTOMER. */
@@ -158,8 +170,10 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
-    return this.passwordAuth.login(input, this.rateLimits.clientIp(request));
+    const ip = await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
+    const loggedIn = await this.passwordAuth.login(input, this.rateLimits.clientIp(request));
+    await this.rateLimits.refund("password.login.ip", ip);
+    return loggedIn;
   }
 
   @Post("password/reset/request")

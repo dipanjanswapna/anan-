@@ -51,7 +51,10 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
         AUTH_OTP_REQUEST_PURPOSE_LIMIT: Joi.number().integer().min(1).max(1000).default(3),
         AUTH_OTP_VERIFY_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).default(5),
-        AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(60),
+        AUTH_PASSWORD_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(60),
+        AUTH_PASSWORD_SIGNUP_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
+        AUTH_PASSWORD_RESET_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_ADMIN_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
         // One-time founder bootstrap. Both values are read only by the seed;
         // they are never printed. A super admin may then be added via CLI.

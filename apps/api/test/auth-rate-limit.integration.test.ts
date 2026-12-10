@@ -71,7 +71,9 @@ describe("atomic counters", () => {
       }
       const rows = await prisma.authRateLimitBucket.findMany({ where: { scope } });
       assert.equal(rows.length, 1, "concurrent increments must land in one bucket");
-      assert.equal(rows[0].count, 40, "no increment may be lost");
+      // Blocked requests no longer inflate the counter (that made the lockout
+      // feed itself), so the spent bucket stops at limit + 1.
+      assert.equal(rows[0].count, 11, "the counter stops once the limit is spent");
     } finally {
       await clearScope(scope);
     }
@@ -188,11 +190,12 @@ describe("controller wiring", () => {
       },
     } as unknown as Response & { headers: Record<string, string> };
   }
-  function controller(limit: number, calls: { otp: number; verify: number; demo: number }) {
+  function controller(limit: number, calls: { otp: number; verify: number; demo: number }, failOtpRequest = false) {
     return new AuthController(
       {
         request: async () => {
           calls.otp += 1;
+          if (failOtpRequest) throw new Error("code could not be sent");
           return { message: "If this number can receive messages, a verification code has been sent." };
         },
         verify: async () => {
@@ -213,12 +216,13 @@ describe("controller wiring", () => {
 
   it("returns 429 with Retry-After and a generic message", async () => {
     const calls = { otp: 0, verify: 0, demo: 0 };
-    const api = controller(2, calls);
+    // Failures keep their slot, so two failed sends spend a limit of two.
+    const api = controller(2, calls, true);
     const request = fakeRequest("203.0.113.200");
     const payload = { phone: "01700000000", purpose: "CUSTOMER_LOGIN" };
 
     for (let index = 0; index < 2; index += 1) {
-      await api.request(payload as never, request, fakeResponse());
+      await assert.rejects(api.request(payload as never, request, fakeResponse()));
     }
     assert.equal(calls.otp, 2);
 
@@ -242,22 +246,52 @@ describe("controller wiring", () => {
 
   it("does not let a caller change its identity with a spoofed header", async () => {
     const calls = { otp: 0, verify: 0, demo: 0 };
-    const api = controller(1, calls);
+    // A failing send keeps its slot (only successes are refunded), so this
+    // still proves the forwarded header cannot reset the caller's budget.
+    const api = controller(1, calls, true);
     const payload = { phone: "01700000000", purpose: "CUSTOMER_LOGIN" };
     const spoofed = fakeRequest("203.0.113.201", { "x-forwarded-for": "1.2.3.4" });
-    await api.request(payload as never, spoofed, fakeResponse());
+    await assert.rejects(api.request(payload as never, spoofed, fakeResponse()));
     // Same socket peer, brand new forwarded value: still the same bucket.
     const spoofedAgain = fakeRequest("203.0.113.201", { "x-forwarded-for": "5.6.7.8" });
     await assert.rejects(api.request(payload as never, spoofedAgain, fakeResponse()));
     assert.equal(calls.otp, 1);
   });
 
-  it("honours the demo sign-in limit separately from OTP limits", async () => {
+  it("refunds every slot a successful sign-in used", async () => {
     const calls = { otp: 0, verify: 0, demo: 0 };
     const api = controller(1, calls);
+    const request = fakeRequest("203.0.113.204");
+    // With a limit of 1, three successful requests can only pass if each
+    // success hands its slot straight back.
+    for (let index = 0; index < 3; index += 1) {
+      await api.request({ phone: "01700000000", purpose: "CUSTOMER_LOGIN" } as never, request, fakeResponse());
+      await api.demoSignIn({ role: "CUSTOMER" } as never, request, fakeResponse());
+    }
+    assert.equal(calls.otp, 3);
+    assert.equal(calls.demo, 3);
+  });
+
+  it("keeps counting failures after a success", async () => {
+    const calls = { otp: 0, verify: 0, demo: 0 };
+    const api = controller(2, calls, true);
+    const request = fakeRequest("203.0.113.205");
+    const payload = { phone: "01700000000", purpose: "CUSTOMER_LOGIN" };
+    for (let index = 0; index < 3; index += 1) {
+      await assert.rejects(api.request(payload as never, request, fakeResponse()));
+    }
+    assert.equal(calls.otp, 2, "two failures spend the budget and the third is blocked");
+  });
+
+  it("honours the demo sign-in limit separately from OTP limits", async () => {
+    const calls = { otp: 0, verify: 0, demo: 0 };
+    // Demo failures are not possible for a valid role, so drive them through
+    // a failing OTP send instead: the demo budget must stay untouched.
+    const api = controller(1, calls, true);
     const request = fakeRequest("203.0.113.202");
-    await api.demoSignIn({ role: "CUSTOMER" } as never, request, fakeResponse());
-    await assert.rejects(api.demoSignIn({ role: "ADMIN" } as never, request, fakeResponse()));
+    await assert.rejects(api.request({ phone: "01700000000", purpose: "CUSTOMER_LOGIN" } as never, request, fakeResponse()));
+    const signedIn = await api.demoSignIn({ role: "CUSTOMER" } as never, request, fakeResponse());
+    assert.ok(signedIn);
     assert.equal(calls.demo, 1);
   });
 

@@ -146,15 +146,30 @@ export class AuthRateLimitService {
     const windowStart = new Date(windowStartMs);
     const expiresAt = new Date(windowStartMs + windowMs);
     let count: number;
+    const subjectKey = this.subjectKey(scope, subject);
 
     try {
+      // Peek first: once the limit is spent, a blocked request must NOT add to
+      // the counter. Counting blocked hits made the lockout feed itself —
+      // every retry from one shared preview IP (many users behind one NAT)
+      // kept the bucket full until the whole 15-minute window ended.
+      const existing = await this.prisma.authRateLimitBucket.findUnique({
+        where: { scope_subjectKey_windowStart: { scope, subjectKey, windowStart } },
+        select: { count: true },
+      });
+      if (existing && existing.count > limit) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((expiresAt.getTime() - now) / 1000));
+        auditAuth(this.logger, "rate_limit.exceeded", "denied", { scope, limit, retryAfterSeconds });
+        return { allowed: false, retryAfterSeconds };
+      }
+
       const rows = await this.prisma.$queryRaw<Array<{ count: number }>>`
         INSERT INTO "AuthRateLimitBucket"
           ("id", "scope", "subjectKey", "windowStart", "count", "expiresAt", "createdAt", "updatedAt")
         VALUES
-          (${randomUUID()}, ${scope}, ${this.subjectKey(scope, subject)}, ${windowStart}, 1, ${expiresAt}, now(), now())
+          (${randomUUID()}, ${scope}, ${subjectKey}, ${windowStart}, 1, ${expiresAt}, now(), now())
         ON CONFLICT ("scope", "subjectKey", "windowStart")
-        DO UPDATE SET "count" = "AuthRateLimitBucket"."count" + 1, "updatedAt" = now()
+        DO UPDATE SET "count" = LEAST("AuthRateLimitBucket"."count" + 1, ${limit + 1}), "updatedAt" = now()
         RETURNING "count"`;
       count = Number(rows[0]?.count ?? 1);
     } catch (error) {
@@ -180,5 +195,27 @@ export class AuthRateLimitService {
       return { allowed: false, retryAfterSeconds };
     }
     return { allowed: true, remaining: Math.max(0, limit - count) };
+  }
+
+  /**
+   * Give one slot back after a successful sign-in. Successful logins are not
+   * attacks, so they must not burn the budget that only failed attempts
+   * should consume. Flooding still stops: failures keep adding up, and a
+   * success only ever frees the single slot its own attempt used.
+   */
+  async refund(scope: AuthRateLimitScope, subject: string): Promise<void> {
+    if (!this.enabled) return;
+    const { windowMs } = this.limits;
+    const windowStart = new Date(Math.floor(Date.now() / windowMs) * windowMs);
+    try {
+      await this.prisma.authRateLimitBucket.updateMany({
+        where: { scope, subjectKey: this.subjectKey(scope, subject), windowStart, count: { gt: 0 } },
+        data: { count: { decrement: 1 } },
+      });
+    } catch (error) {
+      // A missed refund only tightens the limit for this window; never fail a
+      // successful sign-in because of it.
+      this.logger.warn(`Rate-limit refund unavailable for ${scope}: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 }
