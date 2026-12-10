@@ -46,7 +46,9 @@ export type PricedCart = {
    * Automatic campaigns that also waive shipping, best wins at delivery
    * pricing. A seller campaign only waives that seller's shipments.
    */
-  autoShippingCampaigns: Array<{ campaignId: string; shippingDiscountPercent: number; maxShippingDiscountPaisa: bigint | null; sellerProfileId: string | null }>;
+  autoShippingCampaigns: Array<{ campaignId: string; shippingDiscountPercent: number; maxShippingDiscountPaisa: bigint | null; sellerProfileId: string | null; combineWithShippingDiscounts: boolean }>;
+  /** Coupon side of shipping combinations for the typed coupon. */
+  combineWithShippingDiscounts: boolean;
 };
 
 const CAMPAIGN_INCLUDE = {
@@ -71,6 +73,28 @@ function toDate(value: string | null | undefined, field: string): Date | null {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) throw new BadRequestException(`${field} is not a valid date.`);
   return parsed;
+}
+
+function normalizePhone(value: string | null | undefined): string {
+  return (value ?? "").replace(/[\s\-()]/g, "");
+}
+
+function contactMatches(input: { emails: string[]; phones: string[]; email: string | null; phone: string | null }): boolean {
+  const hasRestriction = input.emails.length > 0 || input.phones.length > 0;
+  if (!hasRestriction) return true;
+  const email = input.email?.trim().toLowerCase();
+  if (email && input.emails.some((value) => value.trim().toLowerCase() === email)) return true;
+  const digits = (value: string) => value.replace(/\D/g, "");
+  const phone = digits(input.phone ?? "");
+  if (phone && input.phones.some((value) => {
+    const allowed = digits(value);
+    if (!allowed || !phone) return false;
+    if (allowed === phone) return true;
+    // +8801… (E.164) vs 01… (local) and vice versa.
+    const stripCountry = (v: string) => (v.startsWith("880") ? v.slice(3) : v.startsWith("0") ? v.slice(1) : v);
+    return stripCountry(allowed) === stripCountry(phone) && stripCountry(allowed).length >= 10;
+  })) return true;
+  return false;
 }
 
 function codeOf(value: string | null | undefined): string {
@@ -135,9 +159,9 @@ export class PromotionsService {
       tx.order.count({ where: { userId, status: { not: "CANCELLED" } } }),
       tx.digitalOrder.count({ where: { userId, status: { not: "CANCELLED" } } }),
       tx.loyaltyAccount.findUnique({ where: { userId }, select: { tier: true } }),
-      tx.user.findUnique({ where: { id: userId }, select: { email: true } }),
+      tx.user.findUnique({ where: { id: userId }, select: { email: true, phone: true, normalizedPhone: true } }),
     ]);
-    return { isNewCustomer: physicalOrders + digitalOrders === 0, tier: loyalty?.tier ?? "BRONZE", email: account?.email ?? null };
+    return { isNewCustomer: physicalOrders + digitalOrders === 0, tier: loyalty?.tier ?? "BRONZE", email: account?.email ?? null, phone: account?.normalizedPhone ?? account?.phone ?? null };
   }
 
   private async resolveCode(tx: Tx, raw: string, now: Date): Promise<{ code: ResolvedCode; campaign: CampaignWithConfig }> {
@@ -175,7 +199,7 @@ export class PromotionsService {
    * Read-only eligibility state. An automatic campaign that is exhausted is
    * simply not offered, while an explicit promo code reports why it failed.
    */
-  private async usageState(tx: Tx, campaigns: CampaignWithConfig[], code: ResolvedCode | null, userId: string, tier: string, isNewCustomer: boolean, email: string | null = null) {
+  private async usageState(tx: Tx, campaigns: CampaignWithConfig[], code: ResolvedCode | null, userId: string, tier: string, isNewCustomer: boolean, email: string | null = null, phone: string | null = null) {
     const scopeKeys = [
       ...campaigns.map((campaign) => `campaign:${campaign.id}`),
       ...(code ? [`code:${code.id}`] : []),
@@ -210,9 +234,7 @@ export class PromotionsService {
         blockers.set(campaign.id, `“${campaign.name}” is available for first orders only.`);
       } else if (campaign.loyaltyTiers.length && !campaign.loyaltyTiers.includes(tier as never)) {
         blockers.set(campaign.id, `“${campaign.name}” is available for ${campaign.loyaltyTiers.join(", ")} members.`);
-      } else if (campaign.eligibleEmails.length && !email) {
-        blockers.set(campaign.id, `“${campaign.name}” is available only for selected customers.`);
-      } else if (campaign.eligibleEmails.length && !campaign.eligibleEmails.map((value) => value.trim().toLowerCase()).includes(email!.trim().toLowerCase())) {
+      } else if (!contactMatches({ emails: campaign.eligibleEmails, phones: campaign.eligiblePhones ?? [], email, phone })) {
         blockers.set(campaign.id, `“${campaign.name}” is not available for this account.`);
       }
     }
@@ -306,6 +328,9 @@ export class PromotionsService {
       code: code?.code ?? null,
       lineKeys: noTargeting ? null : eligibleLines.map((line) => line.key),
       budgetPaisa: budgetRemaining,
+      combineWithProductDiscounts: campaign.combineWithProductDiscounts ?? true,
+      combineWithOrderDiscounts: campaign.combineWithOrderDiscounts ?? true,
+      combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
     };
   }
 
@@ -360,7 +385,7 @@ export class PromotionsService {
       include: CAMPAIGN_INCLUDE,
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     });
-    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null, maxShippingDiscountPaisa: null, autoShippingCampaigns: [] };
+    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null, maxShippingDiscountPaisa: null, autoShippingCampaigns: [], combineWithShippingDiscounts: true };
 
     const codeCampaignId = resolvedCode?.campaignId ?? null;
     const inWindowCampaigns = campaigns.filter((campaign) => withinWindow(now, campaign.startsAt, campaign.endsAt));
@@ -377,6 +402,7 @@ export class PromotionsService {
       context.tier,
       context.isNewCustomer,
       context.email,
+      context.phone,
     );
     if (codeBlocker) throw new BadRequestException(codeBlocker);
     const activeCampaigns = inWindowCampaigns.filter(
@@ -431,6 +457,7 @@ export class PromotionsService {
         shippingDiscountPercent: campaign.shippingDiscountPercent,
         maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa ?? null,
         sellerProfileId: campaign.sellerProfileId ?? null,
+        combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
       }));
     return {
       price,
@@ -440,6 +467,7 @@ export class PromotionsService {
       shippingCampaignId: shippingCampaign?.id ?? null,
       maxShippingDiscountPaisa: shippingCampaign?.maxShippingDiscountPaisa ?? null,
       autoShippingCampaigns,
+      combineWithShippingDiscounts: shippingCampaign ? (shippingCampaign.combineWithShippingDiscounts ?? true) : true,
     };
   }
 
@@ -481,11 +509,8 @@ export class PromotionsService {
       if (restricted) throw new BadRequestException(`“${restricted.name}” is available for first orders only.`);
     }
     for (const campaign of campaigns) {
-      if (campaign.eligibleEmails.length) {
-        const allowed = campaign.eligibleEmails.map((value) => value.trim().toLowerCase());
-        if (!owner.email || !allowed.includes(owner.email.trim().toLowerCase())) {
-          throw new BadRequestException(`“${campaign.name}” is not available for this account.`);
-        }
+      if (!contactMatches({ emails: campaign.eligibleEmails, phones: campaign.eligiblePhones ?? [], email: owner.email, phone: owner.phone })) {
+        throw new BadRequestException(`“${campaign.name}” is not available for this account.`);
       }
       // The discount snapshot must never be written for a payment method the
       // coupon does not allow. Checkout prices before it knows the method it
@@ -689,6 +714,10 @@ export class PromotionsService {
       firstOrderOnly: code.campaign.firstOrderOnly,
       shippingDiscountPercent: code.campaign.shippingDiscountPercent,
       tags: code.campaign.tags,
+      eligiblePhones: code.campaign.eligiblePhones ?? [],
+      combineWithProductDiscounts: code.campaign.combineWithProductDiscounts ?? true,
+      combineWithOrderDiscounts: code.campaign.combineWithOrderDiscounts ?? true,
+      combineWithShippingDiscounts: code.campaign.combineWithShippingDiscounts ?? true,
       collected,
     };
   }
@@ -1014,6 +1043,10 @@ export class PromotionsService {
       maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa?.toString() ?? null,
       applyDiscountTo: campaign.applyDiscountTo,
       eligibleEmails: campaign.eligibleEmails,
+      eligiblePhones: campaign.eligiblePhones ?? [],
+      combineWithProductDiscounts: campaign.combineWithProductDiscounts ?? true,
+      combineWithOrderDiscounts: campaign.combineWithOrderDiscounts ?? true,
+      combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
       paymentMethods: campaign.paymentMethods,
       firstOrderOnly: campaign.firstOrderOnly,
       tags: campaign.tags,
@@ -1075,6 +1108,9 @@ export class PromotionsService {
     if (maxShipping !== undefined && maxShipping !== null && (typeof maxShipping !== "number" || !Number.isFinite(maxShipping) || maxShipping < 0)) {
       throw new BadRequestException("Maximum shipping discount cannot be negative.");
     }
+    const phones = Array.isArray(input.eligiblePhones)
+      ? [...new Set(input.eligiblePhones.filter((value): value is string => typeof value === "string").map((value) => normalizePhone(value)).filter(Boolean))].slice(0, 200)
+      : [];
     const emails = Array.isArray(input.eligibleEmails)
       ? [...new Set(input.eligibleEmails.filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))]
       : [];
@@ -1092,6 +1128,10 @@ export class PromotionsService {
       maxShippingDiscountPaisa: maxShipping === undefined || maxShipping === null ? null : BigInt(Math.trunc(maxShipping as number)),
       applyDiscountTo: (input.applyDiscountTo === "ACTUAL" ? "ACTUAL" : "DISCOUNTED") as DiscountApplyBasis,
       eligibleEmails: emails,
+      eligiblePhones: phones,
+      combineWithProductDiscounts: input.combineWithProductDiscounts === false ? false : true,
+      combineWithOrderDiscounts: input.combineWithOrderDiscounts === false ? false : true,
+      combineWithShippingDiscounts: input.combineWithShippingDiscounts === false ? false : true,
       paymentMethods: methods,
       firstOrderOnly: input.firstOrderOnly === true,
       tags,
@@ -1249,6 +1289,10 @@ export class PromotionsService {
           ...(input.maxShippingDiscountPaisa !== undefined ? { maxShippingDiscountPaisa: coupon.maxShippingDiscountPaisa } : {}),
           ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
           ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
+          ...(input.eligiblePhones !== undefined ? { eligiblePhones: coupon.eligiblePhones } : {}),
+          ...(input.combineWithProductDiscounts !== undefined ? { combineWithProductDiscounts: coupon.combineWithProductDiscounts } : {}),
+          ...(input.combineWithOrderDiscounts !== undefined ? { combineWithOrderDiscounts: coupon.combineWithOrderDiscounts } : {}),
+          ...(input.combineWithShippingDiscounts !== undefined ? { combineWithShippingDiscounts: coupon.combineWithShippingDiscounts } : {}),
           ...(input.paymentMethods !== undefined ? { paymentMethods: coupon.paymentMethods } : {}),
           ...(input.firstOrderOnly !== undefined ? { firstOrderOnly: coupon.firstOrderOnly } : {}),
           ...(input.tags !== undefined ? { tags: coupon.tags } : {}),
@@ -1541,6 +1585,10 @@ export class PromotionsService {
           ...(input.maxShippingDiscountPaisa !== undefined ? { maxShippingDiscountPaisa: coupon.maxShippingDiscountPaisa } : {}),
           ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
           ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
+          ...(input.eligiblePhones !== undefined ? { eligiblePhones: coupon.eligiblePhones } : {}),
+          ...(input.combineWithProductDiscounts !== undefined ? { combineWithProductDiscounts: coupon.combineWithProductDiscounts } : {}),
+          ...(input.combineWithOrderDiscounts !== undefined ? { combineWithOrderDiscounts: coupon.combineWithOrderDiscounts } : {}),
+          ...(input.combineWithShippingDiscounts !== undefined ? { combineWithShippingDiscounts: coupon.combineWithShippingDiscounts } : {}),
           ...(input.firstOrderOnly !== undefined ? { firstOrderOnly: coupon.firstOrderOnly } : {}),
           ...(input.tags !== undefined ? { tags: coupon.tags } : {}),
           ...(input.maxDiscountPaisa !== undefined ? { maxDiscountPaisa: toBigInt(input.maxDiscountPaisa) } : {}),
@@ -1622,17 +1670,71 @@ export class PromotionsService {
     };
   }
 
+  /** Admin picker data: every product with its category path + every category. */
+  async adminCouponPicker(authorization?: string) {
+    await this.authAdmin(authorization);
+    const [products, categories] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { status: "APPROVED" },
+        select: { id: true, nameEn: true, categoryId: true, sellerId: true, category: { select: { id: true, nameEn: true, parentId: true } }, seller: { select: { storeName: true } } },
+        orderBy: { nameEn: "asc" },
+        take: 500,
+      }),
+      this.prisma.category.findMany({
+        where: { isActive: true, archivedAt: null },
+        select: { id: true, nameEn: true, parentId: true },
+        orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
+      }),
+    ]);
+    const byId = new Map(categories.map((row) => [row.id, row]));
+    const pathFor = (id: string) => {
+      const trail: string[] = [];
+      let cursor = byId.get(id);
+      const seen = new Set<string>();
+      while (cursor && !seen.has(cursor.id)) {
+        seen.add(cursor.id);
+        trail.unshift(cursor.nameEn);
+        cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      }
+      return trail.join(" › ");
+    };
+    return {
+      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: row.category.nameEn, categoryPath: pathFor(row.categoryId), storeName: row.seller.storeName })),
+      categories: categories.map((row) => ({ id: row.id, nameEn: row.nameEn, parentId: row.parentId, path: pathFor(row.id) })),
+    };
+  }
+
   async sellerProductsForCoupon(authorization?: string) {
     const seller = await this.sellerContext(authorization);
-    const products = await this.prisma.product.findMany({
-      where: { sellerId: seller.id },
-      select: { id: true, nameEn: true, categoryId: true, category: { select: { id: true, nameEn: true } }, pricePaisa: true },
-      orderBy: { nameEn: "asc" },
-      take: 200,
-    });
+    const [products, categories] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { sellerId: seller.id },
+        select: { id: true, nameEn: true, categoryId: true, category: { select: { id: true, nameEn: true, parentId: true } }, pricePaisa: true },
+        orderBy: { nameEn: "asc" },
+        take: 200,
+      }),
+      this.prisma.category.findMany({
+        where: { isActive: true, archivedAt: null },
+        select: { id: true, nameEn: true, parentId: true },
+        orderBy: [{ sortOrder: "asc" }, { nameEn: "asc" }],
+      }),
+    ]);
+    const byId = new Map(categories.map((row) => [row.id, row]));
+    const pathFor = (id: string) => {
+      const trail: string[] = [];
+      let cursor = byId.get(id);
+      const seen = new Set<string>();
+      while (cursor && !seen.has(cursor.id)) {
+        seen.add(cursor.id);
+        trail.unshift(cursor.nameEn);
+        cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      }
+      return trail.join(" › ");
+    };
+    const usedCategoryIds = [...new Set(products.map((row) => row.categoryId).filter(Boolean))];
     return {
-      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: row.category.nameEn, pricePaisa: row.pricePaisa.toString() })),
-      categories: [...new Map(products.map((row) => [row.categoryId, row.category.nameEn] as const)).entries()].map(([id, nameEn]) => ({ id, nameEn })),
+      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: pathFor(row.categoryId), pricePaisa: row.pricePaisa.toString() })),
+      categories: usedCategoryIds.map((id) => ({ id, nameEn: pathFor(id) })),
     };
   }
 

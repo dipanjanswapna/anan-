@@ -545,6 +545,7 @@ export class DeliveryService {
       scope: rule.scope,
       funding: rule.funding,
       sellerSharePercent: rule.sellerSharePercent,
+      allowCouponsOnTop: (rule as { allowCouponsOnTop?: boolean }).allowCouponsOnTop ?? true,
       thresholdPaisa: rule.thresholdPaisa?.toString() ?? null,
       minQuantity: rule.minQuantity,
       minOrderPaisa: rule.minOrderPaisa?.toString() ?? null,
@@ -594,6 +595,7 @@ export class DeliveryService {
         scope: input.scope ?? (input.kind === "MIN_ORDER" ? "WHOLE_SHIPMENT" : "ELIGIBLE_SHARE"),
         funding: (input.funding as "PLATFORM" | "SELLER" | "SHARED") ?? "PLATFORM",
         sellerSharePercent: input.sellerSharePercent ?? null,
+        allowCouponsOnTop: input.allowCouponsOnTop ?? true,
         thresholdPaisa: input.thresholdPaisa ? BigInt(input.thresholdPaisa) : null,
         minQuantity: input.minQuantity ?? 1,
         minOrderPaisa: input.minOrderPaisa ? BigInt(input.minOrderPaisa) : null,
@@ -634,6 +636,7 @@ export class DeliveryService {
     if (input.maxSubsidyPaisa === null) data.maxSubsidyPaisa = null;
     else if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
     if (typeof input.funding === "string") data.funding = input.funding;
+    if (typeof input.allowCouponsOnTop === "boolean") data.allowCouponsOnTop = input.allowCouponsOnTop;
     if (input.sellerSharePercent === null) data.sellerSharePercent = null;
     else if (typeof input.sellerSharePercent === "number") data.sellerSharePercent = input.sellerSharePercent;
     const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });

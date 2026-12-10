@@ -17,6 +17,11 @@ export class PromotionsAdminController {
     return this.promotions.adminSummary(authorization);
   }
 
+  @Get("picker")
+  picker(@Headers("authorization") authorization?: string) {
+    return this.promotions.adminCouponPicker(authorization);
+  }
+
   @Get("campaigns")
   campaigns(@Headers("authorization") authorization?: string) {
     return this.promotions.listCampaigns(authorization);

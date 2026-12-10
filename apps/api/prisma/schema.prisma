@@ -349,6 +349,10 @@ model DeliveryFreeRule {
   createdByUserId     String
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
+  /// Deal side of a coupon combination: may a coupon apply on top of this
+  /// free-delivery deal? False removes the deal when a coupon gives a
+  /// shipping benefit on the same shipment.
+  allowCouponsOnTop   Boolean                 @default(true)
   seller              SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   targets             DeliveryFreeRuleTarget[]
   subsidies           DeliverySubsidy[]
@@ -3403,6 +3407,16 @@ model DiscountCampaign {
   applyDiscountTo     DiscountApplyBasis     @default(ACTUAL)
   /// Restrict to these signed-in customer emails (empty = everyone).
   eligibleEmails      String[]               @default([])
+  /// Restrict to these signed-in customer phone numbers, country code
+  /// included (empty = everyone). Email OR phone may match.
+  eligiblePhones      String[]               @default([])
+  /// Combinations: may this coupon apply together with product discounts
+  /// (product-scoped deals), order discounts (campaigns/loyalty) and other
+  /// shipping discounts. Both sides must agree: the other discount's own
+  /// stackable setting must also allow it. Shipping stays best-value-wins.
+  combineWithProductDiscounts  Boolean        @default(true)
+  combineWithOrderDiscounts    Boolean        @default(true)
+  combineWithShippingDiscounts Boolean        @default(true)
   /// Restrict to these payment methods (empty = every method).
   paymentMethods      String[]               @default([])
   /// First order only (same guard as newCustomersOnly, kept explicit for

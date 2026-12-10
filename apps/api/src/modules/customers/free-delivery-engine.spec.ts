@@ -210,3 +210,46 @@ describe("coupon shipping cap and automatic campaigns", () => {
     expect(priced.subsidy?.sellerSharePaisa).toBe(4000n);
   });
 });
+
+
+describe("coupon shipping combinations (both sides must agree)", () => {
+  it("a deal that refuses coupons on top is removed when a coupon gives shipping benefit", () => {
+    const priced = priceShipmentDelivery({
+      ...base,
+      lines: [line({ netPaisa: 200000n })],
+      minOrderRules: [minOrderRule({ thresholdPaisa: 100000n, allowCouponsOnTop: false } as Partial<MinOrderRuleInput>)],
+      feePaisa: 6000n,
+      couponShippingPercent: 50,
+      couponCampaignId: "c9",
+      couponCombineWithShippingDiscounts: true,
+    });
+    expect(priced.subsidy?.source).toBe("COUPON");
+  });
+
+  it("a coupon that refuses shipping combinations does not compete with a deal (deal wins)", () => {
+    const priced = priceShipmentDelivery({
+      ...base,
+      lines: [line({ netPaisa: 200000n })],
+      minOrderRules: [minOrderRule({ thresholdPaisa: 100000n, allowCouponsOnTop: true } as Partial<MinOrderRuleInput>)],
+      feePaisa: 6000n,
+      couponShippingPercent: 50,
+      couponCampaignId: "c9",
+      couponCombineWithShippingDiscounts: false,
+    });
+    expect(priced.subsidy?.source).toBe("MIN_ORDER");
+  });
+
+  it("both sides agreeing keeps best-value-wins", () => {
+    const priced = priceShipmentDelivery({
+      ...base,
+      lines: [line({ netPaisa: 200000n, sellerId: "s1" }), line({ netPaisa: 200000n, sellerId: "s2", productId: "p2" })],
+      minOrderRules: [minOrderRule({ thresholdPaisa: 150000n, sellerIds: ["s1"], maxSubsidyPaisa: 3000n, allowCouponsOnTop: true } as Partial<MinOrderRuleInput>)],
+      feePaisa: 6000n,
+      couponShippingPercent: 100,
+      couponCampaignId: "c9",
+      couponCombineWithShippingDiscounts: true,
+    });
+    expect(priced.subsidy?.source).toBe("COUPON");
+    expect(priced.subsidy?.amountPaisa).toBe(6000n);
+  });
+});

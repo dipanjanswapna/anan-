@@ -162,6 +162,13 @@ export class CreateCampaignDto {
   @IsString({ each: true })
   @MaxLength(254, { each: true })
   eligibleEmails?: string[];
+  /** Only these customer phone numbers (with country code) may use it. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(32, { each: true })
+  eligiblePhones?: string[];
 
   /** Only these payment methods may use the coupon (empty = all). */
   @IsOptional()
@@ -193,6 +200,17 @@ export class CreateCampaignDto {
   @IsOptional()
   @IsBoolean()
   stackable?: boolean;
+  @IsOptional()
+  @IsBoolean()
+  combineWithProductDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithOrderDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithShippingDiscounts?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -344,6 +362,13 @@ export class UpdateCampaignDto {
   @IsString({ each: true })
   @MaxLength(254, { each: true })
   eligibleEmails?: string[];
+  /** Only these customer phone numbers (with country code) may use it. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(32, { each: true })
+  eligiblePhones?: string[];
 
   @IsOptional()
   @IsArray()
@@ -373,6 +398,17 @@ export class UpdateCampaignDto {
   @IsOptional()
   @IsBoolean()
   stackable?: boolean;
+  @IsOptional()
+  @IsBoolean()
+  combineWithProductDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithOrderDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithShippingDiscounts?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -536,6 +572,13 @@ export class SellerCouponDto {
   @IsString({ each: true })
   @MaxLength(254, { each: true })
   eligibleEmails?: string[];
+  /** Only these customer phone numbers (with country code) may use it. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(32, { each: true })
+  eligiblePhones?: string[];
 
   @IsOptional()
   @IsBoolean()
@@ -551,6 +594,17 @@ export class SellerCouponDto {
   @IsOptional()
   @IsBoolean()
   stackable?: boolean;
+  @IsOptional()
+  @IsBoolean()
+  combineWithProductDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithOrderDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithShippingDiscounts?: boolean;
 
   @IsOptional()
   @IsBoolean()
@@ -688,6 +742,13 @@ export class UpdateSellerCouponDto {
   @IsString({ each: true })
   @MaxLength(254, { each: true })
   eligibleEmails?: string[];
+  /** Only these customer phone numbers (with country code) may use it. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(32, { each: true })
+  eligiblePhones?: string[];
 
   @IsOptional()
   @IsBoolean()
@@ -703,6 +764,17 @@ export class UpdateSellerCouponDto {
   @IsOptional()
   @IsBoolean()
   stackable?: boolean;
+  @IsOptional()
+  @IsBoolean()
+  combineWithProductDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithOrderDiscounts?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  combineWithShippingDiscounts?: boolean;
 
   @IsOptional()
   @IsBoolean()

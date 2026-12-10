@@ -17,6 +17,10 @@ type Campaign = {
   maxShippingDiscountPaisa?: string | null;
   applyDiscountTo: "ACTUAL" | "DISCOUNTED";
   eligibleEmails: string[];
+  eligiblePhones: string[];
+  combineWithProductDiscounts: boolean;
+  combineWithOrderDiscounts: boolean;
+  combineWithShippingDiscounts: boolean;
   paymentMethods: string[];
   firstOrderOnly: boolean;
   tags: string[];
@@ -77,6 +81,8 @@ type Redemption = {
 
 type AuditEntry = { id: string; action: string; campaignName: string | null; code: string | null; actorUserId: string | null; detail: unknown; createdAt: string };
 type PlanOption = { planId: string; planName: string; productName: string; productId: string };
+type PickerProduct = { id: string; nameEn: string; categoryId: string; categoryName: string; categoryPath: string; storeName: string };
+type PickerCategory = { id: string; nameEn: string; parentId: string | null; path: string };
 
 type Eligibility = { kind: string; targetId: string; mode: "INCLUDE" | "EXCLUDE" };
 type Rule = { type: string; threshold: number; targets: string };
@@ -127,10 +133,16 @@ const emptyForm = {
   shippingDiscountPercent: "0",
   maxShippingDiscountPaisa: "",
   applyDiscountTo: "ACTUAL" as "ACTUAL" | "DISCOUNTED",
-  eligibleEmailsText: "",
+    eligibleEmailsText: "",
+  eligibleContactsText: "",
+  includeShipping: false,
+  combineWithProductDiscounts: true,
+  combineWithOrderDiscounts: true,
+  combineWithShippingDiscounts: true,
+  tags: [] as string[],
   paymentMethods: [] as string[],
   firstOrderOnly: false,
-  tagsText: "",
+  tagsText: "", 
   maxDiscountTaka: "",
   minOrderTaka: "",
   priority: "0",
@@ -157,6 +169,11 @@ export function AdminPromotions() {
   const [redemptionStatus, setRedemptionStatus] = useState("");
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
+  const [pickerProducts, setPickerProducts] = useState<PickerProduct[]>([]);
+  const [pickerCategories, setPickerCategories] = useState<PickerCategory[]>([]);
+  const [tagDraft, setTagDraft] = useState("");
+  const [catSearch, setCatSearch] = useState("");
+  const [prodSearch, setProdSearch] = useState("");
   const [form, setForm] = useState({ ...emptyForm });
   const [eligibility, setEligibility] = useState<Eligibility[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
@@ -177,13 +194,16 @@ export function AdminPromotions() {
 
   const load = useCallback(async () => {
     try {
-      const [summaryData, campaignData, planData] = await Promise.all([
+      const [summaryData, campaignData, planData, pickerData] = await Promise.all([
         api("summary"),
         api("campaigns"),
+        api("picker").catch(() => ({ products: [], categories: [] })),
         fetch("/api/admin/digital/products?limit=48", { cache: "no-store" }).then((response) => (response.ok ? response.json() : { items: [] })),
       ]);
       setSummary(summaryData);
       setCampaigns(campaignData.campaigns ?? []);
+      setPickerProducts(pickerData.products ?? []);
+      setPickerCategories(pickerData.categories ?? []);
       setPlans(
         (planData.items ?? []).flatMap((product: { nameEn: string; id: string; plans: { id: string; name: string }[] }) =>
           (product.plans ?? []).map((plan: { id: string; name: string }) => ({
@@ -252,10 +272,14 @@ export function AdminPromotions() {
         buyQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.buyQuantity || "0") : undefined,
         getQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.getQuantity || "0") : undefined,
         getDiscountPercent: form.kind === "BUY_X_GET_Y" ? Number(form.getDiscountPercent || "100") : undefined,
-        shippingDiscountPercent: Number(form.shippingDiscountPercent || "0"),
+        shippingDiscountPercent: form.includeShipping ? Number(form.shippingDiscountPercent || "0") : 0,
         maxShippingDiscountPaisa: form.maxShippingDiscountPaisa.trim() ? Math.round(Number(form.maxShippingDiscountPaisa) * 100) : null,
         applyDiscountTo: form.applyDiscountTo,
-        eligibleEmails: form.eligibleEmailsText.split(/[,\s]+/).map((value) => value.trim()).filter(Boolean),
+        eligibleEmails: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((value) => value.trim()).filter((value) => value.includes("@")) : form.eligibleEmailsText.split(/[,\s]+/).map((value) => value.trim()).filter(Boolean),
+        eligiblePhones: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((value) => value.trim()).filter((value) => value && !value.includes("@")) : [],
+        combineWithProductDiscounts: form.combineWithProductDiscounts,
+        combineWithOrderDiscounts: form.combineWithOrderDiscounts,
+        combineWithShippingDiscounts: form.combineWithShippingDiscounts,
         paymentMethods: form.paymentMethods,
         firstOrderOnly: form.firstOrderOnly,
         tags: form.tagsText.split(",").map((value) => value.trim()).filter(Boolean),
@@ -314,6 +338,12 @@ export function AdminPromotions() {
       maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa ? String(Number(campaign.maxShippingDiscountPaisa) / 100) : "",
       applyDiscountTo: campaign.applyDiscountTo,
       eligibleEmailsText: campaign.eligibleEmails.join(", "),
+      eligibleContactsText: [...campaign.eligibleEmails, ...(campaign.eligiblePhones ?? [])].join(", "),
+      includeShipping: campaign.shippingDiscountPercent > 0,
+      combineWithProductDiscounts: campaign.combineWithProductDiscounts ?? true,
+      combineWithOrderDiscounts: campaign.combineWithOrderDiscounts ?? true,
+      combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
+      tags: campaign.tags ?? [],
       paymentMethods: campaign.paymentMethods,
       firstOrderOnly: campaign.firstOrderOnly,
       tagsText: campaign.tags.join(", "),
@@ -553,13 +583,22 @@ export function AdminPromotions() {
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
+<div className="block">
+                <span className="field-label">Tags</span>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {form.tags.map((tag) => (
+                    <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10.5px] font-bold text-[#3155a6]">
+                      {tag}
+                      <button type="button" onClick={() => setForm({ ...form, tags: form.tags.filter((item) => item !== tag) })} className="text-[#d92c52]">×</button>
+                    </span>
+                  ))}
+                </div>
+                <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && tagDraft.trim()) { event.preventDefault(); const next = tagDraft.trim(); if (!form.tags.includes(next)) setForm({ ...form, tags: [...form.tags, next] }); setTagDraft(""); } }} className="field-input mt-1" placeholder="Type a tag and press Enter" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">For organising and filtering coupons. Never affects pricing.</span>
+              </div>
               <label className="block">
-                <span className="field-label">Tags (comma separated)</span>
-                <input value={form.tagsText} onChange={(event) => setForm({ ...form, tagsText: event.target.value })} className="field-input" placeholder="Summer Sale, Eid Campaign" />
-              </label>
-              <label className="block">
-                <span className="field-label">Restrict to specific emails (comma separated)</span>
-                <input value={form.eligibleEmailsText} onChange={(event) => setForm({ ...form, eligibleEmailsText: event.target.value })} className="field-input" placeholder="Empty = everyone" />
+                <span className="field-label">Legacy email list (optional)</span>
+                <input value={form.eligibleEmailsText} onChange={(event) => setForm({ ...form, eligibleEmailsText: event.target.value })} className="field-input" placeholder="Leave blank; use Restrictions below" />
               </label>
               <div>
                 <span className="field-label">Allow payment methods (empty = all)</span>
@@ -607,6 +646,79 @@ export function AdminPromotions() {
                   {label}
                 </label>
               ))}
+            </div>
+
+
+            <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
+              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Combinations</p>
+              <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Choose which other discounts this coupon can apply alongside. Both sides must agree — a deal also has to allow coupons on top of it.</p>
+              <div className="mt-2 space-y-2">
+                {[
+                  ["combineWithProductDiscounts", "Product discounts", "Multiple can apply per order"],
+                  ["combineWithOrderDiscounts", "Order discounts", "Multiple can apply per order"],
+                  ["combineWithShippingDiscounts", "Shipping discounts", "Only one can apply per order (best value wins)"],
+                ].map(([key, label, note]) => (
+                  <label key={key} className="flex items-start gap-2 text-[11.5px] font-semibold text-[#535766]">
+                    <input type="checkbox" checked={Boolean(form[key as keyof typeof form])} onChange={(event) => setForm({ ...form, [key]: event.target.checked })} className="mt-0.5 accent-[#FF3F6C]" />
+                    <span>{label}<span className="block text-[10.5px] font-normal text-[#94969F]">{note}</span></span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
+              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Restrictions</p>
+              <label className="mt-2 flex items-center gap-2 text-[11.5px] font-semibold text-[#535766]">
+                <input type="checkbox" checked={form.includeShipping} onChange={(event) => setForm({ ...form, includeShipping: event.target.checked })} className="accent-[#FF3F6C]" />
+                Provide free shipping or a shipping discount with this coupon
+              </label>
+              {form.includeShipping && (
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <label className="block"><span className="field-label">Shipping discount %</span><input type="number" min={0} max={100} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="100 = free shipping" /></label>
+                  <label className="block"><span className="field-label">Maximum shipping discount (৳, blank = no cap)</span><input type="number" min={0} value={form.maxShippingDiscountPaisa} onChange={(event) => setForm({ ...form, maxShippingDiscountPaisa: event.target.value })} className="field-input" placeholder="120" /></label>
+                </div>
+              )}
+              <div className="mt-3 grid gap-4 lg:grid-cols-2">
+                <div>
+                  <p className="text-[11px] font-bold text-[#535766]">Apply to categories</p>
+                  <p className="mt-0.5 text-[10.5px] text-[#94969F]">Apply this coupon to every product under the selected categories. You can pick categories from different groups.</p>
+                  <input value={catSearch} onChange={(event) => setCatSearch(event.target.value)} className="field-input mt-1" placeholder="Search categories…" />
+                  <div className="mt-1 max-h-36 space-y-1 overflow-auto">
+                    {pickerCategories.filter((cat) => !catSearch.trim() || cat.path.toLowerCase().includes(catSearch.trim().toLowerCase())).map((cat) => {
+                      const checked = eligibility.some((row) => row.kind === "CATEGORY" && row.targetId === cat.id && row.mode === "INCLUDE");
+                      return (
+                        <label key={cat.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
+                          <input type="checkbox" checked={checked} onChange={(event) => setEligibility(event.target.checked ? [...eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === cat.id)), { kind: "CATEGORY", targetId: cat.id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === cat.id)))} className="accent-[#FF3F6C]" />
+                          <span className="truncate">{cat.path}</span>
+                        </label>
+                      );
+                    })}
+                    {!pickerCategories.length && <p className="text-[11px] text-[#94969F]">No categories loaded.</p>}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold text-[#535766]">Limit to certain products</p>
+                  <p className="mt-0.5 text-[10.5px] text-[#94969F]">Limit this coupon to only work with certain products. Select the products this coupon can be applied to.</p>
+                  <input value={prodSearch} onChange={(event) => setProdSearch(event.target.value)} className="field-input mt-1" placeholder="Search products…" />
+                  <div className="mt-1 max-h-36 space-y-1 overflow-auto">
+                    {pickerProducts.filter((prod) => !prodSearch.trim() || prod.nameEn.toLowerCase().includes(prodSearch.trim().toLowerCase()) || prod.categoryPath.toLowerCase().includes(prodSearch.trim().toLowerCase())).map((prod) => {
+                      const checked = eligibility.some((row) => row.kind === "PRODUCT" && row.targetId === prod.id && row.mode === "INCLUDE");
+                      return (
+                        <label key={prod.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
+                          <input type="checkbox" checked={checked} onChange={(event) => setEligibility(event.target.checked ? [...eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === prod.id)), { kind: "PRODUCT", targetId: prod.id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === prod.id)))} className="accent-[#FF3F6C]" />
+                          <span className="truncate">{prod.nameEn} <span className="text-[#94969F]">· {prod.categoryPath} · {prod.storeName}</span></span>
+                        </label>
+                      );
+                    })}
+                    {!pickerProducts.length && <p className="text-[11px] text-[#94969F]">No approved products loaded.</p>}
+                  </div>
+                </div>
+              </div>
+              <label className="mt-3 block">
+                <span className="field-label">Limit to certain email addresses or phone numbers</span>
+                <input value={form.eligibleContactsText} onChange={(event) => setForm({ ...form, eligibleContactsText: event.target.value })} className="field-input" placeholder="user1@example.com, +8801712345678, user2@example.com, +8801887654321" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">Comma-separated list of email addresses or phone numbers (with country code) that can use this coupon.</span>
+              </label>
             </div>
 
             <div className="mt-4 grid gap-4 lg:grid-cols-2">

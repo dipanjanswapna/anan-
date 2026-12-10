@@ -16,6 +16,10 @@ type Coupon = {
   maxShippingDiscountPaisa?: string | null;
   applyDiscountTo: "ACTUAL" | "DISCOUNTED";
   eligibleEmails: string[];
+  eligiblePhones: string[];
+  combineWithProductDiscounts: boolean;
+  combineWithOrderDiscounts: boolean;
+  combineWithShippingDiscounts: boolean;
   firstOrderOnly: boolean;
   tags: string[];
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "EXPIRED";
@@ -56,7 +60,13 @@ const emptyForm = {
   totalUsageLimit: "",
   perCustomerLimit: "1",
   eligibleEmailsText: "",
+  eligibleContactsText: "",
+  includeShipping: false,
+  combineWithProductDiscounts: true,
+  combineWithOrderDiscounts: true,
+  combineWithShippingDiscounts: true,
   firstOrderOnly: false,
+  tags: [] as string[],
   tagsText: "",
   stackable: false,
   walletVisible: true,
@@ -100,6 +110,7 @@ export function SellerPromotions() {
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [form, setForm] = useState({ ...emptyForm });
+  const [tagDraft, setTagDraft] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -158,6 +169,12 @@ export function SellerPromotions() {
       totalUsageLimit: coupon.totalUsageLimit === null ? "" : String(coupon.totalUsageLimit),
       perCustomerLimit: String(coupon.perCustomerLimit),
       eligibleEmailsText: coupon.eligibleEmails.join(", "),
+      eligibleContactsText: [...coupon.eligibleEmails, ...(coupon.eligiblePhones ?? [])].join(", "),
+      includeShipping: coupon.shippingDiscountPercent > 0,
+      combineWithProductDiscounts: coupon.combineWithProductDiscounts ?? true,
+      combineWithOrderDiscounts: coupon.combineWithOrderDiscounts ?? true,
+      combineWithShippingDiscounts: coupon.combineWithShippingDiscounts ?? true,
+      tags: coupon.tags ?? [],
       firstOrderOnly: coupon.firstOrderOnly,
       tagsText: coupon.tags.join(", "),
       stackable: false,
@@ -189,7 +206,7 @@ export function SellerPromotions() {
         buyQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.buyQuantity || "0") : undefined,
         getQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.getQuantity || "0") : undefined,
         getDiscountPercent: form.kind === "BUY_X_GET_Y" ? Number(form.getDiscountPercent || "100") : undefined,
-        shippingDiscountPercent: Number(form.shippingDiscountPercent || "0"),
+        shippingDiscountPercent: form.includeShipping ? Number(form.shippingDiscountPercent || "0") : 0,
         maxShippingDiscountPaisa: form.maxShippingDiscountPaisa.trim() ? Math.round(Number(form.maxShippingDiscountPaisa) * 100) : null,
         applyDiscountTo: form.applyDiscountTo,
         minOrderPaisa: form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
@@ -197,9 +214,13 @@ export function SellerPromotions() {
         maxDiscountPaisa: form.maxDiscountTaka ? paisa(form.maxDiscountTaka) : undefined,
         totalUsageLimit: form.totalUsageLimit ? Number(form.totalUsageLimit) : 0,
         perCustomerLimit: form.perCustomerLimit ? Number(form.perCustomerLimit) : 1,
-        eligibleEmails: splitList(form.eligibleEmailsText),
+        eligibleEmails: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((v) => v.trim()).filter((v) => v.includes("@")) : splitList(form.eligibleEmailsText),
+        eligiblePhones: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((v) => v.trim()).filter((v) => v && !v.includes("@")) : [],
+        combineWithProductDiscounts: form.combineWithProductDiscounts,
+        combineWithOrderDiscounts: form.combineWithOrderDiscounts,
+        combineWithShippingDiscounts: form.combineWithShippingDiscounts,
         firstOrderOnly: form.firstOrderOnly,
-        tags: form.tagsText.split(",").map((value) => value.trim()).filter(Boolean),
+        tags: form.tags.length ? form.tags : form.tagsText.split(",").map((value) => value.trim()).filter(Boolean),
         stackable: form.stackable,
         walletVisible: form.walletVisible,
         isActive: form.isActive,
@@ -332,8 +353,12 @@ export function SellerPromotions() {
           </label>
           <label className="block">
             <span className="field-label">Shipping discount %</span>
-            <input type="number" min={0} max={100} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="100 = free delivery" />
-            <input type="number" min={0} placeholder="Max shipping discount (৳, blank = no cap)" value={form.maxShippingDiscountPaisa} onChange={(event) => setForm({ ...form, maxShippingDiscountPaisa: event.target.value })} className="field-input" />
+            <label className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#535766]">
+              <input type="checkbox" checked={form.includeShipping} onChange={(event) => setForm({ ...form, includeShipping: event.target.checked })} className="accent-[#FF3F6C]" />
+              Provide free shipping or a shipping discount with this coupon
+            </label>
+            <input type="number" min={0} max={100} disabled={!form.includeShipping} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="100 = free delivery" />
+            <input type="number" min={0} disabled={!form.includeShipping} placeholder="Max shipping discount (৳, blank = no cap)" value={form.maxShippingDiscountPaisa} onChange={(event) => setForm({ ...form, maxShippingDiscountPaisa: event.target.value })} className="field-input" />
           </label>
           <label className="block">
             <span className="field-label">Minimum purchase (৳)</span>
@@ -368,13 +393,23 @@ export function SellerPromotions() {
             <span className="field-label">Description</span>
             <input value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="field-input" maxLength={500} />
           </label>
-          <label className="block sm:col-span-2">
-            <span className="field-label">Tags (comma separated)</span>
-            <input value={form.tagsText} onChange={(event) => setForm({ ...form, tagsText: event.target.value })} className="field-input" placeholder="Summer Sale, Eid Campaign" />
-          </label>
+          <div className="block sm:col-span-2">
+            <span className="field-label">Tags</span>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {form.tags.map((tag) => (
+                <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10.5px] font-bold text-[#3155a6]">
+                  {tag}
+                  <button type="button" onClick={() => setForm({ ...form, tags: form.tags.filter((item) => item !== tag) })} className="text-[#d92c52]">×</button>
+                </span>
+              ))}
+            </div>
+            <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && tagDraft.trim()) { event.preventDefault(); const next = tagDraft.trim(); if (!form.tags.includes(next)) setForm({ ...form, tags: [...form.tags, next] }); setTagDraft(""); } }} className="field-input mt-1" placeholder="Type a tag and press Enter" />
+            <span className="mt-1 block text-[10px] text-[#94969F]">For organising and filtering coupons. Never affects pricing.</span>
+          </div>
           <label className="block sm:col-span-2 xl:col-span-4">
-            <span className="field-label">Restrict to specific emails (comma separated)</span>
-            <input value={form.eligibleEmailsText} onChange={(event) => setForm({ ...form, eligibleEmailsText: event.target.value })} className="field-input" placeholder="Empty = everyone" />
+            <span className="field-label">Limit to certain email addresses or phone numbers</span>
+            <input value={form.eligibleContactsText} onChange={(event) => setForm({ ...form, eligibleContactsText: event.target.value })} className="field-input" placeholder="user1@example.com, +8801712345678, user2@example.com, +8801887654321" />
+            <span className="mt-1 block text-[10px] text-[#94969F]">Comma-separated list of email addresses or phone numbers (with country code) that can use this coupon.</span>
           </label>
         </div>
 
@@ -399,10 +434,28 @@ export function SellerPromotions() {
           ))}
         </div>
 
+
+        <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
+          <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Combinations</p>
+          <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Choose which other discounts this coupon can apply alongside. Both sides must agree — a deal also has to allow coupons on top of it.</p>
+          <div className="mt-2 space-y-2">
+            {([
+              ["combineWithProductDiscounts", "Product discounts", "Multiple can apply per order"],
+              ["combineWithOrderDiscounts", "Order discounts", "Multiple can apply per order"],
+              ["combineWithShippingDiscounts", "Shipping discounts", "Only one can apply per order (best value wins)"],
+            ] as const).map(([key, label, note]) => (
+              <label key={key} className="flex items-start gap-2 text-[11.5px] font-semibold text-[#535766]">
+                <input type="checkbox" checked={Boolean(form[key])} onChange={(event) => setForm({ ...form, [key]: event.target.checked })} className="mt-0.5 accent-[#FF3F6C]" />
+                <span>{label}<span className="block text-[10.5px] font-normal text-[#94969F]">{note}</span></span>
+              </label>
+            ))}
+          </div>
+        </div>
+
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="rounded-[4px] border border-[#EAEAEC] p-3">
-            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Restrict to specific products</p>
-            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Leave empty for all your products.</p>
+            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Limit to certain products</p>
+            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Limit this coupon to only work with certain products. Select the products this coupon can be applied to. Leave empty for all your products.</p>
             <div className="mt-2 max-h-36 space-y-1 overflow-auto">
               {products.map((product) => (
                 <label key={product.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
@@ -414,15 +467,15 @@ export function SellerPromotions() {
                     }
                     className="accent-[#FF3F6C]"
                   />
-                  <span className="truncate">{product.nameEn}</span>
+                  <span className="truncate">{product.nameEn} <span className="text-[#94969F]">· {product.categoryName}</span></span>
                 </label>
               ))}
               {!products.length && <p className="text-[11px] text-[#94969F]">You have no products yet.</p>}
             </div>
           </div>
           <div className="rounded-[4px] border border-[#EAEAEC] p-3">
-            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Restrict to specific categories</p>
-            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Leave empty for all your categories.</p>
+            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Apply to categories</p>
+            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Apply this coupon to every product under the selected categories. You can pick categories from different groups. Leave empty for all your categories.</p>
             <div className="mt-2 max-h-36 space-y-1 overflow-auto">
               {categories.map((category) => (
                 <label key={category.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">

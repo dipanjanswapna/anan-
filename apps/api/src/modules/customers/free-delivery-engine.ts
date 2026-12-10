@@ -33,6 +33,8 @@ export type ShipmentLineForDelivery = {
 
 export type ProductDeliveryRuleInput = {
   id: string;
+  /** Deal side: may a coupon also give a shipping benefit on this shipment? */
+  allowCouponsOnTop?: boolean;
   scope: "WHOLE_SHIPMENT" | "ELIGIBLE_SHARE";
   funding: "PLATFORM" | "SELLER" | "SHARED";
   sellerSharePercent: number | null;
@@ -49,6 +51,7 @@ export type ProductDeliveryRuleInput = {
 
 export type MinOrderRuleInput = {
   id: string;
+  allowCouponsOnTop?: boolean;
   thresholdPaisa: bigint;
   divisions: string[];
   sellerIds: string[];
@@ -77,6 +80,8 @@ export type CouponDeliveryInput = {
   /** Cap in paisa. Null means the percent applies to the whole fee. */
   maxShippingDiscountPaisa: bigint | null;
   funding: SubsidyFunding;
+  /** Coupon side: may this coupon's shipping benefit compete with a deal? */
+  combineWithShippingDiscounts?: boolean;
 };
 
 export type DeliveryPricingResult = {
@@ -233,6 +238,8 @@ export function priceShipmentDelivery(input: {
   couponMaxShippingDiscountPaisa?: bigint | null;
   /** Automatic campaigns that also waive part of the fee, best wins. */
   couponCampaigns?: CouponDeliveryInput[];
+  /** Coupon side of a combination for the typed coupon's shipping benefit. */
+  couponCombineWithShippingDiscounts?: boolean;
   weightFeePerStepPaisa: bigint;
 }) {
   const fee = input.feePaisa;
@@ -299,7 +306,36 @@ export function priceShipmentDelivery(input: {
     });
   }
 
+  const couponShippingWanted = input.couponShippingPercent > 0 || (input.couponCampaigns ?? []).some((c) => c.shippingDiscountPercent > 0);
+  // Combination (both sides must agree): a deal that refuses coupons on top
+  // is removed when a coupon gives a shipping benefit. A coupon that refuses
+  // shipping combinations is removed when any deal gives a benefit.
+  const dealBenefitExists = candidates.length > 0;
+  const filtered = candidates.filter((candidate) => {
+    if (!couponShippingWanted) return true;
+    const rule = candidate.source === "MIN_ORDER"
+      ? input.minOrderRules.find((r) => r.id === candidate.ruleId)
+      : candidate.source === "PRODUCT"
+        ? input.productRules.find((r) => r.id === candidate.ruleId)
+        : null;
+    if (rule && rule.allowCouponsOnTop === false) return false;
+    return true;
+  });
+  candidates.length = 0;
+  candidates.push(...filtered);
+
+  const couponCombineOk = (() => {
+    if (!couponShippingWanted) return true;
+    if (dealBenefitExists) {
+      const couponRefuses = (input.couponCombineWithShippingDiscounts === false)
+        || (input.couponCampaigns ?? []).some((c) => c.combineWithShippingDiscounts === false && c.shippingDiscountPercent > 0);
+      if (couponRefuses) return false;
+    }
+    return true;
+  })();
+
   const pushCoupon = (campaignId: string, percentRaw: number, capPaisa: bigint | null, funding: SubsidyFunding) => {
+    if (!couponCombineOk) return;
     const percent = Math.min(100, Math.max(0, Math.trunc(percentRaw)));
     if (percent <= 0) return;
     const raw = (grossFee * BigInt(percent)) / 100n;

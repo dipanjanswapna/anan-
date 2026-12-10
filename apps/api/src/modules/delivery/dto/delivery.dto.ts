@@ -145,6 +145,10 @@ export class CreateFreeRuleDto {
   endsAt?: string;
 
   @IsOptional()
+  @IsBoolean()
+  allowCouponsOnTop?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(100)
   targets?: FreeRuleTargetDto[];
@@ -182,6 +186,10 @@ export class UpdateFreeRuleDto {
   @Min(0)
   @Max(100)
   sellerSharePercent?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  allowCouponsOnTop?: boolean;
 
   @IsOptional()
   @IsArray()

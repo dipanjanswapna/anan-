@@ -62,6 +62,16 @@ export type PricingCandidate = {
   lineKeys: string[] | null;
   /** Remaining campaign budget, or `null` for unlimited. */
   budgetPaisa: bigint | null;
+  /**
+   * Combinations (coupon side). `combineWithProductDiscounts` / `Order` say
+   * whether this candidate may apply with PRODUCT / CAMPAIGN / LOYALTY
+   * discounts; the other discount must agree too (its `stackable`). For
+   * shipping, `combineWithShippingDiscounts` gates coupon-vs-deal in the
+   * delivery engine. Defaults (true) keep the old stackable behaviour.
+   */
+  combineWithProductDiscounts?: boolean;
+  combineWithOrderDiscounts?: boolean;
+  combineWithShippingDiscounts?: boolean;
 };
 
 export type DiscountApplication = {
@@ -149,7 +159,24 @@ export function priceCart(input: { lines: PricingLine[]; candidates: PricingCand
     // Check stacking before eligibility: once a non-stackable discount is on
     // the order, every other discount is rejected for that reason, not for
     // "nothing eligible left to discount".
-    if (applications.some((application) => !application.stackable) || (!candidate.stackable && applications.length > 0)) {
+    // Combinations: both sides must agree. A promo (coupon) candidate needs
+    // its own combine flag for the other discount's phase AND that other
+    // application must be stackable. A non-promo candidate needs a promo's
+    // combine flag (already applied coupons carry stackable=false when they
+    // refuse combinations). `stackable` stays the general switch.
+    const comboOk = applications.every((application) => {
+      if (!application.stackable) return false;
+      if (candidate.phase === "PROMO") {
+        if (application.phase === "PRODUCT" && candidate.combineWithProductDiscounts === false) return false;
+        if ((application.phase === "CAMPAIGN" || application.phase === "LOYALTY") && candidate.combineWithOrderDiscounts === false) return false;
+      }
+      if (application.phase === "PROMO") {
+        // `stackable` on the applied coupon already encodes its refusal.
+        return true;
+      }
+      return true;
+    });
+    if (!comboOk || applications.some((application) => !application.stackable) || (!candidate.stackable && applications.length > 0)) {
       skipped.push({ campaignId: candidate.campaignId, code: candidate.code, reason: "NOT_STACKABLE" });
       continue;
     }

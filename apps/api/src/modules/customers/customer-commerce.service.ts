@@ -508,6 +508,7 @@ export class CustomerCommerceService {
         categoryIds: rule.targets.filter((t) => t.kind === "CATEGORY" && t.mode === "INCLUDE").map((t) => t.targetId),
         maxSubsidyPaisa: rule.maxSubsidyPaisa,
         eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
+        allowCouponsOnTop: (rule as { allowCouponsOnTop?: boolean }).allowCouponsOnTop ?? true,
         funding: rule.funding === "SELLER" ? "SELLER" : "PLATFORM",
       });
       const toProductRule = (rule: (typeof freeRules)[number]): ProductDeliveryRuleInput => ({
@@ -524,6 +525,7 @@ export class CustomerCommerceService {
         categoryIds: rule.targets.filter((t) => t.kind === "CATEGORY" && t.mode === "INCLUDE").map((t) => t.targetId),
         sellerIds: rule.targets.filter((t) => t.kind === "SELLER" && t.mode === "INCLUDE").map((t) => t.targetId),
         eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
+        allowCouponsOnTop: (rule as { allowCouponsOnTop?: boolean }).allowCouponsOnTop ?? true,
       });
       const division = address.division;
       const weightFeePerStep = (deliveryRate as { weightFeePerStepPaisa?: bigint }).weightFeePerStepPaisa ?? 0n;
@@ -577,6 +579,7 @@ export class CustomerCommerceService {
         couponCampaignId: campaignId,
         couponFunding: couponSellerScoped,
         couponMaxShippingDiscountPaisa: quote.maxShippingDiscountPaisa ?? null,
+        couponCombineWithShippingDiscounts: quote.combineWithShippingDiscounts ?? true,
         couponCampaigns: (quote.autoShippingCampaigns ?? [])
           .filter((campaign) => !campaign.sellerProfileId || campaign.sellerProfileId === group.sellerId)
           .map((campaign) => ({
@@ -584,6 +587,7 @@ export class CustomerCommerceService {
             shippingDiscountPercent: campaign.shippingDiscountPercent,
             maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa,
             funding: (campaign.sellerProfileId ? "SELLER" : "PLATFORM") as "PLATFORM" | "SELLER",
+            combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
           })),
         weightFeePerStepPaisa: weightFeePerStep,
       });
