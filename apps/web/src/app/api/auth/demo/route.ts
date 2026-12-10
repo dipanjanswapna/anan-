@@ -35,10 +35,16 @@ const demoAccounts: Record<string, DemoAccount> = {
     store: { name: "ANAN Demo Store", slug: "anan-demo-store" },
     id: "demo-seller-001",
   },
+  RIDER: {
+    phone: "01700000003",
+    name: "ANAN Demo Rider",
+    role: "STAFF",
+    id: "demo-rider-001",
+  },
 };
 
-const DEMO_ROLES = Object.keys(demoAccounts) as ("CUSTOMER" | "ADMIN" | "SELLER")[];
-type DemoRole = ("CUSTOMER" | "ADMIN" | "SELLER");
+const DEMO_ROLES = Object.keys(demoAccounts) as ("CUSTOMER" | "ADMIN" | "SELLER" | "RIDER")[];
+type DemoRole = ("CUSTOMER" | "ADMIN" | "SELLER" | "RIDER");
 
 /** Reject anything that is not a known demo role. */
 function unsafeRole(value: unknown): DemoRole | null {

@@ -94,14 +94,21 @@ export class AdminNotificationsService {
         sellerOrder: {
           include: {
             seller: { select: { storeName: true, storeSlug: true } },
+            deliveryAssignments: { orderBy: { createdAt: "desc" }, take: 3, select: { id: true, status: true, rider: { select: { name: true } } } },
             items: { select: { id: true, productNameEn: true, productNameBn: true, quantity: true, lineTotalPaisa: true } },
             order: { select: { id: true, paymentMethod: true, paymentStatus: true, createdAt: true } },
           },
         },
       },
     });
-    return { requests: requests.map((item) => ({
-      ...item, sellerOrder: { ...item.sellerOrder, subtotalPaisa: item.sellerOrder.subtotalPaisa.toString(),
+          return { requests: requests.map((item) => ({
+      ...item,
+      subsidyReversalPaisa: item.subsidyReversalPaisa?.toString() ?? null,
+      subsidySellerSharePaisa: item.subsidySellerSharePaisa?.toString() ?? null,
+      subsidyPlatformSharePaisa: item.subsidyPlatformSharePaisa?.toString() ?? null,
+      sellerOrder: { ...item.sellerOrder, subtotalPaisa: item.sellerOrder.subtotalPaisa.toString(),
+        deliverySubsidyPaisa: item.sellerOrder.deliverySubsidyPaisa?.toString() ?? null,
+        deliveryAssignments: item.sellerOrder.deliveryAssignments?.map((a: { id: string; status: string; rider: { name: string } | null }) => ({ id: a.id, status: a.status, riderName: a.rider?.name ?? null })) ?? [],
         items: item.sellerOrder.items.map((line) => ({ ...line, lineTotalPaisa: line.lineTotalPaisa.toString() })) },
       refundAmountPaisa: item.refundAmountPaisa?.toString() ?? null,
     })) };
@@ -142,6 +149,27 @@ export class AdminNotificationsService {
         if (amount > request.sellerOrder.subtotalPaisa) throw new ConflictException("Refund amount cannot exceed the seller order item subtotal.");
         status = "REFUNDED";
         await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
+        // Subsidy reversal: the waived delivery fee is clawed back in
+        // proportion to the refunded share of this seller order's subtotal.
+        // Seller and platform shares follow the original funding split.
+        // The row is written once per return request (unique returnRequestId).
+        const subsidy = await tx.deliverySubsidy.findFirst({ where: { sellerOrderId: request.sellerOrder.id }, orderBy: { createdAt: "desc" } });
+        if (subsidy && subsidy.amountPaisa > 0n && request.sellerOrder.subtotalPaisa > 0n) {
+          const ratioNum = amount > request.sellerOrder.subtotalPaisa ? request.sellerOrder.subtotalPaisa : amount;
+          const reversal = (subsidy.amountPaisa * ratioNum) / request.sellerOrder.subtotalPaisa;
+          if (reversal > 0n) {
+            const sellerShare = (subsidy.sellerSharePaisa * ratioNum) / request.sellerOrder.subtotalPaisa;
+            const platformShare = reversal - sellerShare;
+            const existing = await tx.deliverySubsidyReversal.findUnique({ where: { returnRequestId: id } });
+            if (!existing) {
+              await tx.deliverySubsidyReversal.create({ data: { subsidyId: subsidy.id, sellerOrderId: request.sellerOrder.id, returnRequestId: id, refundAmountPaisa: amount, reversalPaisa: reversal, sellerSharePaisa: sellerShare, platformSharePaisa: platformShare, reason: "RETURN_REFUND" } });
+            }
+          }
+        }
+        const reversalRow = await tx.deliverySubsidyReversal.findUnique({ where: { returnRequestId: id } });
+        if (reversalRow) {
+          await tx.returnRequest.update({ where: { id }, data: { subsidyReversalPaisa: reversalRow.reversalPaisa, subsidySellerSharePaisa: reversalRow.sellerSharePaisa, subsidyPlatformSharePaisa: reversalRow.platformSharePaisa } });
+        }
       }
       const updated = await tx.returnRequest.update({
         where: { id },

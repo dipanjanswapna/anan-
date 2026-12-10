@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
-import { BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
+import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateRiderDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
 
 /**
@@ -68,6 +68,36 @@ export class AdminDeliveryController {
   @Get("shipments")
   shipments(@Headers("authorization") authorization?: string) {
     return this.delivery.adminShipments(authorization);
+  }
+
+  @Get("shipments/detail")
+  shipmentDetail(@Headers("authorization") authorization?: string, @Query("sellerOrderId") sellerOrderId?: string) {
+    return this.delivery.adminShipmentDetail(authorization, sellerOrderId ?? "");
+  }
+
+  @Get("finance-report")
+  financeReport(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminFinanceReport(authorization);
+  }
+
+  @Get("riders")
+  riders(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminRiders(authorization);
+  }
+
+  @Post("riders")
+  createRider(@Headers("authorization") authorization: string | undefined, @Body() input: CreateRiderDto) {
+    return this.delivery.createRider(authorization, input);
+  }
+
+  @Patch("riders/:id")
+  updateRider(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: UpdateRiderDto) {
+    return this.delivery.updateRider(authorization, id, input);
+  }
+
+  @Post("shipments/assign")
+  assignRider(@Headers("authorization") authorization: string | undefined, @Body() input: AssignRiderDto & { sellerOrderId?: string }) {
+    return this.delivery.assignRider(authorization, input.sellerOrderId ?? "", input.riderId, input.note);
   }
 
   @Patch("settings/:provider")
@@ -163,6 +193,21 @@ export class SellerDeliveryController {
   @Post("orders/:id/refresh-status")
   refreshStatus(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
     return this.delivery.refreshStatus(authorization, id);
+  }
+}
+
+@Controller("rider")
+export class RiderController {
+  constructor(private readonly delivery: DeliveryService) {}
+
+  @Get("dashboard")
+  dashboard(@Headers("authorization") authorization?: string) {
+    return this.delivery.riderDashboard(authorization);
+  }
+
+  @Patch("assignments/:id")
+  updateAssignment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: UpdateAssignmentDto) {
+    return this.delivery.updateRiderAssignment(authorization, id, input.status, input.failureReason);
   }
 }
 

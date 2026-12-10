@@ -14,6 +14,11 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 2 && path[0] === "promotions") return method === "PATCH";
   if (path.length === 1 && path[0] === "product-rules") return method === "POST";
   if (path.length === 1 && path[0] === "shipments") return method === "GET";
+  if (path.length === 2 && path[0] === "shipments" && path[1] === "detail") return method === "GET";
+  if (path.length === 2 && path[0] === "shipments" && path[1] === "assign") return method === "POST";
+  if (path.length === 1 && path[0] === "finance-report") return method === "GET";
+  if (path.length === 1 && path[0] === "riders") return method === "GET" || method === "POST";
+  if (path.length === 2 && path[0] === "riders") return method === "PATCH";
   return false;
 };
 
@@ -29,8 +34,10 @@ async function forward(request: NextRequest, context: Context) {
     if (raw.length > 8_000) return NextResponse.json({ message: "Request is too large." }, { status: 413 });
     body = raw;
   }
+  const query = request.nextUrl.searchParams.toString();
+  const suffix = query ? `?${query}` : "";
   try {
-    const upstream = await fetch(`${apiBase()}/admin/delivery/${path.map(encodeURIComponent).join("/")}`, {
+    const upstream = await fetch(`${apiBase()}/admin/delivery/${path.map(encodeURIComponent).join("/")}${suffix}`, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body,

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, KeyRound, LoaderCircle, Package, RefreshCw, Truck } from "lucide-react";
 import { AdminDeliveryPricing } from "./admin-delivery-pricing";
+import { AdminDeliveryOps } from "./admin-delivery-ops";
 
 type CourierSetting = {
   provider: string;
@@ -113,6 +114,7 @@ export function AdminDelivery() {
       {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
 
       <AdminDeliveryPricing />
+    <AdminDeliveryOps />
 
       <div className="flex flex-wrap gap-2">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f0fa] px-3 py-1.5 text-[11px] font-bold text-[#302344]">

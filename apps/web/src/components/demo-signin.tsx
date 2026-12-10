@@ -4,12 +4,13 @@ import { useRouter } from "next/navigation";
 import { LoaderCircle, Sparkles } from "lucide-react";
 import { useState } from "react";
 
-type DemoRole = "CUSTOMER" | "ADMIN" | "SELLER";
+type DemoRole = "CUSTOMER" | "ADMIN" | "SELLER" | "RIDER";
 
 const roleCopy: Record<DemoRole, { label: string; hint: string }> = {
   CUSTOMER: { label: "Demo customer", hint: "Cart, wishlist, orders" },
   ADMIN: { label: "Demo admin", hint: "Product review, returns" },
   SELLER: { label: "Demo seller", hint: "Products, orders, payouts" },
+  RIDER: { label: "Demo rider", hint: "My deliveries, status updates" },
 };
 
 /**
@@ -40,7 +41,7 @@ export function DemoSignIn({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Demo sign-in is unavailable.");
-      const target = role === "CUSTOMER" ? nextPath : role === "ADMIN" ? "/admin" : "/seller/dashboard";
+      const target = role === "CUSTOMER" ? nextPath : role === "ADMIN" ? "/admin" : role === "RIDER" ? "/rider/dashboard" : "/seller/dashboard";
       router.replace(target);
       router.refresh();
     } catch (cause) {

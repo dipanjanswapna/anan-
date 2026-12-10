@@ -190,3 +190,69 @@ export class CancelDeliveryDto {
   @Length(0, 500)
   reason?: string;
 }
+
+export class CreateRiderDto {
+  @IsString()
+  @Length(2, 120)
+  name!: string;
+
+  @IsString()
+  @Length(6, 20)
+  phone!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 60)
+  vehicleType?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 40)
+  vehicleNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  coverageArea?: string;
+}
+
+export class UpdateRiderDto {
+  @IsOptional()
+  @IsIn(["AVAILABLE", "ON_DELIVERY", "OFF_DUTY", "SUSPENDED"])
+  status?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 40)
+  vehicleNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  coverageArea?: string;
+}
+
+export class AssignRiderDto {
+  @IsString()
+  @Length(1, 80)
+  riderId!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  note?: string;
+}
+
+export class UpdateAssignmentDto {
+  @IsIn(["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"])
+  status!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  failureReason?: string;
+}

@@ -144,6 +144,278 @@ export class DeliveryService {
     return session.userId;
   }
 
+  private async riderContext(authorization?: string) {
+    const tokenHash = this.tokenHash(authorization);
+    const session = await this.prisma.customerSession.findFirst({
+      where: {
+        tokenHash,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        user: { isActive: true, role: "STAFF", riderProfile: { is: { isActive: true } } },
+      },
+      select: { id: true, userId: true, user: { select: { riderProfile: { select: { id: true, name: true, phone: true, status: true, vehicleType: true, vehicleNumber: true, coverageArea: true } } } } },
+    });
+    if (!session?.user.riderProfile) throw new UnauthorizedException("A rider session is required.");
+    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+    return { userId: session.userId, rider: session.user.riderProfile };
+  }
+
+  private serializeRider(row: { id: string; userId: string; name: string; phone: string; vehicleType: string; vehicleNumber: string | null; coverageArea: string | null; status: string; isActive: boolean; createdAt: Date; updatedAt: Date }) {
+    return { id: row.id, userId: row.userId, name: row.name, phone: row.phone, vehicleType: row.vehicleType, vehicleNumber: row.vehicleNumber, coverageArea: row.coverageArea, status: row.status, isActive: row.isActive, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+  }
+
+  private serializeAssignment(row: { id: string; sellerOrderId: string; riderId: string; status: string; note: string | null; pickedUpAt: Date | null; outForDeliveryAt: Date | null; deliveredAt: Date | null; failedAt: Date | null; cancelledAt: Date | null; failureReason: string | null; createdAt: Date; updatedAt: Date; rider?: { name: string; phone: string } | null }) {
+    return { id: row.id, sellerOrderId: row.sellerOrderId, riderId: row.riderId, riderName: row.rider?.name ?? null, riderPhone: row.rider?.phone ?? null, status: row.status, note: row.note, pickedUpAt: row.pickedUpAt?.toISOString() ?? null, outForDeliveryAt: row.outForDeliveryAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null, failedAt: row.failedAt?.toISOString() ?? null, cancelledAt: row.cancelledAt?.toISOString() ?? null, failureReason: row.failureReason, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+  }
+
+  private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
+    const siblings = await tx.sellerOrder.findMany({ where: { orderId }, select: { status: true } });
+    if (!siblings.length) return;
+    if (siblings.every((s) => s.status === "DELIVERED")) {
+      await tx.order.update({ where: { id: orderId }, data: { status: "DELIVERED" } });
+    } else if (siblings.some((s) => ["SHIPPED", "DELIVERED"].includes(s.status))) {
+      await tx.order.update({ where: { id: orderId }, data: { status: "SHIPPED" } });
+    }
+  }
+
+  // ---------------------------------------------------- rider network
+
+  async adminRiders(authorization?: string) {
+    await this.staffContext(authorization);
+    const riders = await this.prisma.rider.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { assignments: true } } } });
+    return { riders: riders.map((r) => ({ ...this.serializeRider(r), assignmentCount: r._count.assignments })) };
+  }
+
+  async createRider(authorization: string | undefined, input: { name: string; phone: string; vehicleType?: string; vehicleNumber?: string; coverageArea?: string }) {
+    const actor = await this.staffContext(authorization);
+    const phoneRaw = input.phone.trim().replace(/[^0-9+]/g, "");
+    const phone = normalizeBdPhone(phoneRaw) || phoneRaw;
+    if (!/^01\d{9}$/.test(phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number, for example 01700000003.");
+    const dupe = await this.prisma.rider.findFirst({ where: { OR: [{ phone }, { user: { phone } }] } });
+    if (dupe) throw new ConflictException("A rider with this phone number already exists.");
+    const existingUser = await this.prisma.user.findUnique({ where: { phone }, select: { id: true, role: true, riderProfile: { select: { id: true } } } });
+    if (existingUser && existingUser.role !== "STAFF") throw new ConflictException("This phone number already belongs to another ANAN account.");
+    const rider = await this.prisma.$transaction(async (tx) => {
+      const user = existingUser
+        ? await tx.user.update({ where: { id: existingUser.id }, data: { name: input.name.trim(), isActive: true }, select: { id: true } })
+        : await tx.user.create({ data: { phone, normalizedPhone: phone, name: input.name.trim(), role: "STAFF", isActive: true, phoneVerifiedAt: new Date() }, select: { id: true } });
+      return tx.rider.create({
+        data: { userId: user.id, name: input.name.trim(), phone, vehicleType: input.vehicleType?.trim() || "Motorbike", vehicleNumber: input.vehicleNumber?.trim() || null, coverageArea: input.coverageArea?.trim() || null, status: "AVAILABLE", isActive: true },
+      });
+    });
+    await this.prisma.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_CREATED", targetType: "Rider", targetId: rider.id, metadata: { name: rider.name, phone: rider.phone } } });
+    return { rider: this.serializeRider(rider), message: "Rider added. Use Demo sign-in → Rider on the rider login page, or sign in with the rider phone (demo only)." };
+  }
+
+  async updateRider(authorization: string | undefined, id: string, input: { status?: string; isActive?: boolean; vehicleNumber?: string; coverageArea?: string }) {
+    const actor = await this.staffContext(authorization);
+    const current = await this.prisma.rider.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException("Rider not found.");
+    const data: Record<string, unknown> = {};
+    if (input.status && ["AVAILABLE", "ON_DELIVERY", "OFF_DUTY", "SUSPENDED"].includes(input.status)) data.status = input.status;
+    if (typeof input.isActive === "boolean") data.isActive = input.isActive;
+    if (typeof input.vehicleNumber === "string") data.vehicleNumber = input.vehicleNumber.trim() || null;
+    if (typeof input.coverageArea === "string") data.coverageArea = input.coverageArea.trim() || null;
+    const updated = await this.prisma.rider.update({ where: { id }, data });
+    await this.prisma.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_UPDATED", targetType: "Rider", targetId: id, metadata: { status: updated.status, isActive: updated.isActive } } });
+    return { rider: this.serializeRider(updated) };
+  }
+
+  async assignRider(authorization: string | undefined, sellerOrderId: string, riderId: string, note?: string) {
+    const actor = await this.staffContext(authorization);
+    if (!sellerOrderId || !riderId) throw new BadRequestException("Choose a shipment and a rider.");
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const rider = await tx.rider.findFirst({ where: { id: riderId, isActive: true, status: { in: ["AVAILABLE", "ON_DELIVERY"] } } });
+      if (!rider) throw new ConflictException("This rider is not available for a new delivery.");
+      const sellerOrder = await tx.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { id: true, orderId: true, status: true, deliveryMode: true } });
+      if (!sellerOrder) throw new NotFoundException("Shipment not found.");
+      if (["DELIVERED", "CANCELLED", "REJECTED"].includes(sellerOrder.status)) throw new ConflictException("This shipment can no longer be assigned.");
+      const active = await tx.deliveryAssignment.findFirst({ where: { sellerOrderId, status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY"] } }, orderBy: { createdAt: "desc" } });
+      if (active && active.riderId === riderId) return { assignment: this.serializeAssignment(active), message: "This rider is already assigned to the shipment.", replayed: true };
+      if (active) {
+        await tx.deliveryAssignment.update({ where: { id: active.id }, data: { status: "CANCELLED", cancelledAt: new Date(), failureReason: "Reassigned by Admin." } });
+      }
+      const assignment = await tx.deliveryAssignment.create({ data: { sellerOrderId, riderId, status: "ASSIGNED", assignedByUserId: actor.userId, note: note?.trim().slice(0, 500) || null }, include: { rider: { select: { name: true, phone: true } } } });
+      await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { deliveryMode: "ANAN_OWN", status: sellerOrder.status === "PENDING_ACCEPTANCE" || sellerOrder.status === "AWAITING_ADMIN_CONFIRMATION" ? sellerOrder.status : "PROCESSING" } });
+      if (rider.status === "AVAILABLE") await tx.rider.update({ where: { id: riderId }, data: { status: "ON_DELIVERY" } });
+      await tx.orderEvent.create({ data: { orderId: sellerOrder.orderId, actorUserId: actor.userId, actorRole: "ADMIN", eventType: "RIDER_ASSIGNED", note: `ANAN rider ${rider.name} assigned to this shipment.`, metadata: { sellerOrderId, riderId, assignmentId: assignment.id } } });
+      await tx.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_ASSIGNED", targetType: "DeliveryAssignment", targetId: assignment.id, metadata: { sellerOrderId, riderId } } });
+      return { assignment: this.serializeAssignment(assignment), message: `Rider ${rider.name} assigned.` };
+    });
+  }
+
+  async riderDashboard(authorization?: string) {
+    const { rider } = await this.riderContext(authorization);
+    const assignments = await this.prisma.deliveryAssignment.findMany({
+      where: { riderId: rider.id },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      include: {
+        sellerOrder: {
+          select: {
+            id: true, status: true, deliveryMode: true, subtotalPaisa: true, deliveryFeePaisa: true,
+            seller: { select: { storeName: true } },
+            items: { select: { productNameEn: true, productNameBn: true, quantity: true } },
+            order: { select: { id: true, totalPaisa: true, paymentMethod: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
+          },
+        },
+      },
+    });
+    const active = assignments.filter((a) => ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY"].includes(a.status));
+    const delivered = assignments.filter((a) => a.status === "DELIVERED");
+    return {
+      rider: { id: rider.id, name: rider.name, phone: rider.phone, status: rider.status, vehicleType: rider.vehicleType, vehicleNumber: rider.vehicleNumber, coverageArea: rider.coverageArea },
+      stats: { active: active.length, delivered: delivered.length, total: assignments.length },
+      assignments: assignments.map((a) => ({
+        ...this.serializeAssignment(a),
+        sellerOrder: {
+          id: a.sellerOrder.id, status: a.sellerOrder.status,
+          storeName: a.sellerOrder.seller.storeName,
+          subtotalPaisa: a.sellerOrder.subtotalPaisa.toString(),
+          deliveryFeePaisa: a.sellerOrder.deliveryFeePaisa.toString(),
+          items: a.sellerOrder.items,
+          orderId: a.sellerOrder.order.id,
+          totalPaisa: a.sellerOrder.order.totalPaisa.toString(),
+          paymentMethod: a.sellerOrder.order.paymentMethod,
+          customer: a.sellerOrder.order.user,
+          address: a.sellerOrder.order.addressSnapshot,
+        },
+      })),
+    };
+  }
+
+  async updateRiderAssignment(authorization: string | undefined, assignmentId: string, statusInput: string, failureReason?: string) {
+    const { userId, rider } = await this.riderContext(authorization);
+    if (!["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"].includes(statusInput)) throw new BadRequestException("Unsupported delivery status.");
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const assignment = await tx.deliveryAssignment.findFirst({ where: { id: assignmentId, riderId: rider.id }, include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, status: true } } } });
+      if (!assignment) throw new NotFoundException("Assignment not found.");
+      if (["DELIVERED", "FAILED", "CANCELLED"].includes(assignment.status)) throw new ConflictException("This delivery is already finished.");
+      const now = new Date();
+      const data: Record<string, unknown> = { status: statusInput };
+      if (statusInput === "PICKED_UP") data.pickedUpAt = now;
+      if (statusInput === "OUT_FOR_DELIVERY") data.outForDeliveryAt = now;
+      if (statusInput === "DELIVERED") data.deliveredAt = now;
+      if (statusInput === "FAILED") { data.failedAt = now; data.failureReason = failureReason?.trim().slice(0, 500) || "Delivery failed."; }
+      const updated = await tx.deliveryAssignment.update({ where: { id: assignmentId }, data, include: { rider: { select: { name: true, phone: true } } } });
+      if (statusInput === "PICKED_UP" || statusInput === "OUT_FOR_DELIVERY") {
+        await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING", "PENDING_ACCEPTANCE"] } }, data: { status: "SHIPPED" } });
+      } else if (statusInput === "DELIVERED") {
+        await tx.sellerOrder.update({ where: { id: assignment.sellerOrderId }, data: { status: "DELIVERED" } });
+        await this.recordDeliveredEffects(tx, assignment.sellerOrderId, assignment.sellerOrder.subtotalPaisa);
+      } else if (statusInput === "FAILED") {
+        await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: "SHIPPED" }, data: { status: "PROCESSING" } });
+      }
+      if (statusInput === "DELIVERED" || statusInput === "FAILED") {
+        const open = await tx.deliveryAssignment.count({ where: { riderId: rider.id, status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY"] } } });
+        if (!open) await tx.rider.update({ where: { id: rider.id }, data: { status: "AVAILABLE" } });
+      }
+      await tx.orderEvent.create({ data: { orderId: assignment.sellerOrder.orderId, actorUserId: userId, actorRole: "STAFF", eventType: `RIDER_${statusInput}`, note: statusInput === "FAILED" ? `Rider delivery failed: ${data.failureReason}` : `Rider updated delivery to ${statusInput.replaceAll("_", " ")}.`, metadata: { sellerOrderId: assignment.sellerOrderId, assignmentId, riderId: rider.id } } });
+      await this.syncOrderStatus(tx, assignment.sellerOrder.orderId);
+      return { assignment: this.serializeAssignment(updated), message: "Delivery updated." };
+    });
+  }
+
+  async adminShipmentDetail(authorization?: string, sellerOrderId?: string) {
+    await this.staffContext(authorization);
+    const id = (sellerOrderId ?? "").trim();
+    if (!id) throw new BadRequestException("Choose a shipment.");
+    const row = await this.prisma.sellerOrder.findUnique({
+      where: { id },
+      include: {
+        seller: { select: { id: true, storeName: true, storeSlug: true } },
+        items: true,
+        shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
+        deliverySubsidies: { orderBy: { createdAt: "desc" } },
+        subsidyReversals: { orderBy: { createdAt: "desc" } },
+        deliveryAssignments: { orderBy: { createdAt: "desc" }, include: { rider: { select: { name: true, phone: true } } } },
+        returnRequest: true,
+        order: { select: { id: true, status: true, paymentMethod: true, paymentStatus: true, totalPaisa: true, subtotalPaisa: true, deliveryFeePaisa: true, discountPaisa: true, createdAt: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
+      },
+    });
+    if (!row) throw new NotFoundException("Shipment not found.");
+    const siblings = await this.prisma.sellerOrder.findMany({
+      where: { orderId: row.orderId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, sellerId: true, status: true, deliveryMode: true, subtotalPaisa: true, deliveryFeePaisa: true, deliveryBaseFeePaisa: true, deliverySubsidyPaisa: true, billableWeightGrams: true, seller: { select: { storeName: true } }, shipment: { select: { id: true, courierName: true, trackingNumber: true, status: true, provider: true } }, deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY"] } }, select: { id: true, riderId: true, status: true, rider: { select: { name: true } } }, take: 1 } },
+    });
+    return {
+      shipment: {
+        sellerOrderId: row.id,
+        orderId: row.orderId,
+        storeName: row.seller.storeName,
+        status: row.status,
+        deliveryMode: row.deliveryMode,
+        subtotalPaisa: row.subtotalPaisa.toString(),
+        deliveryFeePaisa: row.deliveryFeePaisa.toString(),
+        baseFeePaisa: row.deliveryBaseFeePaisa?.toString() ?? null,
+        subsidyPaisa: row.deliverySubsidyPaisa?.toString() ?? null,
+        billableWeightGrams: row.billableWeightGrams,
+        createdAt: row.createdAt.toISOString(),
+        order: { id: row.order.id, status: row.order.status, paymentMethod: row.order.paymentMethod, paymentStatus: row.order.paymentStatus, totalPaisa: row.order.totalPaisa.toString(), subtotalPaisa: row.order.subtotalPaisa.toString(), deliveryFeePaisa: row.order.deliveryFeePaisa.toString(), discountPaisa: row.order.discountPaisa.toString(), createdAt: row.order.createdAt.toISOString(), customer: row.order.user, address: row.order.addressSnapshot },
+        items: row.items.map((i) => ({ id: i.id, productNameEn: i.productNameEn, productNameBn: i.productNameBn, quantity: i.quantity, unitPricePaisa: i.unitPricePaisa.toString(), lineTotalPaisa: i.lineTotalPaisa.toString(), discountPaisa: i.discountPaisa.toString(), variantColorName: i.variantColorName, variantSize: i.variantSize, variantSku: i.variantSku })),
+        courier: row.shipment ? { id: row.shipment.id, courierName: row.shipment.courierName, provider: row.shipment.provider, trackingNumber: row.shipment.trackingNumber, trackingUrl: row.shipment.trackingUrl, status: row.shipment.status, events: row.shipment.events.map((e) => ({ status: e.status, description: e.description, occurredAt: e.occurredAt.toISOString() })) } : null,
+        subsidies: row.deliverySubsidies.map((s) => ({ id: s.id, source: s.source, amountPaisa: s.amountPaisa.toString(), funding: s.funding, sellerSharePaisa: s.sellerSharePaisa.toString(), platformSharePaisa: s.platformSharePaisa.toString(), baseFeePaisa: s.baseFeePaisa.toString(), finalFeePaisa: s.finalFeePaisa.toString(), billableWeightGrams: s.billableWeightGrams, createdAt: s.createdAt.toISOString() })),
+        reversals: row.subsidyReversals.map((r) => ({ id: r.id, reversalPaisa: r.reversalPaisa.toString(), sellerSharePaisa: r.sellerSharePaisa.toString(), platformSharePaisa: r.platformSharePaisa.toString(), refundAmountPaisa: r.refundAmountPaisa.toString(), createdAt: r.createdAt.toISOString() })),
+        assignments: row.deliveryAssignments.map((a) => this.serializeAssignment(a)),
+        returnRequest: row.returnRequest ? { id: row.returnRequest.id, status: row.returnRequest.status, refundAmountPaisa: row.returnRequest.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: row.returnRequest.subsidyReversalPaisa?.toString() ?? null } : null,
+        siblings: siblings.map((s) => ({ sellerOrderId: s.id, storeName: s.seller.storeName, status: s.status, deliveryMode: s.deliveryMode, subtotalPaisa: s.subtotalPaisa.toString(), deliveryFeePaisa: s.deliveryFeePaisa.toString(), baseFeePaisa: s.deliveryBaseFeePaisa?.toString() ?? null, subsidyPaisa: s.deliverySubsidyPaisa?.toString() ?? null, billableWeightGrams: s.billableWeightGrams, courier: s.shipment ? { courierName: s.shipment.courierName, trackingNumber: s.shipment.trackingNumber, status: s.shipment.status, provider: s.shipment.provider } : null, rider: s.deliveryAssignments[0] ? { name: s.deliveryAssignments[0].rider.name, status: s.deliveryAssignments[0].status } : null })),
+      },
+    };
+  }
+
+  async adminFinanceReport(authorization?: string) {
+    await this.staffContext(authorization);
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const [subsidyAgg, bySource, byFunding, bySeller, byMode, reversalAgg, reversalBySource, thisMonth, shipmentCounts, deliveredCounts] = await Promise.all([
+      this.prisma.deliverySubsidy.aggregate({ _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true, baseFeePaisa: true }, _count: { _all: true } }),
+      this.prisma.deliverySubsidy.groupBy({ by: ["source"], _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true } }),
+      this.prisma.deliverySubsidy.groupBy({ by: ["funding"], _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true } }),
+      this.prisma.deliverySubsidy.groupBy({ by: ["sellerId"], _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true }, orderBy: { _sum: { amountPaisa: "desc" } }, take: 20 }),
+      this.prisma.sellerOrder.groupBy({ by: ["deliveryMode"], _count: { _all: true } }),
+      this.prisma.deliverySubsidyReversal.aggregate({ _sum: { reversalPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true } }),
+      this.prisma.deliverySubsidyReversal.groupBy({ by: ["reason"], _sum: { reversalPaisa: true }, _count: { _all: true } }),
+      this.prisma.deliverySubsidy.aggregate({ where: { createdAt: { gte: monthStart } }, _sum: { amountPaisa: true }, _count: { _all: true } }),
+      this.prisma.courierShipment.groupBy({ by: ["status"], _count: { _all: true } }),
+      this.prisma.sellerOrder.count({ where: { status: "DELIVERED" } }),
+    ]);
+    const sellerIds = bySeller.map((r) => r.sellerId);
+    const sellers = sellerIds.length ? await this.prisma.sellerProfile.findMany({ where: { id: { in: sellerIds } }, select: { id: true, storeName: true } }) : [];
+    const sellerName = new Map(sellers.map((s) => [s.id, s.storeName]));
+    const p = (v: bigint | null | undefined) => (v ?? 0n).toString();
+    const net = (gross: bigint | null | undefined, rev: bigint | null | undefined) => ((gross ?? 0n) - (rev ?? 0n)).toString();
+    return {
+      report: {
+        generatedAt: now.toISOString(),
+        totals: {
+          subsidyCount: subsidyAgg._count._all,
+          subsidyPaisa: p(subsidyAgg._sum.amountPaisa),
+          sellerSharePaisa: p(subsidyAgg._sum.sellerSharePaisa),
+          platformSharePaisa: p(subsidyAgg._sum.platformSharePaisa),
+          baseFeePaisa: p(subsidyAgg._sum.baseFeePaisa),
+          reversalCount: reversalAgg._count._all,
+          reversalPaisa: p(reversalAgg._sum.reversalPaisa),
+          reversalSellerSharePaisa: p(reversalAgg._sum.sellerSharePaisa),
+          reversalPlatformSharePaisa: p(reversalAgg._sum.platformSharePaisa),
+          netSubsidyPaisa: net(subsidyAgg._sum.amountPaisa, reversalAgg._sum.reversalPaisa),
+          netSellerSharePaisa: net(subsidyAgg._sum.sellerSharePaisa, reversalAgg._sum.sellerSharePaisa),
+          netPlatformSharePaisa: net(subsidyAgg._sum.platformSharePaisa, reversalAgg._sum.platformSharePaisa),
+          thisMonthSubsidyPaisa: p(thisMonth._sum.amountPaisa),
+          thisMonthSubsidyCount: thisMonth._count._all,
+        },
+        bySource: bySource.map((r) => ({ source: r.source, count: r._count._all, amountPaisa: p(r._sum.amountPaisa), sellerSharePaisa: p(r._sum.sellerSharePaisa), platformSharePaisa: p(r._sum.platformSharePaisa) })),
+        byFunding: byFunding.map((r) => ({ funding: r.funding, count: r._count._all, amountPaisa: p(r._sum.amountPaisa), sellerSharePaisa: p(r._sum.sellerSharePaisa), platformSharePaisa: p(r._sum.platformSharePaisa) })),
+        bySeller: bySeller.map((r) => ({ sellerId: r.sellerId, storeName: sellerName.get(r.sellerId) ?? "Unknown store", count: r._count._all, amountPaisa: p(r._sum.amountPaisa), sellerSharePaisa: p(r._sum.sellerSharePaisa), platformSharePaisa: p(r._sum.platformSharePaisa) })),
+        byMode: byMode.map((r) => ({ mode: r.deliveryMode, count: r._count._all })),
+        byReversalReason: reversalBySource.map((r) => ({ reason: r.reason, count: r._count._all, reversalPaisa: p(r._sum.reversalPaisa) })),
+        shipmentStatuses: shipmentCounts.map((r) => ({ status: r.status, count: r._count._all })),
+        deliveredSellerOrders: deliveredCounts,
+      },
+    };
+  }
+
+
   // -------------------------------------------------------------- settings
 
   /** Ensure the six courier rows exist, then read them. */

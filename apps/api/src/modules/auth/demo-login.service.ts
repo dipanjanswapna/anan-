@@ -34,6 +34,11 @@ const DEMO_ACCOUNTS: Record<DemoRole, {
     role: "SELLER",
     store: { name: "ANAN Demo Store", slug: "anan-demo-store" },
   },
+  RIDER: {
+    phone: "01700000003",
+    name: "ANAN Demo Rider",
+    role: "STAFF",
+  },
 };
 
 /** Development-only sign-in.
@@ -144,6 +149,13 @@ export class DemoLoginService {
       await ensureCreatorProfile(this.prisma, { id: user.id, name: account.name, phone: account.phone, email: null }).catch((error: unknown) => {
         this.logger.warn(`Could not provision a demo creator profile for user ${user.id}: ${error instanceof Error ? error.message : "unknown error"}`);
       });
+    }
+
+    if (account.role === "STAFF") {
+      const existingRider = await this.prisma.rider.findUnique({ where: { userId: user.id }, select: { id: true } });
+      if (!existingRider) {
+        await this.prisma.rider.create({ data: { userId: user.id, name: account.name, phone: account.phone, vehicleType: "Motorbike", coverageArea: "Dhaka", status: "AVAILABLE", isActive: true } });
+      }
     }
 
     const rawToken = randomBytes(32).toString("base64url");

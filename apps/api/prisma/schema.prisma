@@ -215,6 +215,7 @@ model User {
   discountCampaigns      DiscountCampaign[]
   promoCodes             PromoCode[]
   discountAuditLogs      DiscountAuditLog[]
+  riderProfile           Rider?
 
   @@index([role, isActive])
 }
@@ -386,11 +387,93 @@ model DeliverySubsidy {
   createdAt           DateTime                @default(now())
   rule                DeliveryFreeRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
   sellerOrder         SellerOrder             @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  reversals           DeliverySubsidyReversal[]
 
   @@index([orderId])
   @@index([sellerOrderId])
   @@index([sellerId, createdAt])
   @@index([source, createdAt])
+}
+
+enum RiderStatus {
+  AVAILABLE
+  ON_DELIVERY
+  OFF_DUTY
+  SUSPENDED
+}
+
+enum RiderAssignmentStatus {
+  ASSIGNED
+  PICKED_UP
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+/// ANAN own-rider network member. The linked User account reuses the STAFF
+/// role, and the rider dashboard authorises against this profile only.
+model Rider {
+  id            String      @id @default(cuid())
+  userId        String      @unique
+  name          String
+  phone         String      @unique
+  vehicleType   String      @default("Motorbike")
+  vehicleNumber String?
+  coverageArea  String?
+  status        RiderStatus @default(AVAILABLE)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignments   DeliveryAssignment[]
+
+  @@index([status, isActive])
+}
+
+/// One rider assignment for one shipment (SellerOrder). Assignment history is
+/// kept; only one assignment is active (not delivered/failed/cancelled) at a time.
+model DeliveryAssignment {
+  id            String                @id @default(cuid())
+  sellerOrderId String
+  riderId       String
+  status        RiderAssignmentStatus @default(ASSIGNED)
+  assignedByUserId String?
+  note          String?
+  pickedUpAt    DateTime?
+  outForDeliveryAt DateTime?
+  deliveredAt   DateTime?
+  failedAt      DateTime?
+  cancelledAt   DateTime?
+  failureReason String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  sellerOrder   SellerOrder           @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  rider         Rider                 @relation(fields: [riderId], references: [id], onDelete: Restrict)
+
+  @@index([riderId, status, createdAt])
+  @@index([sellerOrderId, createdAt])
+}
+
+/// Immutable record of a subsidy reversal on refund. Written once per
+/// return request that refunds a subsidised shipment.
+model DeliverySubsidyReversal {
+  id                  String                   @id @default(cuid())
+  subsidyId           String
+  sellerOrderId       String
+  returnRequestId     String?                  @unique
+  refundAmountPaisa   BigInt
+  reversalPaisa       BigInt
+  sellerSharePaisa    BigInt                   @default(0)
+  platformSharePaisa  BigInt                   @default(0)
+  reason              String                   @default("RETURN_REFUND")
+  createdAt           DateTime                 @default(now())
+  subsidy             DeliverySubsidy          @relation(fields: [subsidyId], references: [id], onDelete: Restrict)
+  sellerOrder         SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  returnRequest       ReturnRequest?           @relation(fields: [returnRequestId], references: [id], onDelete: SetNull)
+
+  @@index([sellerOrderId, createdAt])
+  @@index([createdAt])
 }
 
 model SellerProfile {
@@ -867,6 +950,8 @@ model SellerOrder {
   items                OrderItem[]
   shipment             CourierShipment?
   deliverySubsidies    DeliverySubsidy[]
+  deliveryAssignments  DeliveryAssignment[]
+  subsidyReversals     DeliverySubsidyReversal[]
   returnRequest        ReturnRequest?
   ledgerEntries        SellerLedgerEntry[]
 
@@ -1137,10 +1222,14 @@ model ReturnRequest {
   refundReference       String?
   refundMethod          String?
   refundAmountPaisa     BigInt?
+  subsidyReversalPaisa  BigInt?
+  subsidySellerSharePaisa BigInt?
+  subsidyPlatformSharePaisa BigInt?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
   sellerOrder           SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   customer              User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subsidyReversal       DeliverySubsidyReversal?
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])

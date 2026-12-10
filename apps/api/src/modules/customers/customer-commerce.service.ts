@@ -1022,6 +1022,7 @@ export class CustomerCommerceService {
             seller: { select: { storeName: true, storeSlug: true } },
             items: true,
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
+            deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
             returnRequest: true,
           },
         },
@@ -1041,8 +1042,10 @@ export class CustomerCommerceService {
             ...sellerOrder,
             storeName: detail?.seller.storeName ?? null,
             storeSlug: detail?.seller.storeSlug ?? null,
+            deliveryMode: detail?.deliveryMode ?? null,
+            rider: detail?.deliveryAssignments?.[0] ? { name: detail.deliveryAssignments[0].rider.name, status: detail.deliveryAssignments[0].status } : null,
             returnRequest: source
-              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null }
+              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null }
               : null,
           };
         }),

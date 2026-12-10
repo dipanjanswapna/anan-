@@ -8,8 +8,9 @@ type ReturnItem = { id: string; productNameEn: string; productNameBn: string | n
 type ReturnRequest = {
   id: string; reason: string; details: string | null; status: string; sellerNotes: string | null; adminNotes: string | null;
   refundReference: string | null; refundMethod: string | null; refundAmountPaisa: string | null; createdAt: string;
+  subsidyReversalPaisa?: string | null; subsidySellerSharePaisa?: string | null; subsidyPlatformSharePaisa?: string | null;
   customer: { name: string | null; phone: string | null; email: string | null };
-  sellerOrder: { id: string; status: string; subtotalPaisa: string; seller: { storeName: string; storeSlug: string }; items: ReturnItem[]; order: { id: string; paymentMethod: string; paymentStatus: string; createdAt: string } };
+  sellerOrder: { id: string; status: string; subtotalPaisa: string; deliverySubsidyPaisa?: string | null; deliveryAssignments?: Array<{ id: string; status: string; riderName: string | null }>; seller: { storeName: string; storeSlug: string }; items: ReturnItem[]; order: { id: string; paymentMethod: string; paymentStatus: string; createdAt: string } };
 };
 const filters = ["ALL", "REQUESTED", "APPROVED", "REJECTED", "ITEM_RECEIVED", "REFUNDED"];
 const label = (v: string) => v.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -65,7 +66,9 @@ export function AdminReturns() {
           {item.details && <p className="mt-3 rounded-lg bg-[#F5F5F6] p-3 text-xs text-[#535766]">{item.details}</p>}
           <div className="mt-3 space-y-1 border-t border-[#EAEAEC] pt-3">{item.sellerOrder.items.map((line) => <p key={line.id} className="text-xs text-[#535766]">{line.productNameEn}{line.variantColorName || line.variantSize ? <span className="text-[#94969F]"> · {[line.variantColorName, line.variantSize ? `Size ${line.variantSize}` : null].filter(Boolean).join(" / ")}</span> : null} × {line.quantity} · {money(line.lineTotalPaisa)}</p>)}</div>
           {item.sellerNotes && <p className="mt-3 text-xs text-[#535766]">Seller decision: {item.sellerNotes}</p>}
+          {item.sellerOrder.deliverySubsidyPaisa && BigInt(item.sellerOrder.deliverySubsidyPaisa) > 0n && <p className="mt-2 text-[11px] font-bold text-brand-700">Free-delivery subsidy on this order: {money(item.sellerOrder.deliverySubsidyPaisa)}{item.sellerOrder.deliveryAssignments?.[0]?.riderName ? ` · Rider ${item.sellerOrder.deliveryAssignments[0].riderName}` : ""}</p>}
           {item.refundReference && <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-xs text-emerald-800">Refund recorded: {money(item.refundAmountPaisa || "0")} via {label(item.refundMethod || "")} · Ref {item.refundReference}</p>}
+          {item.subsidyReversalPaisa && BigInt(item.subsidyReversalPaisa) > 0n && <p className="mt-2 rounded-lg bg-rose-50 p-3 text-xs font-semibold text-rose-700">Free-delivery subsidy reversed on refund: {money(item.subsidyReversalPaisa)}{item.subsidySellerSharePaisa && item.subsidyPlatformSharePaisa ? ` — seller share ${money(item.subsidySellerSharePaisa)}, platform share ${money(item.subsidyPlatformSharePaisa)}` : ""}. This reduces the net subsidy in the delivery finance report.</p>}
           <label className="mt-4 block text-xs font-semibold text-[#535766]">Admin decision / dispute notes<textarea rows={2} maxLength={1500} value={notes[item.id] ?? item.adminNotes ?? ""} onChange={(e) => setNotes((old) => ({ ...old, [item.id]: e.target.value }))} className="mt-1 w-full rounded-lg border border-[#EAEAEC] p-2 text-sm" placeholder="Record findings and decision rationale"/></label>
           <div className="mt-3 flex flex-wrap gap-2">
             {(item.status === "REQUESTED" || item.status === "REJECTED") && <><button disabled={busy === item.id} onClick={() => void act(item, "APPROVE")} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approve / override</button><button disabled={busy === item.id} onClick={() => void act(item, "REJECT")} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50">Reject</button></>}
