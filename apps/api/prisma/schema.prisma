@@ -547,6 +547,7 @@ model SellerProfile {
   courierAccounts   SellerCourierAccount[]
   pickupAddresses   SellerPickupAddress[]
   courierPreferences SellerCourierPreferences?
+  codSettlements    CodSettlement[]
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -980,6 +981,7 @@ model SellerOrder {
   deliveryAssignments  DeliveryAssignment[]
   subsidyReversals     DeliverySubsidyReversal[]
   returnRequest        ReturnRequest?
+  codSettlement        CodSettlement?
   ledgerEntries        SellerLedgerEntry[]
 
   @@unique([orderId, sellerId])
@@ -1140,6 +1142,44 @@ enum ShipmentStatus {
   RETURNED
 }
 
+/// Why a delivery attempt failed. Stored on every failed attempt so the
+/// customer, seller and Admin see the same reason and can act on it.
+enum DeliveryFailureReason {
+  CUSTOMER_UNAVAILABLE
+  WRONG_ADDRESS
+  CUSTOMER_REFUSED
+  PARCEL_DAMAGED
+  PARCEL_LOST
+  DELAYED
+  COURIER_ERROR
+  OTHER
+}
+
+/// COD money life-cycle for one shipment. DELIVERED alone never becomes
+/// SETTLED: only a verified collection + remittance + reconciliation can.
+enum CodSettlementStatus {
+  NOT_APPLICABLE
+  EXPECTED
+  COLLECTED
+  REMITTANCE_PENDING
+  REMITTED
+  RECONCILIATION_REQUIRED
+  SETTLED
+  DISPUTED
+}
+
+/// Life-cycle of the parcel going back from the customer to the seller.
+enum ReturnShipmentStatus {
+  REQUESTED
+  APPROVED
+  PICKUP_SCHEDULED
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED_TO_SELLER
+  REJECTED
+  CANCELLED
+}
+
 /// Bangladesh courier partners reached through the RouteXpress library.
 /// A seller books a parcel with one of these instead of typing a courier name
 /// by hand, so the tracking number, webhook and status mapping stay reliable.
@@ -1185,7 +1225,13 @@ model CourierShipment {
   idempotencyKey              String?   @unique
   bookingAttempts             Int       @default(0)
   lastBookingError            String?
+  failureReason               DeliveryFailureReason?
+  lastFailedAttemptAt         DateTime?
+  failedAttemptCount          Int       @default(0)
   bookingHistory              CourierBookingAttempt[]
+  failureAttempts             DeliveryFailureAttempt[]
+  codSettlement               CodSettlement?
+  returnShipments             ReturnShipment[]
   /// Courier's own charge, kept apart from what the customer pays ANAN.
   actualCourierChargePaisa    BigInt?
   /// Snapshot of the customer delivery charge for this shipment.
@@ -1380,9 +1426,99 @@ model ReturnRequest {
   sellerOrder           SellerOrder         @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   customer              User                @relation(fields: [customerId], references: [id], onDelete: Restrict)
   subsidyReversal       DeliverySubsidyReversal?
+  returnShipment        ReturnShipment?
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+}
+
+/// One row per courier delivery attempt that failed. Reason, time and the
+/// courier event are kept forever so a reattempt or address correction can
+/// be reviewed later. The shipment row keeps only the latest reason.
+model DeliveryFailureAttempt {
+  id          String                @id @default(cuid())
+  shipmentId  String
+  sellerOrderId String
+  reason      DeliveryFailureReason
+  note        String?
+  source      String                @default("COURIER")
+  /// COURIER = provider event, SELLER_MANUAL = seller reported it.
+  providerStatus String?
+  occurredAt  DateTime              @default(now())
+  createdAt   DateTime              @default(now())
+  shipment    CourierShipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+
+  @@index([shipmentId, occurredAt])
+  @@index([sellerOrderId, occurredAt])
+}
+
+/// COD record for one shipment. Expected amount is fixed at booking (the
+/// amount the courier was told to collect). Collected/remitted amounts are
+/// written only from verified courier data, a rider collection record, or
+/// an Admin reconciliation action with an audit log entry.
+model CodSettlement {
+  id                  String            @id @default(cuid())
+  shipmentId          String?           @unique
+  sellerOrderId       String            @unique
+  sellerId            String
+  status              CodSettlementStatus @default(EXPECTED)
+  expectedAmountPaisa BigInt
+  collectedAmountPaisa BigInt?
+  collectedAt         DateTime?
+  remittedAmountPaisa BigInt?
+  remittedAt          DateTime?
+  sellerPayablePaisa  BigInt?
+  commissionPaisa     BigInt?
+  adjustmentPaisa     BigInt            @default(0)
+  discrepancyNote     String?
+  settledAt           DateTime?
+  settledByUserId     String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  shipment            CourierShipment?  @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  sellerOrder         SellerOrder       @relation(fields: [sellerOrderId], references: [id], onDelete: Cascade)
+  seller              SellerProfile     @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+
+  @@index([sellerId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+/// The parcel travelling back after an approved return. Tracked apart from
+/// the original shipment; events land in ShipmentEvent-shaped rows here.
+model ReturnShipment {
+  id                    String               @id @default(cuid())
+  returnRequestId       String               @unique
+  originalShipmentId    String?
+  provider              CourierProvider?
+  courierName           String?
+  trackingNumber        String?
+  trackingUrl           String?
+  status                ReturnShipmentStatus @default(REQUESTED)
+  providerStatus        String?
+  pickupWindowNote      String?
+  sellerReceivedAt      DateTime?
+  sellerConditionNote   String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  returnRequest         ReturnRequest        @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  originalShipment      CourierShipment?     @relation(fields: [originalShipmentId], references: [id], onDelete: SetNull)
+  events                ReturnShipmentEvent[]
+
+  @@index([status, updatedAt])
+}
+
+/// Append-only timeline for a return parcel (courier or manual updates).
+model ReturnShipmentEvent {
+  id             String                  @id @default(cuid())
+  returnShipmentId String
+  status         ReturnShipmentStatus
+  description    String?
+  source         String                  @default("SYSTEM")
+  occurredAt     DateTime                @default(now())
+  createdAt      DateTime                @default(now())
+  returnShipment ReturnShipment          @relation(fields: [returnShipmentId], references: [id], onDelete: Cascade)
+
+  @@index([returnShipmentId, occurredAt])
 }
 
 enum SocialMediaType {

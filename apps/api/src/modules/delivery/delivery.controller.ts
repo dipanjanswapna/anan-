@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
-import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto } from "./dto/delivery.dto";
+import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, ReconcileCodDto, RecordDeliveryFailureDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateReturnShipmentDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
 import { SellerCouriersService } from "./seller-couriers.service";
 
@@ -84,6 +84,25 @@ export class AdminDeliveryController {
   @Get("finance-report")
   financeReport(@Headers("authorization") authorization?: string) {
     return this.delivery.adminFinanceReport(authorization);
+  }
+
+  @Get("cod-settlements")
+  codSettlements(@Headers("authorization") authorization?: string, @Query("status") status?: string) {
+    return this.delivery.adminCodSettlements(authorization, status);
+  }
+
+  @Post("cod-settlements/:id/reconcile")
+  reconcileCod(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: ReconcileCodDto,
+  ) {
+    return this.delivery.reconcileCod(authorization, id, input);
+  }
+
+  @Get("exceptions")
+  deliveryExceptions(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminDeliveryExceptions(authorization);
   }
 
   @Get("riders")
@@ -299,6 +318,49 @@ export class SellerDeliveryController {
   @Post("orders/:id/refresh-status")
   refreshStatus(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
     return this.delivery.refreshStatus(authorization, id);
+  }
+
+  @Get("orders/:id/booking-history")
+  bookingHistory(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.delivery.sellerBookingHistory(authorization, id);
+  }
+
+  @Post("orders/:id/delivery-failure")
+  recordFailure(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: RecordDeliveryFailureDto,
+  ) {
+    return this.delivery.recordDeliveryFailure(authorization, id, input);
+  }
+
+  @Post("orders/:id/retry-delivery")
+  retryDelivery(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.delivery.retryDelivery(authorization, id);
+  }
+
+  @Get("failed-deliveries")
+  failedDeliveries(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerFailedDeliveries(authorization);
+  }
+
+  @Get("cod-settlements")
+  codSettlements(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerCodSettlements(authorization);
+  }
+
+  @Get("return-shipments")
+  returnShipments(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerReturnShipments(authorization);
+  }
+
+  @Patch("return-shipments/:id")
+  updateReturnShipment(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: UpdateReturnShipmentDto,
+  ) {
+    return this.delivery.updateReturnShipment(authorization, id, input);
   }
 }
 

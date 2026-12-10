@@ -18,6 +18,9 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 2 && path[0] === "shipments" && path[1] === "assign") return method === "POST";
   if (path.length === 1 && path[0] === "finance-report") return method === "GET";
   if (path.length === 1 && path[0] === "seller-couriers") return method === "GET";
+  if (path.length === 1 && path[0] === "cod-settlements") return method === "GET";
+  if (path.length === 3 && path[0] === "cod-settlements" && path[2] === "reconcile") return method === "POST";
+  if (path.length === 1 && path[0] === "exceptions") return method === "GET";
   if (path.length === 1 && path[0] === "riders") return method === "GET" || method === "POST";
   if (path.length === 2 && path[0] === "riders") return method === "PATCH";
   return false;
@@ -62,5 +65,13 @@ export async function POST(request: NextRequest, context: Context) {
 }
 
 export async function PATCH(request: NextRequest, context: Context) {
+  return forward(request, context);
+}
+
+export async function PUT(request: NextRequest, context: Context) {
+  return forward(request, context);
+}
+
+export async function DELETE(request: NextRequest, context: Context) {
   return forward(request, context);
 }

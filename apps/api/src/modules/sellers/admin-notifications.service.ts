@@ -183,6 +183,36 @@ export class AdminNotificationsService {
           ...(action === "REFUNDED" ? { refundReference: input.refundReference!.trim(), refundMethod: input.refundMethod, refundAmountPaisa: BigInt(input.refundAmountPaisa!) } : {}),
         },
       });
+      // An approved return opens a tracked return shipment so the parcel
+      // coming back has its own tracking timeline.
+      if (action === "APPROVE") {
+        const original = await tx.courierShipment.findUnique({ where: { sellerOrderId: request.sellerOrder.id }, select: { id: true, courierName: true, provider: true } });
+        const existingReturn = await tx.returnShipment.findUnique({ where: { returnRequestId: id } });
+        if (!existingReturn) {
+          await tx.returnShipment.create({
+            data: {
+              returnRequestId: id,
+              originalShipmentId: original?.id ?? null,
+              courierName: original?.courierName ?? null,
+              provider: original?.provider ?? null,
+              status: "APPROVED",
+              events: { create: { status: "APPROVED", description: "Return approved. Return pickup can now be scheduled.", source: "SYSTEM" } },
+            },
+          });
+        }
+      }
+      if (action === "ITEM_RECEIVED") {
+        await tx.returnShipment.updateMany({
+          where: { returnRequestId: id },
+          data: { status: "DELIVERED_TO_SELLER", sellerReceivedAt: new Date() },
+        });
+        const returnRow = await tx.returnShipment.findUnique({ where: { returnRequestId: id }, select: { id: true } });
+        if (returnRow) {
+          await tx.returnShipmentEvent.create({
+            data: { returnShipmentId: returnRow.id, status: "DELIVERED_TO_SELLER", description: notes || "Seller confirmed the returned item was received.", source: "SELLER_MANUAL" },
+          });
+        }
+      }
       await tx.orderEvent.create({
         data: {
           orderId: request.sellerOrder.orderId, actorUserId: actor.userId, actorRole: "ADMIN",

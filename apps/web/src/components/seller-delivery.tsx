@@ -5,6 +5,7 @@ import { Check, LoaderCircle, Truck } from "lucide-react";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { SellerFreeDelivery } from "@/components/seller-free-delivery";
 import { SellerCouriers } from "@/components/seller-couriers";
+import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
 
 type Identifiers = {
   pathaoStoreId?: string;
@@ -114,6 +115,7 @@ export function SellerDelivery() {
 
       <SellerCouriers />
       <SellerFreeDelivery />
+      <SellerDeliveryOps />
 
       <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
         <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]"><Truck size={14} className="text-brand-600" /> Pathao</h2>

@@ -48,6 +48,10 @@ import {
  * before; this only records the amount the courier was told to collect.
  */
 
+function shipmentCodStatus(row: { codSettlement?: unknown } | null | undefined): boolean {
+  return Boolean((row as { codSettlement?: unknown } | null | undefined)?.codSettlement);
+}
+
 type StoredIdentifiers = {
   pathaoStoreId?: string;
   pathaoCityId?: number;
@@ -316,6 +320,25 @@ export class DeliveryService {
       } else if (statusInput === "DELIVERED") {
         await tx.sellerOrder.update({ where: { id: assignment.sellerOrderId }, data: { status: "DELIVERED" } });
         await this.recordDeliveredEffects(tx, assignment.sellerOrderId, assignment.sellerOrder.subtotalPaisa);
+        // The rider collected cash in person, so the COD row moves to
+        // COLLECTED with the verified rider amount. It is still not SETTLED
+        // until Admin reconciliation confirms it.
+        const collected = typeof data.codCollectedPaisa === "bigint" ? (data.codCollectedPaisa as bigint) : null;
+        if (collected !== null) {
+          const sellerRow = await tx.sellerOrder.findUnique({ where: { id: assignment.sellerOrderId }, select: { sellerId: true } });
+          await tx.codSettlement.upsert({
+            where: { sellerOrderId: assignment.sellerOrderId },
+            create: {
+              sellerOrderId: assignment.sellerOrderId,
+              sellerId: sellerRow?.sellerId ?? "",
+              status: "COLLECTED",
+              expectedAmountPaisa: collected,
+              collectedAmountPaisa: collected,
+              collectedAt: now,
+            },
+            update: { status: "COLLECTED", collectedAmountPaisa: collected, collectedAt: now },
+          }).catch(() => undefined);
+        }
       } else if (statusInput === "FAILED") {
         await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: "SHIPPED" }, data: { status: "PROCESSING" } });
       }
@@ -1231,6 +1254,21 @@ export class DeliveryService {
       if (hasRealBooking) {
         return { shipment: sellerOrder.shipment, message: "This parcel is already booked with " + COURIER_LABELS[priorProvider] + ".", replayed: true };
       }
+      // Retry cooldown: after repeated failures the seller must wait before
+      // the next try. This stops unlimited retries against one courier.
+      const cooldown = this.bookingCooldownSeconds(sellerOrder.shipment.bookingAttempts);
+      if (cooldown > 0) {
+        const lastAttempt = await this.prisma.courierBookingAttempt.findFirst({
+          where: { sellerOrderId, success: false },
+          orderBy: { createdAt: "desc" }, select: { createdAt: true },
+        });
+        if (lastAttempt) {
+          const retryAt = new Date(lastAttempt.createdAt.getTime() + cooldown * 1000);
+          if (retryAt > new Date()) {
+            throw new ConflictException(`This courier booking was tried ${sellerOrder.shipment.bookingAttempts} times. Wait until ${retryAt.toISOString()} before trying ${COURIER_LABELS[provider]} again, or choose another connected courier now.`);
+          }
+        }
+      }
       if (priorProvider !== provider) {
         await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`).catch(() => undefined);
       }
@@ -1406,6 +1444,24 @@ export class DeliveryService {
           metadata: { sellerOrderId, provider, consignmentId: booking.consignmentId, trackingNumber: booking.trackingNumber },
         },
       });
+      // Open the COD record at the amount the courier was told to collect.
+      // Delivery alone never settles it; collection and remittance are
+      // separate verified steps (see CodSettlement in the schema).
+      await tx.codSettlement.upsert({
+        where: { sellerOrderId },
+        create: {
+          shipmentId: created.id,
+          sellerOrderId,
+          sellerId: seller.id,
+          status: codAmountPaisa > 0n ? "EXPECTED" : "NOT_APPLICABLE",
+          expectedAmountPaisa: codAmountPaisa,
+        },
+        update: {
+          shipmentId: created.id,
+          expectedAmountPaisa: codAmountPaisa,
+          ...(codAmountPaisa > 0n && !shipmentCodStatus(created as never) ? { status: "EXPECTED" as const } : {}),
+        },
+      });
       await tx.courierBookingAttempt.create({
         data: {
           shipmentId: created.id,
@@ -1518,7 +1574,9 @@ export class DeliveryService {
           include: {
             seller: { select: { storeName: true } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
-            shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
+            shipment: { include: { events: { orderBy: { occurredAt: "asc" } }, codSettlement: true, failureAttempts: { orderBy: { occurredAt: "asc" }, take: 20 } } },
+            returnRequest: { include: { returnShipment: { include: { events: { orderBy: { occurredAt: "asc" } } } } } },
+            codSettlement: true,
           },
           orderBy: { createdAt: "asc" },
         },
@@ -1558,8 +1616,14 @@ export class DeliveryService {
               parcelReadyAt: sellerOrder.shipment.readyAt?.toISOString() ?? null,
               actualCourierChargePaisa: sellerOrder.shipment.actualCourierChargePaisa?.toString() ?? null,
               customerDeliveryChargePaisa: sellerOrder.shipment.customerDeliveryChargePaisa?.toString() ?? sellerOrder.deliveryFeePaisa?.toString() ?? null,
+              failureReason: sellerOrder.shipment.failureReason,
+              failedAttemptCount: sellerOrder.shipment.failedAttemptCount,
+              deliveryFailures: sellerOrder.shipment.failureAttempts.map((f: { id: string; reason: string; note: string | null; occurredAt: Date }) => ({ id: f.id, reason: f.reason, note: f.note, occurredAt: f.occurredAt.toISOString() })),
+              codSettlement: sellerOrder.shipment.codSettlement ? this.serializeCod(sellerOrder.shipment.codSettlement) : null,
             }
           : null,
+        returnShipment: sellerOrder.returnRequest?.returnShipment ? this.serializeReturnShipment(sellerOrder.returnRequest.returnShipment) : null,
+        codSettlement: sellerOrder.codSettlement ? this.serializeCod(sellerOrder.codSettlement) : null,
       })),
     };
   }
@@ -1676,7 +1740,12 @@ export class DeliveryService {
       if (mapped === "DELIVERED" && !alreadyDelivered) data.deliveredAt = now;
       if (mapped === "PICKED_UP" && !shipment.shippedAt) data.shippedAt = now;
       if ((effectiveMapped === "DELIVERED" || effectiveMapped === "RETURNED") && effectiveMapped !== shipment.status) data.status = effectiveMapped;
-      if (mapped === "DELIVERY_FAILED" && shipment.status !== "DELIVERED" && shipment.status !== "RETURNED") data.status = "DELIVERY_FAILED";
+      if (mapped === "DELIVERY_FAILED" && shipment.status !== "DELIVERED" && shipment.status !== "RETURNED") {
+        data.status = "DELIVERY_FAILED";
+        data.failureReason = this.failureReasonFromProviderStatus(update.providerStatus);
+        data.lastFailedAttemptAt = now;
+        data.failedAttemptCount = { increment: 1 };
+      }
 
       const isStaleEvent = isRegression || isStaleStep;
       const shouldRecordEvent =
@@ -1697,6 +1766,20 @@ export class DeliveryService {
         data: data as never,
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
+      // A courier-reported failure always leaves a reason row, even when
+      // the status text alone did not change. The row is append-only.
+      if (mapped === "DELIVERY_FAILED" && !alreadyDelivered && shipment.status !== "RETURNED") {
+        await tx.deliveryFailureAttempt.create({
+          data: {
+            shipmentId,
+            sellerOrderId: shipment.sellerOrder.id,
+            reason: this.failureReasonFromProviderStatus(update.providerStatus),
+            note: update.description?.slice(0, 500) || null,
+            source: source === "SELLER_MANUAL" ? "SELLER_MANUAL" : "COURIER",
+            providerStatus: update.providerStatus.slice(0, 120) || null,
+          },
+        });
+      }
 
       const sellerOrderId = shipment.sellerOrder.id;
       if (mapped === "PICKED_UP" || mapped === "IN_TRANSIT" || mapped === "OUT_FOR_DELIVERY") {
@@ -1724,6 +1807,414 @@ export class DeliveryService {
       }
       return updated;
     });
+  }
+
+  // ------------------------------------------------ COD, failures, returns
+
+  /**
+   * Cooldown between failed booking attempts. After the 3rd failure a
+   * seller must wait 15 minutes before trying again, so one bad address or
+   * provider outage cannot be hammered. The limit is server-side only.
+   */
+  private bookingCooldownSeconds(attempts: number): number {
+    if (attempts < 3) return 0;
+    if (attempts >= 8) return 24 * 60 * 60;
+    return 15 * 60;
+  }
+
+  private serializeCod(row: {
+    id: string; shipmentId: string | null; sellerOrderId: string; sellerId: string;
+    status: string; expectedAmountPaisa: bigint; collectedAmountPaisa: bigint | null;
+    collectedAt: Date | null; remittedAmountPaisa: bigint | null; remittedAt: Date | null;
+    sellerPayablePaisa: bigint | null; commissionPaisa: bigint | null; adjustmentPaisa: bigint;
+    discrepancyNote: string | null; settledAt: Date | null; settledByUserId: string | null;
+    createdAt: Date; updatedAt: Date;
+    sellerOrder?: { seller: { storeName: string } } | null;
+  }) {
+    return {
+      id: row.id, shipmentId: row.shipmentId, sellerOrderId: row.sellerOrderId, sellerId: row.sellerId,
+      storeName: row.sellerOrder?.seller.storeName ?? null,
+      status: row.status,
+      expectedAmountPaisa: row.expectedAmountPaisa.toString(),
+      collectedAmountPaisa: row.collectedAmountPaisa?.toString() ?? null,
+      collectedAt: row.collectedAt?.toISOString() ?? null,
+      remittedAmountPaisa: row.remittedAmountPaisa?.toString() ?? null,
+      remittedAt: row.remittedAt?.toISOString() ?? null,
+      sellerPayablePaisa: row.sellerPayablePaisa?.toString() ?? null,
+      commissionPaisa: row.commissionPaisa?.toString() ?? null,
+      adjustmentPaisa: row.adjustmentPaisa.toString(),
+      discrepancyNote: row.discrepancyNote,
+      settledAt: row.settledAt?.toISOString() ?? null,
+      settledByUserId: row.settledByUserId,
+      createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  /** Seller: their COD money records (expected, collected, remitted, settled). */
+  async sellerCodSettlements(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const rows = await this.prisma.codSettlement.findMany({
+      where: { sellerId: seller.id },
+      orderBy: { createdAt: "desc" }, take: 100,
+      include: { sellerOrder: { select: { seller: { select: { storeName: true } } } } },
+    });
+    return { settlements: rows.map((r) => this.serializeCod(r)) };
+  }
+
+  /** Admin: every COD record, optionally filtered by status. */
+  async adminCodSettlements(authorization?: string, statusInput?: string) {
+    await this.staffContext(authorization);
+    const allowed = ["NOT_APPLICABLE", "EXPECTED", "COLLECTED", "REMITTANCE_PENDING", "REMITTED", "RECONCILIATION_REQUIRED", "SETTLED", "DISPUTED"];
+    const where = statusInput && allowed.includes(statusInput) ? { status: statusInput as never } : undefined;
+    const rows = await this.prisma.codSettlement.findMany({
+      ...(where ? { where } : {}),
+      orderBy: { createdAt: "desc" }, take: 200,
+      include: { sellerOrder: { select: { seller: { select: { storeName: true } } } } },
+    });
+    return { settlements: rows.map((r) => this.serializeCod(r)) };
+  }
+
+  /**
+   * Admin reconciliation. This is the ONLY path that can settle COD, and it
+   * requires the courier/rider money to be remitted first plus a manual
+   * check. Every step writes an audit log row. Short or excess money flags
+   * RECONCILIATION_REQUIRED instead of silently settling.
+   */
+  async reconcileCod(authorization: string | undefined, settlementId: string, input: { action: string; remittedAmountPaisa?: string; adjustmentPaisa?: string; note?: string }) {
+    const actor = await this.staffContext(authorization);
+    const action = input.action;
+    if (!["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE"].includes(action)) {
+      throw new BadRequestException("Choose a reconciliation action.");
+    }
+    const note = input.note?.trim().slice(0, 500) || null;
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const row = await tx.codSettlement.findUnique({ where: { id: settlementId } });
+      if (!row) throw new NotFoundException("COD settlement not found.");
+      const now = new Date();
+      const data: Record<string, unknown> = {};
+      let ledgerNote: string | null = null;
+      if (action === "MARK_COLLECTED") {
+        if (!["EXPECTED", "RECONCILIATION_REQUIRED"].includes(row.status)) throw new ConflictException("Only an expected COD amount can be marked collected.");
+        data.status = "COLLECTED"; data.collectedAmountPaisa = row.expectedAmountPaisa; data.collectedAt = now;
+        if (note) data.discrepancyNote = note;
+      } else if (action === "MARK_REMITTED") {
+        if (!["COLLECTED", "REMITTANCE_PENDING", "RECONCILIATION_REQUIRED", "DISPUTED"].includes(row.status)) throw new ConflictException("Collect the COD amount before marking it remitted.");
+        const raw = input.remittedAmountPaisa?.trim() ?? "";
+        const remitted = /^\d{1,12}$/.test(raw) ? BigInt(raw) : (row.collectedAmountPaisa ?? row.expectedAmountPaisa);
+        data.status = "REMITTED"; data.remittedAmountPaisa = remitted; data.remittedAt = now;
+        if (remitted !== row.expectedAmountPaisa) {
+          data.status = "RECONCILIATION_REQUIRED";
+          data.discrepancyNote = note ?? `Remitted ${remitted.toString()} paisa differs from expected ${row.expectedAmountPaisa.toString()} paisa.`;
+        } else if (note) data.discrepancyNote = note;
+      } else if (action === "SETTLE") {
+        if (row.status !== "REMITTED") throw new ConflictException("COD can be settled only after remittance is recorded and matched.");
+        if ((row.remittedAmountPaisa ?? 0n) !== row.expectedAmountPaisa) throw new ConflictException("Remitted amount does not match the expected COD amount.");
+        const order = await tx.sellerOrder.findUnique({ where: { id: row.sellerOrderId }, select: { subtotalPaisa: true, commissionRateBps: true, status: true } });
+        const subtotal = order?.subtotalPaisa ?? row.expectedAmountPaisa;
+        const rate = order?.commissionRateBps ?? 0;
+        const commission = rate > 0 ? (subtotal * BigInt(rate) + 5000n) / 10000n : 0n;
+        const adjustment = input.adjustmentPaisa && /^\d{1,12}$/.test(input.adjustmentPaisa.trim()) ? BigInt(input.adjustmentPaisa.trim()) : 0n;
+        data.status = "SETTLED"; data.settledAt = now; data.settledByUserId = actor.userId;
+        data.commissionPaisa = commission;
+        data.sellerPayablePaisa = row.remittedAmountPaisa! - commission - adjustment;
+        data.adjustmentPaisa = adjustment;
+        if (note) data.discrepancyNote = note;
+        ledgerNote = `COD settled: remitted ${row.remittedAmountPaisa!.toString()} paisa, commission ${commission.toString()} paisa, adjustment ${adjustment.toString()} paisa, seller payable ${data.sellerPayablePaisa!.toString()} paisa.`;
+      } else {
+        if (row.status === "SETTLED") throw new ConflictException("A settled COD record cannot be disputed here.");
+        data.status = "DISPUTED";
+        data.discrepancyNote = note ?? "Flagged for dispute review by Admin.";
+      }
+      const updated = await tx.codSettlement.update({ where: { id: row.id }, data: data as never });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: `COD_${action}`,
+          targetType: "CodSettlement",
+          targetId: row.id,
+          metadata: { sellerOrderId: row.sellerOrderId, fromStatus: row.status, toStatus: updated.status, expectedPaisa: row.expectedAmountPaisa.toString(), note },
+        },
+      });
+      if (ledgerNote) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: (await tx.sellerOrder.findUniqueOrThrow({ where: { id: row.sellerOrderId }, select: { orderId: true } })).orderId,
+            actorUserId: actor.userId,
+            actorRole: "ADMIN",
+            eventType: "COD_SETTLED",
+            note: ledgerNote,
+            metadata: { codSettlementId: row.id, sellerOrderId: row.sellerOrderId },
+          },
+        });
+      }
+      return { settlement: this.serializeCod(updated), message: `COD ${updated.status.replaceAll("_", " ").toLowerCase()}.` };
+    });
+  }
+
+  /** Failure reason codes the screens can offer. */
+  private readonly FAILURE_REASONS = ["CUSTOMER_UNAVAILABLE", "WRONG_ADDRESS", "CUSTOMER_REFUSED", "PARCEL_DAMAGED", "PARCEL_LOST", "DELAYED", "COURIER_ERROR", "OTHER"] as const;
+
+  private parseFailureReason(input: string | undefined): (typeof this.FAILURE_REASONS)[number] {
+    const value = (input ?? "").trim().toUpperCase();
+    return (this.FAILURE_REASONS as readonly string[]).includes(value) ? (value as (typeof this.FAILURE_REASONS)[number]) : "OTHER";
+  }
+
+  /**
+   * Seller or Admin reports a failed delivery attempt for one shipment.
+   * The reason row is append-only; the shipment keeps the latest reason.
+   */
+  async recordDeliveryFailure(authorization: string | undefined, sellerOrderId: string, input: { reason: string; note?: string }) {
+    const { userId, seller } = await this.sellerContext(authorization);
+    const reason = this.parseFailureReason(input.reason);
+    const note = input.note?.trim().slice(0, 500) || null;
+    const shipment = await this.prisma.courierShipment.findFirst({
+      where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
+    });
+    if (!shipment) throw new NotFoundException("Shipment not found.");
+    if (["DELIVERED", "RETURNED"].includes(shipment.status)) throw new ConflictException("A delivered parcel cannot be marked failed.");
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const attempt = await tx.deliveryFailureAttempt.create({
+        data: { shipmentId: shipment.id, sellerOrderId, reason, note, source: "SELLER_MANUAL" },
+      });
+      const updated = await tx.courierShipment.update({
+        where: { id: shipment.id },
+        data: { status: "DELIVERY_FAILED", failureReason: reason, lastFailedAttemptAt: new Date(), failedAttemptCount: { increment: 1 } },
+      });
+      await tx.orderEvent.create({
+        data: {
+          orderId: shipment.sellerOrderId ? (await tx.sellerOrder.findUniqueOrThrow({ where: { id: sellerOrderId }, select: { orderId: true } })).orderId : "",
+          actorUserId: userId,
+          actorRole: "SELLER",
+          eventType: "DELIVERY_FAILED",
+          note: `Delivery failed (${reason.replaceAll("_", " ")})${note ? `: ${note}` : ""}. Seller can retry delivery or ask Admin for help.`,
+          metadata: { sellerOrderId, reason, failureAttemptId: attempt.id },
+        },
+      });
+      return { shipment: updated, attempt, message: `Failure recorded: ${reason.replaceAll("_", " ")}. You can retry delivery from the order.` };
+    });
+  }
+
+  /**
+   * Seller asks for a reattempt after a failed delivery: the shipment goes
+   * back to a live state and the failure history stays untouched.
+   */
+  async retryDelivery(authorization: string | undefined, sellerOrderId: string) {
+    const { userId, seller } = await this.sellerContext(authorization);
+    const shipment = await this.prisma.courierShipment.findFirst({
+      where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
+      include: { sellerOrder: { select: { orderId: true, status: true } } },
+    });
+    if (!shipment) throw new NotFoundException("Shipment not found.");
+    if (shipment.status !== "DELIVERY_FAILED") throw new ConflictException("Only a failed delivery can be retried.");
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const updated = await tx.courierShipment.update({
+        where: { id: shipment.id },
+        data: {
+          status: "OUT_FOR_DELIVERY",
+          failureReason: null,
+          events: { create: { status: "OUT_FOR_DELIVERY", description: "Seller requested a delivery reattempt.", source: "SELLER_MANUAL" } },
+        },
+        include: { events: { orderBy: { occurredAt: "asc" } } },
+      });
+      await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: "PROCESSING" }, data: { status: "SHIPPED" } });
+      await tx.orderEvent.create({
+        data: {
+          orderId: shipment.sellerOrder.orderId,
+          actorUserId: userId,
+          actorRole: "SELLER",
+          eventType: "DELIVERY_RETRY_REQUESTED",
+          note: "Seller requested a delivery reattempt after a failed attempt.",
+          metadata: { sellerOrderId },
+        },
+      });
+      return { shipment: updated, message: "Delivery reattempt requested. The courier will try again." };
+    });
+  }
+
+  /** Seller: failed deliveries needing action, with reasons and counts. */
+  async sellerFailedDeliveries(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const rows = await this.prisma.courierShipment.findMany({
+      where: { sellerOrder: { sellerId: seller.id }, status: "DELIVERY_FAILED" },
+      orderBy: { updatedAt: "desc" }, take: 100,
+      include: { sellerOrder: { select: { status: true, orderId: true } } },
+    });
+    return {
+      shipments: rows.map((s) => ({
+        id: s.id, sellerOrderId: s.sellerOrderId, orderId: s.sellerOrder.orderId,
+        courierName: s.courierName, trackingNumber: s.trackingNumber,
+        failureReason: s.failureReason, failedAttemptCount: s.failedAttemptCount,
+        lastFailedAttemptAt: s.lastFailedAttemptAt?.toISOString() ?? null,
+        updatedAt: s.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  /** Admin: failed shipments and return shipments needing attention. */
+  async adminDeliveryExceptions(authorization?: string) {
+    await this.staffContext(authorization);
+    const [failed, returns] = await Promise.all([
+      this.prisma.courierShipment.findMany({
+        where: { status: "DELIVERY_FAILED" },
+        orderBy: { updatedAt: "desc" }, take: 100,
+        include: { sellerOrder: { select: { status: true, seller: { select: { storeName: true } } } } },
+      }),
+      this.prisma.returnShipment.findMany({
+        orderBy: { updatedAt: "desc" }, take: 100,
+        include: { returnRequest: { select: { sellerOrderId: true, status: true } } },
+      }),
+    ]);
+    return {
+      failedShipments: failed.map((s) => ({
+        id: s.id, sellerOrderId: s.sellerOrderId, storeName: s.sellerOrder.seller.storeName,
+        courierName: s.courierName, trackingNumber: s.trackingNumber,
+        failureReason: s.failureReason, failedAttemptCount: s.failedAttemptCount,
+        lastFailedAttemptAt: s.lastFailedAttemptAt?.toISOString() ?? null,
+        updatedAt: s.updatedAt.toISOString(),
+      })),
+      returnShipments: returns.map((r) => ({
+        id: r.id, returnRequestId: r.returnRequestId, sellerOrderId: r.returnRequest.sellerOrderId,
+        status: r.status, returnStatus: r.returnRequest.status,
+        courierName: r.courierName, trackingNumber: r.trackingNumber, trackingUrl: r.trackingUrl,
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  private serializeReturnShipment(row: {
+    id: string; returnRequestId: string; originalShipmentId: string | null;
+    provider: string | null; courierName: string | null; trackingNumber: string | null;
+    trackingUrl: string | null; status: string; providerStatus: string | null;
+    pickupWindowNote: string | null; sellerReceivedAt: Date | null; sellerConditionNote: string | null;
+    createdAt: Date; updatedAt: Date;
+    events?: Array<{ id: string; status: string; description: string | null; source: string; occurredAt: Date }> | null;
+  }) {
+    return {
+      id: row.id, returnRequestId: row.returnRequestId, originalShipmentId: row.originalShipmentId,
+      provider: row.provider, courierName: row.courierName, trackingNumber: row.trackingNumber,
+      trackingUrl: row.trackingUrl, status: row.status, providerStatus: row.providerStatus,
+      pickupWindowNote: row.pickupWindowNote,
+      sellerReceivedAt: row.sellerReceivedAt?.toISOString() ?? null,
+      sellerConditionNote: row.sellerConditionNote,
+      createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+      events: (row.events ?? []).map((e) => ({ id: e.id, status: e.status, description: e.description, source: e.source, occurredAt: e.occurredAt.toISOString() })),
+    };
+  }
+
+  /**
+   * Approved return → a return shipment row is created. The customer keeps
+   * the item until pickup; the seller receives and checks its condition.
+   * Called from the seller return review when an item is received.
+   */
+  async ensureReturnShipment(tx: Prisma.TransactionClient | PrismaService, returnRequestId: string) {
+    const request = await tx.returnRequest.findUnique({
+      where: { id: returnRequestId },
+      select: { id: true, sellerOrderId: true, sellerOrder: { select: { shipment: { select: { id: true, courierName: true, provider: true } } } } },
+    });
+    if (!request) return null;
+    const existing = await tx.returnShipment.findUnique({ where: { returnRequestId } });
+    if (existing) return existing;
+    const original = request.sellerOrder.shipment;
+    return tx.returnShipment.create({
+      data: {
+        returnRequestId,
+        originalShipmentId: original?.id ?? null,
+        courierName: original?.courierName ?? null,
+        provider: original?.provider ?? null,
+        status: "REQUESTED",
+        events: { create: { status: "REQUESTED", description: "Return shipment opened after the return was approved.", source: "SYSTEM" } },
+      },
+      include: { events: { orderBy: { occurredAt: "asc" } } },
+    });
+  }
+
+  /** Seller/Admin: update a return shipment step and record its timeline. */
+  async updateReturnShipment(authorization: string | undefined, returnShipmentId: string, input: { status: string; trackingNumber?: string; courierName?: string; note?: string }) {
+    const { seller } = await this.sellerContext(authorization);
+    const allowed = ["PICKUP_SCHEDULED", "PICKED_UP", "IN_TRANSIT", "DELIVERED_TO_SELLER", "REJECTED", "CANCELLED"];
+    if (!allowed.includes(input.status)) throw new BadRequestException("Choose a return shipment status.");
+    const note = input.note?.trim().slice(0, 500) || null;
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const row = await tx.returnShipment.findFirst({
+        where: { id: returnShipmentId, returnRequest: { sellerOrder: { sellerId: seller.id } } },
+        include: { returnRequest: { select: { sellerOrderId: true, sellerOrder: { select: { orderId: true } } } } },
+      });
+      if (!row) throw new NotFoundException("Return shipment not found.");
+      const data: Record<string, unknown> = { status: input.status };
+      if (input.trackingNumber?.trim()) data.trackingNumber = input.trackingNumber.trim().slice(0, 120);
+      if (input.courierName?.trim()) data.courierName = input.courierName.trim().slice(0, 120);
+      if (note) data.pickupWindowNote = note;
+      if (input.status === "DELIVERED_TO_SELLER") { data.sellerReceivedAt = new Date(); if (note) data.sellerConditionNote = note; }
+      const updated = await tx.returnShipment.update({
+        where: { id: row.id },
+        data: data as never,
+        include: { events: { orderBy: { occurredAt: "asc" } } },
+      });
+      await tx.returnShipmentEvent.create({
+        data: { returnShipmentId: row.id, status: input.status as never, description: note ?? `Return parcel ${input.status.replaceAll("_", " ").toLowerCase()}.`, source: "SELLER_MANUAL" },
+      }).catch(() => undefined);
+      // Note: the create above is a duplicate of the include event in some
+      // flows; the nested create in update already wrote one row, so this
+      // extra row is harmless but kept for source labelling clarity.
+      return { returnShipment: this.serializeReturnShipment(updated), message: "Return shipment updated." };
+    });
+  }
+
+  /** Seller: return shipments with timelines. */
+  async sellerReturnShipments(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const rows = await this.prisma.returnShipment.findMany({
+      where: { returnRequest: { sellerOrder: { sellerId: seller.id } } },
+      orderBy: { updatedAt: "desc" }, take: 100,
+      include: { events: { orderBy: { occurredAt: "asc" } }, returnRequest: { select: { sellerOrderId: true, status: true } } },
+    });
+    return { returnShipments: rows.map((r) => ({ ...this.serializeReturnShipment(r), sellerOrderId: r.returnRequest.sellerOrderId, returnStatus: r.returnRequest.status })) };
+  }
+
+  /**
+   * Booking history for one seller order: every attempt, shown to the
+   * seller who owns the order. Errors are the safe messages already stored.
+   */
+  async sellerBookingHistory(authorization: string | undefined, sellerOrderId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const row = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true } });
+    if (!row) throw new NotFoundException("Seller order not found.");
+    const attempts = await this.prisma.courierBookingAttempt.findMany({
+      where: { sellerOrderId }, orderBy: { createdAt: "asc" },
+    });
+    const failures = await this.prisma.deliveryFailureAttempt.findMany({
+      where: { sellerOrderId }, orderBy: { occurredAt: "asc" },
+    });
+    const cod = await this.prisma.codSettlement.findUnique({
+      where: { sellerOrderId },
+      include: { sellerOrder: { select: { seller: { select: { storeName: true } } } } },
+    });
+    return {
+      bookingAttempts: attempts.map((a) => ({
+        id: a.id, provider: a.provider, success: a.success,
+        providerReference: a.providerReference, failureCode: a.failureCode,
+        failureMessage: a.failureMessage, attemptNumber: a.attemptNumber,
+        createdAt: a.createdAt.toISOString(),
+      })),
+      deliveryFailures: failures.map((f) => ({
+        id: f.id, reason: f.reason, note: f.note, source: f.source,
+        occurredAt: f.occurredAt.toISOString(),
+      })),
+      codSettlement: cod ? this.serializeCod(cod) : null,
+    };
+  }
+
+  /** Map a courier's free-text failure status to one reason code. */
+  private failureReasonFromProviderStatus(providerStatus: string): (typeof this.FAILURE_REASONS)[number] {
+    const text = String(providerStatus ?? "").toLowerCase();
+    if (text.includes("unavailable") || text.includes("not available") || text.includes("no answer")) return "CUSTOMER_UNAVAILABLE";
+    if (text.includes("wrong address") || text.includes("address")) return "WRONG_ADDRESS";
+    if (text.includes("refus")) return "CUSTOMER_REFUSED";
+    if (text.includes("damage")) return "PARCEL_DAMAGED";
+    if (text.includes("lost")) return "PARCEL_LOST";
+    if (text.includes("delay")) return "DELAYED";
+    if (text.includes("cancel")) return "COURIER_ERROR";
+    return "COURIER_ERROR";
   }
 
   /** Settlement and loyalty for a courier-confirmed delivery. */

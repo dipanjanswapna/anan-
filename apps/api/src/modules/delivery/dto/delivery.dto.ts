@@ -366,6 +366,58 @@ export class UpdatePickupAddressDto {
   isDefault?: boolean;
 }
 
+export const DELIVERY_FAILURE_REASONS = ["CUSTOMER_UNAVAILABLE", "WRONG_ADDRESS", "CUSTOMER_REFUSED", "PARCEL_DAMAGED", "PARCEL_LOST", "DELAYED", "COURIER_ERROR", "OTHER"] as const;
+
+export class RecordDeliveryFailureDto {
+  @IsIn(DELIVERY_FAILURE_REASONS)
+  reason!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  note?: string;
+}
+
+export const COD_RECONCILE_ACTIONS = ["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE"] as const;
+
+export class ReconcileCodDto {
+  @IsIn(COD_RECONCILE_ACTIONS)
+  action!: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  remittedAmountPaisa?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  adjustmentPaisa?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  note?: string;
+}
+
+export class UpdateReturnShipmentDto {
+  @IsIn(["PICKUP_SCHEDULED", "PICKED_UP", "IN_TRANSIT", "DELIVERED_TO_SELLER", "REJECTED", "CANCELLED"])
+  status!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  trackingNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 120)
+  courierName?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  note?: string;
+}
+
 export class UpdateCourierPreferencesDto {
   @IsOptional() @IsIn(COURIER_PROVIDER_ENUM)
   defaultProvider?: string;

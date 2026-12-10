@@ -54,25 +54,42 @@ HTTP 401, which proves the call path, not a booking).
    move a DELIVERED shipment backwards, and DELIVERY_FAILED never overrides
    a confirmed delivery. The raw provider status is still recorded.
 
+## Implemented later (2026-12-10, second round)
+
+- **COD settlement record + reconciliation.** New `CodSettlement` entity
+  (one per seller order) with EXPECTED → COLLECTED → REMITTANCE_PENDING →
+  REMITTED → RECONCILIATION_REQUIRED → SETTLED/DISPUTED states. A record
+  opens at booking with the courier COD amount. Seller screen shows the
+  money steps; Admin screen reconciles: mark collected, mark remitted
+  (short amount flags RECONCILIATION_REQUIRED, never settles), settle only
+  on a matching remittance, with commission math and an audit log row per
+  step. Rider deliveries feed COLLECTED from the rider cash record.
+  Delivered still never means settled.
+- **Return shipment tracking.** `ReturnShipment` + `ReturnShipmentEvent`
+  (migration `20261210230000`). Opening an approved return creates the
+  return parcel row; seller updates pickup/transit/received steps with its
+  own timeline; Admin ITEM_RECEIVED moves it to DELIVERED_TO_SELLER.
+- **Structured failed-delivery reasons.** `DeliveryFailureAttempt` rows
+  (append-only) with `DeliveryFailureReason` codes. Courier webhooks and
+  status refreshes write reason rows (free text mapped server-side);
+  sellers can record a reason and request a reattempt; history is never
+  overwritten. Seller and Admin exceptions screens list them.
+- **Booking retry cooldown.** Server-side: after the 3rd failed booking
+  attempt the seller must wait 15 minutes; after the 8th, 24 hours. The
+  seller can still book a different connected courier immediately — the
+  cooldown never forces a courier switch.
+
 ## Still partial (next rounds)
 
-- **COD remittance/reconciliation entity.** Money today: rider
-  `codCollectedPaisa` (own-rider flow), seller ledger entries posted on
-  delivery, payouts. There is no per-shipment COD settlement record with
-  EXPECTED → COLLECTED → REMITTANCE_PENDING → REMITTED → SETTLED states, and
-  courier COD collection status does not feed a reconciliation view yet.
-  Ledger entries are only posted on delivery, so `delivered` must never be
-  read as `settled` in UI.
-- **Return shipment tracking.** `ReturnRequest` tracks the customer request
-  and seller condition outcome, but there is no courier return parcel with
-  its own tracking number/timeline.
-- **Structured failed-delivery reasons.** `DELIVERY_FAILED` status exists,
-  but there is no reason-code enum (customer unavailable, wrong address,
-  refused, damaged, lost) with reattempt/address-correction workflow.
+- **COD from courier systems.** Collected/remitted amounts today come from
+  the rider cash record or Admin reconciliation. No provider exposes a
+  verified COD-collection status in the current adapters, so courier COD
+  cannot auto-fill until an official field is documented.
 - **Pickup scheduling.** Booking stores pickup address snapshots; there is
   no separate pickup-request entity with scheduled window/reminder jobs.
-- **Booking retry rate limit.** Failures are counted and alerted, but there
-  is no hard per-shipment backoff/cooldown enforced server-side.
+- **Address correction workflow.** A WRONG_ADDRESS failure is recorded and
+  visible, but rebooking after correction still uses the address snapshot
+  at checkout; no dedicated correction flow exists yet.
 - **Provider capability gaps.** Pathao exact endpoints/auth are behind
   merchant sign-in (publicly unverified); Steadfast webhook/cancellation/
   sandbox are not publicly documented. Adapters must not invent responses;
@@ -125,6 +142,12 @@ client (`REDX_ENVIRONMENT`, `CARRYBEE_ENVIRONMENT`,
   `20261210220000_courier_booking_attempts`; `migrate diff` against the
   migrated database reports no difference; `CourierBookingAttempt` exists;
   0 users (no seed/demo data). Production untouched.
+- Second round: API tsc + build PASS; Jest 23 suites / 188 tests PASS
+  (7 new tests in `delivery-cod.spec.ts`: COD settle math, settle-before-
+  remittance refusal, short-remittance flag, matching remittance,
+  cooldown steps, failure-text mapping, seller reason parsing); web tsc,
+  lint (exit 0), vitest 17/17, `next build` PASS. Empty-DB replay with
+  `20261210230000_delivery_cod_returns`: PASS, zero drift.
 
 ## Deployment / rollback
 
@@ -137,8 +160,7 @@ client (`REDX_ENVIRONMENT`, `CARRYBEE_ENVIRONMENT`,
 
 ## Remaining work (priority order)
 
-P1: COD settlement record + reconciliation view (EXPECTED/COLLECTED/
-REMITTED/SETTLED), booking retry cooldown, structured failed-delivery
-reason codes with reattempt workflow. P1/P2: return shipment tracking,
-pickup reminder job, zone/rate coverage from provider data, real-adapter
-verification with authorized provider credentials (sandbox first).
+P1: courier COD collection status from a verified provider field,
+address-correction flow after WRONG_ADDRESS, pickup reminder job,
+zone/rate coverage from provider data, real-adapter verification with
+authorized provider credentials (sandbox first).

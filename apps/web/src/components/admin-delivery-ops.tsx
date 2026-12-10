@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bike, LoaderCircle, Package, RefreshCw, Truck, Wallet } from "lucide-react";
+import { AlertTriangle, Bike, LoaderCircle, Package, RefreshCw, Truck, Wallet } from "lucide-react";
 import { formatTaka } from "@/lib/format";
 
 const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
@@ -12,6 +12,9 @@ const label = (s: string) => s.replaceAll("_", " ").toLowerCase().replace(/\b\w/
 type Rider = { id: string; name: string; phone: string; vehicleType: string; vehicleNumber: string | null; coverageArea: string | null; status: string; isActive: boolean; assignmentCount?: number };
 type SellerCourierAccount = { id: string; sellerId: string; storeName: string; provider: string; label: string; isActive: boolean; isDefault: boolean; connectionStatus: string; lastTestedAt: string | null; lastTestError: string | null; hasCredentials: boolean; updatedAt: string };
 type SellerCouriersData = { accounts: SellerCourierAccount[]; shipmentStats: Array<{ provider: string; status: string; count: number }> };
+type CodSettlement = { id: string; sellerOrderId: string; storeName: string | null; status: string; expectedAmountPaisa: string; collectedAmountPaisa: string | null; remittedAmountPaisa: string | null; sellerPayablePaisa: string | null; commissionPaisa: string | null; adjustmentPaisa: string; discrepancyNote: string | null; settledAt: string | null };
+type ExceptionsData = { failedShipments: Array<{ id: string; sellerOrderId: string; storeName: string; courierName: string; trackingNumber: string; failureReason: string | null; failedAttemptCount: number }>; returnShipments: Array<{ id: string; returnRequestId: string; sellerOrderId: string; status: string; courierName: string | null; trackingNumber: string | null }> };
+
 type Report = {
   totals: Record<string, string | number>;
   bySource: Array<{ source: string; count: number; amountPaisa: string; sellerSharePaisa: string; platformSharePaisa: string }>;
@@ -24,7 +27,11 @@ type Report = {
 };
 
 export function AdminDeliveryOps() {
-  const [tab, setTab] = useState<"finance" | "riders" | "sellerCouriers">("finance");
+  const [tab, setTab] = useState<"finance" | "riders" | "sellerCouriers" | "cod" | "exceptions">("finance");
+  const [codRows, setCodRows] = useState<CodSettlement[]>([]);
+  const [exceptions, setExceptions] = useState<ExceptionsData | null>(null);
+  const [codBusy, setCodBusy] = useState("");
+  const [remitAmounts, setRemitAmounts] = useState<Record<string, string>>({});
   const [sellerCouriers, setSellerCouriers] = useState<SellerCouriersData | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [riders, setRiders] = useState<Rider[]>([]);
@@ -58,12 +65,40 @@ export function AdminDeliveryOps() {
     setRiders((payload.riders ?? []) as Rider[]);
   }, []);
 
+  const loadCod = useCallback(async () => {
+    const res = await fetch("/api/admin/delivery/cod-settlements", { cache: "no-store" });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.message || "Unable to load COD settlements.");
+    setCodRows((payload.settlements ?? []) as CodSettlement[]);
+  }, []);
+  const loadExceptions = useCallback(async () => {
+    const res = await fetch("/api/admin/delivery/exceptions", { cache: "no-store" });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.message || "Unable to load delivery exceptions.");
+    setExceptions(payload as ExceptionsData);
+  }, []);
+
   useEffect(() => {
     void (async () => {
-      try { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers()]); }
+      try { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers(), loadCod(), loadExceptions()]); }
       catch (e) { setError(e instanceof Error ? e.message : "Unable to load delivery operations."); }
     })();
-  }, [loadReport, loadRiders, loadSellerCouriers]);
+  }, [loadReport, loadRiders, loadSellerCouriers, loadCod, loadExceptions]);
+
+  async function reconcileCod(id: string, action: string) {
+    setCodBusy(id); setError(""); setNotice("");
+    try {
+      const body: Record<string, string> = { action };
+      const remit = remitAmounts[id]?.trim();
+      if (action === "MARK_REMITTED" && remit) body.remittedAmountPaisa = remit;
+      const res = await fetch(`/api/admin/delivery/cod-settlements/${id}/reconcile`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.message || "COD update failed.");
+      setNotice(payload.message || "COD updated.");
+      await loadCod();
+    } catch (e) { setError(e instanceof Error ? e.message : "COD update failed."); }
+    finally { setCodBusy(""); }
+  }
 
   async function act(key: string, fn: () => Promise<void>) {
     setBusy(key); setError(""); setNotice("");
@@ -129,10 +164,10 @@ export function AdminDeliveryOps() {
           <p className="mt-1 text-[12px] text-[#7b6d8c]">Subsidy totals by source, funding and store; net amount after refund reversals. Add riders, then assign an own-rider to any shipment.</p>
         </div>
         <div className="flex gap-1.5">
-          {([["finance", "Finance report"], ["riders", "Riders"], ["sellerCouriers", "Seller couriers"]] as const).map(([key, text]) => (
+          {([["finance", "Finance report"], ["cod", "COD settlement"], ["exceptions", "Exceptions"], ["riders", "Riders"], ["sellerCouriers", "Seller couriers"]] as const).map(([key, text]) => (
             <button key={key} type="button" onClick={() => setTab(key)} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${tab === key ? "bg-brand-600 text-white" : "bg-[#f6f0fb] text-[#5e526d]"}`}>{text}</button>
           ))}
-          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers()]); setNotice("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
+          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers(), loadCod(), loadExceptions()]); setNotice("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
         </div>
       </div>
 
@@ -238,6 +273,58 @@ export function AdminDeliveryOps() {
         </div>
       )}
 
+
+      {tab === "cod" && (
+        <div className="mt-5 space-y-4">
+          <p className="text-[12px] text-[#7b6d8c]">Cash on delivery, one record per parcel. A parcel being delivered never settles the cash by itself: mark it collected, then note the remitted amount, and settle only when the amounts match. Every step is written to the audit log.</p>
+          {codRows.map((c) => (
+            <div key={c.id} className="rounded-xl border border-[#eee6f7] px-4 py-3 text-[12.5px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold text-[#302344]">{c.storeName ?? "Store"} · order {c.sellerOrderId.slice(-8)} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${c.status === "SETTLED" ? "bg-emerald-100 text-emerald-700" : c.status === "DISPUTED" || c.status === "RECONCILIATION_REQUIRED" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>{label(c.status)}</span></p>
+                <p className="text-[#5e526d]">Expected {money(c.expectedAmountPaisa)} · Collected {money(c.collectedAmountPaisa ?? null)} · Remitted {money(c.remittedAmountPaisa ?? null)}{c.sellerPayablePaisa ? ` · Seller gets ${money(c.sellerPayablePaisa)} (commission ${money(c.commissionPaisa ?? null)})` : ""}</p>
+              </div>
+              {c.discrepancyNote && <p className="mt-1 text-[11.5px] text-rose-600">{c.discrepancyNote}</p>}
+              {c.status !== "SETTLED" && c.status !== "NOT_APPLICABLE" && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {c.status === "EXPECTED" && <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "MARK_COLLECTED")} className="h-8 rounded-lg bg-[#24143f] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Mark collected</button>}
+                  {(c.status === "COLLECTED" || c.status === "REMITTANCE_PENDING" || c.status === "RECONCILIATION_REQUIRED") && (
+                    <>
+                      <input value={remitAmounts[c.id] ?? ""} onChange={(e) => setRemitAmounts((cur) => ({ ...cur, [c.id]: e.target.value.replace(/[^0-9]/g, "") }))} placeholder="Remitted paisa" inputMode="numeric" className="h-8 w-[130px] rounded-lg border border-[#e8e1f0] px-2 text-[12px] outline-none focus:border-brand-400" />
+                      <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "MARK_REMITTED")} className="h-8 rounded-lg bg-[#24143f] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Mark remitted</button>
+                    </>
+                  )}
+                  {c.status === "REMITTED" && <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "SETTLE")} className="h-8 rounded-lg bg-emerald-600 px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Settle seller</button>}
+                  <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "FLAG_DISPUTE")} className="h-8 rounded-lg border border-rose-200 bg-white px-3 text-[11.5px] font-bold text-rose-700 disabled:opacity-50">Flag dispute</button>
+                </div>
+              )}
+            </div>
+          ))}
+          {!codRows.length && <p className="text-[12.5px] text-[#7b6d8c]">No COD records yet.</p>}
+        </div>
+      )}
+
+      {tab === "exceptions" && (
+        <div className="mt-5 space-y-4">
+          <div>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-[#302344]"><AlertTriangle size={14} className="text-rose-600" /> Failed deliveries</h3>
+            <div className="mt-2 space-y-2">
+              {(exceptions?.failedShipments ?? []).map((s) => (
+                <p key={s.id} className="rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-2.5 text-[12.5px] text-[#302344]"><b>{s.storeName}</b> · {s.courierName} · {s.trackingNumber} · {s.failureReason ? label(s.failureReason) : "no reason yet"} · {s.failedAttemptCount} attempt{s.failedAttemptCount === 1 ? "" : "s"}</p>
+              ))}
+              {exceptions && !exceptions.failedShipments.length && <p className="text-[12.5px] text-[#7b6d8c]">No failed deliveries.</p>}
+            </div>
+          </div>
+          <div>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-[#302344]"><Package size={14} className="text-brand-600" /> Return parcels</h3>
+            <div className="mt-2 space-y-2">
+              {(exceptions?.returnShipments ?? []).map((r) => (
+                <p key={r.id} className="rounded-xl border border-[#eee6f7] px-4 py-2.5 text-[12.5px] text-[#302344]">{r.courierName ?? "Return parcel"}{r.trackingNumber ? ` · ${r.trackingNumber}` : ""} · <span className="font-bold">{label(r.status)}</span> · order {r.sellerOrderId.slice(-8)}</p>
+              ))}
+              {exceptions && !exceptions.returnShipments.length && <p className="text-[12.5px] text-[#7b6d8c]">No return parcels yet.</p>}
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === "sellerCouriers" && (
         <div className="mt-5 space-y-5">
