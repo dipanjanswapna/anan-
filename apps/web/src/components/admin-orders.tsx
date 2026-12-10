@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, BadgeCheck, FileText, RefreshCw, ShieldCheck, Truck, XCircle } from "lucide-react";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type Shipment = { courierName: string; trackingNumber: string | null; status: string; trackingUrl: string | null; events: { id: string; status: string; description: string; occurredAt: string }[] } | null;
 type SellerOrder = { id: string; status: string; seller: { storeName: string; storeSlug: string }; shipment: Shipment };
@@ -37,7 +38,7 @@ export function AdminOrders() {
   const countFor = (status: string) => counts.find((item) => item.status === status)?.count ?? 0;
 
   async function decide(id: string, decision: "CONFIRM" | "DECLINE") {
-    if (decision === "DECLINE" && !window.confirm("Decline this cash-on-delivery order? Stock goes back on sale and the order is cancelled.")) return;
+    if (decision === "DECLINE" && !(await confirmAction({ title: "Decline this order?", message: "Stock goes back on sale and the order is cancelled.", confirmLabel: "Decline order", danger: true }))) return;
     setBusy(id); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/admin/orders/${encodeURIComponent(id)}/confirm-cod`, {

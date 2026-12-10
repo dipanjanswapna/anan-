@@ -1749,7 +1749,7 @@ export class PromotionsService {
     const [products, categories] = await Promise.all([
       this.prisma.product.findMany({
         where: { status: "APPROVED" },
-        select: { id: true, nameEn: true, categoryId: true, sellerId: true, category: { select: { id: true, nameEn: true, parentId: true } }, seller: { select: { storeName: true } } },
+        select: { id: true, nameEn: true, categoryId: true, productCode: true, sellerId: true, category: { select: { id: true, nameEn: true, parentId: true } }, seller: { select: { storeName: true } }, variants: { select: { sku: true }, take: 1 } },
         orderBy: { nameEn: "asc" },
         take: 500,
       }),
@@ -1772,7 +1772,7 @@ export class PromotionsService {
       return trail.join(" › ");
     };
     return {
-      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: row.category.nameEn, categoryPath: pathFor(row.categoryId), storeName: row.seller.storeName })),
+      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, productCode: row.productCode, sku: row.variants[0]?.sku ?? null, categoryName: row.category.nameEn, categoryPath: pathFor(row.categoryId), storeName: row.seller.storeName })),
       categories: categories.map((row) => ({ id: row.id, nameEn: row.nameEn, parentId: row.parentId, path: pathFor(row.id) })),
     };
   }
@@ -1782,7 +1782,7 @@ export class PromotionsService {
     const [products, categories] = await Promise.all([
       this.prisma.product.findMany({
         where: { sellerId: seller.id },
-        select: { id: true, nameEn: true, categoryId: true, category: { select: { id: true, nameEn: true, parentId: true } }, pricePaisa: true },
+        select: { id: true, nameEn: true, categoryId: true, productCode: true, category: { select: { id: true, nameEn: true, parentId: true } }, pricePaisa: true, variants: { select: { sku: true }, take: 1 } },
         orderBy: { nameEn: "asc" },
         take: 200,
       }),
@@ -1804,10 +1804,10 @@ export class PromotionsService {
       }
       return trail.join(" › ");
     };
-    const usedCategoryIds = [...new Set(products.map((row) => row.categoryId).filter(Boolean))];
     return {
-      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, categoryName: pathFor(row.categoryId), pricePaisa: row.pricePaisa.toString() })),
-      categories: usedCategoryIds.map((id) => ({ id, nameEn: pathFor(id) })),
+      products: products.map((row) => ({ id: row.id, nameEn: row.nameEn, categoryId: row.categoryId, productCode: row.productCode, sku: row.variants[0]?.sku ?? null, categoryName: pathFor(row.categoryId), pricePaisa: row.pricePaisa.toString() })),
+      // Every category, so a seller coupon can target any group — not only categories already used.
+      categories: categories.map((row) => ({ id: row.id, nameEn: row.nameEn, parentId: row.parentId, path: pathFor(row.id) })),
     };
   }
 

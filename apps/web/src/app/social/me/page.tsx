@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { confirmAction } from "@/components/confirm-dialog";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   BadgeCheck,
@@ -184,7 +185,7 @@ export default function SocialProfilePage() {
   }
 
   async function deletePost(id: string) {
-    if (!window.confirm("Delete this post? This cannot be undone.")) return;
+    if (!(await confirmAction({ title: "Delete this post?", message: "This cannot be undone.", confirmLabel: "Delete post", danger: true }))) return;
     setBusy(true);
     const response = await fetch(`/api/social/me/posts/${encodeURIComponent(id)}/delete`, { method: "POST" });
     const data = await response.json().catch(() => ({}));

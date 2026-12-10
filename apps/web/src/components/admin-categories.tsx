@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type Category = {
   id: string;
@@ -414,8 +415,8 @@ export function AdminCategories() {
                         <button
                           type="button"
                           disabled={busyId === category.id}
-                          onClick={() => {
-                            if (!window.confirm(`Delete ${category.nameEn}? Categories with products or children cannot be deleted.`)) return;
+                          onClick={async () => {
+                            if (!(await confirmAction({ title: `Delete “${category.nameEn}”?`, message: "Categories with products or children cannot be deleted.", confirmLabel: "Delete category", danger: true }))) return;
                             void run(category.id, `/api/admin/categories/${encodeURIComponent(category.id)}`, { method: "DELETE" }, "Category deleted.").then(() => setEditingId(""));
                           }}
                           className="h-9 rounded-lg border border-red-300 px-3 text-[11.5px] font-bold text-red-700 disabled:opacity-60"

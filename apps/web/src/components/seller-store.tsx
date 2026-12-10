@@ -10,6 +10,7 @@ import {
   Store, Trash2, Users,
 } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
 type StoreProfile = {
@@ -335,7 +336,7 @@ export function SellerStore() {
   }
 
   async function deleteCollection(id: string) {
-    if (!window.confirm("Delete this collection? Products stay in your store.")) return;
+    if (!(await confirmAction({ title: "Delete this collection?", message: "Products stay in your store.", confirmLabel: "Delete collection", danger: true }))) return;
     try {
       await request(`/api/seller/store/collections/${id}`, "DELETE");
       setCollections((current) => current.filter((collection) => collection.id !== id));
@@ -383,7 +384,7 @@ export function SellerStore() {
   }
 
   async function deleteAnnouncement(id: string) {
-    if (!window.confirm("Delete this announcement?")) return;
+    if (!(await confirmAction({ title: "Delete this announcement?", confirmLabel: "Delete announcement", danger: true }))) return;
     try {
       await request(`/api/seller/store/announcements/${id}`, "DELETE");
       setAnnouncements((current) => current.filter((row) => row.id !== id));

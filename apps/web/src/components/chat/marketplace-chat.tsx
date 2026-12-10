@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { confirmAction } from "@/components/confirm-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
@@ -524,7 +525,7 @@ export function MarketplaceChat({
 
   async function hideConversation() {
     if (!activeId) return;
-    if (!window.confirm("Delete this conversation from your inbox? A new message from the buyer or seller will bring it back.")) return;
+    if (!(await confirmAction({ title: "Delete this conversation?", message: "It will be removed from your inbox. A new message from the buyer or seller will bring it back.", confirmLabel: "Delete conversation", danger: true }))) return;
     try {
       await fetchJson(`/api/chat/conversations/${encodeURIComponent(activeId)}`, {
         method: "PATCH",
@@ -545,7 +546,7 @@ export function MarketplaceChat({
   async function toggleBlock() {
     if (!activeId) return;
     const next = !blocked;
-    if (next && !window.confirm("Block this person? They will not be able to send new messages in this conversation.")) return;
+    if (next && !(await confirmAction({ title: "Block this person?", message: "They will not be able to send new messages in this conversation.", confirmLabel: "Block person" }))) return;
     try {
       await fetchJson(`/api/chat/conversations/${encodeURIComponent(activeId)}/block`, {
         method: next ? "POST" : "DELETE",

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatTaka } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
+import { CouponCategoryPicker, CouponProductPicker } from "@/components/coupon-pickers";
 
 type Coupon = {
   id: string;
@@ -41,7 +43,7 @@ type Analytics = {
   totals: { discountPaisa: string; orders: number; redemptions: number };
 };
 
-type ProductOption = { id: string; nameEn: string; categoryId: string; categoryName: string };
+type ProductOption = { id: string; nameEn: string; categoryId: string; productCode?: string; sku?: string | null; categoryName: string; categoryPath?: string; pricePaisa?: string };
 
 const emptyForm = {
   name: "",
@@ -107,7 +109,10 @@ export function SellerPromotions() {
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [products, setProducts] = useState<ProductOption[]>([]);
-  const [categories, setCategories] = useState<{ id: string; nameEn: string }[]>([]);
+  const [categories, setCategories] = useState<{ id: string; nameEn: string; parentId?: string | null; path?: string }[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [productSearch, setProductSearch] = useState("");
+  const [categorySearch, setCategorySearch] = useState("");
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [form, setForm] = useState({ ...emptyForm });
@@ -149,6 +154,16 @@ export function SellerPromotions() {
     setSelectedProducts([]);
     setSelectedCategories([]);
     setEditingId(null);
+    setFormOpen(false);
+    setProductSearch("");
+    setCategorySearch("");
+  }
+
+  function openCreate() {
+    resetForm();
+    setFormOpen(true);
+    setError("");
+    setNotice("");
   }
 
   function edit(coupon: Coupon) {
@@ -191,7 +206,7 @@ export function SellerPromotions() {
     setSelectedCategories(coupon.eligibility.filter((row) => row.kind === "CATEGORY").map((row) => row.targetId));
     setNotice("");
     setError("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen(true);
   }
 
   async function submit(event: React.FormEvent) {
@@ -259,7 +274,7 @@ export function SellerPromotions() {
 
   async function deleteCoupon(coupon: Coupon) {
     const hint = coupon.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its code. You cannot undo this.";
-    if (!window.confirm(`Delete coupon \"${coupon.name}\" (${coupon.codes[0]?.code ?? "no code"})?\n\n${hint}`)) return;
+    if (!(await confirmAction({ title: `Delete coupon “${coupon.name}”?`, message: `${coupon.codes[0]?.code ?? "No code"} — ${hint}`, confirmLabel: "Delete coupon", danger: true }))) return;
     setError("");
     setNotice("");
     try {
@@ -276,12 +291,17 @@ export function SellerPromotions() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Seller Centre · Marketing</p>
-        <h1 className="mt-1 text-[25px] font-extrabold tracking-[-.6px] text-[#282C3F]">Coupons</h1>
-        <p className="mt-1 max-w-3xl text-[12.5px] leading-5 text-[#535766]">
-          Create a coupon for your own store. It works only on your products, and ANAN recalculates the final discount at checkout.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Seller Centre · Marketing</p>
+          <h1 className="mt-1 text-[25px] font-extrabold tracking-[-.6px] text-[#282C3F]">Coupons</h1>
+          <p className="mt-1 max-w-3xl text-[12.5px] leading-5 text-[#535766]">
+            Create a coupon for your own store. It works only on your products, and ANAN recalculates the final discount at checkout.
+          </p>
+        </div>
+        <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#FF3F6C] px-4 text-[12px] font-extrabold text-white">
+          + New coupon
+        </button>
       </div>
 
       {error && <p className="rounded-[4px] bg-[#FFF0F4] px-3.5 py-2.5 text-[12px] font-bold text-[#d92c52]">{error}</p>}
@@ -302,7 +322,9 @@ export function SellerPromotions() {
         </div>
       </div>
 
-      <form onSubmit={submit} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+      {formOpen && (
+        <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/50 p-3 sm:p-6" role="presentation" onClick={resetForm}>
+          <form onSubmit={submit} onClick={(event) => event.stopPropagation()} className="mx-auto w-full max-w-5xl rounded-[6px] border border-[#EAEAEC] bg-white p-4 shadow-2xl sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[14px] font-extrabold text-[#282C3F]">{editingId ? "Edit coupon" : "New coupon"}</h2>
           {editingId && (
@@ -493,47 +515,26 @@ export function SellerPromotions() {
         </div>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <div className="rounded-[4px] border border-[#EAEAEC] p-3">
-            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Limit to certain products</p>
-            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Limit this coupon to only work with certain products. Select the products this coupon can be applied to. Leave empty for all your products.</p>
-            <div className="mt-2 max-h-36 space-y-1 overflow-auto">
-              {products.map((product) => (
-                <label key={product.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
-                  <input
-                    type="checkbox"
-                    checked={selectedProducts.includes(product.id)}
-                    onChange={(event) =>
-                      setSelectedProducts(event.target.checked ? [...selectedProducts, product.id] : selectedProducts.filter((id) => id !== product.id))
-                    }
-                    className="accent-[#FF3F6C]"
-                  />
-                  <span className="truncate">{product.nameEn} <span className="text-[#94969F]">· {product.categoryName}</span></span>
-                </label>
-              ))}
-              {!products.length && <p className="text-[11px] text-[#94969F]">You have no products yet.</p>}
-            </div>
-          </div>
-          <div className="rounded-[4px] border border-[#EAEAEC] p-3">
-            <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Apply to categories</p>
-            <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Apply this coupon to every product under the selected categories. You can pick categories from different groups. Leave empty for all your categories.</p>
-            <div className="mt-2 max-h-36 space-y-1 overflow-auto">
-              {categories.map((category) => (
-                <label key={category.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
-                  <input
-                    type="checkbox"
-                    checked={selectedCategories.includes(category.id)}
-                    onChange={(event) =>
-                      setSelectedCategories(event.target.checked ? [...selectedCategories, category.id] : selectedCategories.filter((id) => id !== category.id))
-                    }
-                    className="accent-[#FF3F6C]"
-                  />
-                  <span className="truncate">{category.nameEn}</span>
-                </label>
-              ))}
-              {!categories.length && <p className="text-[11px] text-[#94969F]">No categories yet.</p>}
-            </div>
-          </div>
+          <CouponProductPicker
+            products={products}
+            sellerScoped
+            selectedIds={selectedProducts}
+            onToggle={(id, checked) => setSelectedProducts(checked ? [...selectedProducts, id] : selectedProducts.filter((value) => value !== id))}
+            onClear={() => setSelectedProducts([])}
+          />
+          <CouponCategoryPicker
+            categories={categories}
+            sellerScoped
+            selectedIds={selectedCategories}
+            onToggle={(id, checked) => setSelectedCategories(checked ? [...selectedCategories, id] : selectedCategories.filter((value) => value !== id))}
+            onClear={() => setSelectedCategories([])}
+          />
         </div>
+        {(selectedProducts.length > 0 || selectedCategories.length > 0) && (
+          <p className="mt-2 text-[11px] leading-4 text-[#94969F]">
+            This coupon applies only to your selected products ({selectedProducts.length}) and categories ({selectedCategories.length}).
+          </p>
+        )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <button type="submit" disabled={busy} className="h-10 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white disabled:opacity-60">
@@ -543,7 +544,9 @@ export function SellerPromotions() {
             Cancel
           </button>
         </div>
-      </form>
+          </form>
+        </div>
+      )}
 
       <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
         <table className="w-full min-w-[900px] text-left text-[11.5px]">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateTime, formatTaka } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type Type = { id: string; code: string; nameEn: string; description: string | null; defaultDeliveryMode: string; isActive: boolean; productCount: number; inputSchema: Field[] };
 type Field = { key: string; label: string; type: string; required: boolean; options?: string[] };
@@ -439,7 +440,7 @@ export function AdminDigital() {
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <button disabled={busy || subscription.status === "CANCELLED"} onClick={() => void run(() => api(`subscriptions/${subscription.id}/renew`, { method: "POST", body: JSON.stringify({ note: "Renewal recorded from the Admin console." }) }), "Renewal recorded and expiry extended.")} className="h-7 rounded-[3px] bg-[#03A685] px-2 text-[10px] font-extrabold text-white disabled:opacity-50">Record renewal</button>
-                        <button disabled={busy || subscription.status === "CANCELLED"} onClick={() => { if (window.confirm("Cancel this subscription? Delivered access is not revoked.")) void run(() => api(`subscriptions/${subscription.id}/cancel`, { method: "POST", body: JSON.stringify({ note: "Cancelled from the Admin console." }) }), "Subscription cancelled."); }} className="h-7 rounded-[3px] border border-[#d92c52] px-2 text-[10px] font-extrabold text-[#d92c52] disabled:opacity-50">Cancel</button>
+                        <button disabled={busy || subscription.status === "CANCELLED"} onClick={async () => { if (await confirmAction({ title: "Cancel this subscription?", message: "Delivered access is not revoked.", confirmLabel: "Cancel subscription", danger: true })) void run(() => api(`subscriptions/${subscription.id}/cancel`, { method: "POST", body: JSON.stringify({ note: "Cancelled from the Admin console." }) }), "Subscription cancelled."); }} className="h-7 rounded-[3px] border border-[#d92c52] px-2 text-[10px] font-extrabold text-[#d92c52] disabled:opacity-50">Cancel</button>
                       </div>
                     </td>
                   </tr>

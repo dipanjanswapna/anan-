@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, LogOut, MonitorSmartphone, RefreshCw } from "lucide-react";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type Session = {
   id: string;
@@ -49,7 +50,7 @@ export function AdminSessions() {
 
   async function revoke(session: Session) {
     const label = session.user.name || session.user.email || session.user.phone || "this account";
-    if (!window.confirm(`Sign ${label} out of this device? They must sign in again.`)) return;
+    if (!(await confirmAction({ title: `Sign ${label} out of this device?`, message: "They must sign in again.", confirmLabel: "Sign out device" }))) return;
     setBusy(session.id); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/admin/sessions/${encodeURIComponent(session.id)}/revoke`, { method: "POST" });

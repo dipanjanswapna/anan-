@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, RefreshCw, RotateCcw, Store, Truck, X } from "lucide-react";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
@@ -117,7 +118,7 @@ export function SellerDashboard() {
   }
 
   async function cancelBooking(id: string) {
-    if (!window.confirm("Cancel the courier booking?")) return;
+    if (!(await confirmAction({ title: "Cancel the courier booking?", confirmLabel: "Cancel booking", danger: true }))) return;
     setBusy(`cancel:${id}`); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/seller/delivery/orders/${id}/cancel-booking`, {

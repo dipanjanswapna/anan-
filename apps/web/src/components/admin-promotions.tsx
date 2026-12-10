@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateTime, formatTaka } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
+import { CouponCategoryPicker, CouponProductPicker } from "@/components/coupon-pickers";
 
 type Campaign = {
   id: string;
@@ -81,7 +83,7 @@ type Redemption = {
 
 type AuditEntry = { id: string; action: string; campaignName: string | null; code: string | null; actorUserId: string | null; detail: unknown; createdAt: string };
 type PlanOption = { planId: string; planName: string; productName: string; productId: string };
-type PickerProduct = { id: string; nameEn: string; categoryId: string; categoryName: string; categoryPath: string; storeName: string };
+type PickerProduct = { id: string; nameEn: string; categoryId: string; productCode?: string; sku?: string | null; categoryName: string; categoryPath: string; storeName: string };
 type PickerCategory = { id: string; nameEn: string; parentId: string | null; path: string };
 
 type Eligibility = { kind: string; targetId: string; mode: "INCLUDE" | "EXCLUDE" };
@@ -174,8 +176,7 @@ export function AdminPromotions() {
   const [pickerProducts, setPickerProducts] = useState<PickerProduct[]>([]);
   const [pickerCategories, setPickerCategories] = useState<PickerCategory[]>([]);
   const [tagDraft, setTagDraft] = useState("");
-  const [catSearch, setCatSearch] = useState("");
-  const [prodSearch, setProdSearch] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [eligibility, setEligibility] = useState<Eligibility[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
@@ -257,6 +258,14 @@ export function AdminPromotions() {
     setEligibility([]);
     setRules([]);
     setEditingId(null);
+    setFormOpen(false);
+  }
+
+  function openCreate() {
+    resetForm();
+    setFormOpen(true);
+    setError("");
+    setNotice("");
   }
 
   async function submit(event: React.FormEvent) {
@@ -373,7 +382,7 @@ export function AdminPromotions() {
     setRules(campaign.rules.map((rule) => ({ type: rule.type, threshold: rule.threshold, targets: rule.targets.join(",") })));
     setNotice("");
     setError("");
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setFormOpen(true);
   }
 
   async function setStatus(campaign: Campaign, status: string) {
@@ -408,7 +417,7 @@ export function AdminPromotions() {
 
   async function deleteCampaign(campaign: Campaign) {
     const hint = campaign.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its codes. You cannot undo this.";
-    if (!window.confirm(`Delete coupon \"${campaign.name}\"?\n\n${hint}`)) return;
+    if (!(await confirmAction({ title: `Delete coupon “${campaign.name}”?`, message: hint, confirmLabel: "Delete coupon", danger: true }))) return;
     setError("");
     setNotice("");
     try {
@@ -483,7 +492,13 @@ export function AdminPromotions() {
 
       {tab === "campaigns" && (
         <div className="space-y-5">
-          <form onSubmit={submit} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-[#535766]">Platform coupons come from here. Open the form to create one.</p>
+            <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#FF3F6C] px-4 text-[12px] font-extrabold text-white">+ New campaign</button>
+          </div>
+          {formOpen && (
+            <div className="fixed inset-0 z-[90] overflow-y-auto bg-black/50 p-3 sm:p-6" role="presentation" onClick={resetForm}>
+              <form onSubmit={submit} onClick={(event) => event.stopPropagation()} className="mx-auto w-full max-w-5xl rounded-[6px] border border-[#EAEAEC] bg-white p-4 shadow-2xl sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-[14px] font-extrabold text-[#282C3F]">{editingId ? "Edit campaign" : "New campaign"}</h2>
               {editingId && (
@@ -723,40 +738,20 @@ export function AdminPromotions() {
                 </div>
               )}
               <div className="mt-3 grid gap-4 lg:grid-cols-2">
-                <div>
-                  <p className="text-[11px] font-bold text-[#535766]">Apply to categories</p>
-                  <p className="mt-0.5 text-[10.5px] text-[#94969F]">Apply this coupon to every product under the selected categories. You can pick categories from different groups.</p>
-                  <input value={catSearch} onChange={(event) => setCatSearch(event.target.value)} className="field-input mt-1" placeholder="Search categories…" />
-                  <div className="mt-1 max-h-36 space-y-1 overflow-auto">
-                    {pickerCategories.filter((cat) => !catSearch.trim() || cat.path.toLowerCase().includes(catSearch.trim().toLowerCase())).map((cat) => {
-                      const checked = eligibility.some((row) => row.kind === "CATEGORY" && row.targetId === cat.id && row.mode === "INCLUDE");
-                      return (
-                        <label key={cat.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
-                          <input type="checkbox" checked={checked} onChange={(event) => setEligibility(event.target.checked ? [...eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === cat.id)), { kind: "CATEGORY", targetId: cat.id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === cat.id)))} className="accent-[#FF3F6C]" />
-                          <span className="truncate">{cat.path}</span>
-                        </label>
-                      );
-                    })}
-                    {!pickerCategories.length && <p className="text-[11px] text-[#94969F]">No categories loaded.</p>}
-                  </div>
-                </div>
-                <div>
-                  <p className="text-[11px] font-bold text-[#535766]">Limit to certain products</p>
-                  <p className="mt-0.5 text-[10.5px] text-[#94969F]">Limit this coupon to only work with certain products. Select the products this coupon can be applied to.</p>
-                  <input value={prodSearch} onChange={(event) => setProdSearch(event.target.value)} className="field-input mt-1" placeholder="Search products…" />
-                  <div className="mt-1 max-h-36 space-y-1 overflow-auto">
-                    {pickerProducts.filter((prod) => !prodSearch.trim() || prod.nameEn.toLowerCase().includes(prodSearch.trim().toLowerCase()) || prod.categoryPath.toLowerCase().includes(prodSearch.trim().toLowerCase())).map((prod) => {
-                      const checked = eligibility.some((row) => row.kind === "PRODUCT" && row.targetId === prod.id && row.mode === "INCLUDE");
-                      return (
-                        <label key={prod.id} className="flex items-center gap-2 rounded bg-[#FAFAFB] px-2 py-1.5 text-[11.5px] text-[#535766]">
-                          <input type="checkbox" checked={checked} onChange={(event) => setEligibility(event.target.checked ? [...eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === prod.id)), { kind: "PRODUCT", targetId: prod.id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === prod.id)))} className="accent-[#FF3F6C]" />
-                          <span className="truncate">{prod.nameEn} <span className="text-[#94969F]">· {prod.categoryPath} · {prod.storeName}</span></span>
-                        </label>
-                      );
-                    })}
-                    {!pickerProducts.length && <p className="text-[11px] text-[#94969F]">No approved products loaded.</p>}
-                  </div>
-                </div>
+                {(() => {
+                  const selectedCategoryIds = eligibility.filter((row) => row.kind === "CATEGORY" && row.mode === "INCLUDE").map((row) => row.targetId);
+                  const selectedProductIds = eligibility.filter((row) => row.kind === "PRODUCT" && row.mode === "INCLUDE").map((row) => row.targetId);
+                  const setCategory = (id: string, checked: boolean) =>
+                    setEligibility(checked ? [...eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === id)), { kind: "CATEGORY", targetId: id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "CATEGORY" && row.targetId === id)));
+                  const setProduct = (id: string, checked: boolean) =>
+                    setEligibility(checked ? [...eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === id)), { kind: "PRODUCT", targetId: id, mode: "INCLUDE" as const }] : eligibility.filter((row) => !(row.kind === "PRODUCT" && row.targetId === id)));
+                  return (
+                    <>
+                      <CouponCategoryPicker categories={pickerCategories} selectedIds={selectedCategoryIds} onToggle={setCategory} onClear={() => setEligibility(eligibility.filter((row) => row.kind !== "CATEGORY"))} />
+                      <CouponProductPicker products={pickerProducts} selectedIds={selectedProductIds} onToggle={setProduct} onClear={() => setEligibility(eligibility.filter((row) => row.kind !== "PRODUCT"))} />
+                    </>
+                  );
+                })()}
               </div>
               <label className="mt-3 block">
                 <span className="field-label">Limit to certain email addresses or phone numbers</span>
@@ -908,7 +903,9 @@ export function AdminPromotions() {
               </button>
               <span className="text-[11px] text-[#94969F]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden.</span>
             </div>
-          </form>
+              </form>
+            </div>
+          )}
 
           {summary?.abuse?.length ? (
             <div className="rounded-[4px] border border-[#F3D6A0] bg-[#FFFBF2] p-4">

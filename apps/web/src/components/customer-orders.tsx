@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowRight, LoaderCircle, MessageCircle, Package, PackageCheck, Truck } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { confirmAction } from "@/components/confirm-dialog";
 
 type Order = {
   id: string;
@@ -65,7 +66,7 @@ export function CustomerOrders() {
   }, []);
 
   async function cancelOrder(orderId: string) {
-    if (!window.confirm("Cancel this order? Reserved stock will be released.")) return;
+    if (!(await confirmAction({ title: "Cancel this order?", message: "Reserved stock will be released.", confirmLabel: "Cancel order", danger: true }))) return;
     setBusyOrder(orderId);
     setError("");
     setNotice("");
