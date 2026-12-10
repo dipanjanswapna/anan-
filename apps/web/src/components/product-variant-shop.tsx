@@ -51,6 +51,7 @@ export function ProductVariantShop({
   slug,
   pricePaisa,
   stockOnHand,
+  preOrderLocked = false,
   children,
 }: {
   images: ProductImage[];
@@ -65,6 +66,8 @@ export function ProductVariantShop({
   slug: string;
   pricePaisa: string;
   stockOnHand: number;
+  /** True while a pre-order campaign blocks the normal cart for this listing. */
+  preOrderLocked?: boolean;
   children: React.ReactNode;
 }) {
   const colours = useMemo(() => {
@@ -331,6 +334,7 @@ export function ProductVariantShop({
           pricePaisa={selected?.pricePaisa ?? pricePaisa}
           variantId={selected?.id ?? null}
           variantLabel={selected ? `${selected.colorName} / ${selected.size}` : null}
+          preOrderLocked={preOrderLocked}
         />
 
         {children}

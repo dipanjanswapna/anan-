@@ -66,6 +66,14 @@ function matchRoute(path: string[], method: Method): string | null {
     if (method === "POST" || method === "DELETE") return `/customers/me/wishlist/${path[2]}`;
     return null;
   }
+  // pre-orders
+  if (path.length === 2 && path[0] === "me" && path[1] === "preorders") {
+    if (method === "GET" || method === "POST") return "/customers/me/preorders";
+    return null;
+  }
+  if (path.length === 4 && path[0] === "me" && path[1] === "preorders" && idPattern.test(path[2]) && path[3] === "cancel" && method === "POST") {
+    return `/customers/me/preorders/${path[2]}/cancel`;
+  }
   // checkout
   if (path.length === 2 && path[0] === "me" && path[1] === "checkout" && method === "POST") return "/customers/me/checkout";
   if (path.length === 3 && path[0] === "me" && path[1] === "checkout" && path[2] === "quote" && method === "POST") return "/customers/me/checkout/quote";

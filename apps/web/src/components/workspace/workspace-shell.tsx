@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  BadgePercent, Bell, ChevronRight, CreditCard, Crown, FolderTree, Image as ImageIcon, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
+  BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, Image as ImageIcon, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
   Store, Ticket, Truck, Wallet, X,
 } from "lucide-react";
@@ -23,6 +23,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       items: [
         { href: "/admin/categories", label: "Category management", icon: FolderTree },
         { href: "/admin/products", label: "Product review", icon: PackageCheck },
+        { href: "/admin/preorders", label: "Pre-order control", icon: CalendarClock },
         { href: "/admin/product-images", label: "Image moderation", icon: ImageIcon },
         { href: "/admin/chat", label: "Chat moderation", icon: MessageSquare },
         { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
@@ -65,6 +66,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       items: [
         { href: "/seller/products", label: "Products", icon: Package, exact: true },
         { href: "/seller/products/new", label: "Add a product", icon: Plus, exact: true },
+        { href: "/seller/preorders", label: "Pre-orders", icon: CalendarClock },
       ],
     },
     { label: "Storefront", items: [{ href: "/seller/store", label: "Store profile", icon: Store, exact: true }] },

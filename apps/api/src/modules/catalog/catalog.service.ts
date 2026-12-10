@@ -1,8 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { acceptsReservations, preOrderBlocksSale } from "../preorder/preorder-policy";
 import { PrismaService } from "../../database/prisma.service";
 import { publicMediaUrl } from "../sellers/media-url";
-import { CatalogQueryDto } from "./dto/catalog-query.dto";
-import { SEARCH_CANDIDATE_LIMIT, rankSearchRows, searchTokens as catalogSearchTokens } from "./search-rank";
+import { CatalogQueryDto, SearchSuggestionsQueryDto } from "./dto/catalog-query.dto";
+import {
+  FUZZY_CANDIDATE_LIMIT,
+  SEARCH_CANDIDATE_LIMIT,
+  fuzzySearchRows,
+  rankSearchRows,
+  searchTokens as catalogSearchTokens,
+  typoTolerance,
+} from "./search-rank";
 
 @Injectable()
 export class CatalogService {
@@ -217,6 +226,16 @@ export class CatalogService {
           select: { value: true, attribute: { select: { labelEn: true, labelBn: true, key: true, type: true } } },
         },
         sizeChart: true,
+        preOrderCampaign: {
+          select: {
+            status: true, startAt: true, endAt: true, expectedStockArrival: true,
+            expectedDeliveryFrom: true, expectedDeliveryTo: true, minQuantity: true, maxQuantity: true,
+            targetQuantity: true, advanceType: true, advancePercent: true, advancePaisa: true,
+            balanceDueTiming: true, description: true, terms: true, allocationPolicy: true,
+            cancellationPolicy: true, priceSnapshotPaisa: true,
+            reservations: { where: { status: { notIn: ["CANCELLED", "EXPIRED"] } }, select: { quantity: true } },
+          },
+        },
         returnDays: true,
         returnEligible: true,
         warrantyDays: true,
@@ -242,7 +261,7 @@ export class CatalogService {
       },
     });
     if (!product) throw new NotFoundException("Product not found");
-    const { socialPosts, ...productData } = product;
+    const { socialPosts, preOrderCampaign, ...productData } = product;
     const [rating, reviews, distributionRows] = await Promise.all([
       this.prisma.productReview.aggregate({
         where: { productId: product.id, status: "PUBLISHED" },
@@ -274,6 +293,32 @@ export class CatalogService {
         value: entry.attribute.type === "BOOLEAN" ? (entry.value === "true" ? "Yes" : "No") : entry.value,
       })),
       creatorPosts: socialPosts.map((entry) => entry.post),
+      preOrder: preOrderCampaign
+        ? {
+            status: preOrderCampaign.status,
+            acceptingReservations: acceptsReservations(preOrderCampaign.status, preOrderCampaign.startAt, preOrderCampaign.endAt),
+            blocksRegularSale: preOrderBlocksSale(preOrderCampaign.status),
+            startAt: preOrderCampaign.startAt,
+            endAt: preOrderCampaign.endAt,
+            expectedStockArrival: preOrderCampaign.expectedStockArrival,
+            expectedDeliveryFrom: preOrderCampaign.expectedDeliveryFrom,
+            expectedDeliveryTo: preOrderCampaign.expectedDeliveryTo,
+            minQuantity: preOrderCampaign.minQuantity,
+            maxQuantity: preOrderCampaign.maxQuantity,
+            targetQuantity: preOrderCampaign.targetQuantity,
+            advanceType: preOrderCampaign.advanceType,
+            advancePercent: preOrderCampaign.advancePercent,
+            advancePaisa: preOrderCampaign.advancePaisa?.toString() ?? null,
+            balanceDueTiming: preOrderCampaign.balanceDueTiming,
+            description: preOrderCampaign.description,
+            terms: preOrderCampaign.terms,
+            allocationPolicy: preOrderCampaign.allocationPolicy,
+            cancellationPolicy: preOrderCampaign.cancellationPolicy,
+            priceSnapshotPaisa: preOrderCampaign.priceSnapshotPaisa.toString(),
+            reservedQuantity: preOrderCampaign.reservations.reduce((total, row) => total + row.quantity, 0),
+            reservationCount: preOrderCampaign.reservations.length,
+          }
+        : null,
       rating: {
         average: rating._avg.rating ? Math.round(rating._avg.rating * 10) / 10 : 0,
         total: rating._count._all,
@@ -549,40 +594,54 @@ export class CatalogService {
         if (clean.length) attributeFilters.push({ id, values: clean });
       }
     }
+    const sellerRating = typeof query.sellerRating === "number" ? query.sellerRating : undefined;
+    // Store rating comes from published buyer reviews. A minimum-rating filter
+    // resolves the qualifying stores first; it never invents a rating.
+    const ratedSellerIds = sellerRating ? await this.sellerIdsRatedAtLeast(sellerRating) : null;
+    if (ratedSellerIds && !ratedSellerIds.length) {
+      return this.catalogPage([], page, limit, 0);
+    }
+    const availability = query.availability ?? "all";
+    const attributeWhere = attributeFilters.map((filter) => ({
+      attributeValues: { some: { attributeId: filter.id, value: { in: filter.values } } },
+    }));
+    const searchWhere = searchTokens.map((token) => ({
+      OR: [
+        { nameEn: { contains: token, mode: "insensitive" as const } },
+        { nameBn: { contains: token, mode: "insensitive" as const } },
+        { descriptionEn: { contains: token, mode: "insensitive" as const } },
+        { descriptionBn: { contains: token, mode: "insensitive" as const } },
+        { brand: { contains: token, mode: "insensitive" as const } },
+        { productCode: { contains: token, mode: "insensitive" as const } },
+        { searchKeywords: { contains: token, mode: "insensitive" as const } },
+        { tags: { has: token } },
+        { variants: { some: { sku: { contains: token, mode: "insensitive" as const } } } },
+        { category: { nameEn: { contains: token, mode: "insensitive" as const } } },
+        { category: { nameBn: { contains: token, mode: "insensitive" as const } } },
+      ],
+    }));
     const where = {
       status: "APPROVED" as const,
       visibility: "PUBLIC" as const,
       seller: { status: "APPROVED" as const },
       categoryId: { in: categoryIds },
+      ...(ratedSellerIds ? { sellerId: { in: ratedSellerIds } } : {}),
+      ...(query.brand ? { brand: { equals: query.brand, mode: "insensitive" as const } } : {}),
+      ...(availability === "in_stock" ? { stockOnHand: { gt: 0 } } : {}),
+      ...(availability === "preorder"
+        ? { preOrderCampaign: { is: { status: { in: ["ACTIVE", "CLOSED", "STOCK_ARRIVED", "ALLOCATING", "FULFILLING"] as ("ACTIVE" | "CLOSED" | "STOCK_ARRIVED" | "ALLOCATING" | "FULFILLING")[] } } } }
+        : {}),
       ...(query.ids ? { id: { in: query.ids.split(",").map((value) => value.trim()).filter(Boolean).slice(0, 24) } } : {}),
       category: { archivedAt: null },
       ...(minPrice !== undefined || maxPrice !== undefined
         ? { pricePaisa: { ...(minPrice !== undefined ? { gte: minPrice } : {}), ...(maxPrice !== undefined ? { lte: maxPrice } : {}) } }
         : {}),
-      ...(query.inStock === "true" ? { stockOnHand: { gt: 0 } } : {}),
+      ...(query.inStock === "true" && availability !== "in_stock" ? { stockOnHand: { gt: 0 } } : {}),
       ...(query.onSale === "true" ? { compareAtPricePaisa: { not: null } } : {}),
       // Attribute filters and search tokens share one AND list: every filter
       // and every search token has to match, so "cotton panjabi" no longer
       // returns every cotton item.
-      ...(attributeFilters.length || searchTokens.length
-        ? {
-            AND: [
-              ...attributeFilters.map((filter) => ({
-                attributeValues: { some: { attributeId: filter.id, value: { in: filter.values } } },
-              })),
-              ...searchTokens.map((token) => ({
-                OR: [
-                  { nameEn: { contains: token, mode: "insensitive" as const } },
-                  { nameBn: { contains: token, mode: "insensitive" as const } },
-                  { descriptionEn: { contains: token, mode: "insensitive" as const } },
-                  { descriptionBn: { contains: token, mode: "insensitive" as const } },
-                  { category: { nameEn: { contains: token, mode: "insensitive" as const } } },
-                  { category: { nameBn: { contains: token, mode: "insensitive" as const } } },
-                ],
-              })),
-            ],
-          }
-        : {}),
+      ...(attributeWhere.length || searchWhere.length ? { AND: [...attributeWhere, ...searchWhere] } : {}),
     };
 
     const select = {
@@ -595,19 +654,42 @@ export class CatalogService {
       pricePaisa: true,
       compareAtPricePaisa: true,
       stockOnHand: true,
+      brand: true,
+      productCode: true,
+      searchKeywords: true,
+      tags: true,
       createdAt: true,
       category: { select: { nameEn: true, nameBn: true, slug: true } },
-      seller: { select: { storeName: true, storeSlug: true } },
+      seller: { select: { storeName: true, storeSlug: true, id: true } },
+      preOrderCampaign: {
+        select: { status: true, advanceType: true, advancePercent: true, advancePaisa: true, expectedStockArrival: true, expectedDeliveryFrom: true },
+      },
       images: { where: { status: "APPROVED" as const }, orderBy: { sortOrder: "asc" as const }, take: 1, select: { storageKey: true, altText: true } },
     };
+
+    // Popularity is sold quantity, not views. It ranks inside a bounded window
+    // of the matching catalogue, then pages normally.
+    if (query.sort === "popular") {
+      const ranked = await this.popularProducts(where, select);
+      return this.catalogPage(ranked.slice((page - 1) * limit, page * limit), page, limit, ranked.length);
+    }
+
+    const orderBy =
+      query.sort === "price_asc"
+        ? { pricePaisa: "asc" as const }
+        : query.sort === "price_desc"
+          ? { pricePaisa: "desc" as const }
+          : query.sort === "name_asc"
+            ? { nameEn: "asc" as const }
+            : { createdAt: "desc" as const };
 
     // Relevance applies when a search is present and the shopper has not picked
     // an explicit price/name sort. A bounded candidate window keeps this cheap;
     // a larger result set keeps the stable newest-first database paging.
-    const wantsRelevance = Boolean(searchTokens.length) && (!query.sort || query.sort === "newest");
+    const wantsRelevance = Boolean(searchTokens.length) && (!query.sort || query.sort === "newest" || query.sort === "rating");
     if (wantsRelevance) {
       const total = await this.prisma.product.count({ where });
-      if (total <= SEARCH_CANDIDATE_LIMIT) {
+      if (total > 0 && total <= SEARCH_CANDIDATE_LIMIT) {
         const candidates = await this.prisma.product.findMany({
           where,
           take: SEARCH_CANDIDATE_LIMIT,
@@ -617,27 +699,179 @@ export class CatalogService {
         const ranked = rankSearchRows(candidates, query.search ?? "");
         return this.catalogPage(ranked.slice((page - 1) * limit, page * limit), page, limit, total);
       }
+      if (total === 0) {
+        // Typo fallback: nothing matched exactly. Look inside a bounded window
+        // of the same category/price filters and keep only near matches.
+        const candidates = await this.prisma.product.findMany({
+          where: { ...where, AND: attributeWhere.length ? attributeWhere : undefined },
+          take: FUZZY_CANDIDATE_LIMIT,
+          orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+          select,
+        });
+        const near = fuzzySearchRows(candidates, query.search ?? "");
+        return this.catalogPage(near.slice((page - 1) * limit, page * limit), page, limit, near.length);
+      }
     }
 
     const [items, total] = await this.prisma.$transaction([
-      this.prisma.product.findMany({
-        where,
-        orderBy:
-          query.sort === "price_asc"
-            ? { pricePaisa: "asc" as const }
-            : query.sort === "price_desc"
-              ? { pricePaisa: "desc" as const }
-              : query.sort === "name_asc"
-                ? { nameEn: "asc" as const }
-                : { createdAt: "desc" as const },
-        skip: (page - 1) * limit,
-        take: limit,
-        select,
-      }),
+      this.prisma.product.findMany({ where, orderBy, skip: (page - 1) * limit, take: limit, select }),
       this.prisma.product.count({ where }),
     ]);
 
     return this.catalogPage(items, page, limit, total);
+  }
+
+  /**
+   * Instant search suggestions for the header and the listing box. Products are
+   * matched by name, brand, SKU and category; a small typo still suggests the
+   * intended item. Brands and categories come back as separate groups so the
+   * dropdown can send the shopper to the right page.
+   */
+  async searchSuggestions(query: SearchSuggestionsQueryDto) {
+    const text = (query.q ?? "").trim();
+    if (text.length < 2) return { query: text, products: [], brands: [], categories: [] };
+    const tokens = catalogSearchTokens(text);
+    const limit = query.limit ?? 6;
+    const visibleCategoryIds = await this.visibleCategoryIds();
+
+    const exact = await this.prisma.product.findMany({
+      where: {
+        status: "APPROVED",
+        visibility: "PUBLIC",
+        seller: { status: "APPROVED" },
+        categoryId: { in: visibleCategoryIds },
+        AND: tokens.map((token) => ({
+          OR: [
+            { nameEn: { contains: token, mode: "insensitive" as const } },
+            { nameBn: { contains: token, mode: "insensitive" as const } },
+            { brand: { contains: token, mode: "insensitive" as const } },
+            { productCode: { contains: token, mode: "insensitive" as const } },
+            { searchKeywords: { contains: token, mode: "insensitive" as const } },
+            { category: { nameEn: { contains: token, mode: "insensitive" as const } } },
+            { category: { nameBn: { contains: token, mode: "insensitive" as const } } },
+          ],
+        })),
+      },
+      take: 24,
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true, nameEn: true, nameBn: true, slug: true, brand: true, productCode: true,
+        searchKeywords: true, tags: true, descriptionEn: true, descriptionBn: true, createdAt: true,
+        pricePaisa: true, stockOnHand: true,
+        category: { select: { nameEn: true, nameBn: true, slug: true } },
+        images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+      },
+    });
+
+    let rows = exact;
+    if (!rows.length) {
+      const candidates = await this.prisma.product.findMany({
+        where: { status: "APPROVED", visibility: "PUBLIC", seller: { status: "APPROVED" }, categoryId: { in: visibleCategoryIds } },
+        take: FUZZY_CANDIDATE_LIMIT,
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true, nameEn: true, nameBn: true, slug: true, brand: true, productCode: true,
+          searchKeywords: true, tags: true, descriptionEn: true, descriptionBn: true, createdAt: true,
+          pricePaisa: true, stockOnHand: true,
+          category: { select: { nameEn: true, nameBn: true, slug: true } },
+          images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+        },
+      });
+      rows = fuzzySearchRows(candidates, text);
+    } else {
+      rows = rankSearchRows(rows, text);
+    }
+
+    const categories = await this.prisma.category.findMany({
+      where: {
+        isActive: true,
+        archivedAt: null,
+        id: { in: visibleCategoryIds },
+        OR: [
+          { nameEn: { contains: text, mode: "insensitive" } },
+          { nameBn: { contains: text, mode: "insensitive" } },
+        ],
+      },
+      take: 3,
+      select: { slug: true, nameEn: true, nameBn: true },
+    });
+
+    const brandSet = new Map<string, string>();
+    for (const row of rows) {
+      if (!row.brand) continue;
+      const key = row.brand.toLowerCase();
+      if (!brandSet.has(key)) brandSet.set(key, row.brand);
+    }
+    const lower = text.toLowerCase();
+    const brands = [...brandSet.values()]
+      .sort((left, right) => {
+        const leftDistance = left.toLowerCase().startsWith(lower) ? 0 : 1;
+        const rightDistance = right.toLowerCase().startsWith(lower) ? 0 : 1;
+        if (leftDistance !== rightDistance) return leftDistance - rightDistance;
+        return left.localeCompare(right);
+      })
+      .slice(0, 3);
+
+    return {
+      query: text,
+      products: rows.slice(0, limit).map((row) => ({
+        id: row.id,
+        nameEn: row.nameEn,
+        nameBn: row.nameBn,
+        slug: row.slug,
+        brand: row.brand,
+        pricePaisa: row.pricePaisa.toString(),
+        inStock: row.stockOnHand > 0,
+        category: row.category,
+        imageUrl: row.images[0] ? this.imageUrl(row.images[0].storageKey) : null,
+      })),
+      brands,
+      categories,
+      typoTolerance: typoTolerance(text),
+    };
+  }
+
+  /** Store IDs whose published review average is at least the given stars. */
+  private async sellerIdsRatedAtLeast(minimum: number): Promise<string[]> {
+    const averages = await this.prisma.productReview.groupBy({
+      by: ["productId"],
+      where: { status: "PUBLISHED" },
+      _avg: { rating: true },
+    });
+    const qualifying = averages
+      .filter((row) => (row._avg.rating ?? 0) >= minimum)
+      .map((row) => row.productId);
+    if (!qualifying.length) return [];
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: qualifying }, status: "APPROVED", seller: { status: "APPROVED" } },
+      select: { sellerId: true },
+      distinct: ["sellerId"],
+    });
+    return products.map((row) => row.sellerId);
+  }
+
+  /** Products ordered by units sold, with newest as the tie-breaker. */
+  private async popularProducts(where: Prisma.ProductWhereInput, select: Prisma.ProductSelect) {
+    const sold = await this.prisma.orderItem.groupBy({
+      by: ["productId"],
+      where: { sellerOrder: { status: { in: ["PROCESSING", "SHIPPED", "DELIVERED"] } } },
+      _sum: { quantity: true },
+      orderBy: { _sum: { quantity: "desc" } },
+      take: 400,
+    });
+    const rank = new Map(sold.map((row, index) => [row.productId, index]));
+    const items = (await this.prisma.product.findMany({
+      where,
+      take: 400,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select,
+    })) as unknown as Array<{ id: string; createdAt: Date; pricePaisa: bigint; compareAtPricePaisa: bigint | null; images: Array<{ storageKey: string; altText: string | null }> }>;
+    return items.sort((left, right) => {
+      const leftRank = rank.get(left.id) ?? Number.MAX_SAFE_INTEGER;
+      const rightRank = rank.get(right.id) ?? Number.MAX_SAFE_INTEGER;
+      if (leftRank !== rightRank) return leftRank - rightRank;
+      return right.createdAt.getTime() - left.createdAt.getTime();
+    });
   }
 
   /** Serialises a page the same way for relevance ranking and database paging. */
@@ -653,12 +887,27 @@ export class CatalogService {
     total: number,
   ) {
     return {
-      items: items.map((item) => ({
-        ...item,
-        pricePaisa: item.pricePaisa.toString(),
-        compareAtPricePaisa: item.compareAtPricePaisa?.toString() ?? null,
-        images: item.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
-      })),
+      items: items.map((item) => {
+        const { preOrderCampaign, ...rest } = item as typeof item & {
+          preOrderCampaign?: { status: string; advanceType: string; advancePercent: number | null; advancePaisa: bigint | null; expectedStockArrival: Date | null; expectedDeliveryFrom: Date | null } | null;
+        };
+        return {
+          ...rest,
+          pricePaisa: item.pricePaisa.toString(),
+          compareAtPricePaisa: item.compareAtPricePaisa?.toString() ?? null,
+          images: item.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
+          preOrder: preOrderCampaign
+            ? {
+                status: preOrderCampaign.status,
+                advanceType: preOrderCampaign.advanceType,
+                advancePercent: preOrderCampaign.advancePercent,
+                advancePaisa: preOrderCampaign.advancePaisa?.toString() ?? null,
+                expectedStockArrival: preOrderCampaign.expectedStockArrival,
+                expectedDeliveryFrom: preOrderCampaign.expectedDeliveryFrom,
+              }
+            : null,
+        };
+      }),
       pagination: {
         page,
         limit,

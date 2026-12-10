@@ -19,6 +19,15 @@ export type CatalogProduct = {
   category: { nameEn: string; nameBn?: string | null; slug: string };
   seller: { storeName: string; storeSlug: string };
   images?: { url: string | null; altText: string }[];
+  /** Present while the listing runs a pre-order campaign. */
+  preOrder?: {
+    status: string;
+    advanceType: string;
+    advancePercent: number | null;
+    advancePaisa: string | null;
+    expectedStockArrival: string | null;
+    expectedDeliveryFrom: string | null;
+  } | null;
 };
 
 /**
@@ -34,6 +43,10 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
   const discount = discountPercent(product.pricePaisa, product.compareAtPricePaisa);
   const outOfStock = product.stockOnHand < 1;
   const lowStock = !outOfStock && product.stockOnHand <= 5;
+  const preOrderRunning = Boolean(
+    product.preOrder && ["ACTIVE", "CLOSED", "STOCK_ARRIVED", "ALLOCATING", "FULFILLING"].includes(product.preOrder.status),
+  );
+  const preOrderOpen = product.preOrder?.status === "ACTIVE";
   const productHref = `/products/${encodeURIComponent(product.slug)}`;
   const { busy, saved, status, added, addToCart, toggleWishlist } = useProductActions(product.id, productHref);
 
@@ -65,6 +78,11 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
                 {discount}% off
               </span>
             ) : null}
+            {preOrderRunning ? (
+              <span className="rounded-[4px] bg-[#282C3F]/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-white shadow-sm">
+                {preOrderOpen ? "Pre-order" : "Pre-order closed"}
+              </span>
+            ) : null}
             {lowStock ? (
               <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-[#FF905A] shadow-sm">
                 Only {product.stockOnHand} left
@@ -85,7 +103,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
           </button>
         </div>
 
-        {outOfStock ? (
+        {outOfStock && !preOrderRunning ? (
           <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-white/90 py-1.5 text-center text-[10px] font-bold uppercase tracking-[.14em] text-[#535766]">
             Out of stock
           </span>
@@ -140,20 +158,29 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
 
         <div className="mt-auto flex items-center justify-between gap-1.5 pt-1.5">
           <span className="min-w-0 truncate text-[10px] text-[#94969F]">
-            {outOfStock ? "Sold out" : lowStock ? `${product.stockOnHand} left` : "In stock"}
+            {preOrderRunning ? (preOrderOpen ? "Pre-order open" : "Pre-order closed") : outOfStock ? "Sold out" : lowStock ? `${product.stockOnHand} left` : "In stock"}
           </span>
-          <button
-            type="button"
-            onClick={() => void addToCart(1)}
-            disabled={outOfStock || busy !== null}
-            aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
-            className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-              added ? "bg-[#03A685]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
-            }`}
-          >
-            <Plus size={12} aria-hidden />
-            {added ? "Added" : busy === "cart" ? "Adding" : "Add"}
-          </button>
+          {preOrderRunning ? (
+            <Link
+              href={productHref}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] bg-[#282C3F] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition hover:bg-[#14161f]"
+            >
+              View
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void addToCart(1)}
+              disabled={outOfStock || busy !== null}
+              aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
+              className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                added ? "bg-[#03A685]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
+              }`}
+            >
+              <Plus size={12} aria-hidden />
+              {added ? "Added" : busy === "cart" ? "Adding" : "Add"}
+            </button>
+          )}
         </div>
 
         <button

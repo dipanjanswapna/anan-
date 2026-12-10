@@ -19,6 +19,7 @@ import { FinanceModule } from "./modules/finance/finance.module";
 import { ChatModule } from "./modules/chat/chat.module";
 import { CmsModule } from "./modules/cms/cms.module";
 import { PaymentsModule } from "./modules/payments/payments.module";
+import { PreOrderModule } from "./modules/preorder/preorder.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
 
 @Module({
@@ -163,6 +164,7 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
     CmsModule,
     PaymentsModule,
     DeliveryModule,
+    PreOrderModule,
   ],
 })
 export class AppModule {}

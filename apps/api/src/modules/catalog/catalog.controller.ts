@@ -1,5 +1,5 @@
 import { Controller, Get, Param, Query } from "@nestjs/common";
-import { CatalogQueryDto } from "./dto/catalog-query.dto";
+import { CatalogQueryDto, SearchSuggestionsQueryDto } from "./dto/catalog-query.dto";
 import { CatalogService } from "./catalog.service";
 
 @Controller("catalog")
@@ -19,6 +19,11 @@ export class CatalogController {
   @Get("category-redirects/:slug")
   getCategoryRedirect(@Param("slug") slug: string) {
     return this.catalog.getCategoryRedirect(slug);
+  }
+
+  @Get("search/suggestions")
+  getSuggestions(@Query() query: SearchSuggestionsQueryDto) {
+    return this.catalog.searchSuggestions(query);
   }
 
   @Get("products/:slug")

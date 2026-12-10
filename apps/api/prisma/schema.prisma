@@ -172,6 +172,7 @@ model User {
   chatParticipants       ConversationParticipant[]
   chatMessages           ChatMessage[]
   chatAttachments        ChatAttachment[]
+  preOrderReservations   PreOrderReservation[]     @relation("CustomerPreOrders")
   chatReactions          ChatMessageReaction[]
   chatBlocksInitiated    ChatBlock[]               @relation("ChatBlocker")
   chatBlocksReceived     ChatBlock[]               @relation("ChatBlocked")
@@ -548,6 +549,7 @@ model SellerProfile {
   pickupAddresses   SellerPickupAddress[]
   courierPreferences SellerCourierPreferences?
   codSettlements    CodSettlement[]
+  preOrderCampaigns PreOrderCampaign[]
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -782,6 +784,7 @@ model Product {
   attributeValues      ProductAttributeValue[]
   chatConversations    Conversation[]
   chatMessages         ChatMessage[]
+  preOrderCampaign     PreOrderCampaign?
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
@@ -3947,4 +3950,154 @@ enum PaymentNotificationState {
   PROCESSED
   IGNORED
   FAILED
+}
+
+/// A pre-order is not a separate product type. It is the same listing with a
+/// selling mode on top, so images, variants, price and category stay shared.
+enum PreOrderStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  CLOSED
+  STOCK_ARRIVED
+  ALLOCATING
+  FULFILLING
+  COMPLETED
+  SUSPENDED
+  REJECTED
+}
+
+/// The seller alone chooses the advance. Admin only governs rules and approval.
+enum PreOrderAdvanceType {
+  NONE
+  PERCENT
+  FIXED
+}
+
+enum PreOrderBalanceTiming {
+  ON_STOCK_ARRIVAL
+  BEFORE_SHIPMENT
+  ON_DELIVERY
+}
+
+enum PreOrderReservationStatus {
+  RESERVED
+  ALLOCATED
+  FULFILLED
+  CANCELLED
+  EXPIRED
+}
+
+enum PreOrderPaymentStatus {
+  NO_PAYMENT_REQUIRED
+  PENDING
+  PARTIALLY_PAID
+  PAID
+  REFUNDED
+}
+
+enum PreOrderPaymentMethod {
+  MANUAL_MFS
+  BANK_TRANSFER
+  GATEWAY
+}
+
+model PreOrderCampaign {
+  id                   String               @id @default(cuid())
+  productId            String               @unique
+  sellerId             String
+  status               PreOrderStatus       @default(PENDING_APPROVAL)
+  startAt              DateTime
+  endAt                DateTime?
+  expectedStockArrival DateTime?
+  expectedDeliveryFrom DateTime?
+  expectedDeliveryTo   DateTime?
+  minQuantity          Int?
+  maxQuantity          Int?
+  targetQuantity       Int?
+  advanceType          PreOrderAdvanceType  @default(NONE)
+  advancePercent       Int?
+  advancePaisa         BigInt?
+  balanceDueTiming     PreOrderBalanceTiming @default(ON_STOCK_ARRIVAL)
+  description          String?
+  terms                String?
+  /// Declared up front so allocation is never silently decided by advance size.
+  allocationPolicy     String
+  cancellationPolicy   String
+  /// Price and terms at the moment the campaign opened.
+  priceSnapshotPaisa   BigInt
+  approvedAt           DateTime?
+  approvedByUserId     String?
+  stockArrivedQty      Int?
+  stockArrivedAt       DateTime?
+  closedAt             DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  product              Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  seller               SellerProfile        @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  reservations         PreOrderReservation[]
+  events               PreOrderEvent[]
+
+  @@index([sellerId, status])
+  @@index([status, startAt])
+}
+
+model PreOrderReservation {
+  id                   String                  @id @default(cuid())
+  campaignId           String
+  customerId           String
+  reservationCode      String                  @unique
+  quantity             Int
+  unitPricePaisa       BigInt
+  advanceDuePaisa      BigInt                  @default(0)
+  paidPaisa            BigInt                  @default(0)
+  status               PreOrderReservationStatus @default(RESERVED)
+  paymentStatus        PreOrderPaymentStatus   @default(NO_PAYMENT_REQUIRED)
+  termsSnapshot        String
+  expectedDeliveryFrom DateTime?
+  expectedDeliveryTo   DateTime?
+  note                 String?
+  cancelledReason      String?
+  allocatedAt          DateTime?
+  fulfilledAt          DateTime?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
+  campaign             PreOrderCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer             User                    @relation("CustomerPreOrders", fields: [customerId], references: [id], onDelete: Cascade)
+  payments             PreOrderPayment[]
+  events               PreOrderEvent[]
+
+  @@unique([campaignId, customerId])
+  @@index([campaignId, status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model PreOrderPayment {
+  id               String                @id @default(cuid())
+  reservationId    String
+  amountPaisa      BigInt
+  method           PreOrderPaymentMethod @default(MANUAL_MFS)
+  reference        String?
+  status           PreOrderPaymentStatus @default(PAID)
+  refundedPaisa    BigInt                @default(0)
+  recordedByUserId String?
+  recordedByRole   String
+  createdAt        DateTime              @default(now())
+  reservation      PreOrderReservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId, createdAt])
+}
+
+/// Append-only campaign history: every state change leaves a row.
+model PreOrderEvent {
+  id            String             @id @default(cuid())
+  campaignId    String
+  reservationId String?
+  actorRole     String
+  action        String
+  summary       String
+  createdAt     DateTime           @default(now())
+  campaign      PreOrderCampaign   @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  reservation   PreOrderReservation? @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([campaignId, createdAt])
 }

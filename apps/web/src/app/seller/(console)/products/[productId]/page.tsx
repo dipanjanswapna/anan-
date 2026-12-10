@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SellerProductEditor } from "@/components/seller-product-form";
+import { SellerPreOrderPanel } from "@/components/seller-preorder-panel";
 
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null };
 type Context = { params: Promise<{ productId: string }>; searchParams: Promise<{ created?: string }> };
@@ -38,6 +39,7 @@ export default async function EditSellerProductPage({ params, searchParams }: Co
         </header>
       </div>
       <SellerProductEditor productId={productId} categories={categories} created={created === "1"} />
+      <SellerPreOrderPanel productId={productId} />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { CartItemDto } from "./dto/cart-item.dto";
 import { assertPhoneVerified } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
+import { assertNotPreOrder } from "../preorder/preorder-policy";
 import {
   priceShipmentDelivery,
   type DeliverySubsidy as EngineSubsidy,
@@ -170,9 +171,10 @@ export class CustomerCommerceService {
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
-        select: { stockOnHand: true, _count: { select: { variants: true } } },
+        select: { stockOnHand: true, _count: { select: { variants: true } }, preOrderCampaign: { select: { status: true } } },
       });
       if (!product) throw new NotFoundException("This product is not available.");
+      assertNotPreOrder(product.preOrderCampaign?.status);
       const variant = await this.resolveVariant(tx, productId, product._count.variants, input.variantId);
       const stock = variant ? variant.stockOnHand : product.stockOnHand;
       const variantId = variant?.id ?? null;
@@ -217,9 +219,10 @@ export class CustomerCommerceService {
     const item = await withSerializableRetry(this.prisma, async (tx) => {
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
-        select: { stockOnHand: true, _count: { select: { variants: true } } },
+        select: { stockOnHand: true, _count: { select: { variants: true } }, preOrderCampaign: { select: { status: true } } },
       });
       if (!product) throw new NotFoundException("This product is not available.");
+      assertNotPreOrder(product.preOrderCampaign?.status);
       const variant = await this.resolveVariant(tx, productId, product._count.variants, input.variantId);
       const stock = variant ? variant.stockOnHand : product.stockOnHand;
       if (input.quantity > stock) {
@@ -349,11 +352,23 @@ export class CustomerCommerceService {
       include: {
         // Purchase-price and stock authority is the exact colour/size row.
         variant: { select: { id: true, productId: true, colorName: true, size: true, sku: true, stockOnHand: true, pricePaisa: true } },
-        product: { include: { seller: true, category: true, _count: { select: { variants: true } } } },
+        product: {
+          include: {
+            seller: true,
+            category: true,
+            _count: { select: { variants: true } },
+            preOrderCampaign: { select: { status: true } },
+          },
+        },
       },
       orderBy: { createdAt: "asc" },
     });
     if (!cart.length) throw new BadRequestException("Your cart is empty.");
+    // Backend rule: a listing that is running a pre-order cannot be bought
+    // through the normal cart, even if it was added before the campaign opened.
+    for (const item of cart) {
+      assertNotPreOrder(item.product.preOrderCampaign?.status);
+    }
 
     const deliveryRate = await this.deliveryRateFor(tx, address.division);
     const unitPriceOf = (item: (typeof cart)[number]) => item.variant?.pricePaisa ?? item.product.pricePaisa;

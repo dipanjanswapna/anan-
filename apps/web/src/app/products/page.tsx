@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, PackageSearch, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, PackageSearch } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { ProductFilterBar } from "@/components/product-filter-bar";
+import { SearchBox } from "@/components/search-box";
 import { CategoryCascade } from "@/components/category-cascade";
 import { takaToPaisa } from "@/lib/format";
 import { getCategoryTree, type CatalogCategory } from "@/lib/category-tree";
@@ -27,6 +28,7 @@ export const dynamic = "force-dynamic";
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 const sorts = [
   { value: "newest", label: "Recommended" },
+  { value: "popular", label: "Most popular" },
   { value: "price_asc", label: "Price: low to high" },
   { value: "price_desc", label: "Price: high to low" },
   { value: "name_asc", label: "Name: A to Z" },
@@ -79,6 +81,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const max = first(params.max) ?? "";
   const inStock = first(params.stock) === "true";
   const onSale = first(params.sale) === "true";
+  const preorderOnly = first(params.preorder) === "true";
+  const brand = first(params.brand)?.trim() ?? "";
+  const ratingParam = Number.parseInt(first(params.rating) ?? "", 10);
+  const sellerRating = [1, 2, 3, 4, 5].includes(ratingParam) ? String(ratingParam) : "";
   const page = Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1);
 
   const categories = await getCategories();
@@ -100,6 +106,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   if (maxPaisa !== null) query.set("maxPrice", String(maxPaisa));
   if (inStock) query.set("inStock", "true");
   if (onSale) query.set("onSale", "true");
+  if (preorderOnly) query.set("availability", "preorder");
+  if (brand) query.set("brand", brand);
+  if (sellerRating) query.set("sellerRating", sellerRating);
   if (selectedFilters.length) {
     query.set("attrs", JSON.stringify(Object.fromEntries(selectedFilters.map((entry) => [entry.id, [entry.value]]))));
   }
@@ -121,6 +130,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
       max: max || undefined,
       stock: inStock ? "true" : undefined,
       sale: onSale ? "true" : undefined,
+      preorder: preorderOnly ? "true" : undefined,
+      brand: brand || undefined,
+      rating: sellerRating || undefined,
       page: page > 1 ? String(page) : undefined,
       ...Object.fromEntries(selectedFilters.map((entry) => [`attr_${entry.id}`, entry.value])),
     };
@@ -131,8 +143,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     return queryString ? `/products?${queryString}` : "/products";
   };
 
-  const hasFilters = Boolean(q || category || min || max || inStock || onSale || selectedFilters.length);
-  const summaryTitle = q ? `Results for “${q}”` : activeCategory ? activeCategory.nameEn : onSale ? "Deals and markdowns" : "All products";
+  const hasFilters = Boolean(q || category || min || max || inStock || onSale || preorderOnly || brand || sellerRating || selectedFilters.length);
+  const summaryTitle = q ? `Results for “${q}”` : activeCategory ? activeCategory.nameEn : preorderOnly ? "Open pre-orders" : onSale ? "Deals and markdowns" : brand ? brand : "All products";
 
   return (
     <main className="min-h-screen bg-white pb-16 lg:pb-0">
@@ -157,14 +169,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                 {activeCategory && activeCategory.level > 1 ? ` · includes subcategories` : ""}
               </p>
             </div>
-            <form action="/products" role="search" className="flex w-full max-w-md gap-2">
-              <label className="flex h-10 flex-1 items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC]">
-                <Search size={15} className="text-[#94969F]" aria-hidden />
-                <input name="q" defaultValue={q} aria-label="Search products" placeholder="Search products in English or বাংলা" className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#94969F]" />
-              </label>
-              {category && <input type="hidden" name="category" value={category} />}
-              <button className="cta-primary shrink-0 h-10 px-4">Search</button>
-            </form>
+            <SearchBox initialQuery={q} category={category} />
           </div>
 
           {categories.length ? (
@@ -286,10 +291,27 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                       <input type="checkbox" name="stock" value="true" defaultChecked={inStock} className="h-4 w-4 accent-[#FF3F6C]" /> In stock only
                     </label>
                     <label className="flex items-center gap-2 text-[12px] text-[#535766]">
+                      <input type="checkbox" name="preorder" value="true" defaultChecked={preorderOnly} className="h-4 w-4 accent-[#FF3F6C]" /> Pre-order only
+                    </label>
+                    <label className="flex items-center gap-2 text-[12px] text-[#535766]">
                       <input type="checkbox" name="sale" value="true" defaultChecked={onSale} className="h-4 w-4 accent-[#FF3F6C]" /> On sale
                     </label>
                   </div>
                 </fieldset>
+
+                <fieldset className="border-b border-[#EAEAEC] py-3">
+                  <legend className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Seller rating</legend>
+                  <select name="rating" defaultValue={sellerRating} className="mt-2 h-9 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]">
+                    <option value="">Any rating</option>
+                    <option value="4">4 stars and above</option>
+                    <option value="3">3 stars and above</option>
+                    <option value="2">2 stars and above</option>
+                  </select>
+                </fieldset>
+
+                {brand ? (
+                  <input type="hidden" name="brand" value={brand} />
+                ) : null}
 
                 <div className="border-b border-[#EAEAEC] py-3">
                   <label className="block text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">
@@ -359,7 +381,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
 
       <ProductFilterBar
         categories={categories}
-        current={{ q, category, sort, min, max, inStock, onSale, attributes: Object.fromEntries(selectedFilters.map((entry) => [entry.id, entry.value])) }}
+        current={{ q, category, sort, min, max, inStock, onSale, preorder: preorderOnly, rating: sellerRating, brand, attributes: Object.fromEntries(selectedFilters.map((entry) => [entry.id, entry.value])) }}
         attributes={filters}
         resultCount={resultCount}
       />

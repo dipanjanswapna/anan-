@@ -1,0 +1,775 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
+import { createHash, randomBytes } from "node:crypto";
+import { PrismaService } from "../../database/prisma.service";
+import {
+  PreOrderSettingsDto,
+  RecordAdvanceDto,
+} from "./dto/preorder.dto";
+import {
+  acceptsReservations,
+  advanceDuePaisa,
+  outstandingPaisa,
+  preOrderBlocksSale,
+  reservationPaymentStatus,
+} from "./preorder-policy";
+
+const DATE_NOT_IN_PAST_TOLERANCE_MS = 60_000;
+
+type SellerContext = { sellerId: string; userId: string; verified: boolean; storeName: string };
+
+@Injectable()
+export class PreOrderService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /* ------------------------------------------------------------------ */
+  /* Auth helpers                                                        */
+  /* ------------------------------------------------------------------ */
+
+  private async sessionUser(authorization: string | undefined, role: "SELLER" | "CUSTOMER" | "ADMIN") {
+    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
+    if (!match) throw new UnauthorizedException("Please sign in to continue.");
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { role, isActive: true } },
+      select: {
+        id: true,
+        userId: true,
+        user: { select: { sellerProfile: { select: { id: true, storeName: true, verifiedAt: true } } } },
+      },
+    });
+    if (!session) throw new UnauthorizedException("Please sign in to continue.");
+    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+    return session;
+  }
+
+  private async sellerContext(authorization: string | undefined): Promise<SellerContext> {
+    const session = await this.sessionUser(authorization, "SELLER");
+    const seller = session.user.sellerProfile;
+    if (!seller) throw new UnauthorizedException("An approved seller session is required.");
+    return { sellerId: seller.id, userId: session.userId, verified: Boolean(seller.verifiedAt), storeName: seller.storeName };
+  }
+
+  private async customerContext(authorization: string | undefined) {
+    const session = await this.sessionUser(authorization, "CUSTOMER");
+    return { customerId: session.userId };
+  }
+
+  private async adminContext(authorization: string | undefined) {
+    const session = await this.sessionUser(authorization, "ADMIN");
+    if (!session.userId) throw new UnauthorizedException("Administrator sign-in required.");
+    return { adminId: session.userId };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Serialisation                                                       */
+  /* ------------------------------------------------------------------ */
+
+  private serializeCampaign(row: {
+    priceSnapshotPaisa: bigint;
+    advancePaisa: bigint | null;
+    [key: string]: unknown;
+  }) {
+    return {
+      ...row,
+      priceSnapshotPaisa: row.priceSnapshotPaisa.toString(),
+      advancePaisa: row.advancePaisa?.toString() ?? null,
+    };
+  }
+
+  private serializeReservation(row: {
+    unitPricePaisa: bigint;
+    advanceDuePaisa: bigint;
+    paidPaisa: bigint;
+    [key: string]: unknown;
+  }) {
+    return {
+      ...row,
+      unitPricePaisa: row.unitPricePaisa.toString(),
+      advanceDuePaisa: row.advanceDuePaisa.toString(),
+      paidPaisa: row.paidPaisa.toString(),
+      outstandingPaisa: outstandingPaisa(row.unitPricePaisa, Number(row.quantity ?? 0), row.paidPaisa).toString(),
+      totalPaisa: (row.unitPricePaisa * BigInt(Number(row.quantity ?? 0))).toString(),
+    };
+  }
+
+  private reservationCode() {
+    return `PO-${randomBytes(4).toString("hex").toUpperCase()}`;
+  }
+
+  private reservationStats(
+    reservations: Array<{ status: string; quantity: number; unitPricePaisa?: bigint; advanceDuePaisa: bigint; paidPaisa: bigint; paymentStatus: string }>,
+  ) {
+    const active = reservations.filter((row) => row.status !== "CANCELLED" && row.status !== "EXPIRED");
+    const sum = (pick: (row: (typeof reservations)[number]) => bigint) => active.reduce((total, row) => total + pick(row), 0n);
+    return {
+      reservations: active.length,
+      reservedQuantity: active.reduce((total, row) => total + row.quantity, 0),
+      paidCount: active.filter((row) => row.paymentStatus === "PAID").length,
+      partialCount: active.filter((row) => row.paymentStatus === "PARTIALLY_PAID").length,
+      unpaidCount: active.filter((row) => row.paymentStatus === "PENDING").length,
+      noPaymentCount: active.filter((row) => row.paymentStatus === "NO_PAYMENT_REQUIRED").length,
+      advanceCollectedPaisa: sum((row) => row.paidPaisa).toString(),
+      advanceExpectedPaisa: sum((row) => row.advanceDuePaisa).toString(),
+      remainingPaisa: active
+        .reduce((total, row) => total + outstandingPaisa(row.unitPricePaisa ?? 0n, row.quantity, row.paidPaisa), 0n)
+        .toString(),
+      cancelled: reservations.filter((row) => row.status === "CANCELLED").length,
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Public view used by the product page                                */
+  /* ------------------------------------------------------------------ */
+
+  async publicCampaignInfo(productId: string) {
+    const campaign = await this.prisma.preOrderCampaign.findUnique({
+      where: { productId },
+      select: {
+        status: true,
+        startAt: true,
+        endAt: true,
+        expectedStockArrival: true,
+        expectedDeliveryFrom: true,
+        expectedDeliveryTo: true,
+        minQuantity: true,
+        maxQuantity: true,
+        targetQuantity: true,
+        advanceType: true,
+        advancePercent: true,
+        advancePaisa: true,
+        balanceDueTiming: true,
+        description: true,
+        terms: true,
+        allocationPolicy: true,
+        cancellationPolicy: true,
+        priceSnapshotPaisa: true,
+        reservations: { where: { status: { notIn: ["CANCELLED", "EXPIRED"] } }, select: { quantity: true } },
+      },
+    });
+    if (!campaign) return null;
+    const reservedQuantity = campaign.reservations.reduce((total, row) => total + row.quantity, 0);
+    return {
+      status: campaign.status,
+      acceptingReservations: acceptsReservations(campaign.status, campaign.startAt, campaign.endAt),
+      blocksRegularSale: preOrderBlocksSale(campaign.status),
+      startAt: campaign.startAt,
+      endAt: campaign.endAt,
+      expectedStockArrival: campaign.expectedStockArrival,
+      expectedDeliveryFrom: campaign.expectedDeliveryFrom,
+      expectedDeliveryTo: campaign.expectedDeliveryTo,
+      minQuantity: campaign.minQuantity,
+      maxQuantity: campaign.maxQuantity,
+      targetQuantity: campaign.targetQuantity,
+      advanceType: campaign.advanceType,
+      advancePercent: campaign.advancePercent,
+      advancePaisa: campaign.advancePaisa?.toString() ?? null,
+      balanceDueTiming: campaign.balanceDueTiming,
+      description: campaign.description,
+      terms: campaign.terms,
+      allocationPolicy: campaign.allocationPolicy,
+      cancellationPolicy: campaign.cancellationPolicy,
+      priceSnapshotPaisa: campaign.priceSnapshotPaisa.toString(),
+      reservedQuantity,
+      reservationCount: campaign.reservations.length,
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Seller                                                              */
+  /* ------------------------------------------------------------------ */
+
+  async sellerCampaigns(authorization: string | undefined) {
+    const { sellerId, verified } = await this.sellerContext(authorization);
+    const campaigns = await this.prisma.preOrderCampaign.findMany({
+      where: { sellerId },
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        productId: true,
+        status: true,
+        startAt: true,
+        endAt: true,
+        expectedStockArrival: true,
+        expectedDeliveryFrom: true,
+        expectedDeliveryTo: true,
+        minQuantity: true,
+        maxQuantity: true,
+        targetQuantity: true,
+        advanceType: true,
+        advancePercent: true,
+        advancePaisa: true,
+        balanceDueTiming: true,
+        description: true,
+        terms: true,
+        allocationPolicy: true,
+        cancellationPolicy: true,
+        priceSnapshotPaisa: true,
+        stockArrivedQty: true,
+        stockArrivedAt: true,
+        closedAt: true,
+        createdAt: true,
+        product: { select: { id: true, nameEn: true, nameBn: true, slug: true, pricePaisa: true, stockOnHand: true, status: true } },
+        reservations: {
+          select: {
+            id: true, quantity: true, unitPricePaisa: true, advanceDuePaisa: true, paidPaisa: true,
+            status: true, paymentStatus: true, createdAt: true,
+            customer: { select: { id: true, name: true, phone: true } },
+          },
+          orderBy: { createdAt: "asc" },
+          take: 200,
+        },
+      },
+    });
+    return {
+      sellerVerified: verified,
+      campaigns: campaigns.map((campaign) => {
+        const { reservations, product, ...rest } = campaign;
+        return {
+          ...this.serializeCampaign(rest),
+          product: { ...product, pricePaisa: product.pricePaisa.toString() },
+          stats: this.reservationStats(reservations),
+          customers: reservations.map((row) => ({
+            ...this.serializeReservation(row),
+            customer: { name: row.customer.name ?? "ANAN customer", phone: row.customer.phone ?? null },
+          })),
+        };
+      }),
+    };
+  }
+
+  async sellerCampaignForProduct(authorization: string | undefined, productId: string) {
+    const { sellerId } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, sellerId },
+      select: { id: true, status: true, pricePaisa: true, nameEn: true },
+    });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    const campaign = await this.prisma.preOrderCampaign.findUnique({
+      where: { productId },
+      select: {
+        id: true, status: true, startAt: true, endAt: true, expectedStockArrival: true,
+        expectedDeliveryFrom: true, expectedDeliveryTo: true, minQuantity: true, maxQuantity: true,
+        targetQuantity: true, advanceType: true, advancePercent: true, advancePaisa: true,
+        balanceDueTiming: true, description: true, terms: true, allocationPolicy: true,
+        cancellationPolicy: true, priceSnapshotPaisa: true, stockArrivedQty: true, stockArrivedAt: true,
+        closedAt: true, reservations: { select: { status: true, quantity: true, advanceDuePaisa: true, paidPaisa: true, paymentStatus: true } },
+        events: { orderBy: { createdAt: "desc" }, take: 12, select: { id: true, actorRole: true, action: true, summary: true, createdAt: true } },
+      },
+    });
+    if (!campaign) return { campaign: null, product: { ...product, pricePaisa: product.pricePaisa.toString() } };
+    const { reservations, events, ...rest } = campaign;
+    return {
+      product: { ...product, pricePaisa: product.pricePaisa.toString() },
+      campaign: { ...this.serializeCampaign(rest), stats: this.reservationStats(reservations), events },
+    };
+  }
+
+  async saveSettings(authorization: string | undefined, productId: string, input: PreOrderSettingsDto) {
+    const { sellerId, userId, verified } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, sellerId },
+      select: {
+        id: true, status: true, pricePaisa: true,
+        preOrderCampaign: { select: { id: true, status: true, advanceType: true, advancePercent: true, advancePaisa: true, _count: { select: { reservations: true } } } },
+      },
+    });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    if (product.status === "ARCHIVED" || product.status === "SUSPENDED") {
+      throw new ConflictException("Restore this listing before you can offer pre-order.");
+    }
+    const existing = product.preOrderCampaign;
+
+    if (!input.enabled) {
+      if (!existing) return { campaign: null, message: "Pre-order is already off for this listing." };
+      if (existing._count.reservations > 0) {
+        throw new ConflictException("This campaign already has customer reservations. Close it instead of deleting it.");
+      }
+      // No reservation exists yet, so the campaign row goes away completely.
+      await this.prisma.preOrderCampaign.delete({ where: { id: existing.id } });
+      return { campaign: null, message: "Pre-order turned off." };
+    }
+
+    if (existing && !["PENDING_APPROVAL", "ACTIVE"].includes(existing.status)) {
+      throw new ConflictException("This campaign has moved past the planning stage. Dates and advance can no longer change.");
+    }
+
+    const startAt = input.startAt ? new Date(input.startAt) : new Date();
+    if (Number.isNaN(startAt.getTime())) throw new BadRequestException("The pre-order start date is not valid.");
+    const endAt = input.endAt ? new Date(input.endAt) : null;
+    if (endAt && Number.isNaN(endAt.getTime())) throw new BadRequestException("The pre-order end date is not valid.");
+    if (endAt && endAt.getTime() <= startAt.getTime()) throw new BadRequestException("The pre-order end date must be after the start date.");
+    if (startAt.getTime() < Date.now() - DATE_NOT_IN_PAST_TOLERANCE_MS && !existing) {
+      // A campaign that should already be running is just started now instead
+      // of being rejected over a clock skew of a few seconds.
+      startAt.setTime(Date.now());
+    }
+    const expectedDeliveryFrom = input.expectedDeliveryFrom ? new Date(input.expectedDeliveryFrom) : null;
+    const expectedDeliveryTo = input.expectedDeliveryTo ? new Date(input.expectedDeliveryTo) : null;
+    if (expectedDeliveryFrom && expectedDeliveryTo && expectedDeliveryTo.getTime() < expectedDeliveryFrom.getTime()) {
+      throw new BadRequestException("The expected delivery window ends before it starts.");
+    }
+    if (input.minQuantity && input.maxQuantity && input.minQuantity > input.maxQuantity) {
+      throw new BadRequestException("Minimum order quantity cannot be larger than the maximum.");
+    }
+
+    const advanceType = input.advanceType;
+    if (advanceType === "PERCENT" && (!input.advancePercent || input.advancePercent < 1)) {
+      throw new BadRequestException("Choose the advance percentage (1–100).");
+    }
+    if (advanceType === "FIXED" && (!input.advancePaisa || input.advancePaisa < 100)) {
+      throw new BadRequestException("The fixed advance must be at least ৳1.");
+    }
+    const unitPrice = product.pricePaisa;
+    if (advanceType === "PERCENT" && input.advancePercent === 100) {
+      // valid: full advance
+    }
+    if (advanceType === "FIXED" && BigInt(input.advancePaisa ?? 0) > unitPrice) {
+      throw new BadRequestException("The fixed advance cannot be more than the product price.");
+    }
+
+    // Customers agreed to the terms shown when they reserved. Changing the
+    // advance after that needs their consent, so it is refused outright.
+    if (existing && existing._count.reservations > 0) {
+      const sameAmount =
+        existing.advanceType === advanceType &&
+        existing.advancePercent === (advanceType === "PERCENT" ? input.advancePercent ?? null : null) &&
+        (existing.advancePaisa ?? null) === (advanceType === "FIXED" && input.advancePaisa ? BigInt(input.advancePaisa) : null);
+      if (!sameAmount) {
+        throw new ConflictException("Customers already reserved under the current advance. It cannot change without their consent.");
+      }
+    }
+
+    const allocationPolicy = (input.allocationPolicy ?? "").trim() || "First come, first served. When stock is short, the earliest reservation is served first.";
+    const cancellationPolicy = (input.cancellationPolicy ?? "").trim() || "A reservation can be cancelled before the stock arrives. ANAN Admin handles any advance refund.";
+
+    const data = {
+      startAt,
+      endAt,
+      expectedStockArrival: input.expectedStockArrival ? new Date(input.expectedStockArrival) : null,
+      expectedDeliveryFrom,
+      expectedDeliveryTo,
+      minQuantity: input.minQuantity ?? null,
+      maxQuantity: input.maxQuantity ?? null,
+      targetQuantity: input.targetQuantity ?? null,
+      advanceType,
+      advancePercent: advanceType === "PERCENT" ? input.advancePercent ?? null : null,
+      advancePaisa: advanceType === "FIXED" && input.advancePaisa ? BigInt(input.advancePaisa) : null,
+      balanceDueTiming: input.balanceDueTiming ?? "ON_STOCK_ARRIVAL",
+      description: input.description?.trim() || null,
+      terms: input.terms?.trim() || null,
+      allocationPolicy,
+      cancellationPolicy,
+    };
+
+    const campaign = await this.prisma.$transaction(async (tx) => {
+      const saved = existing
+        ? await tx.preOrderCampaign.update({
+            where: { id: existing.id },
+            data: { ...data, ...(existing.status === "PENDING_APPROVAL" && verified ? { status: "ACTIVE" as const, approvedAt: new Date() } : {}) },
+          })
+        : await tx.preOrderCampaign.create({
+            data: {
+              ...data,
+              productId: product.id,
+              sellerId,
+              priceSnapshotPaisa: unitPrice,
+              // Business rule: a verified seller can open the campaign at once.
+              // A new or unverified seller waits for Admin approval.
+              status: verified ? "ACTIVE" : "PENDING_APPROVAL",
+              ...(verified ? { approvedAt: new Date(), approvedByUserId: userId } : {}),
+            },
+          });
+      await tx.preOrderEvent.create({
+        data: {
+          campaignId: saved.id,
+          actorRole: "SELLER",
+          action: existing ? "SETTINGS_UPDATED" : "ENABLED",
+          summary: existing
+            ? `Pre-order settings updated. Advance ${advanceType}.`
+            : `Pre-order enabled with advance ${advanceType}${advanceType === "PERCENT" ? ` ${input.advancePercent}%` : ""}.`,
+        },
+      });
+      return saved;
+    });
+
+    return {
+      campaign: this.serializeCampaign(campaign),
+      message: campaign.status === "PENDING_APPROVAL"
+        ? "Pre-order saved. ANAN Admin must approve it before customers can reserve."
+        : "Pre-order is live on this listing.",
+    };
+  }
+
+  private async sellerCampaign(authorization: string | undefined, campaignId: string) {
+    const { sellerId, userId } = await this.sellerContext(authorization);
+    const campaign = await this.prisma.preOrderCampaign.findFirst({
+      where: { id: campaignId, sellerId },
+      select: { id: true, status: true, stockArrivedQty: true, priceSnapshotPaisa: true, product: { select: { id: true, nameEn: true, pricePaisa: true } } },
+    });
+    if (!campaign) throw new NotFoundException("Campaign not found in your store.");
+    return { campaign, sellerId, userId };
+  }
+
+  async closeCampaign(authorization: string | undefined, campaignId: string) {
+    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    if (!["ACTIVE", "PENDING_APPROVAL"].includes(campaign.status)) {
+      throw new ConflictException("Only a running campaign can be closed.");
+    }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "CLOSED", closedAt: new Date() } });
+      await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "CLOSED", summary: "New pre-orders stopped. Existing reservations stay." } });
+      return updated;
+    });
+    return { campaign: this.serializeCampaign(saved), message: "Pre-order closed. No new reservations can be made." };
+  }
+
+  async confirmStockArrival(authorization: string | undefined, campaignId: string, quantity: number) {
+    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    if (!["ACTIVE", "CLOSED"].includes(campaign.status)) {
+      throw new ConflictException("Stock can only be confirmed for a running or closed campaign.");
+    }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.preOrderCampaign.update({
+        where: { id: campaign.id },
+        data: { status: "STOCK_ARRIVED", stockArrivedQty: quantity, stockArrivedAt: new Date(), closedAt: campaign.status === "ACTIVE" ? new Date() : undefined },
+      });
+      await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "STOCK_ARRIVED", summary: `${quantity} unit${quantity === 1 ? "" : "s"} received. Allocation can start.` } });
+      return updated;
+    });
+    return { campaign: this.serializeCampaign(saved), message: `${quantity} units recorded. Allocate them to reservations next.` };
+  }
+
+  /**
+   * Allocates the arrived stock to reservations in the order they were made.
+   * The campaign's own published policy says this out loud; the advance size
+   * never silently decides who gets a parcel.
+   */
+  async allocate(authorization: string | undefined, campaignId: string) {
+    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    if (campaign.status !== "STOCK_ARRIVED") {
+      throw new ConflictException("Confirm the arrived stock before allocating it.");
+    }
+    const stock = campaign.stockArrivedQty ?? 0;
+    const reservations = await this.prisma.preOrderReservation.findMany({
+      where: { campaignId: campaign.id, status: "RESERVED" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { id: true, quantity: true, reservationCode: true },
+    });
+    let remaining = stock;
+    let allocated = 0;
+    let short = 0;
+    for (const reservation of reservations) {
+      if (reservation.quantity <= remaining) {
+        remaining -= reservation.quantity;
+        allocated += 1;
+      } else {
+        short += 1;
+      }
+    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      let left = stock;
+      const updated: { allocated: string[]; cancelled: string[] } = { allocated: [], cancelled: [] };
+      for (const reservation of reservations) {
+        if (reservation.quantity <= left) {
+          left -= reservation.quantity;
+          await tx.preOrderReservation.update({ where: { id: reservation.id }, data: { status: "ALLOCATED", allocatedAt: new Date() } });
+          await tx.preOrderEvent.create({
+            data: { campaignId: campaign.id, reservationId: reservation.id, actorRole: "SELLER", action: "ALLOCATED", summary: `${reservation.quantity} unit${reservation.quantity === 1 ? "" : "s"} reserved for ${reservation.reservationCode}.` },
+          });
+          updated.allocated.push(reservation.id);
+        } else {
+          await tx.preOrderReservation.update({
+            where: { id: reservation.id },
+            data: { status: "CANCELLED", cancelledReason: "Not enough stock arrived. Any advance is refunded through ANAN Admin." },
+          });
+          await tx.preOrderEvent.create({
+            data: { campaignId: campaign.id, reservationId: reservation.id, actorRole: "SYSTEM", action: "CANCELLED_STOCK_SHORTAGE", summary: `${reservation.reservationCode} could not be served with the arrived stock.` },
+          });
+          updated.cancelled.push(reservation.id);
+        }
+      }
+      await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "ALLOCATING" } });
+      await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "ALLOCATED", summary: `${allocated} reservation(s) allocated, ${short} short of stock.` } });
+      return updated;
+    });
+    return {
+      allocated: result.allocated.length,
+      cancelled: result.cancelled.length,
+      remainingUnits: remaining,
+      message: `${result.allocated.length} allocated${result.cancelled.length ? `, ${result.cancelled.length} cancelled for shortage` : ""}.`,
+    };
+  }
+
+  async startFulfillment(authorization: string | undefined, campaignId: string) {
+    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    if (campaign.status !== "ALLOCATING") throw new ConflictException("Allocate the arrived stock first.");
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "FULFILLING" } });
+      await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "FULFILLMENT_STARTED", summary: "Allocated pre-orders moved to fulfillment." } });
+      return updated;
+    });
+    return { campaign: this.serializeCampaign(saved), message: "Fulfillment started for allocated reservations." };
+  }
+
+  async recordAdvance(authorization: string | undefined, reservationId: string, input: RecordAdvanceDto) {
+    const { sellerId, userId } = await this.sellerContext(authorization);
+    const reservation = await this.prisma.preOrderReservation.findFirst({
+      where: { id: reservationId, campaign: { sellerId } },
+      select: { id: true, campaignId: true, unitPricePaisa: true, quantity: true, advanceDuePaisa: true, paidPaisa: true, status: true },
+    });
+    if (!reservation) throw new NotFoundException("Reservation not found in your store.");
+    if (["CANCELLED", "EXPIRED"].includes(reservation.status)) throw new ConflictException("This reservation is cancelled.");
+    const amount = BigInt(input.amountPaisa);
+    const total = reservation.unitPricePaisa * BigInt(reservation.quantity);
+    if (reservation.paidPaisa + amount > total) {
+      throw new BadRequestException("That is more than the remaining value of this reservation.");
+    }
+    const paid = reservation.paidPaisa + amount;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.preOrderPayment.create({
+        data: {
+          reservationId: reservation.id,
+          amountPaisa: amount,
+          method: input.method ?? "MANUAL_MFS",
+          reference: input.reference?.trim() || null,
+          recordedByUserId: userId,
+          recordedByRole: "SELLER",
+        },
+      });
+      await tx.preOrderReservation.update({
+        where: { id: reservation.id },
+        data: { paidPaisa: paid, paymentStatus: reservationPaymentStatus(reservation.advanceDuePaisa, paid) },
+      });
+      await tx.preOrderEvent.create({
+        data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: "SELLER", action: "ADVANCE_RECEIVED", summary: `Advance payment recorded.` },
+      });
+    });
+    return { paidPaisa: paid.toString(), message: "Advance payment recorded." };
+  }
+
+  async cancelReservation(authorization: string | undefined, reservationId: string, reason?: string, role: "SELLER" | "ADMIN" = "SELLER") {
+    const actorId = role === "SELLER" ? (await this.sellerContext(authorization)).sellerId : (await this.adminContext(authorization)).adminId;
+    const reservation = await this.prisma.preOrderReservation.findFirst({
+      where: {
+        id: reservationId,
+        ...(role === "SELLER" ? { campaign: { sellerId: actorId } } : {}),
+      },
+      select: { id: true, campaignId: true, status: true, paidPaisa: true, reservationCode: true },
+    });
+    if (!reservation) throw new NotFoundException("Reservation not found.");
+    if (["CANCELLED", "EXPIRED", "FULFILLED"].includes(reservation.status)) throw new ConflictException("This reservation can no longer be cancelled.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.preOrderReservation.update({
+        where: { id: reservation.id },
+        data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled. Any advance refund is handled by ANAN Admin." },
+      });
+      await tx.preOrderEvent.create({
+        data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: role, action: "CANCELLED", summary: reason?.trim() || "Reservation cancelled." },
+      });
+    });
+    return { cancelled: true, message: "Reservation cancelled. Advance refund, if any, is handled by ANAN Admin." };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Customer                                                            */
+  /* ------------------------------------------------------------------ */
+
+  async createReservation(authorization: string | undefined, productId: string, quantity: number, note?: string) {
+    const { customerId } = await this.customerContext(authorization);
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, status: "APPROVED", visibility: "PUBLIC", seller: { status: "APPROVED" } },
+      select: { id: true, pricePaisa: true, nameEn: true },
+    });
+    if (!product) throw new NotFoundException("This product is not available.");
+    const campaign = await this.prisma.preOrderCampaign.findUnique({
+      where: { productId },
+      select: {
+        id: true, status: true, startAt: true, endAt: true, minQuantity: true, maxQuantity: true, targetQuantity: true,
+        advanceType: true, advancePercent: true, advancePaisa: true, terms: true, cancellationPolicy: true,
+        expectedDeliveryFrom: true, expectedDeliveryTo: true, priceSnapshotPaisa: true,
+        reservations: { where: { status: { notIn: ["CANCELLED", "EXPIRED"] } }, select: { quantity: true } },
+      },
+    });
+    if (!campaign) throw new ConflictException("This product is not open for pre-order.");
+    if (!acceptsReservations(campaign.status, campaign.startAt, campaign.endAt)) {
+      throw new ConflictException("Pre-order is closed for this product right now.");
+    }
+    const minimum = campaign.minQuantity ?? 1;
+    if (quantity < minimum) throw new BadRequestException(`The minimum pre-order quantity is ${minimum}.`);
+    if (campaign.maxQuantity && quantity > campaign.maxQuantity) {
+      throw new BadRequestException(`The maximum pre-order quantity is ${campaign.maxQuantity}.`);
+    }
+    const alreadyReserved = campaign.reservations.reduce((total, row) => total + row.quantity, 0);
+    if (campaign.targetQuantity && alreadyReserved + quantity > campaign.targetQuantity) {
+      throw new ConflictException("This campaign has reached its quantity limit.");
+    }
+    const existing = await this.prisma.preOrderReservation.findUnique({
+      where: { campaignId_customerId: { campaignId: campaign.id, customerId } },
+      select: { id: true },
+    });
+    if (existing) throw new ConflictException("You already have a pre-order for this product. Check Your pre-orders.");
+    // The price the customer is quoted is the price the campaign snapshot holds,
+    // so a later seller price change cannot silently move the deal.
+    const unitPricePaisa = campaign.priceSnapshotPaisa;
+    const advanceDue = advanceDuePaisa(campaign, unitPricePaisa, quantity);
+    const reservation = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.preOrderReservation.create({
+        data: {
+          campaignId: campaign.id,
+          customerId,
+          reservationCode: this.reservationCode(),
+          quantity,
+          unitPricePaisa,
+          advanceDuePaisa: advanceDue,
+          paidPaisa: 0n,
+          status: "RESERVED",
+          paymentStatus: reservationPaymentStatus(advanceDue, 0n),
+          termsSnapshot: campaign.terms?.trim() || campaign.cancellationPolicy || "Pre-order terms are published on the product page.",
+          expectedDeliveryFrom: campaign.expectedDeliveryFrom,
+          expectedDeliveryTo: campaign.expectedDeliveryTo,
+          note: note?.trim() || null,
+        },
+      });
+      await tx.preOrderEvent.create({
+        data: {
+          campaignId: campaign.id, reservationId: created.id, actorRole: "CUSTOMER", action: "RESERVED",
+          summary: `${quantity} unit${quantity === 1 ? "" : "s"} reserved for ${product.nameEn}. Advance due ${advanceDue.toString()} paisa.`,
+        },
+      });
+      return created;
+    });
+    return {
+      reservation: this.serializeReservation(reservation),
+      message: advanceDue > 0n
+        ? "Pre-order saved. Pay the advance to your seller to confirm it."
+        : "Pre-order saved. No advance is needed for this campaign.",
+    };
+  }
+
+  async customerReservations(authorization: string | undefined) {
+    const { customerId } = await this.customerContext(authorization);
+    const rows = await this.prisma.preOrderReservation.findMany({
+      where: { customerId },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+      select: {
+        id: true, reservationCode: true, quantity: true, unitPricePaisa: true, advanceDuePaisa: true, paidPaisa: true,
+        status: true, paymentStatus: true, termsSnapshot: true, expectedDeliveryFrom: true, expectedDeliveryTo: true,
+        cancelledReason: true, createdAt: true,
+        payments: { orderBy: { createdAt: "desc" }, select: { id: true, amountPaisa: true, method: true, createdAt: true } },
+        campaign: {
+          select: {
+            status: true, startAt: true, endAt: true, balanceDueTiming: true,
+            product: { select: { id: true, nameEn: true, nameBn: true, slug: true, images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } } } },
+            seller: { select: { storeName: true, storeSlug: true } },
+          },
+        },
+      },
+    });
+    return {
+      reservations: rows.map((row) => ({
+        ...this.serializeReservation(row),
+        payments: row.payments.map((payment) => ({ ...payment, amountPaisa: payment.amountPaisa.toString() })),
+        campaign: row.campaign,
+      })),
+    };
+  }
+
+  async cancelMyReservation(authorization: string | undefined, reservationId: string, reason?: string) {
+    const { customerId } = await this.customerContext(authorization);
+    const reservation = await this.prisma.preOrderReservation.findFirst({
+      where: { id: reservationId, customerId },
+      select: { id: true, campaignId: true, status: true },
+    });
+    if (!reservation) throw new NotFoundException("Reservation not found.");
+    if (reservation.status !== "RESERVED") throw new ConflictException("This reservation can no longer be cancelled here.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.preOrderReservation.update({
+        where: { id: reservation.id },
+        data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled by you. Any advance refund is handled by ANAN Admin." },
+      });
+      await tx.preOrderEvent.create({
+        data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: "CUSTOMER", action: "CANCELLED", summary: "Customer cancelled the reservation." },
+      });
+    });
+    return { cancelled: true, message: "Reservation cancelled." };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Admin                                                               */
+  /* ------------------------------------------------------------------ */
+
+  async adminCampaigns(authorization: string | undefined) {
+    await this.adminContext(authorization);
+    const campaigns = await this.prisma.preOrderCampaign.findMany({
+      orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 300,
+      select: {
+        id: true, status: true, startAt: true, endAt: true, expectedStockArrival: true,
+        advanceType: true, advancePercent: true, advancePaisa: true, targetQuantity: true,
+        allocationPolicy: true, cancellationPolicy: true, priceSnapshotPaisa: true, stockArrivedQty: true, createdAt: true,
+        product: { select: { id: true, nameEn: true, slug: true, status: true, stockOnHand: true } },
+        seller: { select: { storeName: true, verifiedAt: true } },
+        reservations: { select: { status: true, quantity: true, advanceDuePaisa: true, paidPaisa: true, paymentStatus: true } },
+      },
+    });
+    return {
+      campaigns: campaigns.map(({ reservations, ...campaign }) => ({
+        ...this.serializeCampaign(campaign),
+        seller: { storeName: campaign.seller.storeName, verified: Boolean(campaign.seller.verifiedAt) },
+        stats: this.reservationStats(reservations),
+      })),
+      totals: (() => {
+        const active = campaigns.filter((row) => row.status === "ACTIVE").length;
+        const pending = campaigns.filter((row) => row.status === "PENDING_APPROVAL").length;
+        const collected = campaigns.reduce(
+          (total, row) => total + row.reservations.reduce((sum, item) => sum + item.paidPaisa, 0n),
+          0n,
+        );
+        const reserved = campaigns.reduce((total, row) => total + row.reservations.reduce((sum, item) => sum + item.quantity, 0), 0);
+        return { active, pending, collectedPaisa: collected.toString(), reservedQuantity: reserved };
+      })(),
+    };
+  }
+
+  async adminReview(authorization: string | undefined, campaignId: string, action: "APPROVE" | "SUSPEND" | "REJECT") {
+    const { adminId } = await this.adminContext(authorization);
+    const campaign = await this.prisma.preOrderCampaign.findUnique({
+      where: { id: campaignId },
+      select: { id: true, status: true },
+    });
+    if (!campaign) throw new NotFoundException("Campaign not found.");
+    const nextStatus = action === "APPROVE" ? "ACTIVE" : action === "SUSPEND" ? "SUSPENDED" : "REJECTED";
+    if (action === "APPROVE" && campaign.status !== "PENDING_APPROVAL") {
+      throw new ConflictException("Only a campaign waiting for approval can be approved.");
+    }
+    if (action !== "APPROVE" && campaign.status === "COMPLETED") {
+      throw new ConflictException("A completed campaign cannot change.");
+    }
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.preOrderCampaign.update({
+        where: { id: campaign.id },
+        data: { status: nextStatus, ...(action === "APPROVE" ? { approvedAt: new Date(), approvedByUserId: adminId } : {}) },
+      });
+      await tx.preOrderEvent.create({
+        data: {
+          campaignId: campaign.id,
+          actorRole: "ADMIN",
+          action: `ADMIN_${action}`,
+          summary:
+            action === "APPROVE"
+              ? "ANAN Admin approved the campaign."
+              : action === "SUSPEND"
+                ? "ANAN Admin suspended the campaign. Existing reservations are kept and reviewed."
+                : "ANAN Admin rejected the campaign.",
+        },
+      });
+      return updated;
+    });
+    return { campaign: this.serializeCampaign(saved), message: `Campaign ${nextStatus.toLowerCase().replaceAll("_", " ")}.` };
+  }
+}
+
+export type { SellerContext };
+export type PreOrderCampaignRow = Prisma.PreOrderCampaignGetPayload<Record<string, never>>;

@@ -14,6 +14,7 @@ export function ProductPurchaseActions({
   pricePaisa,
   variantId = null,
   variantLabel = null,
+  preOrderLocked = false,
 }: {
   productId: string;
   slug: string;
@@ -22,6 +23,8 @@ export function ProductPurchaseActions({
   /** Selected colour/size variant; sent with every add-to-cart request. */
   variantId?: string | null;
   variantLabel?: string | null;
+  /** The listing is in pre-order, so Add to Bag and Buy now are not offered. */
+  preOrderLocked?: boolean;
 }) {
   const router = useRouter();
   const [quantity, setQuantity] = useState(1);
@@ -38,6 +41,19 @@ export function ProductPurchaseActions({
     const added = await addToCart(quantity);
     if (added) router.push("/checkout");
     setBuying(false);
+  }
+
+  if (preOrderLocked) {
+    return (
+      <div className="mt-5 rounded border border-[#282C3F] bg-[#FCFBFE] p-3">
+        <p className="text-[11.5px] leading-5 text-[#535766]">
+          This listing sells as a pre-order. Reserve it above; the normal bag and Buy now are closed until the pre-order ends.
+        </p>
+        <a href="#preorder" className="mt-2 inline-flex h-10 items-center justify-center rounded bg-[#282C3F] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-white">
+          Go to pre-order
+        </a>
+      </div>
+    );
   }
 
   return (

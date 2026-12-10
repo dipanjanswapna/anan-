@@ -53,6 +53,16 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else upstreamPath = `/sellers/me/delivery/orders/${path[2]}/${path[3]}`;
   }
 
+  if (path[0] === "preorders") {
+    const allowed =
+      (path.length === 1 && method === "GET") ||
+      (path.length === 3 && path[1] === "products" && idPattern.test(path[2]) && ["GET", "PUT"].includes(method)) ||
+      (path.length === 3 && idPattern.test(path[1]) && ["close", "confirm-stock", "allocate", "start-fulfillment"].includes(path[2]) && method === "POST") ||
+      (path.length === 4 && path[1] === "reservations" && idPattern.test(path[2]) && ["payment", "cancel"].includes(path[3]) && method === "POST");
+    if (!allowed) return NextResponse.json({ message: "Not allowed." }, { status: 405 });
+    upstreamPath = `/sellers/me/${path.join("/")}`;
+  }
+
   if (path.length === 1 && path[0] === "products") {
     if (method === "GET" || method === "POST") {
       upstreamPath = "/sellers/me/products";

@@ -7,6 +7,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { ProductVariantShop } from "@/components/product-variant-shop";
 import { ProductPurchaseActions } from "@/components/product-purchase-actions";
+import { PreOrderReserve, type PreOrderInfo } from "@/components/preorder-reserve";
 import { DeliveryPincodeCheck } from "@/components/delivery-pincode-check";
 import { RecentlyViewed } from "@/components/recently-viewed";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
@@ -57,6 +58,7 @@ type Product = {
     /** Server-rendered QR deep link to this exact colour and size. */
     qrSvg?: string;
   }[];
+  preOrder?: PreOrderInfo | null;
   creatorPosts?: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; createdAt: string;
     creator: { handle: string; displayName: string; avatarUrl: string | null } }[];
 };
@@ -290,6 +292,7 @@ export default async function ProductDetailsPage({
           slug={product.slug}
           pricePaisa={product.pricePaisa}
           stockOnHand={product.stockOnHand}
+          preOrderLocked={Boolean(product.preOrder && ["ACTIVE", "CLOSED", "STOCK_ARRIVED", "ALLOCATING", "FULFILLING"].includes(product.preOrder.status))}
           header={
             <>
             <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
@@ -318,6 +321,8 @@ export default async function ProductDetailsPage({
               {discount !== null ? <span className="text-[13px] font-bold text-[#FF905A]">({discount}% OFF)</span> : null}
             </div>
             <p className="mt-0.5 text-[11px] text-[#03A685]">inclusive of all taxes</p>
+
+            {product.preOrder ? <PreOrderReserve productId={product.id} pricePaisa={product.pricePaisa} info={product.preOrder} /> : null}
 
             <p
               className={`mt-2 inline-flex items-center gap-1.5 text-[12px] font-bold ${

@@ -1,8 +1,10 @@
 import { Type } from "class-transformer";
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 
-export const CATALOG_SORTS = ["newest", "price_asc", "price_desc", "name_asc"] as const;
+export const CATALOG_SORTS = ["newest", "popular", "price_asc", "price_desc", "name_asc", "rating"] as const;
 export type CatalogSort = (typeof CATALOG_SORTS)[number];
+
+export const CATALOG_AVAILABILITY = ["all", "in_stock", "preorder"] as const;
 
 export class CatalogQueryDto {
   @IsOptional()
@@ -14,6 +16,11 @@ export class CatalogQueryDto {
   @IsString()
   @MaxLength(80)
   category?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  brand?: string;
 
   @IsOptional()
   @Type(() => Number)
@@ -54,6 +61,19 @@ export class CatalogQueryDto {
   @IsIn(["true", "false"])
   onSale?: "true" | "false";
 
+  /** Minimum store rating, 1–5. Rated from published buyer reviews. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  sellerRating?: number;
+
+  /** `preorder` shows only listings that are open for reservation. */
+  @IsOptional()
+  @IsIn(CATALOG_AVAILABILITY)
+  availability?: (typeof CATALOG_AVAILABILITY)[number];
+
   /** JSON map of category attribute ID to selected values, e.g. {"attrId":["8GB"]}. */
   @IsOptional()
   @IsString()
@@ -65,4 +85,18 @@ export class CatalogQueryDto {
   @IsString()
   @MaxLength(600)
   ids?: string;
+}
+
+export class SearchSuggestionsQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  q?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(12)
+  limit = 6;
 }
