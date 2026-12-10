@@ -26,7 +26,7 @@ type Coupon = {
   startsAt: string | null;
   endsAt: string | null;
   totalUsageLimit: number | null;
-  perCustomerLimit: number;
+  perCustomerLimit: number | null;
   maxDiscountPaisa: string | null;
   minOrderPaisa: string;
   eligibility: { kind: string; targetId: string; mode: string }[];
@@ -56,6 +56,7 @@ const emptyForm = {
   applyDiscountTo: "ACTUAL" as "ACTUAL" | "DISCOUNTED",
   minOrderTaka: "",
   minQuantity: "",
+  minRequirement: "none" as "none" | "amount" | "quantity",
   maxDiscountTaka: "",
   totalUsageLimit: "",
   perCustomerLimit: "1",
@@ -165,9 +166,10 @@ export function SellerPromotions() {
       applyDiscountTo: coupon.applyDiscountTo,
       minOrderTaka: taka(coupon.minOrderPaisa),
       minQuantity: String(coupon.rules.find((rule) => rule.type === "QUANTITY")?.threshold ?? ""),
+      minRequirement: coupon.rules.some((rule) => rule.type === "QUANTITY") ? "quantity" : taka(coupon.minOrderPaisa) || coupon.rules.some((rule) => rule.type === "MIN_ORDER") ? "amount" : "none",
       maxDiscountTaka: taka(coupon.maxDiscountPaisa),
       totalUsageLimit: coupon.totalUsageLimit === null ? "" : String(coupon.totalUsageLimit),
-      perCustomerLimit: String(coupon.perCustomerLimit),
+      perCustomerLimit: coupon.perCustomerLimit === null ? "0" : String(coupon.perCustomerLimit),
       eligibleEmailsText: coupon.eligibleEmails.join(", "),
       eligibleContactsText: [...coupon.eligibleEmails, ...(coupon.eligiblePhones ?? [])].join(", "),
       includeShipping: coupon.shippingDiscountPercent > 0,
@@ -209,11 +211,11 @@ export function SellerPromotions() {
         shippingDiscountPercent: form.includeShipping ? Number(form.shippingDiscountPercent || "0") : 0,
         maxShippingDiscountPaisa: form.maxShippingDiscountPaisa.trim() ? Math.round(Number(form.maxShippingDiscountPaisa) * 100) : null,
         applyDiscountTo: form.applyDiscountTo,
-        minOrderPaisa: form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
-        minQuantity: form.minQuantity ? Number(form.minQuantity) : 0,
+        minOrderPaisa: form.minRequirement === "amount" && form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
+        minQuantity: form.minRequirement === "quantity" && form.minQuantity ? Number(form.minQuantity) : 0,
         maxDiscountPaisa: form.maxDiscountTaka ? paisa(form.maxDiscountTaka) : undefined,
         totalUsageLimit: form.totalUsageLimit ? Number(form.totalUsageLimit) : 0,
-        perCustomerLimit: form.perCustomerLimit ? Number(form.perCustomerLimit) : 1,
+        perCustomerLimit: form.perCustomerLimit === "0" ? 0 : form.perCustomerLimit ? Number(form.perCustomerLimit) : 1,
         eligibleEmails: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((v) => v.trim()).filter((v) => v.includes("@")) : splitList(form.eligibleEmailsText),
         eligiblePhones: form.eligibleContactsText ? form.eligibleContactsText.split(",").map((v) => v.trim()).filter((v) => v && !v.includes("@")) : [],
         combineWithProductDiscounts: form.combineWithProductDiscounts,
@@ -303,7 +305,8 @@ export function SellerPromotions() {
           <div className="block">
             <span className="field-label">Coupon code</span>
             <div className="mt-1.5 flex gap-1.5">
-              <input value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase() })} className="h-10 min-w-0 flex-1 rounded border border-[#D4D5D9] px-2 font-mono text-[12px]" placeholder="ANAN_SUMMER25" disabled={Boolean(editingId)} />
+              {!editingId && <span className="flex h-10 shrink-0 items-center rounded border border-[#D4D5D9] bg-[#F5F5F6] px-2 font-mono text-[12px] font-bold text-[#535766]">ANAN_</span>}
+              <input value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase().replace(/^ANAN_/, "") })} className="h-10 min-w-0 flex-1 rounded border border-[#D4D5D9] px-2 font-mono text-[12px]" placeholder="SUMMER25" disabled={Boolean(editingId)} />
               {!editingId && (
                 <button type="button" onClick={generateCode} className="h-10 shrink-0 rounded bg-[#EEF4FF] px-2.5 text-[11px] font-bold text-[#3155a6]">
                   Generate code
@@ -311,7 +314,10 @@ export function SellerPromotions() {
               )}
             </div>
             {!editingId && (
-              <span className="mt-1 block text-[10px] text-[#94969F]">Leave blank and press Generate, or type your own. Prefix {form.prefix || "ANAN_"} is added to generated codes.</span>
+              <span className="mt-1 block text-[10px] text-[#94969F]">ANAN_ is the system prefix — type only your part (e.g. SUMMER25) and the final code becomes ANAN_SUMMER25. Format: ANAN_[YOUR CODE]. Leave blank and press Generate for a random code.</span>
+            )}
+            {editingId && (
+              <span className="mt-1 block text-[10px] text-[#94969F]">Existing code can't be changed. Deactivate and create a new coupon for a different code.</span>
             )}
           </div>
           <label className="block">
@@ -360,34 +366,53 @@ export function SellerPromotions() {
             <input type="number" min={0} max={100} disabled={!form.includeShipping} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="100 = free delivery" />
             <input type="number" min={0} disabled={!form.includeShipping} placeholder="Max shipping discount (৳, blank = no cap)" value={form.maxShippingDiscountPaisa} onChange={(event) => setForm({ ...form, maxShippingDiscountPaisa: event.target.value })} className="field-input" />
           </label>
-          <label className="block">
-            <span className="field-label">Minimum purchase (৳)</span>
-            <input type="number" min={0} value={form.minOrderTaka} onChange={(event) => setForm({ ...form, minOrderTaka: event.target.value })} className="field-input" placeholder="No minimum" />
-          </label>
-          <label className="block">
-            <span className="field-label">Minimum quantity</span>
-            <input type="number" min={0} value={form.minQuantity} onChange={(event) => setForm({ ...form, minQuantity: event.target.value })} className="field-input" placeholder="0" />
-          </label>
+          <div className="block sm:col-span-2">
+            <span className="field-label">Minimum purchase requirements</span>
+            <div className="mt-1.5 space-y-1.5">
+              <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                <input type="radio" name="seller-min-requirement" checked={form.minRequirement === "none"} onChange={() => setForm({ ...form, minRequirement: "none" })} className="accent-[#FF3F6C]" />
+                No minimum requirements
+              </label>
+              <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                <input type="radio" name="seller-min-requirement" checked={form.minRequirement === "amount"} onChange={() => setForm({ ...form, minRequirement: "amount" })} className="accent-[#FF3F6C]" />
+                Minimum purchase amount
+              </label>
+              {form.minRequirement === "amount" && (
+                <input type="number" min={0} value={form.minOrderTaka} onChange={(event) => setForm({ ...form, minOrderTaka: event.target.value })} className="field-input max-w-[220px]" placeholder="Minimum amount (৳)" />
+              )}
+              <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                <input type="radio" name="seller-min-requirement" checked={form.minRequirement === "quantity"} onChange={() => setForm({ ...form, minRequirement: "quantity" })} className="accent-[#FF3F6C]" />
+                Minimum quantity of items
+              </label>
+              {form.minRequirement === "quantity" && (
+                <input type="number" min={0} value={form.minQuantity} onChange={(event) => setForm({ ...form, minQuantity: event.target.value })} className="field-input max-w-[220px]" placeholder="Minimum quantity" />
+              )}
+            </div>
+            <span className="mt-1 block text-[10px] text-[#94969F]">Counted across the products this coupon applies to — not the whole cart.</span>
+          </div>
           <label className="block">
             <span className="field-label">Maximum discount (৳)</span>
             <input type="number" min={0} value={form.maxDiscountTaka} onChange={(event) => setForm({ ...form, maxDiscountTaka: event.target.value })} className="field-input" placeholder="No cap" />
           </label>
           <label className="block">
             <span className="field-label">Total usage limit</span>
-            <input type="number" min={0} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="0 = unlimited" />
+            <input type="number" min={0} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="100000" />
+            <span className="mt-1 block text-[10px] text-[#94969F]">Maximum number of times this coupon can be used (0 for unlimited).</span>
           </label>
           <label className="block">
-            <span className="field-label">Per-customer limit</span>
+            <span className="field-label">Per-user limit</span>
             <input type="number" min={0} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" placeholder="1" />
+            <span className="mt-1 block text-[10px] text-[#94969F]">Maximum times each user can use this coupon (0 for unlimited).</span>
           </label>
           <label className="block">
             <span className="field-label">Start date</span>
             <input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} className="field-input" />
-            <span className="mt-1 block text-[10px] text-[#94969F]">Empty = active immediately.</span>
+            <span className="mt-1 block text-[10px] text-[#94969F]">Leave empty to make the coupon redeemable right away.</span>
           </label>
           <label className="block">
             <span className="field-label">Expiration date</span>
             <input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} className="field-input" />
+            <span className="mt-1 block text-[10px] text-[#94969F]">The date when this coupon will expire. Leave empty for no expiry.</span>
           </label>
           <label className="block sm:col-span-2">
             <span className="field-label">Description</span>

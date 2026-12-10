@@ -38,7 +38,7 @@ type Campaign = {
   startsAt: string | null;
   endsAt: string | null;
   totalUsageLimit: number | null;
-  perCustomerLimit: number;
+  perCustomerLimit: number | null;
   discountBudgetPaisa: string | null;
   restoreOnRefund: boolean;
   terms: string | null;
@@ -145,6 +145,8 @@ const emptyForm = {
   tagsText: "", 
   maxDiscountTaka: "",
   minOrderTaka: "",
+  minQuantity: "",
+  minRequirement: "none" as "none" | "amount" | "quantity",
   priority: "0",
   stackable: true,
   autoApply: false,
@@ -186,7 +188,7 @@ export function AdminPromotions() {
     const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let body = "";
     for (let index = 0; index < 8; index += 1) body += alphabet[Math.floor(Math.random() * alphabet.length)];
-    setCodeDraft((draft) => ({ ...draft, code: `${draft.prefix || ""}${body}`.toUpperCase() }));
+    setCodeDraft((draft) => ({ ...draft, code: body.toUpperCase() }));
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -284,7 +286,8 @@ export function AdminPromotions() {
         firstOrderOnly: form.firstOrderOnly,
         tags: form.tagsText.split(",").map((value) => value.trim()).filter(Boolean),
         maxDiscountPaisa: form.maxDiscountTaka ? paisa(form.maxDiscountTaka) : undefined,
-        minOrderPaisa: form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
+        minOrderPaisa: form.minRequirement === "amount" && form.minOrderTaka ? paisa(form.minOrderTaka) : 0,
+        minQuantity: form.minRequirement === "quantity" && form.minQuantity ? Number(form.minQuantity) : 0,
         priority: Number(form.priority || "0"),
         stackable: form.stackable,
         autoApply: form.autoApply,
@@ -295,12 +298,12 @@ export function AdminPromotions() {
         startsAt: form.startsAt ? new Date(form.startsAt).toISOString() : undefined,
         endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : undefined,
         totalUsageLimit: form.totalUsageLimit ? Number(form.totalUsageLimit) : undefined,
-        perCustomerLimit: form.perCustomerLimit ? Number(form.perCustomerLimit) : 1,
+        perCustomerLimit: form.perCustomerLimit === "0" ? 0 : form.perCustomerLimit ? Number(form.perCustomerLimit) : 1,
         discountBudgetPaisa: form.discountBudgetTaka ? paisa(form.discountBudgetTaka) : undefined,
         restoreOnRefund: form.restoreOnRefund,
         terms: form.terms || undefined,
         eligibility: eligibility.filter((row) => row.targetId.trim()),
-        rules: rules.map((rule) => ({
+        rules: rules.filter((rule) => rule.type !== "MIN_ORDER" && rule.type !== "QUANTITY").map((rule) => ({
           type: rule.type,
           threshold: Number(rule.threshold || 0),
           targets: rule.targets
@@ -348,7 +351,9 @@ export function AdminPromotions() {
       firstOrderOnly: campaign.firstOrderOnly,
       tagsText: campaign.tags.join(", "),
       maxDiscountTaka: taka(campaign.maxDiscountPaisa),
-      minOrderTaka: taka(campaign.minOrderPaisa),
+      minOrderTaka: taka(campaign.minOrderPaisa) || taka(String(campaign.rules.find((rule) => rule.type === "MIN_ORDER")?.threshold ?? "")),
+      minQuantity: String(campaign.rules.find((rule) => rule.type === "QUANTITY")?.threshold ?? ""),
+      minRequirement: campaign.rules.some((rule) => rule.type === "QUANTITY") ? "quantity" : taka(campaign.minOrderPaisa) || campaign.rules.some((rule) => rule.type === "MIN_ORDER") ? "amount" : "none",
       priority: String(campaign.priority),
       stackable: campaign.stackable,
       autoApply: campaign.autoApply,
@@ -359,7 +364,7 @@ export function AdminPromotions() {
       startsAt: campaign.startsAt ? campaign.startsAt.slice(0, 16) : "",
       endsAt: campaign.endsAt ? campaign.endsAt.slice(0, 16) : "",
       totalUsageLimit: campaign.totalUsageLimit === null ? "" : String(campaign.totalUsageLimit),
-      perCustomerLimit: String(campaign.perCustomerLimit),
+      perCustomerLimit: campaign.perCustomerLimit === null ? "0" : String(campaign.perCustomerLimit),
       discountBudgetTaka: taka(campaign.discountBudgetPaisa),
       restoreOnRefund: campaign.restoreOnRefund,
       terms: campaign.terms ?? "",
@@ -538,29 +543,53 @@ export function AdminPromotions() {
                 <span className="field-label">Maximum discount (৳)</span>
                 <input type="number" min={0} value={form.maxDiscountTaka} onChange={(event) => setForm({ ...form, maxDiscountTaka: event.target.value })} className="field-input" placeholder="No cap" />
               </label>
-              <label className="block">
-                <span className="field-label">Minimum order (৳)</span>
-                <input type="number" min={0} value={form.minOrderTaka} onChange={(event) => setForm({ ...form, minOrderTaka: event.target.value })} className="field-input" placeholder="0" />
-              </label>
+              <div className="block sm:col-span-2">
+                <span className="field-label">Minimum purchase requirements</span>
+                <div className="mt-1.5 space-y-1.5">
+                  <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                    <input type="radio" name="admin-min-requirement" checked={form.minRequirement === "none"} onChange={() => setForm({ ...form, minRequirement: "none" })} className="accent-[#FF3F6C]" />
+                    No minimum requirements
+                  </label>
+                  <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                    <input type="radio" name="admin-min-requirement" checked={form.minRequirement === "amount"} onChange={() => setForm({ ...form, minRequirement: "amount" })} className="accent-[#FF3F6C]" />
+                    Minimum purchase amount
+                  </label>
+                  {form.minRequirement === "amount" && (
+                    <input type="number" min={0} value={form.minOrderTaka} onChange={(event) => setForm({ ...form, minOrderTaka: event.target.value })} className="field-input max-w-[220px]" placeholder="Minimum amount (৳)" />
+                  )}
+                  <label className="flex items-center gap-1.5 text-[11.5px] font-semibold text-[#535766]">
+                    <input type="radio" name="admin-min-requirement" checked={form.minRequirement === "quantity"} onChange={() => setForm({ ...form, minRequirement: "quantity" })} className="accent-[#FF3F6C]" />
+                    Minimum quantity of items
+                  </label>
+                  {form.minRequirement === "quantity" && (
+                    <input type="number" min={0} value={form.minQuantity} onChange={(event) => setForm({ ...form, minQuantity: event.target.value })} className="field-input max-w-[220px]" placeholder="Minimum quantity" />
+                  )}
+                </div>
+                <span className="mt-1 block text-[10px] text-[#94969F]">Counted across the products this coupon applies to — not the whole cart.</span>
+              </div>
               <label className="block">
                 <span className="field-label">Total usage limit</span>
-                <input type="number" min={1} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="0 = unlimited" />
+                <input type="number" min={0} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="100000" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">Maximum number of times this coupon can be used (0 for unlimited).</span>
               </label>
               <label className="block">
-                <span className="field-label">Per-customer limit</span>
-                <input type="number" min={1} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" placeholder="0 = unlimited" />
+                <span className="field-label">Per-user limit</span>
+                <input type="number" min={0} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" placeholder="1" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">Maximum times each user can use this coupon (0 for unlimited).</span>
               </label>
               <label className="block">
                 <span className="field-label">Discount budget (৳)</span>
                 <input type="number" min={0} value={form.discountBudgetTaka} onChange={(event) => setForm({ ...form, discountBudgetTaka: event.target.value })} className="field-input" placeholder="No budget cap" />
               </label>
               <label className="block">
-                <span className="field-label">Starts</span>
+                <span className="field-label">Start date</span>
                 <input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} className="field-input" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">Leave empty to make the coupon redeemable right away.</span>
               </label>
               <label className="block">
-                <span className="field-label">Ends</span>
+                <span className="field-label">Expiration date</span>
                 <input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} className="field-input" />
+                <span className="mt-1 block text-[10px] text-[#94969F]">The date when this coupon will expire.</span>
               </label>
               <label className="block">
                 <span className="field-label">Status</span>
@@ -972,15 +1001,16 @@ export function AdminPromotions() {
                           <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Coupon code</p>
                           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                             <div className="col-span-2 flex gap-1.5">
-                              <input value={codeDraft.code} onChange={(event) => setCodeDraft({ ...codeDraft, code: event.target.value.toUpperCase() })} placeholder="ANAN_SUMMER25" className="h-8 min-w-0 flex-1 rounded border border-[#E4E5E9] px-2 font-mono text-[10.5px]" />
+                              <span className="flex h-8 shrink-0 items-center rounded border border-[#E4E5E9] bg-[#F5F5F6] px-1.5 font-mono text-[10.5px] font-bold text-[#535766]">ANAN_</span>
+                              <input value={codeDraft.code} onChange={(event) => setCodeDraft({ ...codeDraft, code: event.target.value.toUpperCase().replace(/^ANAN_/, "") })} placeholder="SUMMER25" className="h-8 min-w-0 flex-1 rounded border border-[#E4E5E9] px-2 font-mono text-[10.5px]" />
                               <button type="button" onClick={generateCode} className="h-8 shrink-0 rounded bg-[#EEF4FF] px-2 text-[10px] font-bold text-[#3155a6]">
                                 Generate code
                               </button>
                             </div>
                             <input value={codeDraft.prefix} onChange={(event) => setCodeDraft({ ...codeDraft, prefix: event.target.value })} placeholder="Prefix" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
                             <input type="number" min={1} max={500} value={codeDraft.count} onChange={(event) => setCodeDraft({ ...codeDraft, count: event.target.value })} placeholder="Count" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
-                            <input type="number" min={1} value={codeDraft.totalUsageLimit} onChange={(event) => setCodeDraft({ ...codeDraft, totalUsageLimit: event.target.value })} placeholder="Total limit" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
-                            <input type="number" min={1} value={codeDraft.perCustomerLimit} onChange={(event) => setCodeDraft({ ...codeDraft, perCustomerLimit: event.target.value })} placeholder="Per customer" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
+                            <input type="number" min={0} value={codeDraft.totalUsageLimit} onChange={(event) => setCodeDraft({ ...codeDraft, totalUsageLimit: event.target.value })} placeholder="Total limit (0 = unlimited)" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
+                            <input type="number" min={0} value={codeDraft.perCustomerLimit} onChange={(event) => setCodeDraft({ ...codeDraft, perCustomerLimit: event.target.value })} placeholder="Per user (0 = unlimited)" className="h-8 rounded border border-[#E4E5E9] px-2 text-[10.5px]" />
                           </div>
                           <button type="button" onClick={() => void generateCodes(campaign)} className="mt-1.5 h-8 w-full rounded bg-[#282C3F] text-[10.5px] font-bold text-white">
                             Generate / add codes

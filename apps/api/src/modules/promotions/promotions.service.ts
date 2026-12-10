@@ -226,7 +226,7 @@ export class PromotionsService {
       const used = counter?.usedCount ?? 0;
       if (campaign.totalUsageLimit !== null && used >= campaign.totalUsageLimit) {
         blockers.set(campaign.id, `“${campaign.name}” has reached its usage limit.`);
-      } else if ((customerMap.get(campaign.id) ?? 0) >= campaign.perCustomerLimit) {
+      } else if (campaign.perCustomerLimit !== null && (customerMap.get(campaign.id) ?? 0) >= campaign.perCustomerLimit) {
         blockers.set(campaign.id, `You have already used “${campaign.name}”.`);
       } else if (campaign.discountBudgetPaisa !== null && (counter?.discountPaisa ?? BigInt(0)) >= campaign.discountBudgetPaisa) {
         blockers.set(campaign.id, `The discount budget for “${campaign.name}” is used up.`);
@@ -287,8 +287,11 @@ export class PromotionsService {
       if (threshold > minOrderPaisa) minOrderPaisa = threshold;
     }
 
+    // Minimum quantity counts every eligible item in the order (across the
+    // products this coupon applies to), not a single line's quantity.
     for (const rule of quantityRules) {
-      eligibleLines = eligibleLines.filter((line) => line.quantity >= Math.max(rule.threshold, 1));
+      const totalItems = eligibleLines.reduce((sum, line) => sum + line.quantity, 0);
+      if (totalItems < Math.max(rule.threshold, 1)) return null;
     }
     for (const rule of bundleRules) {
       const targets = targetsOf(rule.targets);
@@ -433,7 +436,9 @@ export class PromotionsService {
       const skip = price.skipped.find((entry) => entry.campaignId === resolvedCode!.campaignId);
       if (skip?.reason === "MIN_ORDER") {
         const campaign = activeCampaigns.find((row) => row.id === resolvedCode!.campaignId);
-        throw new BadRequestException(`This code needs a minimum order of ${money(campaign?.minOrderPaisa ?? BigInt(0))}.`);
+        const minRule = campaign?.rules.find((rule) => rule.type === "MIN_ORDER");
+        const effectiveMin = minRule ? BigInt(minRule.threshold) : (campaign?.minOrderPaisa ?? BigInt(0));
+        throw new BadRequestException(`This code needs a minimum of ${money(effectiveMin)} on the products it applies to.`);
       }
       if (skip?.reason === "NOT_STACKABLE") {
         throw new BadRequestException("This code cannot be combined with the other discounts in your cart.");
@@ -532,7 +537,7 @@ export class PromotionsService {
           status: { in: ["RESERVED", "REDEEMED"] },
         },
       });
-      if (previous >= campaign.perCustomerLimit) {
+      if (campaign.perCustomerLimit !== null && previous >= campaign.perCustomerLimit) {
         throw new BadRequestException(`You have already used “${campaign.name}”.`);
       }
 
@@ -551,7 +556,8 @@ export class PromotionsService {
         const codeUses = await tx.promoRedemption.count({
           where: { promoCodeId: row.id, userId: input.userId, status: { in: ["RESERVED", "REDEEMED"] } },
         });
-        if (codeUses >= (row.perCustomerLimit ?? campaign.perCustomerLimit)) {
+        const codeLimit = row.perCustomerLimit ?? campaign.perCustomerLimit;
+        if (codeLimit !== null && codeLimit !== undefined && codeUses >= codeLimit) {
           throw new BadRequestException("You have already used this promo code.");
         }
         await this.consumeCounter(tx, {
@@ -1236,15 +1242,19 @@ export class PromotionsService {
           status: input.status ?? "DRAFT",
           startsAt,
           endsAt,
-          totalUsageLimit: input.totalUsageLimit ?? null,
-          perCustomerLimit: input.perCustomerLimit ?? 1,
+          totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null,
+          perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : (input.perCustomerLimit === 0 ? null : 1),
           discountBudgetPaisa: toBigInt(input.discountBudgetPaisa),
           restoreOnRefund: input.restoreOnRefund ?? true,
           terms: input.terms?.trim() || null,
           createdByUserId: actor.userId,
         },
       });
-      await this.writeConfig(tx, campaign.id, input.eligibility, input.rules);
+      const adminRules = [...(Array.isArray(input.rules) ? input.rules : [])];
+      if (typeof input.minQuantity === "number" && input.minQuantity > 0 && !adminRules.some((rule: { type?: string }) => rule.type === "QUANTITY")) {
+        adminRules.push({ type: "QUANTITY", threshold: input.minQuantity });
+      }
+      await this.writeConfig(tx, campaign.id, input.eligibility, adminRules);
       await this.audit(tx, {
         campaignId: campaign.id,
         actorUserId: actor.userId,
@@ -1307,14 +1317,20 @@ export class PromotionsService {
           ...(input.status !== undefined ? { status: input.status } : {}),
           ...(input.startsAt !== undefined ? { startsAt } : {}),
           ...(input.endsAt !== undefined ? { endsAt } : {}),
-          ...(input.totalUsageLimit !== undefined ? { totalUsageLimit: input.totalUsageLimit } : {}),
-          ...(input.perCustomerLimit !== undefined ? { perCustomerLimit: input.perCustomerLimit } : {}),
+          ...(input.totalUsageLimit !== undefined ? { totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null } : {}),
+          ...(input.perCustomerLimit !== undefined ? { perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : null } : {}),
           ...(input.discountBudgetPaisa !== undefined ? { discountBudgetPaisa: toBigInt(input.discountBudgetPaisa) } : {}),
           ...(input.restoreOnRefund !== undefined ? { restoreOnRefund: input.restoreOnRefund } : {}),
           ...(input.terms !== undefined ? { terms: input.terms?.trim() || null } : {}),
         },
       });
-      await this.writeConfig(tx, id, input.eligibility, input.rules);
+      await this.writeConfig(tx, id, input.eligibility, (() => {
+            const merged = [...(Array.isArray(input.rules) ? input.rules : [])];
+            if (typeof input.minQuantity === "number" && input.minQuantity > 0 && !merged.some((rule: { type?: string }) => rule.type === "QUANTITY")) {
+              merged.push({ type: "QUANTITY", threshold: input.minQuantity });
+            }
+            return merged;
+          })());
       await this.audit(tx, {
         campaignId: id,
         actorUserId: actor.userId,
@@ -1352,7 +1368,7 @@ export class PromotionsService {
     tx: Tx,
     campaign: { id: string; name: string; endsAt: Date | null },
     actorUserId: string,
-    input: { count?: number; length?: number; code?: string; prefix?: string; totalUsageLimit?: number; perCustomerLimit?: number },
+    input: { count?: number; length?: number; code?: string; prefix?: string; totalUsageLimit?: number; perCustomerLimit?: number; ananPrefix?: boolean },
   ) {
     const existingCodes = new Set((await tx.promoCode.findMany({ select: { code: true } })).map((row) => row.code));
     const wanted = input.code ? 1 : Math.min(Math.max(input.count ?? 10, 1), 500);
@@ -1360,7 +1376,10 @@ export class PromotionsService {
     const prefix = (input.prefix ?? "").toUpperCase();
     const created: Array<{ id: string; code: string }> = [];
     for (let attempt = 0; attempt < wanted * 4 && created.length < wanted; attempt += 1) {
-      const code = input.code ? input.code.toUpperCase() : this.randomCode(length, prefix);
+      const typed = input.code ? input.code.toUpperCase() : "";
+      const code = input.code
+        ? (input.ananPrefix && !typed.startsWith("ANAN_") ? `ANAN_${typed}` : typed)
+        : this.randomCode(length, prefix);
       if (existingCodes.has(code)) {
         if (input.code) throw new ConflictException("That promo code already exists.");
         continue;
@@ -1373,7 +1392,7 @@ export class PromotionsService {
             code,
             title: campaign.name,
             totalUsageLimit: input.totalUsageLimit ?? null,
-            perCustomerLimit: input.perCustomerLimit ?? null,
+            perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : null,
             endsAt: campaign.endsAt,
             createdByUserId: actorUserId,
           },
@@ -1528,7 +1547,7 @@ export class PromotionsService {
           startsAt,
           endsAt,
           totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null,
-          perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : 1,
+          perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : (input.perCustomerLimit === 0 ? null : 1),
           discountBudgetPaisa: null,
           restoreOnRefund: true,
           terms: input.description?.trim() || null,
@@ -1549,7 +1568,8 @@ export class PromotionsService {
         count: 1,
         length: typeof input.codeLength === "number" ? input.codeLength : 8,
         totalUsageLimit: campaign.totalUsageLimit ?? undefined,
-        perCustomerLimit: campaign.perCustomerLimit,
+        perCustomerLimit: campaign.perCustomerLimit ?? undefined,
+        ananPrefix: true,
       });
       return { campaign, codes };
     });
@@ -1598,7 +1618,7 @@ export class PromotionsService {
           ...(input.startsAt !== undefined ? { startsAt } : {}),
           ...(input.endsAt !== undefined ? { endsAt } : {}),
           ...(input.totalUsageLimit !== undefined ? { totalUsageLimit: typeof input.totalUsageLimit === "number" && input.totalUsageLimit > 0 ? input.totalUsageLimit : null } : {}),
-          ...(input.perCustomerLimit !== undefined ? { perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : 1 } : {}),
+          ...(input.perCustomerLimit !== undefined ? { perCustomerLimit: typeof input.perCustomerLimit === "number" && input.perCustomerLimit > 0 ? input.perCustomerLimit : null } : {}),
         },
       });
       if (categoryIds !== undefined || productIds !== undefined) {

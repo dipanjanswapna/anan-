@@ -85,13 +85,13 @@ export class GeneratePromoCodesDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(100_000)
   totalUsageLimit?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(1000)
   perCustomerLimit?: number;
 }
@@ -191,6 +191,13 @@ export class CreateCampaignDto {
   @Min(0)
   minOrderPaisa?: number;
 
+  /** Minimum quantity of eligible items required. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  minQuantity?: number;
+
   @IsOptional()
   @IsInt()
   @Min(-100)
@@ -244,13 +251,13 @@ export class CreateCampaignDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(1_000_000)
   totalUsageLimit?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(1000)
   perCustomerLimit?: number;
 
@@ -389,6 +396,13 @@ export class UpdateCampaignDto {
   @Min(0)
   minOrderPaisa?: number;
 
+  /** Minimum quantity of eligible items required. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000)
+  minQuantity?: number;
+
   @IsOptional()
   @IsInt()
   @Min(-100)
@@ -443,7 +457,7 @@ export class UpdateCampaignDto {
 
   @IsOptional()
   @IsInt()
-  @Min(1)
+  @Min(0)
   @Max(1000)
   perCustomerLimit?: number;
 

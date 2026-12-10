@@ -3434,7 +3434,8 @@ model DiscountCampaign {
   startsAt            DateTime?
   endsAt              DateTime?
   totalUsageLimit     Int?
-  perCustomerLimit    Int                    @default(1)
+  /// Max uses per customer. Null = unlimited. 0 in forms means unlimited.
+  perCustomerLimit    Int?
   discountBudgetPaisa BigInt?
   restoreOnRefund     Boolean                @default(true)
   /// Campaign tags for Admin/Seller filtering only; no pricing effect.
