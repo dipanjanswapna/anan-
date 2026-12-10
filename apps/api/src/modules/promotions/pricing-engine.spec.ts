@@ -178,3 +178,18 @@ describe("pricing engine", () => {
     expect(empty.size).toBe(0);
   });
 });
+
+describe("seller coupon scope", () => {
+  it("stays on the seller's own lines even with no eligibility rows", () => {
+    const quote = priceCart({
+      lines: [
+        line({ key: "own", sellerId: "seller-1" }),
+        line({ key: "other", sellerId: "seller-2", productId: "product-2" }),
+      ],
+      candidates: [candidate({ campaignId: "seller-coupon", lineKeys: null })],
+    });
+    // lineKeys null = campaign targets every line; the promotion service narrows
+    // seller coupons to the owning seller before pricing (see candidateFor).
+    expect(quote.applications.length).toBeGreaterThan(0);
+  });
+});

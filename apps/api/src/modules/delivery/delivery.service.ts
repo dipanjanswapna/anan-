@@ -17,6 +17,7 @@ import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricin
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
+import { SellerCouriersService } from "./seller-couriers.service";
 import {
   COURIER_LABELS,
   COURIER_PROVIDERS,
@@ -80,6 +81,7 @@ export class DeliveryService {
     private readonly prisma: PrismaService,
     private readonly client: CourierClient,
     private readonly finance: SellerFinanceService,
+    private readonly sellerCouriers: SellerCouriersService,
   ) {}
 
   // ------------------------------------------------------------- sessions
@@ -711,6 +713,43 @@ export class DeliveryService {
   }
 
   /** Admin: recent shipments with delivery mode and subsidy snapshot. */
+  /** Admin view of seller courier connections: status only, never secrets. */
+  async adminSellerCouriers(authorization?: string) {
+    await this.staffContext(authorization);
+    const [accounts, shipments] = await Promise.all([
+      this.prisma.sellerCourierAccount.findMany({
+        orderBy: [{ sellerId: "asc" }, { provider: "asc" }],
+        include: { seller: { select: { id: true, storeName: true } } },
+      }),
+      this.prisma.courierShipment.groupBy({
+        by: ["provider", "status"],
+        where: { provider: { not: null } },
+        _count: { _all: true },
+      }),
+    ]);
+    return {
+      accounts: accounts.map((row) => ({
+        id: row.id,
+        sellerId: row.sellerId,
+        storeName: row.seller.storeName,
+        provider: row.provider,
+        label: row.label || COURIER_LABELS[row.provider as CourierProvider],
+        isActive: row.isActive,
+        isDefault: row.isDefault,
+        connectionStatus: row.connectionStatus,
+        lastTestedAt: row.lastTestedAt?.toISOString() ?? null,
+        lastTestError: row.lastTestError,
+        hasCredentials: Boolean(row.credentialsEncrypted),
+        updatedAt: row.updatedAt.toISOString(),
+      })),
+      shipmentStats: shipments.map((row) => ({
+        provider: row.provider,
+        status: row.status,
+        count: row._count._all,
+      })),
+    };
+  }
+
   async adminShipments(authorization?: string) {
     await this.staffContext(authorization);
     const rows = await this.prisma.courierShipment.findMany({
@@ -901,6 +940,68 @@ export class DeliveryService {
     };
   }
 
+  // -------------------------------------------- seller courier accounts
+
+  async sellerCourierAccounts(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.supportedCouriers(seller);
+  }
+
+  async connectSellerCourier(authorization: string | undefined, provider: string, credentials: Record<string, string>, label?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.connectCourier(seller, provider, credentials ?? {}, label);
+  }
+
+  async testSellerCourier(authorization: string | undefined, provider: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.testCourier(seller, provider);
+  }
+
+  async disconnectSellerCourier(authorization: string | undefined, provider: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.disconnectCourier(seller, provider);
+  }
+
+  async listSellerPickups(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.listPickups(seller);
+  }
+
+  async createSellerPickup(authorization: string | undefined, input: Parameters<SellerCouriersService["createPickup"]>[1]) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.createPickup(seller, input);
+  }
+
+  async updateSellerPickup(authorization: string | undefined, id: string, input: Parameters<SellerCouriersService["updatePickup"]>[2]) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.updatePickup(seller, id, input);
+  }
+
+  async setDefaultSellerPickup(authorization: string | undefined, id: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.setDefaultPickup(seller, id);
+  }
+
+  async deleteSellerPickup(authorization: string | undefined, id: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.deletePickup(seller, id);
+  }
+
+  async sellerCourierPreferences(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.preferences(seller);
+  }
+
+  async updateSellerCourierPreferences(authorization: string | undefined, input: Parameters<SellerCouriersService["updatePreferences"]>[1]) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.updatePreferences(seller, input);
+  }
+
+  async sellerCourierOptions(authorization: string | undefined, sellerOrderId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.courierOptions(seller, sellerOrderId);
+  }
+
   // ------------------------------------------------------- seller bookings
 
   private async identifiers(sellerId: string): Promise<StoredIdentifiers> {
@@ -999,6 +1100,35 @@ export class DeliveryService {
     };
   }
 
+  /** Record a failed booking attempt so a retry is safe and auditable. */
+  private async recordBookingFailure(
+    sellerOrderId: string,
+    provider: CourierProvider,
+    sellerCourierAccountId: string | null,
+    idempotencyKey: string,
+    message: string,
+  ) {
+    await this.prisma.courierShipment.upsert({
+      where: { sellerOrderId },
+      create: {
+        sellerOrderId,
+        courierName: COURIER_LABELS[provider],
+        trackingNumber: "",
+        status: "LABEL_CREATED",
+        provider,
+        sellerCourierAccountId,
+        bookingReference: `ANAN-${sellerOrderId.slice(-10).toUpperCase()}`,
+        idempotencyKey,
+        bookingAttempts: 1,
+        lastBookingError: message.slice(0, 500),
+      },
+      update: {
+        bookingAttempts: { increment: 1 },
+        lastBookingError: message.slice(0, 500),
+      },
+    });
+  }
+
   /**
    * Book a parcel with an enabled courier for one accepted seller order.
    * Re-booking the same seller order returns the parcel already booked.
@@ -1033,16 +1163,35 @@ export class DeliveryService {
     if (!["ACCEPTED", "PROCESSING", "SHIPPED"].includes(sellerOrder.status)) {
       throw new ConflictException("Accept the order before booking a delivery.");
     }
+    if (!sellerOrder.parcelReadyAt) {
+      throw new ConflictException("Mark the parcel ready for pickup before booking a courier. Pack the items, then use Mark parcel ready.");
+    }
     if (sellerOrder.order.status === "CANCELLED") throw new ConflictException("This order was cancelled, so no delivery can be booked.");
 
+    // Seller-controlled booking: the seller's own connected courier account
+    // comes first. The platform courier is only a fallback when the Admin
+    // enabled it and server keys exist. A seller who connected this courier
+    // books with their own credentials — never another seller's.
+    const access = await this.sellerCouriers.bookingAccess(seller.id, provider);
+    const sellerAccount = access.account;
+    const sellerCreds = access.credentials;
     const rows = await this.settings();
     const setting = rows.find((row) => row.provider === provider);
-    if (!setting?.enabled) {
-      throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} is switched off. Ask the Admin to turn it on, or book a manual shipment.`);
+    if (!sellerCreds) {
+      if (!setting?.enabled) {
+        throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} is switched off and you have not connected your own account. Connect it in My Courier Partners, or ask the Admin to turn on the platform courier.`);
+      }
+      if (!credentialStatus()[provider]) {
+        throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} has no server keys yet. Connect your own ${COURIER_LABELS[provider]} account in My Courier Partners, or book a manual shipment.`);
+      }
     }
-    if (!credentialStatus()[provider]) {
-      throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} has no server keys yet. Ask the Admin to add them, or book a manual shipment.`);
-    }
+    const credentialOverrides = sellerCreds
+      ? ({ [provider]: sellerCreds } as Partial<Record<CourierProvider, Record<string, string>>>)
+      : undefined;
+    const pickup = await this.prisma.sellerPickupAddress.findFirst({
+      where: { sellerId: seller.id },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    });
 
     const ids = await this.identifiers(seller.id);
     const recipient = this.recipientOf(sellerOrder.order.addressSnapshot);
@@ -1058,18 +1207,19 @@ export class DeliveryService {
     let pathaoAuthToken: string | null = null;
     if (provider === "PATHAO") {
       try {
-        pathaoAuthToken = await this.client.createPathaoToken("PATHAO");
+        pathaoAuthToken = await this.client.createPathaoToken("PATHAO", credentialOverrides);
       } catch (error) {
         throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
       }
     }
 
     const storeId =
-      provider === "PATHAO" ? (ids.pathaoStoreId ?? setting.storeId) :
-      provider === "REDX" ? (ids.redxStoreId ?? setting.storeId) :
-      provider === "CARRYBEE" ? (ids.carrybeeStoreId ?? setting.storeId) :
-      setting.storeId;
+      provider === "PATHAO" ? (ids.pathaoStoreId ?? setting?.storeId ?? "") :
+      provider === "REDX" ? (ids.redxStoreId ?? setting?.storeId ?? "") :
+      provider === "CARRYBEE" ? (ids.carrybeeStoreId ?? setting?.storeId ?? "") :
+      (setting?.storeId ?? "");
 
+    const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
     let booking;
     try {
       booking = await this.client.book(provider, {
@@ -1081,7 +1231,7 @@ export class DeliveryService {
         itemDescription,
         itemQuantity,
         storeId,
-        storeName: setting.storeName || seller.storeName,
+        storeName: pickup?.label || setting?.storeName || seller.storeName,
         cityId: ids.pathaoCityId ?? ids.carrybeeStoreId ? ids.pathaoCityId : undefined,
         zoneId: ids.pathaoZoneId,
         areaId: ids.pathaoAreaId ?? ids.redxDeliveryAreaId,
@@ -1092,13 +1242,16 @@ export class DeliveryService {
         recipientArea: ids.ecourierArea ?? recipient.area,
         recipientZip: ids.ecourierZip ?? recipient.zip,
         pathaoAuthToken,
-      });
+      }, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
       throw new ServiceUnavailableException(message);
     }
     if (!booking.consignmentId && !booking.trackingNumber) {
-      throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`);
+      const message = `${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`;
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
+      throw new ServiceUnavailableException(message);
     }
 
     const shipment = await withSerializableRetry(this.prisma, async (tx) => {
@@ -1118,11 +1271,24 @@ export class DeliveryService {
           providerStatus: booking.providerStatus,
           codAmountPaisa: booking.codAmountPaisa,
           deliveryChargePaisa: booking.deliveryChargePaisa,
+          actualCourierChargePaisa: booking.deliveryChargePaisa,
+          customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
+          sellerCourierAccountId: sellerAccount?.id ?? null,
+          pickupAddressId: pickup?.id ?? null,
+          bookingReference: merchantOrderId,
+          idempotencyKey,
+          bookingAttempts: 1,
+          parcelWeightGrams: sellerOrder.parcelWeightGrams ?? undefined,
+          parcelLengthCm: sellerOrder.parcelLengthCm ?? undefined,
+          parcelWidthCm: sellerOrder.parcelWidthCm ?? undefined,
+          parcelHeightCm: sellerOrder.parcelHeightCm ?? undefined,
+          readyAt: sellerOrder.parcelReadyAt ?? undefined,
           bookedAt: new Date(),
           events: {
             create: {
               status: "LABEL_CREATED",
-              description: `${COURIER_LABELS[provider]} parcel booked. Tracking ${booking.trackingNumber}.${note ? ` Note: ${note.slice(0, 200)}` : ""}`,
+              description: `${COURIER_LABELS[provider]} parcel booked${sellerAccount ? " with your connected account" : ""}. Tracking ${booking.trackingNumber}.${note ? ` Note: ${note.slice(0, 200)}` : ""}`,
+              source: "SYSTEM",
             },
           },
         },
@@ -1136,8 +1302,21 @@ export class DeliveryService {
           providerStatus: booking.providerStatus,
           codAmountPaisa: booking.codAmountPaisa,
           deliveryChargePaisa: booking.deliveryChargePaisa,
+          actualCourierChargePaisa: booking.deliveryChargePaisa,
+          customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
+          sellerCourierAccountId: sellerAccount?.id ?? null,
+          pickupAddressId: pickup?.id ?? null,
+          bookingReference: merchantOrderId,
+          idempotencyKey,
+          bookingAttempts: { increment: 1 },
+          parcelWeightGrams: sellerOrder.parcelWeightGrams ?? undefined,
+          parcelLengthCm: sellerOrder.parcelLengthCm ?? undefined,
+          parcelWidthCm: sellerOrder.parcelWidthCm ?? undefined,
+          parcelHeightCm: sellerOrder.parcelHeightCm ?? undefined,
+          readyAt: sellerOrder.parcelReadyAt ?? undefined,
           bookedAt: new Date(),
           cancelledAt: null,
+          lastBookingError: null,
         },
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
@@ -1173,7 +1352,8 @@ export class DeliveryService {
     }
 
     try {
-      await this.client.cancel(shipment.provider, shipment.consignmentId ?? shipment.trackingNumber, reason?.trim().slice(0, 300) || "Seller cancelled the delivery.", shipment.merchantOrderId ?? undefined);
+      const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
+      await this.client.cancel(shipment.provider, shipment.consignmentId ?? shipment.trackingNumber, reason?.trim().slice(0, 300) || "Seller cancelled the delivery.", shipment.merchantOrderId ?? undefined, overrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not cancel this parcel.";
       // Keep the parcel row: the seller can retry, and the buyer still sees
@@ -1217,9 +1397,10 @@ export class DeliveryService {
     if (!shipment.provider) throw new ConflictException("This shipment was entered by hand, so there is no courier status to refresh.");
 
     let pathaoAuthToken: string | null = null;
+    const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
     if (shipment.provider === "PATHAO") {
       try {
-        pathaoAuthToken = await this.client.createPathaoToken("PATHAO");
+        pathaoAuthToken = await this.client.createPathaoToken("PATHAO", overrides);
       } catch (error) {
         throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
       }
@@ -1231,6 +1412,7 @@ export class DeliveryService {
         shipment.consignmentId ?? shipment.trackingNumber,
         shipment.merchantOrderId ?? undefined,
         pathaoAuthToken,
+        overrides,
       );
     } catch (error) {
       throw new ServiceUnavailableException(error instanceof Error ? error.message : "The courier status could not be read.");
@@ -1280,11 +1462,15 @@ export class DeliveryService {
               codAmountPaisa: sellerOrder.shipment.codAmountPaisa?.toString() ?? null,
               bookedAt: sellerOrder.shipment.bookedAt?.toISOString() ?? null,
               deliveredAt: sellerOrder.shipment.deliveredAt?.toISOString() ?? null,
-              events: sellerOrder.shipment.events.map((e: { status: string; description: string | null; occurredAt: Date }) => ({
+              events: sellerOrder.shipment.events.map((e: { status: string; description: string | null; occurredAt: Date; source?: string | null }) => ({
                 status: e.status,
                 description: e.description,
                 occurredAt: e.occurredAt.toISOString(),
+                source: e.source ?? "COURIER",
               })),
+              parcelReadyAt: sellerOrder.shipment.readyAt?.toISOString() ?? null,
+              actualCourierChargePaisa: sellerOrder.shipment.actualCourierChargePaisa?.toString() ?? null,
+              customerDeliveryChargePaisa: sellerOrder.shipment.customerDeliveryChargePaisa?.toString() ?? sellerOrder.deliveryFeePaisa?.toString() ?? null,
             }
           : null,
       })),
@@ -1399,6 +1585,7 @@ export class DeliveryService {
             status: mapped === "UNKNOWN" ? shipment.status : mapped,
             description: update.description?.slice(0, 500) || `Courier status: ${update.providerStatus}`,
             occurredAt: now,
+            source: source === "SELLER_MANUAL" ? "SELLER_MANUAL" : "COURIER",
           },
         };
       }

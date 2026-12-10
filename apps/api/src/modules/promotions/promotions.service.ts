@@ -241,7 +241,15 @@ export class PromotionsService {
   ): PricingCandidate | null {
     const includes = campaign.eligibility.filter((row) => row.mode === "INCLUDE");
     const excludes = campaign.eligibility.filter((row) => row.mode === "EXCLUDE");
-    let eligibleLines = lines.filter((line) => !excludes.some((row) => matchesTarget(row.kind, row.targetId, line)));
+    // Seller coupon scope: a coupon owned by a seller (sellerProfileId set)
+    // applies ONLY to that seller's own lines. This holds even when the
+    // coupon has no eligibility rows, so a seller coupon can never discount
+    // another store's products. Platform coupons (no seller owner) stay
+    // marketplace-wide.
+    let eligibleLines = lines.filter(
+      (line) => !campaign.sellerProfileId || line.sellerId === campaign.sellerProfileId,
+    );
+    eligibleLines = eligibleLines.filter((line) => !excludes.some((row) => matchesTarget(row.kind, row.targetId, line)));
     if (includes.length) {
       eligibleLines = eligibleLines.filter((line) => includes.some((row) => matchesTarget(row.kind, row.targetId, line)));
     }

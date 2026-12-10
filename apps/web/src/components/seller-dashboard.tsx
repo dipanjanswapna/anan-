@@ -6,6 +6,7 @@ import { Check, Clock3, FileText, ImageIcon, LoaderCircle, Package, Plus, Refres
 
 type SellerOrder = {
   id: string; status: string; subtotalPaisa: string; acceptanceDeadlineAt: string | null; createdAt: string;
+  parcelReadyAt?: string | null; rejectionReason?: string | null;
   shipment?: { id: string; courierName?: string; trackingNumber?: string; trackingUrl?: string | null; status?: string; providerStatus?: string | null } | null;
   order: { id: string; createdAt: string; addressSnapshot: { recipientName?: string; phone?: string; district?: string; upazila?: string; addressLine?: string } };
   items: Array<{
@@ -35,6 +36,7 @@ const quickLinks = [
   { href: "/seller/products", label: "Manage products", detail: "Drafts, review, live", icon: Package },
   { href: "/seller/returns", label: "Return requests", detail: "After-sales decisions", icon: RotateCcw },
   { href: "/seller/store", label: "Store profile", detail: "Branding, policies, reviews", icon: Store },
+  { href: "/seller/delivery", label: "My courier partners", detail: "Your courier accounts & pickup", icon: Truck },
 ];
 
 export function SellerDashboard() {
@@ -42,6 +44,8 @@ export function SellerDashboard() {
   const [couriers, setCouriers] = useState<Array<{ provider: string; label: string; enabled: boolean; ready: boolean }>>([]);
   const [bookingFor, setBookingFor] = useState("");
   const [bookingChoice, setBookingChoice] = useState<Record<string, string>>({});
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
+  const [parcelInputs, setParcelInputs] = useState<Record<string, { weightGrams?: string; lengthCm?: string; widthCm?: string; heightCm?: string }>>({});
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -80,7 +84,9 @@ export function SellerDashboard() {
 
   async function bookDelivery(id: string) {
     const provider = bookingChoice[id] || couriers.find((c) => c.enabled && c.ready)?.provider || "";
-    if (!provider) { setError("No courier is switched on. Ask the Admin to turn one on in Delivery settings."); return; }
+    const parcel = data?.orders.find((o) => o.id === id);
+    if (!parcel?.parcelReadyAt) { setError("Mark the parcel ready for pickup before booking a courier."); return; }
+    if (!provider) { setError("No courier is available. Connect your own courier account under Delivery, or ask the Admin to switch one on."); return; }
     setBusy(`book:${id}`); setError(""); setNotice("");
     try {
       const response = await fetch(`/api/seller/delivery/orders/${id}/book`, {
@@ -129,14 +135,50 @@ export function SellerDashboard() {
   }
 
   async function action(id: string, kind: "accept" | "reject") {
+    if (kind === "reject" && !(rejectReasons[id] ?? "").trim()) {
+      setError("Write a reason for rejecting this order.");
+      return;
+    }
     setBusy(id); setError("");
     try {
-      const response = await fetch(`/api/seller/orders/${id}/${kind}`, { method: "POST" });
+      const response = await fetch(`/api/seller/orders/${id}/${kind}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: kind === "reject" ? JSON.stringify({ reason: (rejectReasons[id] ?? "").trim() }) : undefined,
+      });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Order update failed.");
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Order update failed.");
+    } finally { setBusy(""); }
+  }
+
+  async function markReady(id: string) {
+    const raw = parcelInputs[id] ?? {};
+    const numberOrUndefined = (value?: string) => {
+      if (!value || !value.trim()) return undefined;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : undefined;
+    };
+    setBusy(`ready:${id}`); setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/seller/orders/${id}/ready`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          weightGrams: numberOrUndefined(raw.weightGrams),
+          lengthCm: numberOrUndefined(raw.lengthCm),
+          widthCm: numberOrUndefined(raw.widthCm),
+          heightCm: numberOrUndefined(raw.heightCm),
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to mark the parcel ready.");
+      setNotice(payload.message ?? "Parcel ready for pickup.");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to mark the parcel ready.");
     } finally { setBusy(""); }
   }
 
@@ -322,24 +364,49 @@ export function SellerDashboard() {
                     </span>
                   </div>
                 ) : ["ACCEPTED", "PROCESSING", "SHIPPED"].includes(order.status) ? (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EAEAEC] px-5 py-3.5">
+                  <div className="space-y-3 border-t border-[#EAEAEC] px-5 py-3.5">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <p className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[#535766]">
+                        <Package size={13} className="text-[#FF3F6C]" aria-hidden /> {order.parcelReadyAt ? "Parcel ready — weight & size can be updated" : "Pack the parcel, then mark it ready"}
+                      </p>
+                      {([
+                        ["weightGrams", "Weight (g)"],
+                        ["lengthCm", "Length (cm)"],
+                        ["widthCm", "Width (cm)"],
+                        ["heightCm", "Height (cm)"],
+                      ] as const).map(([key, label]) => (
+                        <label key={key} className="text-[9px] font-bold uppercase tracking-[.06em] text-[#94969F]">
+                          {label}
+                          <input type="number" min={1} value={parcelInputs[order.id]?.[key] ?? ""} onChange={(e) => setParcelInputs((current) => ({ ...current, [order.id]: { ...(current[order.id] ?? {}), [key]: e.target.value } }))} className="mt-0.5 block h-8 w-20 rounded-[4px] border border-[#D4D5D9] px-2 text-[11px] text-[#282C3F]" />
+                        </label>
+                      ))}
+                      <button disabled={busy === `ready:${order.id}`} onClick={() => void markReady(order.id)} className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#282C3F] px-3 text-[10.5px] font-bold uppercase tracking-[.04em] text-[#282C3F] disabled:opacity-50">
+                        {busy === `ready:${order.id}` ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : <Package size={12} aria-hidden />} {order.parcelReadyAt ? "Update parcel" : "Mark parcel ready"}
+                      </button>
+                    </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="inline-flex items-center gap-1.5 text-[10.5px] text-[#535766]">
                       <Truck size={13} className="text-[#FF3F6C]" aria-hidden /> Book a courier for this parcel
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <select aria-label="Delivery partner" className="h-9 rounded-[4px] border border-[#D4D5D9] px-2 text-[11px] font-semibold text-[#282C3F]" value={bookingChoice[order.id] ?? couriers.find((c) => c.enabled && c.ready)?.provider ?? couriers.find((c) => c.enabled)?.provider ?? ""} onChange={(e) => setBookingChoice((current) => ({ ...current, [order.id]: e.target.value, }))}>
-                        {couriers.length === 0 ? <option value="">No courier switched on</option> : null}
+                        {couriers.length === 0 ? <option value="">No courier available — connect one under Delivery</option> : null}
                         {couriers.map((courier) => (
                           <option key={courier.provider} value={courier.provider} disabled={!courier.ready}>
                             {courier.label}{courier.ready ? "" : courier.enabled ? " (keys missing)" : " (off)"}
                           </option>
                         ))}
                       </select>
-                      <button disabled={busy === `book:${order.id}`} onClick={() => void bookDelivery(order.id)} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3.5 text-[10.5px] font-bold uppercase tracking-[.04em] text-white disabled:opacity-50">
+                      <button disabled={busy === `book:${order.id}` || !order.parcelReadyAt} title={order.parcelReadyAt ? undefined : "Mark the parcel ready for pickup first"} onClick={() => void bookDelivery(order.id)} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3.5 text-[10.5px] font-bold uppercase tracking-[.04em] text-white disabled:opacity-40">
                         {busy === `book:${order.id}` ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Truck size={13} aria-hidden />} Book parcel
                       </button>
                     </div>
                   </div>
+                  </div>
+                ) : null}
+
+                {order.rejectionReason ? (
+                  <p className="border-t border-[#EAEAEC] px-5 py-2.5 text-[11px] font-semibold text-rose-700">Rejected: {order.rejectionReason}</p>
                 ) : null}
 
                 {order.status === "PENDING_ACCEPTANCE" ? (
@@ -348,6 +415,7 @@ export function SellerDashboard() {
                       <Clock3 size={13} className="text-[#FF905A]" aria-hidden /> {acceptanceLabel}
                       {order.acceptanceDeadlineAt ? ` · ${new Date(order.acceptanceDeadlineAt).toLocaleString("en-BD")}` : ""}
                     </p>
+                    <input aria-label="Rejection reason" placeholder="Reason for rejecting (required)" value={rejectReasons[order.id] ?? ""} onChange={(e) => setRejectReasons((current) => ({ ...current, [order.id]: e.target.value }))} className="h-9 min-w-44 flex-1 rounded-[4px] border border-[#D4D5D9] px-2.5 text-[11px] text-[#282C3F]" />
                     <div className="flex gap-2">
                       <button disabled={busy === order.id} onClick={() => void action(order.id, "reject")} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-3 text-[10.5px] font-bold uppercase tracking-[.04em] text-[#535766] transition hover:border-[#282C3F] disabled:opacity-50">
                         <X size={13} aria-hidden /> Reject

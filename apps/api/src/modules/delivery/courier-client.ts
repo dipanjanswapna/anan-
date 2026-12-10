@@ -55,10 +55,16 @@ export class CourierClient {
     return this.modulePromise;
   }
 
-  private async buildClient(providers: CourierProvider[]): Promise<RouteXpressInstance> {
+  private async buildClient(
+    providers: CourierProvider[],
+    credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>,
+  ): Promise<RouteXpressInstance> {
     const { default: RouteXpressClient } = await this.loadModule();
     const wanted = new Set(providers);
-    const creds = (p: CourierProvider) => readCredentials(p);
+    // A seller's own courier credentials win over the platform env vars.
+    // Booking always uses the connected seller's account when one is given;
+    // the platform account is only the fallback for legacy shipments.
+    const creds = (p: CourierProvider) => credentialOverrides?.[p] ?? readCredentials(p);
     const config: ConstructorParameters<typeof RouteXpress>[0] = {};
     const webhookBase = (this.config.get<string>("ANAN_PUBLIC_API_URL") ?? "").replace(/\/$/, "");
 
@@ -187,8 +193,9 @@ export class CourierClient {
       recipientZip?: string | null;
       pathaoAuthToken?: string | null;
     },
+    credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>,
   ): Promise<CourierBooking> {
-    const client = await this.buildClient([provider]);
+    const client = await this.buildClient([provider], credentialOverrides);
     const slug = COURIER_SLUGS[provider];
     const codTaka = Number(input.codAmountPaisa) / 100;
 
@@ -384,8 +391,8 @@ export class CourierClient {
   }
 
   /** Cancel a booked parcel where the courier supports it. */
-  async cancel(provider: CourierProvider, consignmentId: string, reason: string, merchantOrderId?: string): Promise<void> {
-    const client = await this.buildClient([provider]);
+  async cancel(provider: CourierProvider, consignmentId: string, reason: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<void> {
+    const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
         // Steadfast has no cancel call in RouteXpress; the seller returns the
@@ -412,8 +419,8 @@ export class CourierClient {
   }
 
   /** Live status for one booked parcel, mapped to ANAN shipment statuses. */
-  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, pathaoAuthToken?: string | null): Promise<CourierStatusUpdate> {
-    const client = await this.buildClient([provider]);
+  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, pathaoAuthToken?: string | null, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<CourierStatusUpdate> {
+    const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
         const result = this.unwrap(await client.getOrderStatus({ provider: "steadfast", data: { consignment_id: consignmentId } }), provider);
@@ -466,8 +473,8 @@ export class CourierClient {
   }
 
   /** Pathao merchant token, used to book and to read status. Never stored. */
-  async createPathaoToken(provider: CourierProvider = "PATHAO"): Promise<string> {
-    const client = await this.buildClient([provider]);
+  async createPathaoToken(provider: CourierProvider = "PATHAO", credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<string> {
+    const client = await this.buildClient([provider], credentialOverrides);
     const result = this.unwrap(await client.createPathaoToken(), provider);
     const row = result as { access_token?: string };
     if (!row.access_token) throw new Error("Pathao did not return an access token.");

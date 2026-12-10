@@ -39,7 +39,12 @@ export class SellerOrdersController {
   }
 
   @Post("orders/:id/reject")
-  reject(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    return this.orders.changeOrderStatus(authorization, id, "reject");
+  reject(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: { reason?: string }) {
+    return this.orders.changeOrderStatus(authorization, id, "reject", input?.reason);
+  }
+
+  @Post("orders/:id/ready")
+  ready(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: { weightGrams?: number; lengthCm?: number; widthCm?: number; heightCm?: number; note?: string }) {
+    return this.orders.markReadyForPickup(authorization, id, input ?? {});
   }
 }

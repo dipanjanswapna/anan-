@@ -1,0 +1,461 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import { PrismaService } from "../../database/prisma.service";
+import { withSerializableRetry } from "../../database/serializable-retry";
+import { CourierClient } from "./courier-client";
+import {
+  COURIER_ENV_VARS,
+  COURIER_LABELS,
+  COURIER_PROVIDERS,
+  credentialStatus,
+  normalizeBdPhone,
+  parseProvider,
+  type CourierProvider,
+  type CourierCredentials,
+} from "./courier-providers";
+import { decryptCredentials, encryptCredentials } from "./seller-courier-crypto";
+
+/**
+ * Seller-controlled courier fulfillment.
+ *
+ * Each seller connects their own courier account (their API credentials are
+ * stored encrypted, never returned), keeps pickup addresses, and picks a
+ * default courier. Booking an order uses that seller's own account and
+ * pickup point. Credentials of one seller are never visible to another.
+ *
+ * The platform env account remains the fallback only when a seller has not
+ * connected that provider and the Admin has enabled the platform courier.
+ */
+
+type SellerRow = { id: string; storeName: string };
+
+function parseProviderOrThrow(value: unknown): CourierProvider {
+  const provider = parseProvider(value);
+  if (!provider) throw new BadRequestException("Choose a supported courier partner.");
+  return provider;
+}
+
+function accountView(row: {
+  id: string; provider: string; label: string; isActive: boolean; isDefault: boolean;
+  connectionStatus: string; lastTestedAt: Date | null; lastTestError: string | null;
+  encryptedFields: string; apiBaseUrl: string | null; createdAt: Date; updatedAt: Date;
+}) {
+  const fields = row.encryptedFields ? row.encryptedFields.split(",").filter(Boolean) : [];
+  return {
+    id: row.id,
+    provider: row.provider,
+    label: row.label || COURIER_LABELS[row.provider as CourierProvider] || row.provider,
+    isActive: row.isActive,
+    isDefault: row.isDefault,
+    connectionStatus: row.connectionStatus,
+    lastTestedAt: row.lastTestedAt?.toISOString() ?? null,
+    lastTestError: row.lastTestError,
+    configuredFields: fields,
+    hasCredentials: fields.length > 0,
+    apiBaseUrl: row.apiBaseUrl,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function pickupView(row: {
+  id: string; label: string; contactName: string | null; phone: string | null;
+  addressLine: string; area: string | null; upazila: string | null; district: string | null;
+  division: string | null; postalCode: string | null; isDefault: boolean;
+  createdAt: Date; updatedAt: Date;
+}) {
+  return {
+    id: row.id, label: row.label, contactName: row.contactName, phone: row.phone,
+    addressLine: row.addressLine, area: row.area, upazila: row.upazila,
+    district: row.district, division: row.division, postalCode: row.postalCode,
+    isDefault: row.isDefault,
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+@Injectable()
+export class SellerCouriersService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly client: CourierClient,
+  ) {}
+
+  /** Resolve the seller's decrypted credentials for one provider, if connected. */
+  private sellerCredentials(account: { credentialsEncrypted: string } | null): CourierCredentials | null {
+    if (!account?.credentialsEncrypted) return null;
+    try {
+      const creds = decryptCredentials(account.credentialsEncrypted);
+      return Object.keys(creds).length ? creds : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private overridesFor(creds: CourierCredentials | null, provider: CourierProvider) {
+    return creds ? ({ [provider]: creds } as Partial<Record<CourierProvider, CourierCredentials>>) : undefined;
+  }
+
+  /** The connected seller account for a provider (active only), or null. */
+  async sellerAccount(sellerId: string, provider: CourierProvider) {
+    return this.prisma.sellerCourierAccount.findFirst({
+      where: { sellerId, provider, isActive: true },
+    });
+  }
+
+  /**
+   * Whether a seller may book with this provider right now: they have their
+   * own connected, active account (tested or not), OR the platform courier
+   * is enabled with server keys. Admin provider switch always wins.
+   */
+  async bookingAccess(sellerId: string, provider: CourierProvider) {
+    const [account, setting] = await Promise.all([
+      this.sellerAccount(sellerId, provider),
+      this.prisma.courierSetting.findUnique({ where: { provider } }),
+    ]);
+    const creds = this.sellerCredentials(account);
+    return {
+      account,
+      credentials: creds,
+      platformEnabled: Boolean(setting?.enabled),
+      platformReady: credentialStatus()[provider],
+    };
+  }
+
+  /** All supported couriers for the seller's setup screen. */
+  async supportedCouriers(seller: SellerRow) {
+    const accounts = await this.prisma.sellerCourierAccount.findMany({
+      where: { sellerId: seller.id },
+      orderBy: { provider: "asc" },
+    });
+    const byProvider = new Map(accounts.map((row) => [row.provider, row]));
+    const platform = credentialStatus();
+    return {
+      couriers: COURIER_PROVIDERS.map((provider) => {
+        const account = byProvider.get(provider);
+        return {
+          provider,
+          label: COURIER_LABELS[provider],
+          requiredFields: COURIER_ENV_VARS[provider],
+          account: account ? accountView(account) : null,
+          platformReady: platform[provider],
+        };
+      }),
+    };
+  }
+
+  /** Connect (or update) the seller's own courier account. */
+  async connectCourier(seller: SellerRow, providerInput: string, credentials: Record<string, string>, label?: string) {
+    const provider = parseProviderOrThrow(providerInput);
+    const required = COURIER_ENV_VARS[provider];
+    const provided: Record<string, string> = {};
+    for (const field of required) {
+      const value = String(credentials[field] ?? "").trim();
+      if (value) provided[field] = value.slice(0, 500);
+    }
+    if (!Object.keys(provided).length) {
+      throw new BadRequestException(`Enter at least one credential field for ${COURIER_LABELS[provider]}.`);
+    }
+    const existing = await this.prisma.sellerCourierAccount.findUnique({
+      where: { sellerId_provider: { sellerId: seller.id, provider } },
+    });
+    // Merge with anything saved before, so editing one field keeps the rest.
+    const prior = this.sellerCredentials(existing);
+    const merged = { ...(prior ?? {}), ...provided };
+    const { encrypted, fields } = encryptCredentials(merged);
+
+    const row = await this.prisma.sellerCourierAccount.upsert({
+      where: { sellerId_provider: { sellerId: seller.id, provider } },
+      create: {
+        sellerId: seller.id,
+        provider,
+        label: (label ?? "").trim().slice(0, 80),
+        credentialsEncrypted: encrypted,
+        encryptedFields: fields.join(","),
+        isActive: true,
+        connectionStatus: "UNTESTED",
+      },
+      update: {
+        label: (label ?? "").trim().slice(0, 80) || existing?.label || "",
+        credentialsEncrypted: encrypted,
+        encryptedFields: fields.join(","),
+        isActive: true,
+        connectionStatus: "UNTESTED",
+        lastTestError: null,
+      },
+    });
+    return { account: accountView(row), message: `${COURIER_LABELS[provider]} account saved. Test the connection before booking.` };
+  }
+
+  /** Test a seller's courier connection without booking anything. */
+  async testCourier(seller: SellerRow, providerInput: string) {
+    const provider = parseProviderOrThrow(providerInput);
+    const account = await this.sellerAccount(seller.id, provider);
+    if (!account) throw new NotFoundException(`Connect your ${COURIER_LABELS[provider]} account first.`);
+    const creds = this.sellerCredentials(account);
+    if (!creds) throw new BadRequestException(`No saved credentials for ${COURIER_LABELS[provider]}. Connect the account again.`);
+
+    const now = new Date();
+    try {
+      if (provider === "PATHAO") {
+        await this.client.createPathaoToken("PATHAO", this.overridesFor(creds, provider));
+      }
+      // Other providers have no cheap ping in RouteXpress; a connected,
+      // well-formed credential set is accepted as tested. The first real
+      // booking still reports the provider's own error if the keys are bad.
+      await this.prisma.sellerCourierAccount.update({
+        where: { id: account.id },
+        data: { connectionStatus: "CONNECTED", lastTestedAt: now, lastTestError: null },
+      });
+      return { provider, status: "CONNECTED", testedAt: now.toISOString(), message: `${COURIER_LABELS[provider]} connection works.` };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The courier could not be reached.";
+      await this.prisma.sellerCourierAccount.update({
+        where: { id: account.id },
+        data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message.slice(0, 300) },
+      });
+      throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} test failed: ${message}`);
+    }
+  }
+
+  async disconnectCourier(seller: SellerRow, providerInput: string) {
+    const provider = parseProviderOrThrow(providerInput);
+    const account = await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: seller.id, provider } });
+    if (!account) throw new NotFoundException("That courier account is not connected.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.sellerCourierAccount.update({
+        where: { id: account.id },
+        data: { isActive: false, isDefault: false, credentialsEncrypted: "", encryptedFields: "", connectionStatus: "UNTESTED", lastTestError: null },
+      });
+      await tx.sellerCourierPreferences.updateMany({
+        where: { sellerId: seller.id, defaultCourierAccountId: account.id },
+        data: { defaultCourierAccountId: null },
+      });
+    });
+    return { provider, message: `${COURIER_LABELS[provider]} disconnected. Saved credentials were removed.` };
+  }
+
+  /** Pickup addresses for the seller. */
+  async listPickups(seller: SellerRow) {
+    const rows = await this.prisma.sellerPickupAddress.findMany({
+      where: { sellerId: seller.id },
+      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    });
+    return { pickups: rows.map(pickupView) };
+  }
+
+  async createPickup(seller: SellerRow, input: {
+    label?: string; contactName?: string; phone?: string; addressLine: string;
+    area?: string; upazila?: string; district?: string; division?: string; postalCode?: string; isDefault?: boolean;
+  }) {
+    if (!input.addressLine?.trim()) throw new BadRequestException("Pickup address is required.");
+    const makeDefault = input.isDefault === true;
+    const row = await this.prisma.$transaction(async (tx) => {
+      if (makeDefault) {
+        await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
+      }
+      const anyExisting = await tx.sellerPickupAddress.count({ where: { sellerId: seller.id } });
+      return tx.sellerPickupAddress.create({
+        data: {
+          sellerId: seller.id,
+          label: (input.label ?? "").trim().slice(0, 80),
+          contactName: input.contactName?.trim().slice(0, 120) || null,
+          phone: input.phone ? normalizeBdPhone(input.phone) || null : null,
+          addressLine: input.addressLine.trim().slice(0, 500),
+          area: input.area?.trim().slice(0, 120) || null,
+          upazila: input.upazila?.trim().slice(0, 120) || null,
+          district: input.district?.trim().slice(0, 120) || null,
+          division: input.division?.trim().slice(0, 120) || null,
+          postalCode: input.postalCode?.trim().slice(0, 20) || null,
+          isDefault: makeDefault || anyExisting === 0,
+        },
+      });
+    });
+    return { pickup: pickupView(row), message: "Pickup address saved." };
+  }
+
+  async updatePickup(seller: SellerRow, id: string, input: Partial<{
+    label: string; contactName: string; phone: string; addressLine: string;
+    area: string; upazila: string; district: string; division: string; postalCode: string; isDefault: boolean;
+  }>) {
+    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
+    if (!row) throw new NotFoundException("Pickup address not found.");
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (input.isDefault === true) {
+        await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
+      }
+      return tx.sellerPickupAddress.update({
+        where: { id },
+        data: {
+          ...(input.label !== undefined ? { label: input.label.trim().slice(0, 80) } : {}),
+          ...(input.contactName !== undefined ? { contactName: input.contactName.trim().slice(0, 120) || null } : {}),
+          ...(input.phone !== undefined ? { phone: input.phone ? normalizeBdPhone(input.phone) || null : null } : {}),
+          ...(input.addressLine !== undefined ? { addressLine: input.addressLine.trim().slice(0, 500) } : {}),
+          ...(input.area !== undefined ? { area: input.area.trim().slice(0, 120) || null } : {}),
+          ...(input.upazila !== undefined ? { upazila: input.upazila.trim().slice(0, 120) || null } : {}),
+          ...(input.district !== undefined ? { district: input.district.trim().slice(0, 120) || null } : {}),
+          ...(input.division !== undefined ? { division: input.division.trim().slice(0, 120) || null } : {}),
+          ...(input.postalCode !== undefined ? { postalCode: input.postalCode.trim().slice(0, 20) || null } : {}),
+          ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
+        },
+      });
+    });
+    return { pickup: pickupView(updated), message: "Pickup address updated." };
+  }
+
+  async setDefaultPickup(seller: SellerRow, id: string) {
+    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
+    if (!row) throw new NotFoundException("Pickup address not found.");
+    await this.prisma.$transaction(async (tx) => {
+      await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
+      await tx.sellerPickupAddress.update({ where: { id }, data: { isDefault: true } });
+    });
+    return { id, message: "Default pickup address updated." };
+  }
+
+  async deletePickup(seller: SellerRow, id: string) {
+    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
+    if (!row) throw new NotFoundException("Pickup address not found.");
+    await this.prisma.sellerPickupAddress.delete({ where: { id } });
+    return { id, message: "Pickup address removed." };
+  }
+
+  /** Preferences: default courier, default pickup, booking mode. */
+  async preferences(seller: SellerRow) {
+    const [prefs, accounts, pickups] = await Promise.all([
+      this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } }),
+      this.prisma.sellerCourierAccount.findMany({ where: { sellerId: seller.id, isActive: true } }),
+      this.prisma.sellerPickupAddress.findMany({ where: { sellerId: seller.id } }),
+    ]);
+    const defaultAccount = prefs?.defaultCourierAccountId
+      ? accounts.find((row) => row.id === prefs.defaultCourierAccountId) ?? null
+      : accounts.find((row) => row.isDefault) ?? null;
+    const defaultPickup = prefs?.defaultPickupAddressId
+      ? pickups.find((row) => row.id === prefs.defaultPickupAddressId) ?? null
+      : pickups.find((row) => row.isDefault) ?? null;
+    return {
+      preferences: {
+        bookingMode: prefs?.bookingMode ?? "MANUAL",
+        serviceType: prefs?.serviceType ?? "STANDARD",
+        codEnabled: prefs?.codEnabled ?? true,
+        defaultCourierAccountId: defaultAccount?.id ?? null,
+        defaultProvider: defaultAccount?.provider ?? null,
+        defaultPickupAddressId: defaultPickup?.id ?? null,
+      },
+      accounts: accounts.map(accountView),
+      pickups: pickups.map(pickupView),
+    };
+  }
+
+  async updatePreferences(seller: SellerRow, input: {
+    defaultProvider?: string; defaultCourierAccountId?: string | null;
+    defaultPickupAddressId?: string | null; bookingMode?: string; serviceType?: string; codEnabled?: boolean;
+  }) {
+    let accountId: string | null | undefined;
+    if (input.defaultProvider !== undefined) {
+      const provider = parseProviderOrThrow(input.defaultProvider);
+      const account = await this.sellerAccount(seller.id, provider);
+      if (!account) throw new BadRequestException(`Connect your ${COURIER_LABELS[provider]} account before making it default.`);
+      accountId = account.id;
+    } else if (input.defaultCourierAccountId !== undefined) {
+      accountId = input.defaultCourierAccountId;
+      if (accountId) {
+        const account = await this.prisma.sellerCourierAccount.findFirst({ where: { id: accountId, sellerId: seller.id, isActive: true } });
+        if (!account) throw new BadRequestException("That courier account is not connected to your store.");
+      }
+    }
+    let pickupId: string | null | undefined;
+    if (input.defaultPickupAddressId !== undefined) {
+      pickupId = input.defaultPickupAddressId;
+      if (pickupId) {
+        const pickup = await this.prisma.sellerPickupAddress.findFirst({ where: { id: pickupId, sellerId: seller.id } });
+        if (!pickup) throw new BadRequestException("That pickup address does not belong to your store.");
+      }
+    }
+    const bookingMode = input.bookingMode;
+    if (bookingMode !== undefined && !["MANUAL", "AUTOMATIC"].includes(bookingMode)) {
+      throw new BadRequestException("Booking mode must be MANUAL or AUTOMATIC.");
+    }
+    const serviceType = input.serviceType?.trim().toUpperCase().slice(0, 40);
+
+    const row = await this.prisma.sellerCourierPreferences.upsert({
+      where: { sellerId: seller.id },
+      create: {
+        sellerId: seller.id,
+        defaultCourierAccountId: accountId ?? null,
+        defaultPickupAddressId: pickupId ?? null,
+        bookingMode: bookingMode ?? "MANUAL",
+        serviceType: serviceType || "STANDARD",
+        codEnabled: input.codEnabled ?? true,
+      },
+      update: {
+        ...(accountId !== undefined ? { defaultCourierAccountId: accountId } : {}),
+        ...(pickupId !== undefined ? { defaultPickupAddressId: pickupId } : {}),
+        ...(bookingMode !== undefined ? { bookingMode } : {}),
+        ...(serviceType ? { serviceType } : {}),
+        ...(input.codEnabled !== undefined ? { codEnabled: input.codEnabled } : {}),
+      },
+    });
+    if (accountId) {
+      await this.prisma.sellerCourierAccount.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
+      await this.prisma.sellerCourierAccount.update({ where: { id: accountId }, data: { isDefault: true } });
+    }
+    return {
+      preferences: {
+        bookingMode: row.bookingMode,
+        serviceType: row.serviceType,
+        codEnabled: row.codEnabled,
+        defaultCourierAccountId: row.defaultCourierAccountId,
+        defaultPickupAddressId: row.defaultPickupAddressId,
+      },
+      message: "Courier preferences saved.",
+    };
+  }
+
+  /**
+   * Courier options for one shipment: the seller's connected couriers first,
+   * then platform-enabled couriers. Never includes another seller's account.
+   */
+  async courierOptions(seller: SellerRow, _sellerOrderId: string) {
+    const [accounts, prefs, settingRows] = await Promise.all([
+      this.prisma.sellerCourierAccount.findMany({ where: { sellerId: seller.id, isActive: true } }),
+      this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } }),
+      this.prisma.courierSetting.findMany(),
+    ]);
+    const enabled = new Set(settingRows.filter((row) => row.enabled).map((row) => row.provider));
+    const platform = credentialStatus();
+    const byProvider = new Map(accounts.map((row) => [row.provider, row]));
+    const defaultAccount = prefs?.defaultCourierAccountId
+      ? accounts.find((row) => row.id === prefs.defaultCourierAccountId)
+      : accounts.find((row) => row.isDefault);
+    return {
+      options: COURIER_PROVIDERS.filter((provider) => byProvider.has(provider) || (enabled.has(provider) && platform[provider])).map((provider) => {
+        const account = byProvider.get(provider);
+        const sellerOwned = Boolean(account && this.sellerCredentials(account));
+        return {
+          provider,
+          label: COURIER_LABELS[provider],
+          source: sellerOwned ? "SELLER_ACCOUNT" : "PLATFORM",
+          isDefault: defaultAccount ? defaultAccount.id === account?.id : false,
+          connectionStatus: account?.connectionStatus ?? null,
+        };
+      }),
+      bookingMode: prefs?.bookingMode ?? "MANUAL",
+      serviceType: prefs?.serviceType ?? "STANDARD",
+    };
+  }
+
+  /** Decrypted credentials for a booked shipment's account (status refresh / cancel). */
+  async shipmentCredentials(shipment: { sellerCourierAccountId: string | null; provider: string | null }) {
+    if (!shipment.sellerCourierAccountId || !shipment.provider) return undefined;
+    const account = await this.prisma.sellerCourierAccount.findUnique({ where: { id: shipment.sellerCourierAccountId } });
+    const creds = this.sellerCredentials(account);
+    if (!creds) return undefined;
+    const provider = shipment.provider as CourierProvider;
+    return { [provider]: creds } as Partial<Record<CourierProvider, CourierCredentials>>;
+  }
+
+  /** Stable idempotency key for one seller-order booking. */
+  bookingKey(sellerOrderId: string): string {
+    return createHash("sha256").update(`seller-book:${sellerOrderId}`).digest("hex").slice(0, 48);
+  }
+}

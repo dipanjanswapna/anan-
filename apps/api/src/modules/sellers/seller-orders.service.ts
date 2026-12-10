@@ -5,12 +5,14 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { restoreOrderItemStock } from "../../database/stock-restore";
 import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
 import { SellerFinanceService } from "../finance/seller-finance.service";
+import { DeliveryService } from "../delivery/delivery.service";
 
 @Injectable()
 export class SellerOrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly finance: SellerFinanceService,
+    private readonly delivery: DeliveryService,
   ) {}
 
   private async sellerContext(authorization?: string) {
@@ -47,6 +49,8 @@ export class SellerOrdersService {
       stats: { pending, active, completed },
       orders: recent.map((item) => ({
         id: item.id, status: item.status, subtotalPaisa: item.subtotalPaisa.toString(),
+        parcelReadyAt: (item as { parcelReadyAt?: Date | null }).parcelReadyAt?.toISOString() ?? null,
+        rejectionReason: (item as { rejectionReason?: string | null }).rejectionReason ?? null,
         acceptanceDeadlineAt: item.acceptanceDeadlineAt?.toISOString() ?? null,
         createdAt: item.createdAt.toISOString(),
         order: item.order,
@@ -68,8 +72,10 @@ export class SellerOrdersService {
     };
   }
 
-  async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject") {
+  async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject", rejectReasonInput?: string) {
     const { seller, userId } = await this.sellerContext(authorization);
+    const rejectReason = action === "reject" ? (rejectReasonInput ?? "").trim().slice(0, 500) : "";
+    if (action === "reject" && !rejectReason) throw new ConflictException("Write a reason for rejecting this order.");
     const now = new Date();
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const item = await tx.sellerOrder.findFirst({
@@ -89,13 +95,13 @@ export class SellerOrdersService {
           await restoreOrderItemStock(tx, line);
         }
       }
-      await tx.sellerOrder.update({ where: { id: item.id }, data: { status: nextStatus } });
+      await tx.sellerOrder.update({ where: { id: item.id }, data: { status: nextStatus, ...(action === "reject" && rejectReason ? { rejectionReason: rejectReason } : {}) } });
       await tx.orderEvent.create({
         data: {
           orderId: item.order.id, actorUserId: userId, actorRole: "SELLER",
           eventType: expired ? "SELLER_ORDER_ACCEPTANCE_TIMEOUT" : action === "accept" ? "SELLER_ORDER_ACCEPTED" : "SELLER_ORDER_REJECTED",
-          note: expired ? "The seller acceptance window expired; stock was restored." : action === "accept" ? "Seller accepted the order." : "Seller rejected the order; stock was restored.",
-          metadata: { sellerOrderId: item.id, sellerId: seller.id },
+          note: expired ? "The seller acceptance window expired; stock was restored." : action === "accept" ? "Seller accepted the order." : (rejectReason ? `Seller rejected the order: ${rejectReason}` : "Seller rejected the order; stock was restored."),
+          metadata: { sellerOrderId: item.id, sellerId: seller.id, ...(rejectReason ? { rejectionReason: rejectReason } : {}) },
         },
       });
       const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
@@ -173,7 +179,7 @@ export class SellerOrdersService {
           status: input.status,
           ...(input.status === "PICKED_UP" && !shipment.shippedAt ? { shippedAt: now } : {}),
           ...(input.status === "DELIVERED" ? { deliveredAt: now } : {}),
-          events: { create: { status: input.status, description: input.description?.trim() || null, occurredAt: now } },
+          events: { create: { status: input.status, description: input.description?.trim() || null, occurredAt: now, source: "SELLER_MANUAL" } },
         },
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
@@ -240,6 +246,96 @@ export class SellerOrdersService {
   }
 
   /** Printable invoice for one seller order. Shows only this seller's goods. */
+  /**
+   * Mark a parcel packed and ready for pickup. Booking a courier is
+   * refused until this is done. Weight and dimensions are optional here
+   * but are saved for the courier and the volumetric charge check.
+   */
+  async markReadyForPickup(authorization: string | undefined, sellerOrderId: string, input: { weightGrams?: number; lengthCm?: number; widthCm?: number; heightCm?: number; note?: string }) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    const num = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.trunc(v) : undefined);
+    const weightGrams = num(input.weightGrams);
+    const lengthCm = num(input.lengthCm);
+    const widthCm = num(input.widthCm);
+    const heightCm = num(input.heightCm);
+    if (input.weightGrams !== undefined && weightGrams === undefined) throw new ConflictException("Parcel weight must be a positive number of grams.");
+    if (input.lengthCm !== undefined && lengthCm === undefined) throw new ConflictException("Parcel length must be a positive number of centimetres.");
+    if (input.widthCm !== undefined && widthCm === undefined) throw new ConflictException("Parcel width must be a positive number of centimetres.");
+    if (input.heightCm !== undefined && heightCm === undefined) throw new ConflictException("Parcel height must be a positive number of centimetres.");
+
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
+      const item = await tx.sellerOrder.findFirst({
+        where: { id: sellerOrderId, sellerId: seller.id },
+        select: { id: true, status: true, parcelReadyAt: true, orderId: true, shipment: { select: { id: true, provider: true } } },
+      });
+      if (!item) throw new NotFoundException("Seller order not found.");
+      if (!["ACCEPTED", "PROCESSING"].includes(item.status)) {
+        throw new ConflictException("Accept the order and pack the parcel before marking it ready for pickup.");
+      }
+      const now = new Date();
+      const alreadyReady = Boolean(item.parcelReadyAt);
+      const updated = await tx.sellerOrder.update({
+        where: { id: item.id },
+        data: {
+          parcelReadyAt: item.parcelReadyAt ?? now,
+          ...(weightGrams !== undefined ? { parcelWeightGrams: weightGrams } : {}),
+          ...(lengthCm !== undefined ? { parcelLengthCm: lengthCm } : {}),
+          ...(widthCm !== undefined ? { parcelWidthCm: widthCm } : {}),
+          ...(heightCm !== undefined ? { parcelHeightCm: heightCm } : {}),
+        },
+        select: { id: true, status: true, parcelReadyAt: true, parcelWeightGrams: true, parcelLengthCm: true, parcelWidthCm: true, parcelHeightCm: true },
+      });
+      if (item.shipment) {
+        await tx.courierShipment.update({
+          where: { id: item.shipment.id },
+          data: {
+            readyAt: item.parcelReadyAt ?? now,
+            ...(weightGrams !== undefined ? { parcelWeightGrams: weightGrams } : {}),
+            ...(lengthCm !== undefined ? { parcelLengthCm: lengthCm } : {}),
+            ...(widthCm !== undefined ? { parcelWidthCm: widthCm } : {}),
+            ...(heightCm !== undefined ? { parcelHeightCm: heightCm } : {}),
+          },
+        });
+      }
+      await tx.orderEvent.create({
+        data: {
+          orderId: item.orderId, actorUserId: userId, actorRole: "SELLER",
+          eventType: "PARCEL_READY_FOR_PICKUP",
+          note: input.note?.trim().slice(0, 500) || (alreadyReady ? "Parcel dimensions updated." : "Parcel packed and marked ready for pickup."),
+          metadata: { sellerOrderId: item.id, sellerId: seller.id, weightGrams: weightGrams ?? null, lengthCm: lengthCm ?? null, widthCm: widthCm ?? null, heightCm: heightCm ?? null },
+        },
+      });
+      return {
+        sellerOrder: {
+          id: updated.id, status: updated.status,
+          parcelReadyAt: updated.parcelReadyAt?.toISOString() ?? null,
+          parcelWeightGrams: updated.parcelWeightGrams, parcelLengthCm: updated.parcelLengthCm,
+          parcelWidthCm: updated.parcelWidthCm, parcelHeightCm: updated.parcelHeightCm,
+        },
+        message: alreadyReady ? "Parcel details updated." : "Parcel is ready for pickup.",
+      };
+    });
+
+    // Seller-authorized automatic booking: only when the seller chose
+    // AUTOMATIC mode with a tested default courier. Failures are reported
+    // in the response and never block the parcel-ready state.
+    let autoBooking: { ok: boolean; message: string } | null = null;
+    try {
+      const prefs = await this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } });
+      const defaultAccount = prefs?.defaultCourierAccountId
+        ? await this.prisma.sellerCourierAccount.findFirst({ where: { id: prefs.defaultCourierAccountId, sellerId: seller.id, isActive: true, connectionStatus: "CONNECTED" } })
+        : await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: seller.id, isActive: true, connectionStatus: "CONNECTED", isDefault: true } });
+      if (prefs?.bookingMode === "AUTOMATIC" && defaultAccount) {
+        const booked = await this.delivery.bookDelivery(authorization, sellerOrderId, defaultAccount.provider);
+        const tracking = booked && "shipment" in booked ? booked.shipment.trackingNumber : null;
+        autoBooking = { ok: true, message: `Booked automatically with ${defaultAccount.provider}${tracking ? ` · ${tracking}` : ""}.` };
+      }
+    } catch (cause) {
+      autoBooking = { ok: false, message: cause instanceof Error ? cause.message : "Automatic booking failed." };
+    }
+    return { ...result, autoBooking };
+  }
+
   async invoice(authorization: string | undefined, sellerOrderId: string) {
     const { seller } = await this.sellerContext(authorization);
     const sellerOrder = await this.prisma.sellerOrder.findFirst({

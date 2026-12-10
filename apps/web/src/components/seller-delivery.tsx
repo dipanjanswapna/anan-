@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, LoaderCircle, Truck } from "lucide-react";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { SellerFreeDelivery } from "@/components/seller-free-delivery";
+import { SellerCouriers } from "@/components/seller-couriers";
 
 type Identifiers = {
   pathaoStoreId?: string;
@@ -111,6 +112,7 @@ export function SellerDelivery() {
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
 
+      <SellerCouriers />
       <SellerFreeDelivery />
 
       <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">

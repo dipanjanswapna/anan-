@@ -110,3 +110,56 @@ with a `DEFAULT` fallback. All money is integer paisa.
 - Return-fee and COD settlement with courier partners stay manual; rider
   COD collection is recorded but settlement to the seller is still manual.
 - Delivery proof is a text note; photo upload is out of scope.
+
+## Seller-controlled courier fulfillment (2026-12-10)
+
+Each seller can now connect their own courier accounts, add pickup
+addresses and choose how booking works:
+
+- **My Courier Partners** (seller delivery screen): connect Steadfast,
+  Pathao, REDX, CarryBee, PaperFly or eCourier with the seller's own API
+  credentials. Credentials are encrypted at rest (AES-256-GCM), never
+  returned by the API and never shown to Admin — Admin sees only
+  connection status. Test/disconnect, pick a default courier, add pickup
+  addresses (with a default), choose MANUAL or AUTOMATIC booking.
+- **Order flow**: accept (or reject with a required reason) → pack →
+  enter weight/dimensions → **Mark parcel ready** → choose courier →
+  book. Booking is refused with 409 until the parcel is marked ready.
+- **Booking**: the seller's own credentials are used first; the ANAN
+  platform account is only a fallback when Admin has enabled that
+  provider and server keys exist. The system never silently switches to
+  another seller's account. Each booking carries an idempotency key;
+  failed attempts increment `bookingAttempts` and store the last error.
+  Repeat booking of the same shipment replays instead of duplicating.
+- **Automatic booking**: with AUTOMATIC mode and a tested default
+  courier, marking the parcel ready books immediately using the
+  seller's default pickup address.
+- **Charges stay separate**: customer delivery charge (ANAN pricing,
+  unchanged), actual courier charge (from the provider response or
+  manual entry) and free-delivery subsidy are stored as separate
+  snapshot fields on the shipment.
+- **Tracking source**: events carry a `source` — `COURIER` for verified
+  provider webhook/poll updates, `SELLER_MANUAL` for seller-entered
+  status. The customer timeline labels both clearly; manual updates are
+  never presented as verified courier events.
+- **Multi-vendor**: unchanged — one parent order, one shipment per
+  seller, each booked with that seller's own courier from that seller's
+  pickup address.
+
+API (existing prefix `/sellers/me/delivery`, web proxy:
+`/api/seller/delivery`):
+
+- `GET/POST courier-accounts`, `POST courier-accounts/:provider/test`,
+  `DELETE courier-accounts/:provider`
+- `GET/POST pickup-addresses`, `PATCH/DELETE pickup-addresses/:id`,
+  `POST pickup-addresses/:id/default`
+- `GET/PUT courier-preferences`
+- `GET orders/:id/courier-options`
+- `POST /sellers/me/orders/:id/ready` (parcel weight/dimensions),
+  reject now requires a `reason`
+- Admin: `GET /admin/delivery/seller-couriers` (status only)
+
+Encryption key: `COURIER_CREDENTIAL_SECRET` (falls back to
+`OTP_HASH_SECRET` when unset — set a dedicated value in production).
+No real provider booking has been verified against a live seller
+account yet; connections are validated against each provider's API.

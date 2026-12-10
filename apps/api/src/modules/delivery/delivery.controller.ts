@@ -1,7 +1,8 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
-import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateRiderDto } from "./dto/delivery.dto";
+import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
+import { SellerCouriersService } from "./seller-couriers.service";
 
 /**
  * Courier delivery routes.
@@ -63,6 +64,11 @@ export class AdminDeliveryController {
     @Body() input: CreateFreeRuleDto,
   ) {
     return this.delivery.createFreeRule(authorization, input);
+  }
+
+  @Get("seller-couriers")
+  sellerCouriers(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminSellerCouriers(authorization);
   }
 
   @Get("shipments")
@@ -138,7 +144,10 @@ export class DeliveryController {
 
 @Controller("sellers/me/delivery")
 export class SellerDeliveryController {
-  constructor(private readonly delivery: DeliveryService) {}
+  constructor(
+    private readonly delivery: DeliveryService,
+    private readonly sellerCouriers: SellerCouriersService,
+  ) {}
 
   @Get("free-rules")
   freeRules(@Headers("authorization") authorization?: string) {
@@ -160,6 +169,98 @@ export class SellerDeliveryController {
     @Body() input: UpdateFreeRuleDto,
   ) {
     return this.delivery.updateSellerFreeRule(authorization, id, input);
+  }
+
+
+  // ------------------------------------------------ seller courier accounts
+  @Get("courier-accounts")
+  courierAccounts(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerCourierAccounts(authorization);
+  }
+
+  @Post("courier-accounts")
+  connectCourier(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: ConnectSellerCourierDto,
+  ) {
+    return this.delivery.connectSellerCourier(authorization, input.provider, input.credentials ?? {}, input.label);
+  }
+
+  @Post("courier-accounts/:provider/test")
+  testCourier(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("provider") provider: string,
+  ) {
+    return this.delivery.testSellerCourier(authorization, provider);
+  }
+
+  @Delete("courier-accounts/:provider")
+  disconnectCourier(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("provider") provider: string,
+  ) {
+    return this.delivery.disconnectSellerCourier(authorization, provider);
+  }
+
+  // ------------------------------------------------------- pickup addresses
+  @Get("pickup-addresses")
+  listPickups(@Headers("authorization") authorization?: string) {
+    return this.delivery.listSellerPickups(authorization);
+  }
+
+  @Post("pickup-addresses")
+  createPickup(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: CreatePickupAddressDto,
+  ) {
+    return this.delivery.createSellerPickup(authorization, input);
+  }
+
+  @Patch("pickup-addresses/:id")
+  updatePickup(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: UpdatePickupAddressDto,
+  ) {
+    return this.delivery.updateSellerPickup(authorization, id, input);
+  }
+
+  @Post("pickup-addresses/:id/default")
+  defaultPickup(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+  ) {
+    return this.delivery.setDefaultSellerPickup(authorization, id);
+  }
+
+  @Delete("pickup-addresses/:id")
+  deletePickup(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+  ) {
+    return this.delivery.deleteSellerPickup(authorization, id);
+  }
+
+  // ------------------------------------------------------------ preferences
+  @Get("courier-preferences")
+  courierPreferences(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerCourierPreferences(authorization);
+  }
+
+  @Put("courier-preferences")
+  updateCourierPreferences(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: UpdateCourierPreferencesDto,
+  ) {
+    return this.delivery.updateSellerCourierPreferences(authorization, input);
+  }
+
+  @Get("orders/:id/courier-options")
+  courierOptions(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+  ) {
+    return this.delivery.sellerCourierOptions(authorization, id);
   }
 
   @Get("couriers")

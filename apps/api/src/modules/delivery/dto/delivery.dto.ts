@@ -272,3 +272,108 @@ export class UpdateAssignmentDto {
   @Length(0, 500)
   deliveryProofNote?: string;
 }
+
+export class ConnectSellerCourierDto {
+  @IsIn(COURIER_PROVIDER_ENUM)
+  provider!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  label?: string;
+
+  // Credential field values keyed by the provider's env-var names
+  // (STEADFAST_API_KEY, PATHAO_USERNAME, ...). Only fields for this
+  // provider are kept; they are stored encrypted and never returned.
+  @IsOptional()
+  credentials?: Record<string, string>;
+}
+
+export class TestSellerCourierDto {
+  @IsIn(COURIER_PROVIDER_ENUM)
+  provider!: string;
+}
+
+export class CreatePickupAddressDto {
+  @IsOptional() @IsString() @Length(0, 80)
+  label?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  contactName?: string;
+
+  @IsOptional() @IsString() @Length(0, 30)
+  phone?: string;
+
+  @IsString() @Length(1, 500)
+  addressLine!: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  area?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  upazila?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  district?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  division?: string;
+
+  @IsOptional() @IsString() @Length(0, 20)
+  postalCode?: string;
+
+  @IsOptional() @IsBoolean()
+  isDefault?: boolean;
+}
+
+export class UpdatePickupAddressDto {
+  @IsOptional() @IsString() @Length(0, 80)
+  label?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  contactName?: string;
+
+  @IsOptional() @IsString() @Length(0, 30)
+  phone?: string;
+
+  @IsOptional() @IsString() @Length(0, 500)
+  addressLine?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  area?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  upazila?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  district?: string;
+
+  @IsOptional() @IsString() @Length(0, 120)
+  division?: string;
+
+  @IsOptional() @IsString() @Length(0, 20)
+  postalCode?: string;
+
+  @IsOptional() @IsBoolean()
+  isDefault?: boolean;
+}
+
+export class UpdateCourierPreferencesDto {
+  @IsOptional() @IsIn(COURIER_PROVIDER_ENUM)
+  defaultProvider?: string;
+
+  @IsOptional() @IsString() @Length(0, 64)
+  defaultCourierAccountId?: string | null;
+
+  @IsOptional() @IsString() @Length(0, 64)
+  defaultPickupAddressId?: string | null;
+
+  @IsOptional() @IsIn(["MANUAL", "AUTOMATIC"])
+  bookingMode?: string;
+
+  @IsOptional() @IsString() @Length(0, 40)
+  serviceType?: string;
+
+  @IsOptional() @IsBoolean()
+  codEnabled?: boolean;
+}

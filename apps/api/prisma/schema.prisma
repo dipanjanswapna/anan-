@@ -539,6 +539,9 @@ model SellerProfile {
   chatConversations Conversation[]
   discountCampaigns DiscountCampaign[]
   deliveryFreeRules DeliveryFreeRule[]
+  courierAccounts   SellerCourierAccount[]
+  pickupAddresses   SellerPickupAddress[]
+  courierPreferences SellerCourierPreferences?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -951,6 +954,13 @@ model SellerOrder {
   billableWeightGrams  Int?                @default(0)
   acceptanceDeadlineAt DateTime?
   loyaltyCreditedAt    DateTime?
+  /// Seller-controlled fulfillment: parcel packed and ready for pickup.
+  parcelReadyAt        DateTime?
+  parcelWeightGrams    Int?
+  parcelLengthCm       Int?
+  parcelWidthCm        Int?
+  parcelHeightCm       Int?
+  rejectionReason      String?
   /// Commission rate snapshot at checkout, so later Admin edits cannot rewrite history.
   commissionRateBps    Int                 @default(0)
   subtotalPaisa        BigInt
@@ -1158,9 +1168,27 @@ model CourierShipment {
   deliveryChargePaisa BigInt?
   bookedAt            DateTime?
   cancelledAt         DateTime?
+  /// Seller-controlled booking: the seller's own courier account + pickup point.
+  sellerCourierAccountId      String?
+  pickupAddressId             String?
+  parcelWeightGrams           Int?
+  parcelLengthCm              Int?
+  parcelWidthCm               Int?
+  parcelHeightCm              Int?
+  readyAt                     DateTime?
+  bookingReference            String?   @unique
+  idempotencyKey              String?   @unique
+  bookingAttempts             Int       @default(0)
+  lastBookingError            String?
+  /// Courier's own charge, kept apart from what the customer pays ANAN.
+  actualCourierChargePaisa    BigInt?
+  /// Snapshot of the customer delivery charge for this shipment.
+  customerDeliveryChargePaisa BigInt?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime           @updatedAt
   sellerOrder         SellerOrder      @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  sellerCourierAccount SellerCourierAccount? @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
+  pickupAddress       SellerPickupAddress? @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
   events              ShipmentEvent[]
 
   @@index([status, updatedAt])
@@ -1177,6 +1205,79 @@ model CourierShipment {
 /// The matching *_API_KEY / *_API_SECRET / *_USERNAME / *_PASSWORD fields here
 /// are bookkeeping only: they record that the env var is set, the store the
 /// parcels ship from through that courier, and the live/sandbox mode.
+/// A courier account a seller connected themselves. Credentials are stored
+/// as an encrypted JSON blob (AES-256-GCM, key from the server secret) and are
+/// never returned by the API. One row per seller + provider.
+model SellerCourierAccount {
+  id                   String          @id @default(cuid())
+  sellerId             String
+  provider             CourierProvider
+  label                String          @default("")
+  /// Encrypted JSON of the provider credential fields. Empty = not configured.
+  credentialsEncrypted String          @default("")
+  /// Field names that were saved, e.g. ["STEADFAST_API_KEY","STEADFAST_API_SECRET"].
+  encryptedFields      String          @default("")
+  apiBaseUrl           String?
+  isActive             Boolean         @default(true)
+  isDefault            Boolean         @default(false)
+  /// UNTESTED | CONNECTED | FAILED
+  connectionStatus     String          @default("UNTESTED")
+  lastTestedAt         DateTime?
+  lastTestError        String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+  seller               SellerProfile   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shipments            CourierShipment[]
+  preferences          SellerCourierPreferences[]
+
+  @@unique([sellerId, provider])
+  @@index([sellerId, isActive])
+}
+
+/// A pickup point a seller ships from (shop, warehouse, home). The courier
+/// collects the parcel here. Sellers may keep several and choose per parcel.
+model SellerPickupAddress {
+  id         String        @id @default(cuid())
+  sellerId   String
+  label      String        @default("")
+  contactName String?
+  phone      String?
+  addressLine String
+  area       String?
+  upazila    String?
+  district   String?
+  division   String?
+  postalCode String?
+  isDefault  Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  seller     SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shipments  CourierShipment[]
+  preferences SellerCourierPreferences[]
+
+  @@index([sellerId])
+}
+
+/// Per-seller courier defaults: which courier and pickup to use, and whether
+/// booking is manual per order or automatic once the parcel is ready.
+model SellerCourierPreferences {
+  id                       String                @id @default(cuid())
+  sellerId                 String                @unique
+  defaultCourierAccountId  String?
+  defaultPickupAddressId   String?
+  /// MANUAL | AUTOMATIC. AUTOMATIC books with the seller's default courier
+  /// as soon as the parcel is marked ready (only with the seller's own
+  /// tested, active account).
+  bookingMode              String                @default("MANUAL")
+  serviceType              String                @default("STANDARD")
+  codEnabled               Boolean               @default(true)
+  createdAt                DateTime              @default(now())
+  updatedAt                DateTime              @updatedAt
+  seller                   SellerProfile         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  defaultCourierAccount    SellerCourierAccount? @relation(fields: [defaultCourierAccountId], references: [id], onDelete: SetNull)
+  defaultPickupAddress     SellerPickupAddress?  @relation(fields: [defaultPickupAddressId], references: [id], onDelete: SetNull)
+}
+
 model CourierSetting {
   id              String          @id @default(cuid())
   provider        CourierProvider @unique
@@ -1214,6 +1315,9 @@ model ShipmentEvent {
   description String?
   occurredAt  DateTime        @default(now())
   createdAt   DateTime        @default(now())
+  /// COURIER = verified provider event, SELLER_MANUAL = seller typed it,
+  /// SYSTEM = booking/state change made by ANAN.
+  source      String          @default("COURIER")
   shipment    CourierShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
 
   @@index([shipmentId, occurredAt])

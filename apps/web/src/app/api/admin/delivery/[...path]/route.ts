@@ -17,6 +17,7 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 2 && path[0] === "shipments" && path[1] === "detail") return method === "GET";
   if (path.length === 2 && path[0] === "shipments" && path[1] === "assign") return method === "POST";
   if (path.length === 1 && path[0] === "finance-report") return method === "GET";
+  if (path.length === 1 && path[0] === "seller-couriers") return method === "GET";
   if (path.length === 1 && path[0] === "riders") return method === "GET" || method === "POST";
   if (path.length === 2 && path[0] === "riders") return method === "PATCH";
   return false;
