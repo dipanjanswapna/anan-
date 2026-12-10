@@ -491,6 +491,7 @@ export class CustomerCommerceService {
       const freeRules = await tx.deliveryFreeRule.findMany({
         where: {
           isActive: true,
+          status: "ACTIVE",
           OR: [{ sellerId: null }, { sellerId: group.sellerId }],
           AND: [
             { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
@@ -575,6 +576,15 @@ export class CustomerCommerceService {
         couponShippingPercent: quote.shippingDiscountPercent ?? 0,
         couponCampaignId: campaignId,
         couponFunding: couponSellerScoped,
+        couponMaxShippingDiscountPaisa: quote.maxShippingDiscountPaisa ?? null,
+        couponCampaigns: (quote.autoShippingCampaigns ?? [])
+          .filter((campaign) => !campaign.sellerProfileId || campaign.sellerProfileId === group.sellerId)
+          .map((campaign) => ({
+            campaignId: campaign.campaignId,
+            shippingDiscountPercent: campaign.shippingDiscountPercent,
+            maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa,
+            funding: (campaign.sellerProfileId ? "SELLER" : "PLATFORM") as "PLATFORM" | "SELLER",
+          })),
         weightFeePerStepPaisa: weightFeePerStep,
       });
       group.baseFeePaisa = pricedDelivery.baseFeePaisa;

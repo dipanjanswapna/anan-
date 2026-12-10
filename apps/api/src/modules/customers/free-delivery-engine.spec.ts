@@ -158,3 +158,55 @@ describe("free delivery engine", () => {
     expect(weight.billableWeightGrams).toBeGreaterThanOrEqual(weight.volumetricWeightGrams);
   });
 });
+
+describe("coupon shipping cap and automatic campaigns", () => {
+  const baseLine = { productId: "p1", variantId: null, categoryId: "c1", sellerId: "s1", quantity: 1, netPaisa: 100000n, weightGrams: null, lengthMm: null, widthMm: null, heightMm: null };
+  const baseInput = {
+    lines: [baseLine],
+    division: "Dhaka",
+    feePaisa: 12000n,
+    minOrderRules: [],
+    productRules: [],
+    couponShippingPercent: 0,
+    couponCampaignId: null,
+    couponFunding: "PLATFORM" as const,
+    weightFeePerStepPaisa: 0n,
+  };
+
+  it("caps the coupon shipping discount", () => {
+    const priced = priceShipmentDelivery({
+      ...baseInput,
+      couponShippingPercent: 100,
+      couponCampaignId: "camp1",
+      couponMaxShippingDiscountPaisa: 5000n,
+    });
+    expect(priced.subsidy?.source).toBe("COUPON");
+    expect(priced.subsidy?.amountPaisa).toBe(5000n);
+    expect(priced.finalFeePaisa).toBe(7000n);
+  });
+
+  it("uses an automatic campaign when no coupon code is given", () => {
+    const priced = priceShipmentDelivery({
+      ...baseInput,
+      couponCampaigns: [{ campaignId: "auto1", shippingDiscountPercent: 50, maxShippingDiscountPaisa: null, funding: "PLATFORM" }],
+    });
+    expect(priced.subsidy?.source).toBe("COUPON");
+    expect(priced.subsidy?.campaignId).toBe("auto1");
+    expect(priced.subsidy?.amountPaisa).toBe(6000n);
+    expect(priced.finalFeePaisa).toBe(6000n);
+  });
+
+  it("picks the best automatic campaign and respects its cap", () => {
+    const priced = priceShipmentDelivery({
+      ...baseInput,
+      couponCampaigns: [
+        { campaignId: "auto-small", shippingDiscountPercent: 25, maxShippingDiscountPaisa: null, funding: "PLATFORM" },
+        { campaignId: "auto-big", shippingDiscountPercent: 100, maxShippingDiscountPaisa: 4000n, funding: "SELLER" },
+      ],
+    });
+    // 25% of 12000 = 3000; capped 100% = 4000 wins.
+    expect(priced.subsidy?.campaignId).toBe("auto-big");
+    expect(priced.subsidy?.amountPaisa).toBe(4000n);
+    expect(priced.subsidy?.sellerSharePaisa).toBe(4000n);
+  });
+});

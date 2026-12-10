@@ -12,8 +12,9 @@ const ACTIVE = ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY"];
 type Assignment = {
   id: string; status: string; note: string | null;
   pickedUpAt: string | null; outForDeliveryAt: string | null; deliveredAt: string | null; failedAt: string | null; failureReason: string | null;
+  codCollectedPaisa: string | null; deliveryProofNote: string | null; attemptNumber: number;
   sellerOrder: {
-    id: string; status: string; storeName: string; subtotalPaisa: string; deliveryFeePaisa: string;
+    id: string; status: string; storeName: string; pickupAddress: string | null; subtotalPaisa: string; deliveryFeePaisa: string;
     items: Array<{ productNameEn: string; productNameBn: string | null; quantity: number }>;
     orderId: string; totalPaisa: string; paymentMethod: string;
     customer: { name: string | null; phone: string } | null;
@@ -30,6 +31,8 @@ export function RiderDashboard() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [failureReason, setFailureReason] = useState<Record<string, string>>({});
+  const [codTaka, setCodTaka] = useState<Record<string, string>>({});
+  const [proofNote, setProofNote] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const res = await fetch("/api/rider/dashboard", { cache: "no-store" });
@@ -52,9 +55,13 @@ export function RiderDashboard() {
   async function updateStatus(assignment: Assignment, status: "PICKED_UP" | "OUT_FOR_DELIVERY" | "DELIVERED" | "FAILED") {
     const reason = (failureReason[assignment.id] ?? "").trim();
     if (status === "FAILED" && !reason) { setError("Write why the delivery failed (for example: customer not reachable)."); return; }
+    const codRaw = (codTaka[assignment.id] ?? "").trim();
+    const codPaisa = codRaw ? String(Math.round(Number(codRaw.replace(/[^0-9.]/g, "")) * 100)) : undefined;
+    if (codRaw && (!codPaisa || codPaisa === "NaN")) { setError("Enter the COD amount in taka, for example 1200."); return; }
+    const proof = (proofNote[assignment.id] ?? "").trim();
     setBusy(assignment.id); setError(""); setNotice("");
     try {
-      const res = await fetch(`/api/rider/assignments/${assignment.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status, failureReason: reason || undefined }) });
+      const res = await fetch(`/api/rider/assignments/${assignment.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status, failureReason: reason || undefined, codCollectedPaisa: codPaisa, deliveryProofNote: proof || undefined }) });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Status was not updated.");
       setNotice(`Delivery updated to ${label(status)}.`);
@@ -85,7 +92,8 @@ export function RiderDashboard() {
           <h3 className="flex items-center gap-2 font-extrabold text-[#282C3F]"><PackageCheck size={17} className="text-brand-600" /> {so.storeName}</h3>
           <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${a.status === "DELIVERED" ? "bg-emerald-100 text-emerald-700" : a.status === "FAILED" || a.status === "CANCELLED" ? "bg-rose-100 text-rose-700" : "bg-brand-50 text-brand-700"}`}>{label(a.status)}</span>
         </div>
-        <p className="mt-2 text-sm text-[#535766]">Order {so.orderId}</p>
+        <p className="mt-2 text-sm text-[#535766]">Order {so.orderId} · Attempt {a.attemptNumber}</p>
+        {so.pickupAddress && <p className="mt-1 flex items-start gap-1.5 text-sm text-[#535766]"><MapPin size={15} className="mt-0.5 shrink-0" /> Pickup: {so.pickupAddress} <a className="font-bold text-brand-700 underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(so.pickupAddress)}`}>Navigate</a></p>}
         <div className="mt-2 space-y-1">{so.items.map((i, idx) => <p key={idx} className="text-sm text-[#535766]">{i.productNameEn}{i.productNameBn ? ` · ${i.productNameBn}` : ""} × {i.quantity}</p>)}</div>
         <div className="mt-3 grid gap-1 text-[12.5px] text-[#535766] sm:grid-cols-2">
           <p>Goods {money(so.subtotalPaisa)} · Delivery {money(so.deliveryFeePaisa)} · Order total {money(so.totalPaisa)}</p>
@@ -97,10 +105,17 @@ export function RiderDashboard() {
             <a href={`tel:${so.customer.phone}`} className="inline-flex items-center gap-1 font-bold text-brand-700"><Phone size={13} /> {so.customer.phone}</a>
           </p>
         )}
-        <p className="mt-2 flex items-start gap-1.5 text-sm text-[#535766]"><MapPin size={15} className="mt-0.5 shrink-0" /> {[addr.addressLine, addr.area, addr.upazila, addr.district, addr.division, addr.postalCode].filter(Boolean).join(", ") || "Address on the shipment."}</p>
+        <p className="mt-2 flex items-start gap-1.5 text-sm text-[#535766]"><MapPin size={15} className="mt-0.5 shrink-0" /> {[addr.addressLine, addr.area, addr.upazila, addr.district, addr.division, addr.postalCode].filter(Boolean).join(", ") || "Address on the shipment."} {([addr.addressLine, addr.area, addr.upazila, addr.district, addr.division, addr.postalCode].filter(Boolean).join(", ")) && <a className="shrink-0 font-bold text-brand-700 underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([addr.addressLine, addr.area, addr.upazila, addr.district, addr.division, addr.postalCode].filter(Boolean).join(", "))}`}>Navigate</a>}</p>
+        {so.paymentMethod === "CASH_ON_DELIVERY" && <p className="mt-1 text-sm font-semibold text-[#b45309]">Cash on delivery: collect {money(so.totalPaisa)} from the customer.</p>}
+        {a.codCollectedPaisa && <p className="mt-1 text-sm text-emerald-700">COD collected: {money(a.codCollectedPaisa)}</p>}
+        {a.deliveryProofNote && <p className="mt-1 text-sm text-[#535766]">Proof: {a.deliveryProofNote}</p>}
         {a.failureReason && <p className="mt-2 text-sm text-rose-700">Failed: {a.failureReason}</p>}
         {ACTIVE.includes(a.status) && (
           <div className="mt-4 space-y-2 border-t border-[#EAEAEC] pt-4">
+            <div className="flex flex-wrap gap-2">
+              <input value={codTaka[a.id] ?? ""} onChange={(e) => setCodTaka((v) => ({ ...v, [a.id]: e.target.value }))} placeholder="COD collected (৳, optional)" inputMode="decimal" className="h-10 min-w-[180px] flex-1 rounded-lg border border-[#EAEAEC] px-3 text-sm outline-none focus:border-rose-300" />
+              <input value={proofNote[a.id] ?? ""} onChange={(e) => setProofNote((v) => ({ ...v, [a.id]: e.target.value }))} placeholder="Delivery proof note (e.g. handed to customer)" className="h-10 min-w-[220px] flex-1 rounded-lg border border-[#EAEAEC] px-3 text-sm outline-none focus:border-rose-300" />
+            </div>
             <div className="flex flex-wrap gap-2">
               {a.status === "ASSIGNED" && <button disabled={isBusy} onClick={() => void updateStatus(a, "PICKED_UP")} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{isBusy ? "Updating…" : "Parcel picked up"}</button>}
               {(a.status === "ASSIGNED" || a.status === "PICKED_UP") && <button disabled={isBusy} onClick={() => void updateStatus(a, "OUT_FOR_DELIVERY")} className="rounded-lg bg-[#24143f] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Out for delivery</button>}

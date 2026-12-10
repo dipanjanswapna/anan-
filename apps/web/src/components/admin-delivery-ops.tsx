@@ -143,6 +143,7 @@ export function AdminDeliveryOps() {
                 ["This month subsidy", money(String(t.thisMonthSubsidyPaisa ?? "0")), `${t.thisMonthSubsidyCount ?? 0} shipments`],
                 ["Base delivery fees waived from", money(String(t.baseFeePaisa ?? "0")), "Before subsidy"],
                 ["Delivered seller orders", String(report.deliveredSellerOrders), "All time"],
+                ["Rider COD collected", money(String(t.codCollectedPaisa ?? "0")), `${t.codCollectionCount ?? 0} cash deliveries`],
                 ["Shipments by mode", report.byMode.map((m) => `${label(m.mode)}: ${m.count}`).join(" · ") || "—", "Own rider vs courier"],
               ] as const).map(([title, value, sub]) => (
                 <div key={title} className="rounded-xl border border-[#eee6f7] bg-[#fbf8fe] p-4">

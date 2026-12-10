@@ -13,6 +13,7 @@ type Rule = {
   maxSubsidyPaisa: string | null;
   divisions: string[];
   isActive: boolean;
+  status?: string;
   targets: { kind: string; targetId: string; mode: string }[];
 };
 
@@ -99,7 +100,7 @@ export function SellerFreeDelivery() {
     <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
       <h2 className="text-[13px] font-extrabold text-[#302344]">Product free delivery offers</h2>
       <p className="mt-1 text-[12px] leading-5 text-[#7b6d8c]">
-        Offer free delivery on your own products. By default only that product’s share of the shipment fee is waived;
+        Offer free delivery on your own products. A new offer needs Admin approval before it prices at checkout. By default only that product’s share of the shipment fee is waived;
         choose whole-shipment only if you want the whole fee covered. The subsidy is recorded against your store.
       </p>
       {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
@@ -133,7 +134,7 @@ export function SellerFreeDelivery() {
         {rules.map((rule) => (
           <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6f7] px-4 py-3">
             <div>
-              <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive ? "bg-emerald-100 text-emerald-700" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{rule.isActive ? "Active" : "Paused"}</span></p>
+              <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : (rule.status ?? "ACTIVE") === "REJECTED" ? "bg-rose-100 text-rose-700" : rule.isActive ? "bg-emerald-100 text-emerald-700" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
               <p className="text-[11.5px] text-[#7b6d8c]">{rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · {rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""} · qty {rule.minQuantity}</p>
               <p className="text-[11px] text-[#9a8bab]">{rule.targets.map((t) => t.targetId).join(", ") || "All your products"}</p>
             </div>

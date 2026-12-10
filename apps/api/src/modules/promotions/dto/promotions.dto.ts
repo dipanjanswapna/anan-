@@ -145,6 +145,12 @@ export class CreateCampaignDto {
   @Max(100)
   shippingDiscountPercent?: number;
 
+  /** Cap on the shipping discount, in paisa. Null/omitted = no cap. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxShippingDiscountPaisa?: number | null;
+
   @IsOptional()
   @IsIn(DISCOUNT_APPLY_BASES)
   applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
@@ -322,6 +328,12 @@ export class UpdateCampaignDto {
   @Max(100)
   shippingDiscountPercent?: number;
 
+  /** Cap on the shipping discount, in paisa. Null/omitted = no cap. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxShippingDiscountPaisa?: number | null;
+
   @IsOptional()
   @IsIn(DISCOUNT_APPLY_BASES)
   applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
@@ -477,6 +489,12 @@ export class SellerCouponDto {
   @Max(100)
   shippingDiscountPercent?: number;
 
+  /** Cap on the shipping discount, in paisa. Null/omitted = no cap. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxShippingDiscountPaisa?: number | null;
+
   @IsOptional()
   @IsIn(DISCOUNT_APPLY_BASES)
   applyDiscountTo?: (typeof DISCOUNT_APPLY_BASES)[number];
@@ -626,6 +644,12 @@ export class UpdateSellerCouponDto {
   @Min(0)
   @Max(100)
   shippingDiscountPercent?: number;
+
+  /** Cap on the shipping discount, in paisa. Null/omitted = no cap. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxShippingDiscountPaisa?: number | null;
 
   @IsOptional()
   @IsIn(DISCOUNT_APPLY_BASES)

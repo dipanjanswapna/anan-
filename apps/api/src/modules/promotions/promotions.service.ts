@@ -40,6 +40,13 @@ export type PricedCart = {
   /** Shipping discount percent (0–100) from the applied coupon, if any. */
   shippingDiscountPercent: number;
   shippingCampaignId: string | null;
+  /** Cap on the coupon shipping discount, in paisa. Null means no cap. */
+  maxShippingDiscountPaisa: bigint | null;
+  /**
+   * Automatic campaigns that also waive shipping, best wins at delivery
+   * pricing. A seller campaign only waives that seller's shipments.
+   */
+  autoShippingCampaigns: Array<{ campaignId: string; shippingDiscountPercent: number; maxShippingDiscountPaisa: bigint | null; sellerProfileId: string | null }>;
 };
 
 const CAMPAIGN_INCLUDE = {
@@ -345,7 +352,7 @@ export class PromotionsService {
       include: CAMPAIGN_INCLUDE,
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     });
-    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null };
+    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null, maxShippingDiscountPaisa: null, autoShippingCampaigns: [] };
 
     const codeCampaignId = resolvedCode?.campaignId ?? null;
     const inWindowCampaigns = campaigns.filter((campaign) => withinWindow(now, campaign.startsAt, campaign.endsAt));
@@ -407,12 +414,24 @@ export class PromotionsService {
     const shippingCampaign = activeCampaigns.find(
       (campaign) => campaign.id === codeCampaignId && campaign.shippingDiscountPercent > 0 && price.applications.some((row) => row.campaignId === campaign.id),
     );
+    // Automatic campaigns waive shipping too, even without a customer code.
+    // The code campaign itself is excluded here; it is returned above.
+    const autoShippingCampaigns = activeCampaigns
+      .filter((campaign) => campaign.id !== codeCampaignId && campaign.autoApply && campaign.shippingDiscountPercent > 0)
+      .map((campaign) => ({
+        campaignId: campaign.id,
+        shippingDiscountPercent: campaign.shippingDiscountPercent,
+        maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa ?? null,
+        sellerProfileId: campaign.sellerProfileId ?? null,
+      }));
     return {
       price,
       promoCode: appliedCode,
       promoCodeId: appliedPromoCodeId,
       shippingDiscountPercent: shippingCampaign?.shippingDiscountPercent ?? 0,
       shippingCampaignId: shippingCampaign?.id ?? null,
+      maxShippingDiscountPaisa: shippingCampaign?.maxShippingDiscountPaisa ?? null,
+      autoShippingCampaigns,
     };
   }
 
@@ -984,6 +1003,7 @@ export class PromotionsService {
       getQuantity: campaign.getQuantity,
       getDiscountPercent: campaign.getDiscountPercent,
       shippingDiscountPercent: campaign.shippingDiscountPercent,
+      maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa?.toString() ?? null,
       applyDiscountTo: campaign.applyDiscountTo,
       eligibleEmails: campaign.eligibleEmails,
       paymentMethods: campaign.paymentMethods,
@@ -1043,6 +1063,10 @@ export class PromotionsService {
     }
     const shippingPercent = typeof input.shippingDiscountPercent === "number" ? input.shippingDiscountPercent : 0;
     if (shippingPercent < 0 || shippingPercent > 100) throw new BadRequestException("Shipping discount must be between 0 and 100 percent.");
+    const maxShipping = input.maxShippingDiscountPaisa;
+    if (maxShipping !== undefined && maxShipping !== null && (typeof maxShipping !== "number" || !Number.isFinite(maxShipping) || maxShipping < 0)) {
+      throw new BadRequestException("Maximum shipping discount cannot be negative.");
+    }
     const emails = Array.isArray(input.eligibleEmails)
       ? [...new Set(input.eligibleEmails.filter((value): value is string => typeof value === "string").map((value) => value.trim().toLowerCase()).filter(Boolean))]
       : [];
@@ -1057,6 +1081,7 @@ export class PromotionsService {
       getQuantity: kind === "BUY_X_GET_Y" ? Math.trunc(input.getQuantity as number) : null,
       getDiscountPercent: kind === "BUY_X_GET_Y" ? Math.trunc(typeof input.getDiscountPercent === "number" ? input.getDiscountPercent : 100) : 100,
       shippingDiscountPercent: Math.trunc(shippingPercent),
+      maxShippingDiscountPaisa: maxShipping === undefined || maxShipping === null ? null : BigInt(Math.trunc(maxShipping as number)),
       applyDiscountTo: (input.applyDiscountTo === "ACTUAL" ? "ACTUAL" : "DISCOUNTED") as DiscountApplyBasis,
       eligibleEmails: emails,
       paymentMethods: methods,
@@ -1213,6 +1238,7 @@ export class PromotionsService {
           ...(input.getQuantity !== undefined ? { getQuantity: coupon.getQuantity } : {}),
           ...(input.getDiscountPercent !== undefined ? { getDiscountPercent: coupon.getDiscountPercent } : {}),
           ...(input.shippingDiscountPercent !== undefined ? { shippingDiscountPercent: coupon.shippingDiscountPercent } : {}),
+          ...(input.maxShippingDiscountPaisa !== undefined ? { maxShippingDiscountPaisa: coupon.maxShippingDiscountPaisa } : {}),
           ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
           ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
           ...(input.paymentMethods !== undefined ? { paymentMethods: coupon.paymentMethods } : {}),
@@ -1504,6 +1530,7 @@ export class PromotionsService {
           ...(input.kind !== undefined || input.getQuantity !== undefined ? { getQuantity: coupon.getQuantity } : {}),
           ...(input.kind !== undefined || input.getDiscountPercent !== undefined ? { getDiscountPercent: coupon.getDiscountPercent } : {}),
           ...(input.shippingDiscountPercent !== undefined ? { shippingDiscountPercent: coupon.shippingDiscountPercent } : {}),
+          ...(input.maxShippingDiscountPaisa !== undefined ? { maxShippingDiscountPaisa: coupon.maxShippingDiscountPaisa } : {}),
           ...(input.applyDiscountTo !== undefined ? { applyDiscountTo: coupon.applyDiscountTo as never } : {}),
           ...(input.eligibleEmails !== undefined ? { eligibleEmails: coupon.eligibleEmails } : {}),
           ...(input.firstOrderOnly !== undefined ? { firstOrderOnly: coupon.firstOrderOnly } : {}),

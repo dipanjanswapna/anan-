@@ -70,6 +70,15 @@ export type DeliverySubsidy = {
   platformSharePaisa: bigint;
 };
 
+/** One coupon or automatic campaign that can waive part of the fee. */
+export type CouponDeliveryInput = {
+  campaignId: string;
+  shippingDiscountPercent: number;
+  /** Cap in paisa. Null means the percent applies to the whole fee. */
+  maxShippingDiscountPaisa: bigint | null;
+  funding: SubsidyFunding;
+};
+
 export type DeliveryPricingResult = {
   baseFeePaisa: bigint;
   finalFeePaisa: bigint;
@@ -220,6 +229,10 @@ export function priceShipmentDelivery(input: {
   couponShippingPercent: number;
   couponCampaignId: string | null;
   couponFunding: SubsidyFunding;
+  /** Optional cap on the coupon shipping discount, in paisa. */
+  couponMaxShippingDiscountPaisa?: bigint | null;
+  /** Automatic campaigns that also waive part of the fee, best wins. */
+  couponCampaigns?: CouponDeliveryInput[];
   weightFeePerStepPaisa: bigint;
 }) {
   const fee = input.feePaisa;
@@ -286,23 +299,30 @@ export function priceShipmentDelivery(input: {
     });
   }
 
+  const pushCoupon = (campaignId: string, percentRaw: number, capPaisa: bigint | null, funding: SubsidyFunding) => {
+    const percent = Math.min(100, Math.max(0, Math.trunc(percentRaw)));
+    if (percent <= 0) return;
+    const raw = (grossFee * BigInt(percent)) / 100n;
+    const amount = cap(raw, capPaisa);
+    if (amount <= 0n) return;
+    const split = splitFunding(amount, funding, funding === "SELLER" ? 100 : 0);
+    candidates.push({
+      source: "COUPON",
+      ruleId: null,
+      campaignId,
+      weightSharePaisa: grossFee,
+      amountPaisa: amount,
+      funding: split.funding === "SHARED" ? "PLATFORM" : split.funding,
+      sellerId: input.lines[0]?.sellerId ?? "",
+      sellerSharePaisa: split.sellerSharePaisa,
+      platformSharePaisa: split.platformSharePaisa,
+    });
+  };
   if (input.couponShippingPercent > 0 && input.couponCampaignId) {
-    const percent = Math.min(100, Math.max(0, Math.trunc(input.couponShippingPercent)));
-    const amount = (grossFee * BigInt(percent)) / 100n;
-    if (amount > 0n) {
-      const split = splitFunding(amount, input.couponFunding, input.couponFunding === "SELLER" ? 100 : 0);
-      candidates.push({
-        source: "COUPON",
-        ruleId: null,
-        campaignId: input.couponCampaignId,
-        weightSharePaisa: grossFee,
-        amountPaisa: amount,
-        funding: split.funding === "SHARED" ? "PLATFORM" : split.funding,
-        sellerId: input.lines[0]?.sellerId ?? "",
-        sellerSharePaisa: split.sellerSharePaisa,
-        platformSharePaisa: split.platformSharePaisa,
-      });
-    }
+    pushCoupon(input.couponCampaignId, input.couponShippingPercent, input.couponMaxShippingDiscountPaisa ?? null, input.couponFunding);
+  }
+  for (const campaign of input.couponCampaigns ?? []) {
+    pushCoupon(campaign.campaignId, campaign.shippingDiscountPercent, campaign.maxShippingDiscountPaisa, campaign.funding);
   }
 
   candidates.sort((a, b) => (b.amountPaisa > a.amountPaisa ? 1 : b.amountPaisa < a.amountPaisa ? -1 : 0));

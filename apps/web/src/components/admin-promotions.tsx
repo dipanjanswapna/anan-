@@ -14,6 +14,7 @@ type Campaign = {
   getQuantity: number | null;
   getDiscountPercent: number;
   shippingDiscountPercent: number;
+  maxShippingDiscountPaisa?: string | null;
   applyDiscountTo: "ACTUAL" | "DISCOUNTED";
   eligibleEmails: string[];
   paymentMethods: string[];
@@ -124,6 +125,7 @@ const emptyForm = {
   getQuantity: "1",
   getDiscountPercent: "100",
   shippingDiscountPercent: "0",
+  maxShippingDiscountPaisa: "",
   applyDiscountTo: "ACTUAL" as "ACTUAL" | "DISCOUNTED",
   eligibleEmailsText: "",
   paymentMethods: [] as string[],
@@ -251,6 +253,7 @@ export function AdminPromotions() {
         getQuantity: form.kind === "BUY_X_GET_Y" ? Number(form.getQuantity || "0") : undefined,
         getDiscountPercent: form.kind === "BUY_X_GET_Y" ? Number(form.getDiscountPercent || "100") : undefined,
         shippingDiscountPercent: Number(form.shippingDiscountPercent || "0"),
+        maxShippingDiscountPaisa: form.maxShippingDiscountPaisa.trim() ? Math.round(Number(form.maxShippingDiscountPaisa) * 100) : null,
         applyDiscountTo: form.applyDiscountTo,
         eligibleEmails: form.eligibleEmailsText.split(/[,\s]+/).map((value) => value.trim()).filter(Boolean),
         paymentMethods: form.paymentMethods,
@@ -308,6 +311,7 @@ export function AdminPromotions() {
       getQuantity: campaign.getQuantity === null ? "1" : String(campaign.getQuantity),
       getDiscountPercent: String(campaign.getDiscountPercent),
       shippingDiscountPercent: String(campaign.shippingDiscountPercent),
+      maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa ? String(Number(campaign.maxShippingDiscountPaisa) / 100) : "",
       applyDiscountTo: campaign.applyDiscountTo,
       eligibleEmailsText: campaign.eligibleEmails.join(", "),
       paymentMethods: campaign.paymentMethods,
@@ -495,6 +499,10 @@ export function AdminPromotions() {
               <label className="block">
                 <span className="field-label">Shipping discount %</span>
                 <input type="number" min={0} max={100} value={form.shippingDiscountPercent} onChange={(event) => setForm({ ...form, shippingDiscountPercent: event.target.value })} className="field-input" placeholder="0" />
+              </label>
+              <label className="block">
+                <span className="field-label">Maximum shipping discount (৳, blank = no cap)</span>
+                <input type="number" min={0} value={form.maxShippingDiscountPaisa} onChange={(event) => setForm({ ...form, maxShippingDiscountPaisa: event.target.value })} className="field-input" placeholder="120" />
               </label>
               <label className="block">
                 <span className="field-label">Maximum discount (৳)</span>

@@ -124,6 +124,11 @@ export class DeliveryController {
     return this.delivery.postcodeCheck(postcode ?? "", division, subtotalPaisa);
   }
 
+  @Get("quote")
+  quote(@Query("division") division?: string, @Query("subtotalPaisa") subtotalPaisa?: string) {
+    return this.delivery.deliveryQuote(division ?? "", subtotalPaisa ?? "");
+  }
+
   @Post("webhooks/:provider")
   @HttpCode(200)
   webhook(@Param("provider") provider: string, @Body() body: unknown, @Headers() headers: Record<string, string>) {
@@ -207,7 +212,7 @@ export class RiderController {
 
   @Patch("assignments/:id")
   updateAssignment(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: UpdateAssignmentDto) {
-    return this.delivery.updateRiderAssignment(authorization, id, input.status, input.failureReason);
+    return this.delivery.updateRiderAssignment(authorization, id, input.status, input.failureReason, input.codCollectedPaisa, input.deliveryProofNote);
   }
 }
 

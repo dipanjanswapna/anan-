@@ -342,6 +342,10 @@ model DeliveryFreeRule {
   startsAt            DateTime?
   endsAt              DateTime?
   isActive            Boolean                 @default(true)
+  /// Seller-created offers start PENDING_APPROVAL when approval is on and
+  /// only ACTIVE rules price at checkout. Admin-created rules start ACTIVE.
+  status              String                  @default("ACTIVE")
+  requiresApproval    Boolean                 @default(true)
   createdByUserId     String
   createdAt           DateTime                @default(now())
   updatedAt           DateTime                @updatedAt
@@ -446,6 +450,14 @@ model DeliveryAssignment {
   failedAt      DateTime?
   cancelledAt   DateTime?
   failureReason String?
+  /// COD cash the rider collected from the customer, and when.
+  codCollectedPaisa BigInt?
+  codReceivedAt   DateTime?
+  /// Delivery proof: free-text proof note (photo upload stays out of scope).
+  deliveryProofNote String?
+  deliveryProofAt   DateTime?
+  /// Which delivery attempt this assignment is (1 = first try).
+  attemptNumber   Int                 @default(1)
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
   sellerOrder   SellerOrder           @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
@@ -3281,6 +3293,8 @@ model DiscountCampaign {
   /// Percentage off the delivery fee when this coupon also discounts
   /// shipping (0–100; 0 = product discount only).
   shippingDiscountPercent Int                @default(0)
+  /// Cap on the shipping discount, in paisa. Null means no cap.
+  maxShippingDiscountPaisa BigInt?
   /// ACTUAL = catalogue price, DISCOUNTED = price after earlier discounts.
   applyDiscountTo     DiscountApplyBasis     @default(ACTUAL)
   /// Restrict to these signed-in customer emails (empty = everyone).

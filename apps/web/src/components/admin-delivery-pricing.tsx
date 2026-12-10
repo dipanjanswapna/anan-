@@ -32,6 +32,7 @@ type Rule = {
   startsAt: string | null;
   endsAt: string | null;
   isActive: boolean;
+  status?: string;
   targets: RuleTarget[];
 };
 
@@ -157,6 +158,24 @@ export function AdminDeliveryPricing() {
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The free-delivery rule was not created.");
+    } finally { setBusy(""); }
+  }
+
+  async function setRuleStatus(rule: Rule, status: string) {
+    setBusy(rule.id);
+    setError(""); setNotice("");
+    try {
+      const response = await fetch(`/api/admin/delivery/promotions/${rule.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status, isActive: status === "ACTIVE" ? true : rule.isActive }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "The rule was not updated.");
+      setNotice(status === "ACTIVE" ? "Seller offer approved. It now prices at checkout." : status === "REJECTED" ? "Seller offer rejected." : "Rule updated.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The rule was not updated.");
     } finally { setBusy(""); }
   }
 
@@ -288,7 +307,7 @@ export function AdminDeliveryPricing() {
             {(tab === "min" ? minRules : productRules).map((rule) => (
               <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6f7] px-4 py-3">
                 <div>
-                  <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive ? "bg-emerald-100 text-emerald-700" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{rule.isActive ? "Active" : "Paused"}</span></p>
+                  <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive && (rule.status ?? "ACTIVE") === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : (rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
                   <p className="text-[11.5px] text-[#7b6d8c]">
                     {rule.kind === "MIN_ORDER" ? `Free over ${formatTaka(rule.thresholdPaisa ?? "0")}` : `${rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · qty ${rule.minQuantity}`}
                     {" · "}{rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""}
@@ -297,10 +316,20 @@ export function AdminDeliveryPricing() {
                   </p>
                   <p className="text-[11px] text-[#9a8bab]">{rule.targets.map((t) => `${t.kind}:${t.targetId}`).join(" · ") || "All eligible lines"}</p>
                 </div>
-                <button type="button" disabled={busy === rule.id} onClick={() => void toggleRule(rule)}
-                  className="h-9 rounded-lg border border-[#e8e1f0] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
-                  {busy === rule.id ? "Saving…" : rule.isActive ? "Pause" : "Activate"}
-                </button>
+                <div className="flex flex-wrap gap-1.5">
+                  {(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" && (
+                    <>
+                      <button type="button" disabled={busy === rule.id} onClick={() => void setRuleStatus(rule, "ACTIVE")}
+                        className="h-9 rounded-lg bg-emerald-600 px-3 text-[12px] font-bold text-white disabled:opacity-50">Approve</button>
+                      <button type="button" disabled={busy === rule.id} onClick={() => void setRuleStatus(rule, "REJECTED")}
+                        className="h-9 rounded-lg border border-rose-200 px-3 text-[12px] font-bold text-rose-700 disabled:opacity-50">Reject</button>
+                    </>
+                  )}
+                  <button type="button" disabled={busy === rule.id} onClick={() => void toggleRule(rule)}
+                    className="h-9 rounded-lg border border-[#e8e1f0] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
+                    {busy === rule.id ? "Saving…" : rule.isActive ? "Pause" : "Activate"}
+                  </button>
+                </div>
               </div>
             ))}
             {(tab === "min" ? minRules : productRules).length === 0 && <p className="text-sm text-[#7b6d8c]">No rules yet. The zone “free above” amount in Zone rates still works on its own.</p>}

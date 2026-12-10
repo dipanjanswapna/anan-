@@ -164,8 +164,8 @@ export class DeliveryService {
     return { id: row.id, userId: row.userId, name: row.name, phone: row.phone, vehicleType: row.vehicleType, vehicleNumber: row.vehicleNumber, coverageArea: row.coverageArea, status: row.status, isActive: row.isActive, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
   }
 
-  private serializeAssignment(row: { id: string; sellerOrderId: string; riderId: string; status: string; note: string | null; pickedUpAt: Date | null; outForDeliveryAt: Date | null; deliveredAt: Date | null; failedAt: Date | null; cancelledAt: Date | null; failureReason: string | null; createdAt: Date; updatedAt: Date; rider?: { name: string; phone: string } | null }) {
-    return { id: row.id, sellerOrderId: row.sellerOrderId, riderId: row.riderId, riderName: row.rider?.name ?? null, riderPhone: row.rider?.phone ?? null, status: row.status, note: row.note, pickedUpAt: row.pickedUpAt?.toISOString() ?? null, outForDeliveryAt: row.outForDeliveryAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null, failedAt: row.failedAt?.toISOString() ?? null, cancelledAt: row.cancelledAt?.toISOString() ?? null, failureReason: row.failureReason, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+  private serializeAssignment(row: { id: string; sellerOrderId: string; riderId: string; status: string; note: string | null; pickedUpAt: Date | null; outForDeliveryAt: Date | null; deliveredAt: Date | null; failedAt: Date | null; cancelledAt: Date | null; failureReason: string | null; codCollectedPaisa?: bigint | null; codReceivedAt?: Date | null; deliveryProofNote?: string | null; deliveryProofAt?: Date | null; attemptNumber?: number; createdAt: Date; updatedAt: Date; rider?: { name: string; phone: string } | null }) {
+    return { id: row.id, sellerOrderId: row.sellerOrderId, riderId: row.riderId, riderName: row.rider?.name ?? null, riderPhone: row.rider?.phone ?? null, status: row.status, note: row.note, pickedUpAt: row.pickedUpAt?.toISOString() ?? null, outForDeliveryAt: row.outForDeliveryAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null, failedAt: row.failedAt?.toISOString() ?? null, cancelledAt: row.cancelledAt?.toISOString() ?? null, failureReason: row.failureReason, codCollectedPaisa: row.codCollectedPaisa?.toString() ?? null, codReceivedAt: row.codReceivedAt?.toISOString() ?? null, deliveryProofNote: row.deliveryProofNote ?? null, deliveryProofAt: row.deliveryProofAt?.toISOString() ?? null, attemptNumber: row.attemptNumber ?? 1, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
   }
 
   private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
@@ -235,7 +235,8 @@ export class DeliveryService {
       if (active) {
         await tx.deliveryAssignment.update({ where: { id: active.id }, data: { status: "CANCELLED", cancelledAt: new Date(), failureReason: "Reassigned by Admin." } });
       }
-      const assignment = await tx.deliveryAssignment.create({ data: { sellerOrderId, riderId, status: "ASSIGNED", assignedByUserId: actor.userId, note: note?.trim().slice(0, 500) || null }, include: { rider: { select: { name: true, phone: true } } } });
+      const priorAttempts = await tx.deliveryAssignment.count({ where: { sellerOrderId, status: "FAILED" } });
+      const assignment = await tx.deliveryAssignment.create({ data: { sellerOrderId, riderId, status: "ASSIGNED", assignedByUserId: actor.userId, note: note?.trim().slice(0, 500) || null, attemptNumber: priorAttempts + 1 }, include: { rider: { select: { name: true, phone: true } } } });
       await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { deliveryMode: "ANAN_OWN", status: sellerOrder.status === "PENDING_ACCEPTANCE" || sellerOrder.status === "AWAITING_ADMIN_CONFIRMATION" ? sellerOrder.status : "PROCESSING" } });
       if (rider.status === "AVAILABLE") await tx.rider.update({ where: { id: riderId }, data: { status: "ON_DELIVERY" } });
       await tx.orderEvent.create({ data: { orderId: sellerOrder.orderId, actorUserId: actor.userId, actorRole: "ADMIN", eventType: "RIDER_ASSIGNED", note: `ANAN rider ${rider.name} assigned to this shipment.`, metadata: { sellerOrderId, riderId, assignmentId: assignment.id } } });
@@ -254,7 +255,7 @@ export class DeliveryService {
         sellerOrder: {
           select: {
             id: true, status: true, deliveryMode: true, subtotalPaisa: true, deliveryFeePaisa: true,
-            seller: { select: { storeName: true } },
+            seller: { select: { storeName: true, address: true } },
             items: { select: { productNameEn: true, productNameBn: true, quantity: true } },
             order: { select: { id: true, totalPaisa: true, paymentMethod: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
           },
@@ -271,6 +272,7 @@ export class DeliveryService {
         sellerOrder: {
           id: a.sellerOrder.id, status: a.sellerOrder.status,
           storeName: a.sellerOrder.seller.storeName,
+          pickupAddress: a.sellerOrder.seller.address ?? null,
           subtotalPaisa: a.sellerOrder.subtotalPaisa.toString(),
           deliveryFeePaisa: a.sellerOrder.deliveryFeePaisa.toString(),
           items: a.sellerOrder.items,
@@ -284,7 +286,7 @@ export class DeliveryService {
     };
   }
 
-  async updateRiderAssignment(authorization: string | undefined, assignmentId: string, statusInput: string, failureReason?: string) {
+  async updateRiderAssignment(authorization: string | undefined, assignmentId: string, statusInput: string, failureReason?: string, codCollectedPaisa?: string, deliveryProofNote?: string) {
     const { userId, rider } = await this.riderContext(authorization);
     if (!["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"].includes(statusInput)) throw new BadRequestException("Unsupported delivery status.");
     return withSerializableRetry(this.prisma, async (tx) => {
@@ -297,6 +299,15 @@ export class DeliveryService {
       if (statusInput === "OUT_FOR_DELIVERY") data.outForDeliveryAt = now;
       if (statusInput === "DELIVERED") data.deliveredAt = now;
       if (statusInput === "FAILED") { data.failedAt = now; data.failureReason = failureReason?.trim().slice(0, 500) || "Delivery failed."; }
+      if (statusInput === "DELIVERED") {
+        const proof = deliveryProofNote?.trim().slice(0, 500) ?? "";
+        if (proof) { data.deliveryProofNote = proof; data.deliveryProofAt = now; }
+        if (codCollectedPaisa !== undefined && codCollectedPaisa.trim()) {
+          if (!/^\d{1,12}$/.test(codCollectedPaisa.trim())) throw new BadRequestException("COD amount must be a whole number of paisa.");
+          data.codCollectedPaisa = BigInt(codCollectedPaisa.trim());
+          data.codReceivedAt = now;
+        }
+      }
       const updated = await tx.deliveryAssignment.update({ where: { id: assignmentId }, data, include: { rider: { select: { name: true, phone: true } } } });
       if (statusInput === "PICKED_UP" || statusInput === "OUT_FOR_DELIVERY") {
         await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING", "PENDING_ACCEPTANCE"] } }, data: { status: "SHIPPED" } });
@@ -368,7 +379,7 @@ export class DeliveryService {
     await this.staffContext(authorization);
     const now = new Date();
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const [subsidyAgg, bySource, byFunding, bySeller, byMode, reversalAgg, reversalBySource, thisMonth, shipmentCounts, deliveredCounts] = await Promise.all([
+    const [subsidyAgg, bySource, byFunding, bySeller, byMode, reversalAgg, reversalBySource, thisMonth, shipmentCounts, deliveredCounts, codAgg] = await Promise.all([
       this.prisma.deliverySubsidy.aggregate({ _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true, baseFeePaisa: true }, _count: { _all: true } }),
       this.prisma.deliverySubsidy.groupBy({ by: ["source"], _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true } }),
       this.prisma.deliverySubsidy.groupBy({ by: ["funding"], _sum: { amountPaisa: true, sellerSharePaisa: true, platformSharePaisa: true }, _count: { _all: true } }),
@@ -379,6 +390,7 @@ export class DeliveryService {
       this.prisma.deliverySubsidy.aggregate({ where: { createdAt: { gte: monthStart } }, _sum: { amountPaisa: true }, _count: { _all: true } }),
       this.prisma.courierShipment.groupBy({ by: ["status"], _count: { _all: true } }),
       this.prisma.sellerOrder.count({ where: { status: "DELIVERED" } }),
+      this.prisma.deliveryAssignment.aggregate({ where: { status: "DELIVERED" }, _sum: { codCollectedPaisa: true }, _count: { _all: true } }),
     ]);
     const sellerIds = bySeller.map((r) => r.sellerId);
     const sellers = sellerIds.length ? await this.prisma.sellerProfile.findMany({ where: { id: { in: sellerIds } }, select: { id: true, storeName: true } }) : [];
@@ -403,6 +415,8 @@ export class DeliveryService {
           netPlatformSharePaisa: net(subsidyAgg._sum.platformSharePaisa, reversalAgg._sum.platformSharePaisa),
           thisMonthSubsidyPaisa: p(thisMonth._sum.amountPaisa),
           thisMonthSubsidyCount: thisMonth._count._all,
+          codCollectedPaisa: p(codAgg._sum.codCollectedPaisa),
+          codCollectionCount: codAgg._count._all,
         },
         bySource: bySource.map((r) => ({ source: r.source, count: r._count._all, amountPaisa: p(r._sum.amountPaisa), sellerSharePaisa: p(r._sum.sellerSharePaisa), platformSharePaisa: p(r._sum.platformSharePaisa) })),
         byFunding: byFunding.map((r) => ({ funding: r.funding, count: r._count._all, amountPaisa: p(r._sum.amountPaisa), sellerSharePaisa: p(r._sum.sellerSharePaisa), platformSharePaisa: p(r._sum.platformSharePaisa) })),
@@ -518,6 +532,7 @@ export class DeliveryService {
     minQuantity: number; minOrderPaisa: bigint | null; maxSubsidyPaisa: bigint | null;
     divisions: string[]; sellerId: string | null;
     startsAt: Date | null; endsAt: Date | null; isActive: boolean;
+    status?: string; requiresApproval?: boolean;
     createdByUserId: string; createdAt: Date; updatedAt: Date;
     targets: { kind: string; targetId: string; mode: string }[];
   }) {
@@ -537,6 +552,8 @@ export class DeliveryService {
       startsAt: rule.startsAt?.toISOString() ?? null,
       endsAt: rule.endsAt?.toISOString() ?? null,
       isActive: rule.isActive,
+      status: rule.status ?? "ACTIVE",
+      requiresApproval: rule.requiresApproval ?? true,
       createdByUserId: rule.createdByUserId,
       targets: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
       createdAt: rule.createdAt.toISOString(),
@@ -581,6 +598,8 @@ export class DeliveryService {
         maxSubsidyPaisa: input.maxSubsidyPaisa ? BigInt(input.maxSubsidyPaisa) : null,
         divisions: input.divisions ?? [],
         sellerId: input.sellerId ?? null,
+        status: "ACTIVE",
+        requiresApproval: false,
         startsAt: input.startsAt ? new Date(input.startsAt) : null,
         endsAt: input.endsAt ? new Date(input.endsAt) : null,
         createdByUserId: actor.userId,
@@ -608,6 +627,7 @@ export class DeliveryService {
     const data: Record<string, unknown> = {};
     if (typeof input.name === "string") data.name = input.name;
     if (typeof input.isActive === "boolean") data.isActive = input.isActive;
+    if (typeof input.status === "string" && ["ACTIVE", "PENDING_APPROVAL", "REJECTED", "PAUSED"].includes(input.status)) data.status = input.status;
     if (typeof input.thresholdPaisa === "string") data.thresholdPaisa = BigInt(input.thresholdPaisa);
     if (input.maxSubsidyPaisa === null) data.maxSubsidyPaisa = null;
     else if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
@@ -660,6 +680,8 @@ export class DeliveryService {
         maxSubsidyPaisa: input.maxSubsidyPaisa ? BigInt(input.maxSubsidyPaisa) : null,
         divisions: input.divisions ?? [],
         sellerId: seller.id,
+        status: "PENDING_APPROVAL",
+        requiresApproval: true,
         startsAt: input.startsAt ? new Date(input.startsAt) : null,
         endsAt: input.endsAt ? new Date(input.endsAt) : null,
         createdByUserId: userId,
@@ -679,6 +701,11 @@ export class DeliveryService {
     if (typeof input.isActive === "boolean") data.isActive = input.isActive;
     if (typeof input.name === "string") data.name = input.name;
     if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
+    if (typeof input.funding === "string" && input.funding !== current.funding) {
+      if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
+      data.funding = input.funding;
+      data.status = "PENDING_APPROVAL";
+    }
     const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
     return { rule: this.serializeFreeRule(updated) };
   }
@@ -825,6 +852,52 @@ export class DeliveryService {
         enabled: row.enabled,
         ready: row.enabled && creds[row.provider],
       })),
+    };
+  }
+
+  /**
+   * Public delivery quote for one division and subtotal. Uses the same
+   * DeliveryRate + free-rule data the checkout prices with, so the fee shown
+   * before checkout is the fee charged at checkout. Product/coupon offers
+   * that need a specific cart are resolved at checkout quote instead.
+   */
+  async deliveryQuote(divisionInput: string, subtotalPaisaInput: string) {
+    const division = (divisionInput ?? "").trim();
+    const subtotal = /^\d{1,18}$/.test(subtotalPaisaInput ?? "") ? BigInt(subtotalPaisaInput) : 0n;
+    const rates = await this.prisma.deliveryRate.findMany({
+      where: { active: true },
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
+    });
+    const rate = resolveDeliveryRate(rates as never, division || undefined);
+    if (!rate) throw new BadRequestException("Delivery is not available for this area yet.");
+    const now = new Date();
+    const minRules = await this.prisma.deliveryFreeRule.findMany({
+      where: {
+        kind: "MIN_ORDER",
+        isActive: true,
+        status: "ACTIVE",
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        ],
+      },
+      include: { targets: true },
+    });
+    const eligible = minRules.filter((rule) => {
+      if (rule.divisions.length && !rule.divisions.some((d) => d.trim().toUpperCase() === String(rate.division).trim().toUpperCase())) return false;
+      return rule.thresholdPaisa !== null && subtotal >= rule.thresholdPaisa;
+    });
+    const legacyFree = rate.freeAboveSubtotalPaisa !== null && subtotal >= rate.freeAboveSubtotalPaisa;
+    const free = eligible.length > 0 || legacyFree;
+    return {
+      division: rate.division,
+      feePaisa: free ? "0" : rate.feePaisa.toString(),
+      baseFeePaisa: rate.feePaisa.toString(),
+      freeShippingApplied: free,
+      freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
+      minOrderRule: eligible[0] ? { id: eligible[0].id, name: eligible[0].name, thresholdPaisa: eligible[0].thresholdPaisa?.toString() ?? null } : null,
+      minDays: rate.minDays,
+      maxDays: rate.maxDays,
     };
   }
 
@@ -1175,6 +1248,7 @@ export class DeliveryService {
         sellerOrders: {
           include: {
             seller: { select: { storeName: true } },
+            deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
           },
           orderBy: { createdAt: "asc" },
@@ -1188,12 +1262,17 @@ export class DeliveryService {
         sellerOrderId: sellerOrder.id,
         seller: sellerOrder.seller,
         status: sellerOrder.status,
+        deliveryMode: sellerOrder.deliveryMode,
+        baseFeePaisa: sellerOrder.deliveryBaseFeePaisa?.toString() ?? null,
+        subsidyPaisa: sellerOrder.deliverySubsidyPaisa?.toString() ?? null,
+        billableWeightGrams: sellerOrder.billableWeightGrams,
+        rider: sellerOrder.deliveryAssignments?.[0] ? { name: sellerOrder.deliveryAssignments[0].rider.name, status: sellerOrder.deliveryAssignments[0].status } : null,
         shipment: sellerOrder.shipment
           ? {
               id: sellerOrder.shipment.id,
               courierName: sellerOrder.shipment.courierName,
               provider: sellerOrder.shipment.provider,
-              label: sellerOrder.shipment.provider ? COURIER_LABELS[sellerOrder.shipment.provider] : sellerOrder.shipment.courierName,
+              label: sellerOrder.shipment.provider ? COURIER_LABELS[sellerOrder.shipment.provider as CourierProvider] : sellerOrder.shipment.courierName,
               trackingNumber: sellerOrder.shipment.trackingNumber,
               trackingUrl: sellerOrder.shipment.trackingUrl,
               status: sellerOrder.shipment.status,
@@ -1201,7 +1280,7 @@ export class DeliveryService {
               codAmountPaisa: sellerOrder.shipment.codAmountPaisa?.toString() ?? null,
               bookedAt: sellerOrder.shipment.bookedAt?.toISOString() ?? null,
               deliveredAt: sellerOrder.shipment.deliveredAt?.toISOString() ?? null,
-              events: sellerOrder.shipment.events.map((e) => ({
+              events: sellerOrder.shipment.events.map((e: { status: string; description: string | null; occurredAt: Date }) => ({
                 status: e.status,
                 description: e.description,
                 occurredAt: e.occurredAt.toISOString(),

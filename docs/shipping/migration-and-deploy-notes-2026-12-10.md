@@ -99,3 +99,17 @@ Run these steps in order on the production server.
   the seller's negative balance by design. Finance should expect a small
   negative balance for a seller after a full refund of a seller-funded
   free-delivery order.
+
+## Update 2026-12-10 — hybrid delivery completion (62 migrations)
+
+- New migration `20261210170000_hybrid_delivery_completion`: additive only
+  (`DiscountCampaign.maxShippingDiscountPaisa`, `DeliveryFreeRule.status` +
+  `requiresApproval`, rider COD/proof/attempt columns on
+  `DeliveryAssignment`). Verified on a fresh database: `prisma migrate
+  deploy` applies all 62 migrations; `prisma migrate status` = up to date.
+- Production: back up, pull, `prisma migrate deploy`, build, restart.
+  Old code keeps working on the new schema (every new column is nullable
+  or has a default), so rollback is code-only.
+- Seller product free-delivery offers now start `PENDING_APPROVAL` and do
+  not price at checkout until an Admin approves them in
+  Admin → Delivery → Product-based.

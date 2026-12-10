@@ -160,6 +160,11 @@ export class UpdateFreeRuleDto {
   @IsBoolean()
   isActive?: boolean;
 
+  /** Approval state. Sellers' offers stay PENDING_APPROVAL until Admin approves. */
+  @IsOptional()
+  @IsIn(["ACTIVE", "PENDING_APPROVAL", "REJECTED", "PAUSED"])
+  status?: string;
+
   @IsOptional()
   @Matches(/^\d{1,12}$/)
   thresholdPaisa?: string;
@@ -255,4 +260,15 @@ export class UpdateAssignmentDto {
   @IsString()
   @Length(0, 500)
   failureReason?: string;
+
+  /** COD cash collected from the customer, in paisa (digits only). */
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  codCollectedPaisa?: string;
+
+  /** Delivery proof note the rider writes on delivery (photo stays out of scope). */
+  @IsOptional()
+  @IsString()
+  @Length(0, 500)
+  deliveryProofNote?: string;
 }
