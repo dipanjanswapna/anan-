@@ -7,6 +7,13 @@ const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1"
 const allowed = (path: string[], method: string) => {
   if (path.length === 1 && path[0] === "overview") return method === "GET";
   if (path.length === 2 && path[0] === "settings") return method === "PATCH";
+  // Hybrid delivery pricing: zone rates, free-delivery rules, shipments.
+  if (path.length === 1 && path[0] === "rates") return method === "GET";
+  if (path.length === 2 && path[0] === "rates") return method === "PATCH";
+  if (path.length === 1 && path[0] === "promotions") return method === "GET" || method === "POST";
+  if (path.length === 2 && path[0] === "promotions") return method === "PATCH";
+  if (path.length === 1 && path[0] === "product-rules") return method === "POST";
+  if (path.length === 1 && path[0] === "shipments") return method === "GET";
   return false;
 };
 

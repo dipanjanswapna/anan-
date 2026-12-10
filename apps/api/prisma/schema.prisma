@@ -295,13 +295,102 @@ model DeliveryRate {
   id                     String   @id @default(cuid())
   division               String   @unique
   feePaisa               BigInt
-  /// Order (per seller) subtotal at or above this gets free delivery. Null disables it.
+  /// Legacy per-seller free-delivery threshold. Null disables it. New rules
+  /// live in DeliveryFreeRule; checkout reads this first for compatibility.
   freeAboveSubtotalPaisa BigInt?
+  /// Extra charge per 500g billable-weight step. 0 disables weight charging.
+  weightFeePerStepPaisa  BigInt   @default(0)
   minDays                Int      @default(2)
   maxDays                Int      @default(5)
   active                 Boolean  @default(true)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
+}
+
+/// Hybrid delivery pricing mode per shipment. ANAN_OWN is reserved for the
+/// own-rider network; EXTERNAL_COURIER is the RouteXpress courier flow.
+enum DeliveryMode {
+  ANAN_OWN
+  EXTERNAL_COURIER
+}
+
+/// Who pays a free-delivery subsidy.
+enum DeliverySubsidyFunding {
+  PLATFORM
+  SELLER
+  SHARED
+}
+
+/// One free-delivery rule. MIN_ORDER waives the whole shipment fee at a
+/// threshold; PRODUCT waives the eligible lines' share (or the whole fee
+/// when scope is WHOLE_SHIPMENT). COUPON rules are DiscountCampaign rows
+/// with shippingDiscountPercent, so they are not duplicated here.
+model DeliveryFreeRule {
+  id                  String                  @id @default(cuid())
+  name                String
+  kind                String                  @default("MIN_ORDER")
+  scope               String                  @default("WHOLE_SHIPMENT")
+  funding             DeliverySubsidyFunding  @default(PLATFORM)
+  sellerSharePercent  Int?
+  thresholdPaisa      BigInt?
+  minQuantity         Int                     @default(1)
+  minOrderPaisa       BigInt?
+  maxSubsidyPaisa     BigInt?
+  divisions           String[]                @default([])
+  sellerId            String?
+  startsAt            DateTime?
+  endsAt              DateTime?
+  isActive            Boolean                 @default(true)
+  createdByUserId     String
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  seller              SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  targets             DeliveryFreeRuleTarget[]
+  subsidies           DeliverySubsidy[]
+
+  @@index([kind, isActive, startsAt, endsAt])
+  @@index([sellerId, isActive])
+}
+
+model DeliveryFreeRuleTarget {
+  id        String           @id @default(cuid())
+  ruleId    String
+  kind      String
+  targetId  String
+  mode      String           @default("INCLUDE")
+  rule      DeliveryFreeRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, kind, targetId, mode])
+  @@index([ruleId])
+}
+
+/// Immutable record of one applied free-delivery subsidy on a seller order.
+/// Written at order placement; refund handling reads it instead of guessing
+/// who funded the waived fee.
+model DeliverySubsidy {
+  id                  String                  @id @default(cuid())
+  orderId             String
+  sellerOrderId       String
+  sellerId            String
+  source              String
+  ruleId              String?
+  campaignId          String?
+  weightSharePaisa    BigInt
+  amountPaisa         BigInt
+  funding             DeliverySubsidyFunding
+  sellerSharePaisa    BigInt                  @default(0)
+  platformSharePaisa  BigInt                  @default(0)
+  baseFeePaisa        BigInt
+  finalFeePaisa       BigInt
+  billableWeightGrams Int                     @default(0)
+  createdAt           DateTime                @default(now())
+  rule                DeliveryFreeRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  sellerOrder         SellerOrder             @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([sellerOrderId])
+  @@index([sellerId, createdAt])
+  @@index([source, createdAt])
 }
 
 model SellerProfile {
@@ -354,6 +443,7 @@ model SellerProfile {
   payouts           SellerPayout[]
   chatConversations Conversation[]
   discountCampaigns DiscountCampaign[]
+  deliveryFreeRules DeliveryFreeRule[]
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
 
@@ -758,6 +848,12 @@ model SellerOrder {
   orderId              String
   sellerId             String
   status               SellerOrderStatus   @default(PENDING_ACCEPTANCE)
+  /// Hybrid delivery mode chosen for this shipment (own rider or courier).
+  deliveryMode         DeliveryMode        @default(EXTERNAL_COURIER)
+  /// Immutable pricing snapshot: base fee, waived fee and billable weight.
+  deliveryBaseFeePaisa BigInt?             @default(0)
+  deliverySubsidyPaisa BigInt?             @default(0)
+  billableWeightGrams  Int?                @default(0)
   acceptanceDeadlineAt DateTime?
   loyaltyCreditedAt    DateTime?
   /// Commission rate snapshot at checkout, so later Admin edits cannot rewrite history.
@@ -770,6 +866,7 @@ model SellerOrder {
   seller               SellerProfile       @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   items                OrderItem[]
   shipment             CourierShipment?
+  deliverySubsidies    DeliverySubsidy[]
   returnRequest        ReturnRequest?
   ledgerEntries        SellerLedgerEntry[]
 

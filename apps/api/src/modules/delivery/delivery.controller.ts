@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
-import { BookDeliveryDto, CancelDeliveryDto, UpdateCourierSettingDto } from "./dto/delivery.dto";
+import { BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
 
 /**
@@ -19,6 +19,55 @@ export class AdminDeliveryController {
   @Get("overview")
   overview(@Headers("authorization") authorization?: string) {
     return this.delivery.adminOverview(authorization);
+  }
+
+  @Get("rates")
+  rates(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminRates(authorization);
+  }
+
+  @Patch("rates/:division")
+  updateRate(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("division") division: string,
+    @Body() input: UpdateDeliveryRateDto,
+  ) {
+    return this.delivery.updateRate(authorization, division, input);
+  }
+
+  @Get("promotions")
+  promotions(@Headers("authorization") authorization?: string) {
+    return this.delivery.freeRulesForAdmin(authorization);
+  }
+
+  @Post("promotions")
+  createPromotion(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: CreateFreeRuleDto,
+  ) {
+    return this.delivery.createFreeRule(authorization, input);
+  }
+
+  @Patch("promotions/:id")
+  updatePromotion(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: UpdateFreeRuleDto,
+  ) {
+    return this.delivery.updateFreeRule(authorization, id, input);
+  }
+
+  @Post("product-rules")
+  createProductRule(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: CreateFreeRuleDto,
+  ) {
+    return this.delivery.createFreeRule(authorization, input);
+  }
+
+  @Get("shipments")
+  shipments(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminShipments(authorization);
   }
 
   @Patch("settings/:provider")
@@ -55,6 +104,28 @@ export class DeliveryController {
 @Controller("sellers/me/delivery")
 export class SellerDeliveryController {
   constructor(private readonly delivery: DeliveryService) {}
+
+  @Get("free-rules")
+  freeRules(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerFreeRules(authorization);
+  }
+
+  @Post("free-rules")
+  createFreeRule(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: CreateFreeRuleDto,
+  ) {
+    return this.delivery.createSellerFreeRule(authorization, input);
+  }
+
+  @Patch("free-rules/:id")
+  updateFreeRule(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: UpdateFreeRuleDto,
+  ) {
+    return this.delivery.updateSellerFreeRule(authorization, id, input);
+  }
 
   @Get("couriers")
   couriers() {

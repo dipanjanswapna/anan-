@@ -10,6 +10,13 @@ import { CartItemDto } from "./dto/cart-item.dto";
 import { assertPhoneVerified } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
+import {
+  priceShipmentDelivery,
+  type DeliverySubsidy as EngineSubsidy,
+  type MinOrderRuleInput,
+  type ProductDeliveryRuleInput,
+  type ShipmentLineForDelivery,
+} from "./free-delivery-engine";
 import { serializePrice } from "../promotions/pricing-engine";
 
 @Injectable()
@@ -102,6 +109,24 @@ export class CustomerCommerceService {
       },
     });
     const available = items.filter((item) => item.product.status === "APPROVED" && item.product.seller.status === "APPROVED" && item.product.category.isActive);
+    // Product-rule targets that actually waive delivery at checkout, so the
+    // cart badge is never a free-floating label.
+    const now = new Date();
+    const activeProductRules = await this.prisma.deliveryFreeRule.findMany({
+      where: {
+        kind: "PRODUCT",
+        isActive: true,
+        OR: [{ startsAt: null }, { startsAt: { lte: now } }],
+        AND: { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+      },
+      include: { targets: { where: { mode: "INCLUDE" } } },
+    });
+    const freeDeliveryProductIds = new Set<string>();
+    for (const rule of activeProductRules) {
+      for (const target of rule.targets) {
+        if (target.kind === "PRODUCT") freeDeliveryProductIds.add(target.targetId);
+      }
+    }
     const stockFor = (item: (typeof available)[number]) => (item.variant ? item.variant.stockOnHand : item.product.stockOnHand);
     // The exact colour/size row can override the product price; the checkout
     // charges the same effective price (pricedCheckout), so cart and order agree.
@@ -128,6 +153,7 @@ export class CustomerCommerceService {
             compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
             stockOnHand: stock,
             image: this.primaryImage(product.images),
+            freeDelivery: freeDeliveryProductIds.has(product.id),
             seller: { storeName: product.seller.storeName, storeSlug: product.seller.storeSlug },
           },
           available: stock >= item.quantity,
@@ -353,8 +379,11 @@ export class CustomerCommerceService {
       commissionRateBps: number;
       subtotalPaisa: bigint;
       deliveryFeePaisa: bigint;
+      baseFeePaisa: bigint;
       shippingDiscountPaisa: bigint;
       couponShippingDiscountPaisa: bigint;
+      subsidy: EngineSubsidy | null;
+      billableWeightGrams: number;
       freeShippingApplied: boolean;
       minDays: number;
       maxDays: number;
@@ -411,8 +440,11 @@ export class CustomerCommerceService {
         commissionRateBps: product.seller.commissionRateBps,
         subtotalPaisa: 0n,
         deliveryFeePaisa: 0n,
+        baseFeePaisa: deliveryRate.feePaisa,
         shippingDiscountPaisa: 0n,
         couponShippingDiscountPaisa: 0n,
+        subsidy: null,
+        billableWeightGrams: 0,
         freeShippingApplied: false,
         minDays: deliveryRate.minDays,
         maxDays: deliveryRate.maxDays,
@@ -450,19 +482,109 @@ export class CustomerCommerceService {
         // Seller payouts follow the discounted line value, never the gross.
         group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
       }
-      // Each seller ships separately, so the zone rate applies per seller.
-      const delivery = priceDelivery(deliveryRate, group.subtotalPaisa);
-      // A coupon may also discount shipping. The percent comes only from the
-      // applied coupon on the server, never from the browser.
-      const shippingPercent = quote.shippingDiscountPercent ?? 0;
-      const couponDiscount = delivery.feePaisa > BigInt(0) && shippingPercent > 0
-        ? (delivery.feePaisa * BigInt(Math.min(shippingPercent, 100))) / BigInt(100)
-        : BigInt(0);
-      group.deliveryFeePaisa = delivery.feePaisa;
-      group.shippingDiscountPaisa = couponDiscount;
-      group.couponShippingDiscountPaisa = couponDiscount;
-      group.freeShippingApplied = delivery.freeShippingApplied;
-      deliveryFeePaisa += delivery.feePaisa - couponDiscount;
+      // Each seller ships separately, so delivery is priced per seller
+      // shipment: division base fee, weight steps, then the free-delivery
+      // engine picks the single highest eligible benefit (minimum order,
+      // product offer, or coupon shipping percent). The legacy per-zone
+      // threshold still works through a synthetic rule below.
+      const now = new Date();
+      const freeRules = await tx.deliveryFreeRule.findMany({
+        where: {
+          isActive: true,
+          OR: [{ sellerId: null }, { sellerId: group.sellerId }],
+          AND: [
+            { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+            { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+          ],
+        },
+        include: { targets: true },
+      });
+      const toMinOrderRule = (rule: (typeof freeRules)[number]): MinOrderRuleInput => ({
+        id: rule.id,
+        thresholdPaisa: rule.thresholdPaisa ?? 0n,
+        divisions: rule.divisions,
+        sellerIds: rule.targets.filter((t) => t.kind === "SELLER" && t.mode === "INCLUDE").map((t) => t.targetId),
+        categoryIds: rule.targets.filter((t) => t.kind === "CATEGORY" && t.mode === "INCLUDE").map((t) => t.targetId),
+        maxSubsidyPaisa: rule.maxSubsidyPaisa,
+        eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
+        funding: rule.funding === "SELLER" ? "SELLER" : "PLATFORM",
+      });
+      const toProductRule = (rule: (typeof freeRules)[number]): ProductDeliveryRuleInput => ({
+        id: rule.id,
+        scope: rule.scope === "WHOLE_SHIPMENT" ? "WHOLE_SHIPMENT" : "ELIGIBLE_SHARE",
+        funding: rule.funding,
+        sellerSharePercent: rule.sellerSharePercent,
+        minQuantity: rule.minQuantity,
+        minOrderPaisa: rule.minOrderPaisa,
+        maxSubsidyPaisa: rule.maxSubsidyPaisa,
+        divisions: rule.divisions,
+        productIds: rule.targets.filter((t) => t.kind === "PRODUCT" && t.mode === "INCLUDE").map((t) => t.targetId),
+        variantIds: rule.targets.filter((t) => t.kind === "VARIANT" && t.mode === "INCLUDE").map((t) => t.targetId),
+        categoryIds: rule.targets.filter((t) => t.kind === "CATEGORY" && t.mode === "INCLUDE").map((t) => t.targetId),
+        sellerIds: rule.targets.filter((t) => t.kind === "SELLER" && t.mode === "INCLUDE").map((t) => t.targetId),
+        eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
+      });
+      const division = address.division;
+      const weightFeePerStep = (deliveryRate as { weightFeePerStepPaisa?: bigint }).weightFeePerStepPaisa ?? 0n;
+      // Legacy zone threshold becomes a synthetic minimum-order rule so the
+      // old behaviour keeps working without a second code path.
+      const legacyRule: MinOrderRuleInput | null = deliveryRate.freeAboveSubtotalPaisa !== null
+        ? {
+            id: `legacy:${deliveryRate.division}`,
+            thresholdPaisa: deliveryRate.freeAboveSubtotalPaisa,
+            divisions: [],
+            sellerIds: [],
+            categoryIds: [],
+            maxSubsidyPaisa: null,
+            eligibility: [],
+            funding: "PLATFORM",
+          }
+        : null;
+      const minOrderRules = [
+        ...(legacyRule ? [legacyRule] : []),
+        ...freeRules.filter((r) => r.kind === "MIN_ORDER").map(toMinOrderRule),
+      ];
+      const productRules = freeRules.filter((r) => r.kind === "PRODUCT").map(toProductRule);
+      const campaignId = (quote as { campaignId?: string }).campaignId ?? (quote.shippingDiscountPercent ? "coupon" : null);
+      const engineLines: ShipmentLineForDelivery[] = group.lines.map((line) => {
+        const cartItem = cart.find((item) => item.productId === line.productId && (item.variant?.id ?? null) === line.variantId);
+        return {
+          productId: line.productId,
+          variantId: line.variantId,
+          categoryId: cartItem?.product.categoryId ?? "",
+          sellerId: group.sellerId,
+          quantity: line.quantity,
+          netPaisa: line.lineTotalPaisa - line.discountPaisa,
+          weightGrams: cartItem?.product.weightGrams ?? null,
+          lengthMm: cartItem?.product.lengthMm ?? null,
+          widthMm: cartItem?.product.widthMm ?? null,
+          heightMm: cartItem?.product.heightMm ?? null,
+        };
+      });
+      const couponSellerScoped = (() => {
+        type CampaignSellerScope = { sellerProfileId?: string | null };
+        const campaign = (quote as { campaign?: CampaignSellerScope }).campaign;
+        return campaign?.sellerProfileId ? "SELLER" : "PLATFORM";
+      })() as "PLATFORM" | "SELLER";
+      const pricedDelivery = priceShipmentDelivery({
+        lines: engineLines,
+        division,
+        feePaisa: deliveryRate.feePaisa,
+        minOrderRules,
+        productRules,
+        couponShippingPercent: quote.shippingDiscountPercent ?? 0,
+        couponCampaignId: campaignId,
+        couponFunding: couponSellerScoped,
+        weightFeePerStepPaisa: weightFeePerStep,
+      });
+      group.baseFeePaisa = pricedDelivery.baseFeePaisa;
+      group.deliveryFeePaisa = pricedDelivery.finalFeePaisa;
+      group.shippingDiscountPaisa = pricedDelivery.totalSubsidyPaisa;
+      group.couponShippingDiscountPaisa = pricedDelivery.subsidy?.source === "COUPON" ? pricedDelivery.totalSubsidyPaisa : 0n;
+      group.subsidy = pricedDelivery.subsidy;
+      group.billableWeightGrams = pricedDelivery.billableWeightGrams;
+      group.freeShippingApplied = pricedDelivery.freeShippingApplied;
+      deliveryFeePaisa += pricedDelivery.finalFeePaisa;
       pricedGroups.push(group);
     }
 
@@ -505,7 +627,18 @@ export class CustomerCommerceService {
             storeName: group.storeName,
             subtotalPaisa: group.subtotalPaisa.toString(),
             deliveryFeePaisa: group.deliveryFeePaisa.toString(),
+            baseFeePaisa: group.baseFeePaisa.toString(),
             shippingDiscountPaisa: group.shippingDiscountPaisa.toString(),
+            subsidy: group.subsidy
+              ? {
+                  source: group.subsidy.source,
+                  amountPaisa: group.subsidy.amountPaisa.toString(),
+                  funding: group.subsidy.funding,
+                  sellerSharePaisa: group.subsidy.sellerSharePaisa.toString(),
+                  platformSharePaisa: group.subsidy.platformSharePaisa.toString(),
+                }
+              : null,
+            billableWeightGrams: group.billableWeightGrams,
             freeShippingApplied: group.freeShippingApplied,
             minDays: group.minDays,
             maxDays: group.maxDays,
@@ -593,7 +726,10 @@ export class CustomerCommerceService {
               sellerId: group.sellerId,
               commissionRateBps: group.commissionRateBps,
               subtotalPaisa: group.subtotalPaisa,
-              deliveryFeePaisa: group.deliveryFeePaisa - group.couponShippingDiscountPaisa,
+              deliveryFeePaisa: group.deliveryFeePaisa,
+              deliveryBaseFeePaisa: group.baseFeePaisa,
+              deliverySubsidyPaisa: group.shippingDiscountPaisa,
+              billableWeightGrams: group.billableWeightGrams,
               status: cod ? "AWAITING_ADMIN_CONFIRMATION" : "PENDING_ACCEPTANCE",
               // A COD order only starts the seller clock after Admin approval.
               acceptanceDeadlineAt: cod ? null : new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -602,6 +738,26 @@ export class CustomerCommerceService {
           await tx.orderItem.createMany({
             data: group.lines.map(({ lineKey: _lineKey, ...line }) => ({ ...line, orderId: created.id, sellerOrderId: sellerOrder.id })),
           });
+          if (group.subsidy) {
+            await tx.deliverySubsidy.create({
+              data: {
+                orderId: created.id,
+                sellerOrderId: sellerOrder.id,
+                sellerId: group.sellerId,
+                source: group.subsidy.source,
+                ruleId: group.subsidy.ruleId && !group.subsidy.ruleId.startsWith("legacy:") ? group.subsidy.ruleId : null,
+                campaignId: group.subsidy.campaignId && group.subsidy.campaignId !== "coupon" ? group.subsidy.campaignId : null,
+                weightSharePaisa: group.subsidy.weightSharePaisa,
+                amountPaisa: group.subsidy.amountPaisa,
+                funding: group.subsidy.funding,
+                sellerSharePaisa: group.subsidy.sellerSharePaisa,
+                platformSharePaisa: group.subsidy.platformSharePaisa,
+                baseFeePaisa: group.baseFeePaisa,
+                finalFeePaisa: group.deliveryFeePaisa,
+                billableWeightGrams: group.billableWeightGrams,
+              },
+            });
+          }
         }
 
         await this.promotions.applyToOrder(tx, {

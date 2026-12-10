@@ -15,6 +15,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
 import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
 import { SellerFinanceService } from "../finance/seller-finance.service";
+import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import {
   COURIER_LABELS,
@@ -189,6 +190,263 @@ export class DeliveryService {
     return {
       couriers: rows.map((row) => this.serializeSetting(row)),
       counts: { activeShipments, bookedLast24h: bookedToday },
+    };
+  }
+
+  // ---------------------------------------------------- delivery pricing
+
+  /** Admin: every division rate row, including inactive ones. */
+  async adminRates(authorization?: string) {
+    await this.staffContext(authorization);
+    const rates = await this.prisma.deliveryRate.findMany({ orderBy: { division: "asc" } });
+    return {
+      rates: rates.map((rate) => ({
+        id: rate.id,
+        division: rate.division,
+        feePaisa: rate.feePaisa.toString(),
+        freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
+        weightFeePerStepPaisa: rate.weightFeePerStepPaisa.toString(),
+        minDays: rate.minDays,
+        maxDays: rate.maxDays,
+        active: rate.active,
+      })),
+    };
+  }
+
+  /** Admin: change a zone fee, legacy free threshold, weight fee or days. */
+  async updateRate(authorization: string | undefined, divisionInput: string, input: UpdateDeliveryRateDto) {
+    const actor = await this.staffContext(authorization);
+    const division = divisionInput.trim().toUpperCase();
+    const current = await this.prisma.deliveryRate.findFirst({ where: { division } });
+    if (!current) throw new NotFoundException("Unknown delivery zone.");
+    const data: Record<string, unknown> = {};
+    if (typeof input.feePaisa === "string") data.feePaisa = BigInt(input.feePaisa);
+    if (input.freeAboveSubtotalPaisa === null) data.freeAboveSubtotalPaisa = null;
+    else if (typeof input.freeAboveSubtotalPaisa === "string") data.freeAboveSubtotalPaisa = BigInt(input.freeAboveSubtotalPaisa);
+    if (typeof input.weightFeePerStepPaisa === "string") data.weightFeePerStepPaisa = BigInt(input.weightFeePerStepPaisa);
+    if (typeof input.minDays === "number") data.minDays = input.minDays;
+    if (typeof input.maxDays === "number") data.maxDays = input.maxDays;
+    if (typeof input.active === "boolean") data.active = input.active;
+    const updated = await this.prisma.deliveryRate.update({ where: { id: current.id }, data });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "DELIVERY_RATE_UPDATED",
+        targetType: "DeliveryRate",
+        targetId: updated.id,
+        metadata: { division: updated.division, feePaisa: updated.feePaisa.toString(), freeAboveSubtotalPaisa: updated.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: updated.weightFeePerStepPaisa.toString(), active: updated.active },
+      },
+    });
+    return { rate: { division: updated.division, feePaisa: updated.feePaisa.toString(), freeAboveSubtotalPaisa: updated.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: updated.weightFeePerStepPaisa.toString(), minDays: updated.minDays, maxDays: updated.maxDays, active: updated.active } };
+  }
+
+  private serializeFreeRule(rule: {
+    id: string; name: string; kind: string; scope: string; funding: string;
+    sellerSharePercent: number | null; thresholdPaisa: bigint | null;
+    minQuantity: number; minOrderPaisa: bigint | null; maxSubsidyPaisa: bigint | null;
+    divisions: string[]; sellerId: string | null;
+    startsAt: Date | null; endsAt: Date | null; isActive: boolean;
+    createdByUserId: string; createdAt: Date; updatedAt: Date;
+    targets: { kind: string; targetId: string; mode: string }[];
+  }) {
+    return {
+      id: rule.id,
+      name: rule.name,
+      kind: rule.kind,
+      scope: rule.scope,
+      funding: rule.funding,
+      sellerSharePercent: rule.sellerSharePercent,
+      thresholdPaisa: rule.thresholdPaisa?.toString() ?? null,
+      minQuantity: rule.minQuantity,
+      minOrderPaisa: rule.minOrderPaisa?.toString() ?? null,
+      maxSubsidyPaisa: rule.maxSubsidyPaisa?.toString() ?? null,
+      divisions: rule.divisions,
+      sellerId: rule.sellerId,
+      startsAt: rule.startsAt?.toISOString() ?? null,
+      endsAt: rule.endsAt?.toISOString() ?? null,
+      isActive: rule.isActive,
+      createdByUserId: rule.createdByUserId,
+      targets: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
+      createdAt: rule.createdAt.toISOString(),
+      updatedAt: rule.updatedAt.toISOString(),
+    };
+  }
+
+  /** Admin: all free-delivery rules with their targets. */
+  async freeRulesForAdmin(authorization?: string) {
+    await this.staffContext(authorization);
+    const rules = await this.prisma.deliveryFreeRule.findMany({
+      include: { targets: true },
+      orderBy: [{ kind: "asc" }, { createdAt: "desc" }],
+    });
+    return { rules: rules.map((rule) => this.serializeFreeRule(rule)) };
+  }
+
+  /** Admin: create a minimum-order or product free-delivery rule. */
+  async createFreeRule(authorization: string | undefined, input: CreateFreeRuleDto) {
+    const actor = await this.staffContext(authorization);
+    const targets = (input.targets ?? []).map((t) => ({
+      kind: t.kind,
+      targetId: t.targetId,
+      mode: t.mode ?? "INCLUDE",
+    }));
+    if (input.kind === "PRODUCT" && !targets.length && !input.sellerId) {
+      throw new BadRequestException("A product free-delivery rule needs at least one product, variant, category or seller target.");
+    }
+    if (input.kind === "MIN_ORDER" && !input.thresholdPaisa) {
+      throw new BadRequestException("A minimum-order rule needs a threshold amount.");
+    }
+    const rule = await this.prisma.deliveryFreeRule.create({
+      data: {
+        name: input.name,
+        kind: input.kind,
+        scope: input.scope ?? (input.kind === "MIN_ORDER" ? "WHOLE_SHIPMENT" : "ELIGIBLE_SHARE"),
+        funding: (input.funding as "PLATFORM" | "SELLER" | "SHARED") ?? "PLATFORM",
+        sellerSharePercent: input.sellerSharePercent ?? null,
+        thresholdPaisa: input.thresholdPaisa ? BigInt(input.thresholdPaisa) : null,
+        minQuantity: input.minQuantity ?? 1,
+        minOrderPaisa: input.minOrderPaisa ? BigInt(input.minOrderPaisa) : null,
+        maxSubsidyPaisa: input.maxSubsidyPaisa ? BigInt(input.maxSubsidyPaisa) : null,
+        divisions: input.divisions ?? [],
+        sellerId: input.sellerId ?? null,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        createdByUserId: actor.userId,
+        targets: { create: targets },
+      },
+      include: { targets: true },
+    });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "FREE_RULE_CREATED",
+        targetType: "DeliveryFreeRule",
+        targetId: rule.id,
+        metadata: { kind: rule.kind, scope: rule.scope, funding: rule.funding },
+      },
+    });
+    return { rule: this.serializeFreeRule(rule) };
+  }
+
+  /** Admin: activate/deactivate a rule or adjust its threshold/funding. */
+  async updateFreeRule(authorization: string | undefined, id: string, input: UpdateFreeRuleDto) {
+    const actor = await this.staffContext(authorization);
+    const current = await this.prisma.deliveryFreeRule.findUnique({ where: { id } });
+    if (!current) throw new NotFoundException("Free-delivery rule not found.");
+    const data: Record<string, unknown> = {};
+    if (typeof input.name === "string") data.name = input.name;
+    if (typeof input.isActive === "boolean") data.isActive = input.isActive;
+    if (typeof input.thresholdPaisa === "string") data.thresholdPaisa = BigInt(input.thresholdPaisa);
+    if (input.maxSubsidyPaisa === null) data.maxSubsidyPaisa = null;
+    else if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
+    if (typeof input.funding === "string") data.funding = input.funding;
+    if (input.sellerSharePercent === null) data.sellerSharePercent = null;
+    else if (typeof input.sellerSharePercent === "number") data.sellerSharePercent = input.sellerSharePercent;
+    const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "FREE_RULE_UPDATED",
+        targetType: "DeliveryFreeRule",
+        targetId: id,
+        metadata: { isActive: updated.isActive },
+      },
+    });
+    return { rule: this.serializeFreeRule(updated) };
+  }
+
+  /** Seller: own free-delivery offers for own products only. */
+  async sellerFreeRules(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const rules = await this.prisma.deliveryFreeRule.findMany({
+      where: { sellerId: seller.id },
+      include: { targets: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return { rules: rules.map((rule) => this.serializeFreeRule(rule)) };
+  }
+
+  /** Seller: create an offer for own products; funding must be seller/shared. */
+  async createSellerFreeRule(authorization: string | undefined, input: CreateFreeRuleDto) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    if (input.kind !== "PRODUCT") throw new BadRequestException("Sellers can only create product free-delivery offers.");
+    if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
+    const productIds = (input.targets ?? []).filter((t) => t.kind === "PRODUCT").map((t) => t.targetId);
+    if (productIds.length) {
+      const owned = await this.prisma.product.count({ where: { id: { in: productIds }, sellerId: seller.id } });
+      if (owned !== productIds.length) throw new ForbiddenException("A seller offer may only target the seller's own products.");
+    }
+    const rule = await this.prisma.deliveryFreeRule.create({
+      data: {
+        name: input.name,
+        kind: "PRODUCT",
+        scope: input.scope ?? "ELIGIBLE_SHARE",
+        funding: (input.funding as "SELLER" | "SHARED") ?? "SELLER",
+        sellerSharePercent: input.sellerSharePercent ?? null,
+        minQuantity: input.minQuantity ?? 1,
+        minOrderPaisa: input.minOrderPaisa ? BigInt(input.minOrderPaisa) : null,
+        maxSubsidyPaisa: input.maxSubsidyPaisa ? BigInt(input.maxSubsidyPaisa) : null,
+        divisions: input.divisions ?? [],
+        sellerId: seller.id,
+        startsAt: input.startsAt ? new Date(input.startsAt) : null,
+        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        createdByUserId: userId,
+        targets: { create: (input.targets ?? []).map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode ?? "INCLUDE" })) },
+      },
+      include: { targets: true },
+    });
+    return { rule: this.serializeFreeRule(rule) };
+  }
+
+  /** Seller: toggle own offer. Subtree isolation is enforced by sellerId. */
+  async updateSellerFreeRule(authorization: string | undefined, id: string, input: UpdateFreeRuleDto) {
+    const { seller } = await this.sellerContext(authorization);
+    const current = await this.prisma.deliveryFreeRule.findUnique({ where: { id, sellerId: seller.id } });
+    if (!current) throw new NotFoundException("Offer not found.");
+    const data: Record<string, unknown> = {};
+    if (typeof input.isActive === "boolean") data.isActive = input.isActive;
+    if (typeof input.name === "string") data.name = input.name;
+    if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
+    const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
+    return { rule: this.serializeFreeRule(updated) };
+  }
+
+  /** Admin: recent shipments with delivery mode and subsidy snapshot. */
+  async adminShipments(authorization?: string) {
+    await this.staffContext(authorization);
+    const rows = await this.prisma.courierShipment.findMany({
+      include: {
+        sellerOrder: {
+          select: {
+            id: true,
+            deliveryMode: true,
+            deliveryBaseFeePaisa: true,
+            deliveryFeePaisa: true,
+            deliverySubsidyPaisa: true,
+            billableWeightGrams: true,
+            seller: { select: { id: true, storeName: true } },
+          },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    });
+    return {
+      shipments: rows.map((row) => ({
+        id: row.id,
+        sellerOrderId: row.sellerOrderId,
+        courierName: row.courierName,
+        provider: row.provider,
+        trackingNumber: row.trackingNumber,
+        status: row.status,
+        deliveryMode: row.sellerOrder.deliveryMode,
+        baseFeePaisa: row.sellerOrder.deliveryBaseFeePaisa?.toString() ?? null,
+        finalFeePaisa: row.sellerOrder.deliveryFeePaisa.toString(),
+        subsidyPaisa: row.sellerOrder.deliverySubsidyPaisa?.toString() ?? null,
+        billableWeightGrams: row.sellerOrder.billableWeightGrams,
+        storeName: row.sellerOrder.seller.storeName,
+        updatedAt: row.updatedAt.toISOString(),
+      })),
     };
   }
 

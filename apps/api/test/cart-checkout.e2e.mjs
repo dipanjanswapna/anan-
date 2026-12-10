@@ -162,11 +162,15 @@ try {
   // --- quote: Dhaka delivery --------------------------------------------
   const firstQuote = await quote(dhakaShopper.token, dhakaShopper.addressId);
   const quoteBody = firstQuote.payload ?? {};
+  // Read the configured Dhaka fee instead of assuming it: Admin may have
+  // changed the zone rate, and this test must verify wiring, not the amount.
+  const dhakaRate = await prisma.deliveryRate.findFirst({ where: { division: "DHAKA" }, select: { feePaisa: true, freeAboveSubtotalPaisa: true } });
+  const dhakaFee = String(dhakaRate?.feePaisa ?? 7000n);
   check(
     "the quote prices the Dhaka zone and returns a delivery window",
     firstQuote.status === 201 &&
       quoteBody.quote?.subtotalPaisa === "110000" &&
-      quoteBody.delivery?.totalPaisa === "7000" &&
+      quoteBody.delivery?.totalPaisa === dhakaFee &&
       quoteBody.delivery?.minDays === 1 &&
       quoteBody.delivery?.maxDays === 3,
     `${firstQuote.status}; delivery ${JSON.stringify(quoteBody.delivery ?? null)}`,
@@ -179,7 +183,7 @@ try {
   );
   check(
     "the quote names the seller shipment it charges for",
-    quoteBody.delivery?.sellers?.length === 1 && quoteBody.delivery.sellers[0].deliveryFeePaisa === "7000",
+    quoteBody.delivery?.sellers?.length === 1 && quoteBody.delivery.sellers[0].deliveryFeePaisa === dhakaFee,
     JSON.stringify(quoteBody.delivery?.sellers ?? null),
   );
 
@@ -220,7 +224,7 @@ try {
   );
   check(
     "the seller order carries its own delivery fee",
-    order?.sellerOrders?.[0]?.deliveryFeePaisa === "7000",
+    order?.sellerOrders?.[0]?.deliveryFeePaisa === dhakaFee,
     `${order?.sellerOrders?.[0]?.deliveryFeePaisa}`,
   );
   check(
@@ -233,7 +237,10 @@ try {
   check("replaying the same idempotency key returns the same order", replay.payload?.replayed === true && replay.payload?.order?.id === order?.id);
 
   // --- free delivery threshold, per seller ------------------------------
-  const bigTicket = await makeProduct("big-ticket", { pricePaisa: 250000n, variantPrice: 250000n });
+  // The big-ticket price must reach the configured threshold, whatever an
+  // Admin has set it to; read it from the rate row.
+  const thresholdPaisa = dhakaRate?.freeAboveSubtotalPaisa ?? 250000n;
+  const bigTicket = await makeProduct("big-ticket", { pricePaisa: thresholdPaisa, variantPrice: thresholdPaisa });
   const freeShopper = await makeCustomer("first", { division: "Dhaka", district: "Dhaka" });
   await addToCart(freeShopper.token, bigTicket.id, 1, bigTicket.variants[0].id);
   const freeQuote = await quote(freeShopper.token, freeShopper.addressId);

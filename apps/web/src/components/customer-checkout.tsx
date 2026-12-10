@@ -70,7 +70,9 @@ type DeliveryQuote = {
     storeName: string;
     subtotalPaisa: string;
     deliveryFeePaisa: string;
+    baseFeePaisa?: string;
     shippingDiscountPaisa?: string;
+    subsidy?: { source: string; amountPaisa: string; funding: string } | null;
     freeShippingApplied: boolean;
     minDays: number;
     maxDays: number;
@@ -874,16 +876,22 @@ export function CustomerCheckout() {
                   </div>
                   {delivery?.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
                     <div className="flex justify-between gap-2 pl-2 text-[10px]">
-                      <dt className="text-[#a096ad]">Coupon delivery discount</dt>
+                      <dt className="text-[#a096ad]">Free delivery discount</dt>
                       <dd className="font-bold text-[#0b6b56]">−{formatTaka(delivery.shippingDiscountPaisa)}</dd>
                     </div>
                   ) : null}
-                  {delivery && delivery.sellers.length > 1
+                  {delivery
                     ? delivery.sellers.map((seller) => (
                         <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
-                          <dt className="text-[#a096ad]">{seller.storeName}</dt>
+                          <dt className="text-[#a096ad]">
+                            {seller.storeName}
+                            {seller.subsidy
+                              ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
+                              : ""}
+                          </dt>
                           <dd className="text-[#8b7f9b]">
                             {seller.freeShippingApplied ? "Free delivery" : formatTaka(seller.deliveryFeePaisa)}
+                            {seller.subsidy && seller.deliveryFeePaisa !== "0" && seller.subsidy.source === "PRODUCT" ? ` (−${formatTaka(seller.subsidy.amountPaisa)} product offer)` : ""}
                           </dd>
                         </div>
                       ))

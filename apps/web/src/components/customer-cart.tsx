@@ -32,6 +32,7 @@ type CartItem = {
     pricePaisa: string;
     compareAtPricePaisa: string | null;
     stockOnHand: number;
+    freeDelivery?: boolean;
     image: { url: string | null; altText: string } | null;
     seller: { storeName: string };
   };
@@ -225,6 +226,7 @@ export function CustomerCart() {
                             {item.variant.colorName} · Size {item.variant.size} · SKU {item.variant.sku}
                           </p>
                         ) : null}
+                        {item.product.freeDelivery ? <p className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">FREE DELIVERY</p> : null}
                         <p className="mt-1 text-[10.5px] text-[#9a90a5]">Sold by {item.product.seller.storeName}</p>
                       </div>
                       <button

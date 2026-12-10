@@ -24,9 +24,12 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     const allowed =
       (path.length === 2 && path[1] === "couriers" && method === "GET") ||
       (path.length === 2 && path[1] === "identifiers" && ["GET", "PATCH"].includes(method)) ||
+      (path.length === 2 && path[1] === "free-rules" && ["GET", "POST"].includes(method)) ||
+      (path.length === 3 && path[1] === "free-rules" && idPattern.test(path[2]) && method === "PATCH") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && ["book", "cancel-booking", "refresh-status"].includes(path[3]) && method === "POST");
     if (!allowed) return NextResponse.json({ message: "Not allowed." }, { status: 405 });
     if (path.length === 2) upstreamPath = `/sellers/me/delivery/${path[1]}`;
+    else if (path[1] === "free-rules") upstreamPath = `/sellers/me/delivery/free-rules/${path[2]}`;
     else upstreamPath = `/sellers/me/delivery/orders/${path[2]}/${path[3]}`;
   }
 

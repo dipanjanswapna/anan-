@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsOptional, IsString, Length } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 
 export const COURIER_PROVIDER_ENUM = ["STEADFAST", "PATHAO", "REDX", "CARRYBEE", "PAPERFLY", "ECOURIER"] as const;
 
@@ -35,6 +35,153 @@ export class BookDeliveryDto {
   @IsString()
   @Length(0, 500)
   note?: string;
+}
+
+export class UpdateDeliveryRateDto {
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  feePaisa?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  freeAboveSubtotalPaisa?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  weightFeePerStepPaisa?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  minDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  maxDays?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+export const FREE_RULE_KINDS = ["MIN_ORDER", "PRODUCT"] as const;
+export const FREE_RULE_SCOPES = ["WHOLE_SHIPMENT", "ELIGIBLE_SHARE"] as const;
+export const FREE_RULE_FUNDINGS = ["PLATFORM", "SELLER", "SHARED"] as const;
+export const FREE_RULE_TARGET_KINDS = ["PRODUCT", "VARIANT", "CATEGORY", "SELLER"] as const;
+
+export class FreeRuleTargetDto {
+  @IsIn(FREE_RULE_TARGET_KINDS)
+  kind!: string;
+
+  @IsString()
+  @Length(1, 80)
+  targetId!: string;
+
+  @IsOptional()
+  @IsIn(["INCLUDE", "EXCLUDE"])
+  mode?: string;
+}
+
+export class CreateFreeRuleDto {
+  @IsString()
+  @Length(1, 120)
+  name!: string;
+
+  @IsIn(FREE_RULE_KINDS)
+  kind!: string;
+
+  @IsOptional()
+  @IsIn(FREE_RULE_SCOPES)
+  scope?: string;
+
+  @IsOptional()
+  @IsIn(FREE_RULE_FUNDINGS)
+  funding?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  sellerSharePercent?: number;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  thresholdPaisa?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(9999)
+  minQuantity?: number;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  minOrderPaisa?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  maxSubsidyPaisa?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(16)
+  @IsString({ each: true })
+  divisions?: string[];
+
+  @IsOptional()
+  @IsString()
+  @Length(1, 80)
+  sellerId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  startsAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  targets?: FreeRuleTargetDto[];
+}
+
+export class UpdateFreeRuleDto {
+  @IsOptional()
+  @IsString()
+  @Length(1, 120)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  thresholdPaisa?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,12}$/)
+  maxSubsidyPaisa?: string | null;
+
+  @IsOptional()
+  @IsIn(FREE_RULE_FUNDINGS)
+  funding?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  sellerSharePercent?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  targets?: FreeRuleTargetDto[];
 }
 
 export class CancelDeliveryDto {
