@@ -1,26 +1,51 @@
 # ANAN production run on one Linux server with Docker.
-# Copy .env.production.example to .env.production, fill the real values,
-# then run: docker compose -f docker-compose.prod.yml up -d --build
+# This file is for a FUTURE production deploy. Do not use it for development.
+#
+# Setup (once, on the server only):
+#   cp .env.production.example .env.production
+#   # fill every REQUIRED value with a new random secret; never commit this file
+#
+# First deploy to an EMPTY database:
+#   docker compose -f docker-compose.prod.yml --profile migrate up migrate
+#   docker compose -f docker-compose.prod.yml up -d --build
 #
 # The database volume holds the live data. Back it up before every deploy.
-# The API runs reviewed migrations on start (prisma migrate deploy).
-# Never use `prisma db push` in production.
+# Migrations run once in the `migrate` service (prisma migrate deploy).
+# Never use `prisma db push` in production. Never copy development data here.
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-anan}
-      POSTGRES_USER: ${POSTGRES_USER:-anan}
+      POSTGRES_DB: ${POSTGRES_DB:-anan_prod}
+      POSTGRES_USER: ${POSTGRES_USER:-anan_prod}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
     volumes:
       - anan_postgres_prod_data:/var/lib/postgresql/data
+    # No published port: PostgreSQL is reachable only inside this network.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-anan} -d $${POSTGRES_DB:-anan}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-anan_prod} -d $${POSTGRES_DB:-anan_prod}"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # One-shot migration job. Run it once before starting the API.
+  # It creates the schema on the empty production database from reviewed
+  # Prisma migrations. It does not seed data and it creates no admin account.
+  migrate:
+    build:
+      context: .
+      target: api
+    profiles: ["migrate"]
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-anan_prod}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anan_prod}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["sh", "-c", "./node_modules/.bin/prisma migrate deploy"]
 
   api:
     build:
@@ -30,9 +55,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-anan}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anan}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-anan_prod}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anan_prod}?schema=public
       CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS to your public web address}
-      OTP_PROVIDER: ${OTP_PROVIDER:-auto}
+      OTP_PROVIDER: ${OTP_PROVIDER:-bulksmsbd}
       OTP_HASH_SECRET: ${OTP_HASH_SECRET:?Set OTP_HASH_SECRET in .env.production}
       COURIER_CREDENTIAL_SECRET: ${COURIER_CREDENTIAL_SECRET:-}
       ANAN_DEMO_LOGIN: "false"
@@ -40,9 +65,44 @@ services:
       ANAN_PUBLIC_API_URL: ${ANAN_PUBLIC_API_URL:-}
       BULKSMSBD_API_KEY: ${BULKSMSBD_API_KEY:-}
       BULKSMSBD_SENDER_ID: ${BULKSMSBD_SENDER_ID:-}
+      BULKSMSBD_API_URL: ${BULKSMSBD_API_URL:-}
       MFS_WEBHOOK_SECRET: ${MFS_WEBHOOK_SECRET:-}
       SSLCOMMERZ_STORE_ID: ${SSLCOMMERZ_STORE_ID:-}
       SSLCOMMERZ_STORE_PASSWORD: ${SSLCOMMERZ_STORE_PASSWORD:-}
+      SSLCOMMERZ_IS_LIVE: ${SSLCOMMERZ_IS_LIVE:-false}
+      STEADFAST_API_KEY: ${STEADFAST_API_KEY:-}
+      STEADFAST_API_SECRET: ${STEADFAST_API_SECRET:-}
+      STEADFAST_WEBHOOK_SECRET: ${STEADFAST_WEBHOOK_SECRET:-}
+      PATHAO_API_KEY: ${PATHAO_API_KEY:-}
+      PATHAO_API_SECRET: ${PATHAO_API_SECRET:-}
+      PATHAO_USERNAME: ${PATHAO_USERNAME:-}
+      PATHAO_PASSWORD: ${PATHAO_PASSWORD:-}
+      PATHAO_WEBHOOK_INTEGRATION_SECRET: ${PATHAO_WEBHOOK_INTEGRATION_SECRET:-}
+      REDX_API_KEY: ${REDX_API_KEY:-}
+      REDX_ENVIRONMENT: ${REDX_ENVIRONMENT:-production}
+      REDX_WEBHOOK_ACCESS_TOKEN: ${REDX_WEBHOOK_ACCESS_TOKEN:-}
+      CARRYBEE_CLIENT_ID: ${CARRYBEE_CLIENT_ID:-}
+      CARRYBEE_CLIENT_SECRET: ${CARRYBEE_CLIENT_SECRET:-}
+      CARRYBEE_CLIENT_CONTEXT: ${CARRYBEE_CLIENT_CONTEXT:-}
+      CARRYBEE_ENVIRONMENT: ${CARRYBEE_ENVIRONMENT:-sandbox}
+      CARRYBEE_WEBHOOK_SECRET: ${CARRYBEE_WEBHOOK_SECRET:-}
+      PAPERFLY_USERNAME: ${PAPERFLY_USERNAME:-}
+      PAPERFLY_PASSWORD: ${PAPERFLY_PASSWORD:-}
+      PAPERFLY_API_KEY: ${PAPERFLY_API_KEY:-}
+      PAPERFLY_WEBHOOK_SECRET: ${PAPERFLY_WEBHOOK_SECRET:-}
+      ECOURIER_API_KEY: ${ECOURIER_API_KEY:-}
+      ECOURIER_API_SECRET: ${ECOURIER_API_SECRET:-}
+      ECOURIER_USER_ID: ${ECOURIER_USER_ID:-}
+      ECOURIER_ENVIRONMENT: ${ECOURIER_ENVIRONMENT:-sandbox}
+      AWS_REGION: ${AWS_REGION:-}
+      AWS_S3_BUCKET: ${AWS_S3_BUCKET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_SESSION_TOKEN: ${AWS_SESSION_TOKEN:-}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-}
+      SOCIAL_MEDIA_WORKER_URL: ${SOCIAL_MEDIA_WORKER_URL:-}
+      SOCIAL_MEDIA_WORKER_TOKEN: ${SOCIAL_MEDIA_WORKER_TOKEN:-}
+      DIGITAL_CODE_SECRET: ${DIGITAL_CODE_SECRET:-}
       OUTBOX_DISPATCHER_ENABLED: ${OUTBOX_DISPATCHER_ENABLED:-true}
     ports:
       - "127.0.0.1:4000:4000"

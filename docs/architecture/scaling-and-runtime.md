@@ -10,7 +10,7 @@ ANAN is a modular monolith with independently deployable web, API and media-proc
 - **Media worker:** isolated service for untrusted image/video processing. Keep it private to the API network; do not expose its processing endpoint publicly.
 - **Object storage/CDN:** keep media bytes out of API memory and local container disks. Use private quarantine/original objects and separately approved delivery objects behind a CDN.
 
-The current Docker Compose file is a **local development topology**, not a production deployment manifest. It uses a single PostgreSQL container, development commands and local credentials.
+The development Compose file (`docker-compose.yml`) is a **local development topology**, not a production deployment manifest. It uses a single PostgreSQL container, development commands and local credentials. A separate future production stack exists in `docker-compose.prod.yml` with an empty `anan_prod` database, server-only secrets and a one-shot migration service; see [production deployment](../development/production-deployment.md). It is prepared only and is not deployed.
 
 ## Horizontal scaling rules
 

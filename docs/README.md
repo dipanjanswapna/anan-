@@ -21,6 +21,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
 - [Prisma migration workflow](database/migration-workflow.md) — create, test, CI drift gate, failed-migration handling, safe deploy and backup verification
 - [Docker Compose development](development/docker-compose.md)
+- [Production deployment (future)](development/production-deployment.md) — empty production PostgreSQL, server-only secrets, one-time reviewed migrations, environment isolation; not deployed yet
 - [Version control workflow](development/version-control.md) — branches, pull requests, CI checks, secret hygiene, undo recipes, owner-only GitHub settings
 - [Branching strategy](development/branching-strategy.md) — long-lived and short-lived branches, merge directions, hotfix and release flow
 - [Release process](development/release-process.md) — semantic versioning, tagging, GitHub Releases, rollback and what a tag does not back up

@@ -31,7 +31,9 @@ COPY --from=api-build /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=api-build /app/node_modules ./node_modules
 WORKDIR /app/apps/api
 EXPOSE 4000
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/main.js"]
+# Migrations are NOT run here. Run the one-shot `migrate` service from
+# docker-compose.prod.yml first, so API replicas never race to migrate.
+CMD ["node", "dist/main.js"]
 
 FROM base AS web-build
 ARG NEXT_PUBLIC_SITE_URL=https://anan.com
