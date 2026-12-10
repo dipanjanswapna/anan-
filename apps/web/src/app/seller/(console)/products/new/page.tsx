@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ImageIcon, ShieldCheck, Sparkles } from "lucide-react";
 import { SellerProductCreateForm } from "@/components/seller-product-form";
 
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null };
@@ -20,19 +20,35 @@ export const metadata = { title: "Add a product — ANAN Seller Centre", descrip
 export default async function NewSellerProductPage() {
   const categories = await getCategories();
   return (
-    <div className="space-y-6">
-      <div>
-        <Link href="/seller/products" className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C]">
-          <ArrowLeft size={13} aria-hidden /> Your products
+    <div className="mx-auto w-full max-w-5xl space-y-5 sm:space-y-6">
+      <header className="rounded-2xl border border-[#F1ECF5] bg-gradient-to-br from-[#FFF7FA] via-white to-[#F7F5FF] p-5 sm:p-7">
+        <Link href="/seller/products" className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.08em] text-[#C2456B] transition hover:text-[#A83A5C]">
+          <ArrowLeft size={12} aria-hidden /> Your products
         </Link>
-        <header className="mt-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">New listing</p>
-          <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Add a product</h1>
-          <p className="mt-1.5 max-w-2xl text-[12.5px] leading-5 text-[#535766]">The full Product Studio: media, pricing, inventory, colour × size variants with automatic SKU/barcode, size chart, specifications and SEO. It is saved as a private draft — nothing reaches customers until Admin approves it.</p>
-        </header>
-      </div>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[.16em] text-[#B4678A]"><Sparkles size={11} aria-hidden /> New listing</p>
+            <h1 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-.02em] text-[#2F3346] sm:text-[28px]">Add a product</h1>
+            <p className="mt-2 max-w-2xl text-[12px] leading-5 text-[#6E7484] sm:text-[12.5px]">Fill the details once. You get media, price, stock, colour × size variants with SKU, size chart, specifications and SEO. It saves as a private draft, so customers see nothing until Admin approves it.</p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {[
+            ["1", "Add details"],
+            ["2", "Upload images"],
+            ["3", "Admin review"],
+          ].map(([step, text]) => (
+            <span key={step} className="inline-flex items-center gap-1.5 rounded-full border border-[#F0E6F6] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]">
+              <span className="grid h-4 w-4 place-items-center rounded-full bg-[#FFEFF4] text-[9px] font-extrabold text-[#C2456B]">{step}</span>
+              {text}
+            </span>
+          ))}
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF1F9] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ImageIcon size={11} className="text-[#7E97B8]" aria-hidden /> 8 images max</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF4F0] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ShieldCheck size={11} className="text-[#5FA287]" aria-hidden /> Admin approval</span>
+        </div>
+      </header>
       {!categories.length && (
-        <p role="alert" className="rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11.5px] leading-5 text-[#8A5A10]">
+        <p role="alert" className="rounded-xl border border-[#FBE6C8] bg-[#FFFBF3] p-3 text-[11.5px] leading-5 text-[#8A6A2F]">
           Categories could not be loaded. Make sure the ANAN API is running, then refresh this page.
         </p>
       )}

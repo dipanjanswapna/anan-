@@ -115,13 +115,13 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="border-t border-[#EAEAEC] px-5 py-6 first:border-t-0 sm:px-7">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="text-[10px] font-black tracking-[.14em] text-[#FF3F6C]">{step}</span>
-        <h2 className="text-[15px] font-extrabold text-[#282C3F]">{title}</h2>
+    <section className="border-t border-[#F2F4F8] px-4 py-5 first:border-t-0 sm:px-6 sm:py-6 lg:px-8">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-[#FFF3F7] px-2.5 py-1 text-[9.5px] font-extrabold tracking-[.12em] text-[#D2406B]">{step}</span>
+        <h2 className="text-[15px] font-extrabold text-[#33384A] sm:text-[16px]">{title}</h2>
       </div>
-      <p className="mt-1 text-[11.5px] leading-5 text-[#94969F]">{description}</p>
-      <div className="mt-4 grid gap-4">{children}</div>
+      <p className="mt-2 max-w-2xl text-[11.5px] leading-5 text-[#8C92A0]">{description}</p>
+      <div className="mt-4 grid gap-4 sm:mt-5 sm:gap-5">{children}</div>
     </section>
   );
 }
@@ -403,7 +403,7 @@ export function ProductBuilder({
   const shownError = localError || error;
 
   return (
-    <form onSubmit={submit} className="rounded-[4px] border border-[#EAEAEC] bg-white">
+    <form onSubmit={submit} className="product-studio overflow-hidden rounded-2xl border border-[#EFF1F6] bg-white shadow-[0_1px_2px_rgba(40,44,63,.04)]">
       <Section step="A · 01" title="Basic information" description="What the product is, who it is for and where it belongs in the catalogue.">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="field-label">
@@ -858,12 +858,12 @@ export function ProductBuilder({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3 border-t border-[#EAEAEC] px-5 py-5 sm:px-7">
-        <button disabled={busy || !categories.length} className="inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-5 py-3 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50">
+      <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-[#F2F4F8] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:gap-3 sm:px-6 lg:px-8">
+        <button disabled={busy || !categories.length} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF5C86] px-5 py-3 text-xs font-bold text-white transition hover:bg-[#F0476F] disabled:opacity-50 sm:w-auto">
           {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Save size={14} aria-hidden />}
           {submitLabel}
         </button>
-        <p className="text-[11px] leading-5 text-[#535766]">Nothing is public until at least one image is approved and Admin approves the listing.</p>
+        <p className="text-[10.5px] leading-4 text-[#8C92A0] sm:text-[11px]">Nothing is public until at least one image is approved and Admin approves the listing.</p>
       </div>
       {afterForm}
     </form>

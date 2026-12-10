@@ -575,3 +575,27 @@ body.social-dark-body { background-color: #0f1014; }
 }
 .shake { animation: size-shake .4s ease; }
 @media (prefers-reduced-motion: reduce) { .shake { animation: none; } }
+
+/* Product Studio (Add a product): softer fields that stay readable. */
+.product-studio .field-label { font-size: 11px; font-weight: 700; color: #5B6270; letter-spacing: .01em; }
+.product-studio .field-input {
+  margin-top: 6px;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid #ECEFF4;
+  background: #FCFCFD;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #2F3442;
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.product-studio .field-input::placeholder { color: #ADB2BF; }
+.product-studio .field-input:hover { border-color: #E1E5EC; }
+.product-studio .field-input:focus { border-color: #FFB7C9; background: #fff; box-shadow: 0 0 0 4px #FFF5F8; }
+.product-studio .field-hint { margin-top: 5px; font-size: 10.5px; line-height: 1.5; color: #9AA0AE; }
+.product-studio .field-label > input[type="checkbox"] { accent-color: #FF5C86; }
+
+@media (max-width: 639px) {
+  .product-studio .field-input { font-size: 16px; } /* stops iOS zoom on focus */
+}
