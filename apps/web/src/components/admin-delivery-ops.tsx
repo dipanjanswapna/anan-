@@ -10,6 +10,8 @@ const money = (v: string | null | undefined) => (v ? formatTaka(v) : "—");
 const label = (s: string) => s.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase());
 
 type Rider = { id: string; name: string; phone: string; vehicleType: string; vehicleNumber: string | null; coverageArea: string | null; status: string; isActive: boolean; assignmentCount?: number };
+type SellerCourierAccount = { id: string; sellerId: string; storeName: string; provider: string; label: string; isActive: boolean; isDefault: boolean; connectionStatus: string; lastTestedAt: string | null; lastTestError: string | null; hasCredentials: boolean; updatedAt: string };
+type SellerCouriersData = { accounts: SellerCourierAccount[]; shipmentStats: Array<{ provider: string; status: string; count: number }> };
 type Report = {
   totals: Record<string, string | number>;
   bySource: Array<{ source: string; count: number; amountPaisa: string; sellerSharePaisa: string; platformSharePaisa: string }>;
@@ -22,7 +24,8 @@ type Report = {
 };
 
 export function AdminDeliveryOps() {
-  const [tab, setTab] = useState<"finance" | "riders">("finance");
+  const [tab, setTab] = useState<"finance" | "riders" | "sellerCouriers">("finance");
+  const [sellerCouriers, setSellerCouriers] = useState<SellerCouriersData | null>(null);
   const [report, setReport] = useState<Report | null>(null);
   const [riders, setRiders] = useState<Rider[]>([]);
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
@@ -42,6 +45,12 @@ export function AdminDeliveryOps() {
     if (!res.ok) throw new Error(payload.message || "Unable to load finance report.");
     setReport(payload.report);
   }, []);
+  const loadSellerCouriers = useCallback(async () => {
+    const res = await fetch("/api/admin/delivery/seller-couriers", { cache: "no-store" });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.message || "Unable to load seller couriers.");
+    setSellerCouriers(payload as SellerCouriersData);
+  }, []);
   const loadRiders = useCallback(async () => {
     const res = await fetch("/api/admin/delivery/riders", { cache: "no-store" });
     const payload = await res.json().catch(() => ({}));
@@ -51,10 +60,10 @@ export function AdminDeliveryOps() {
 
   useEffect(() => {
     void (async () => {
-      try { await Promise.all([loadReport(), loadRiders()]); }
+      try { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers()]); }
       catch (e) { setError(e instanceof Error ? e.message : "Unable to load delivery operations."); }
     })();
-  }, [loadReport, loadRiders]);
+  }, [loadReport, loadRiders, loadSellerCouriers]);
 
   async function act(key: string, fn: () => Promise<void>) {
     setBusy(key); setError(""); setNotice("");
@@ -120,10 +129,10 @@ export function AdminDeliveryOps() {
           <p className="mt-1 text-[12px] text-[#7b6d8c]">Subsidy totals by source, funding and store; net amount after refund reversals. Add riders, then assign an own-rider to any shipment.</p>
         </div>
         <div className="flex gap-1.5">
-          {([["finance", "Finance report"], ["riders", "Riders"]] as const).map(([key, text]) => (
+          {([["finance", "Finance report"], ["riders", "Riders"], ["sellerCouriers", "Seller couriers"]] as const).map(([key, text]) => (
             <button key={key} type="button" onClick={() => setTab(key)} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${tab === key ? "bg-brand-600 text-white" : "bg-[#f6f0fb] text-[#5e526d]"}`}>{text}</button>
           ))}
-          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders()]); setNotice("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
+          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers()]); setNotice("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
         </div>
       </div>
 
@@ -226,6 +235,44 @@ export function AdminDeliveryOps() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+
+      {tab === "sellerCouriers" && (
+        <div className="mt-5 space-y-5">
+          <p className="text-[12px] text-[#7b6d8c]">Each store books with its own courier account. You see connection status and shipment counts only — a seller&apos;s API keys are never shown here.</p>
+          {!sellerCouriers && !error && <p className="flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={15} className="animate-spin" /> Loading seller couriers…</p>}
+          {sellerCouriers && (
+            <>
+              <div className="overflow-x-auto rounded-xl border border-[#eee6f7]">
+                <table className="w-full text-left text-[12.5px]">
+                  <thead><tr className="border-b border-[#f3eef9] text-[#7b6d8c]">
+                    <th className="px-4 py-2.5">Store</th><th className="px-4 py-2.5">Courier</th><th className="px-4 py-2.5">Connection</th><th className="px-4 py-2.5">Last test</th><th className="px-4 py-2.5">Keys saved</th>
+                  </tr></thead>
+                  <tbody>
+                    {sellerCouriers.accounts.map((a) => (
+                      <tr key={a.id} className="border-b border-[#fbf8fe]">
+                        <td className="px-4 py-2.5 font-semibold text-[#302344]">{a.storeName}{a.isDefault ? <span className="ml-1 rounded-full bg-brand-50 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">DEFAULT</span> : null}</td>
+                        <td className="px-4 py-2.5">{a.label || a.provider}</td>
+                        <td className="px-4 py-2.5">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${a.connectionStatus === "CONNECTED" && a.isActive ? "bg-emerald-100 text-emerald-700" : a.connectionStatus === "FAILED" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"}`}>{a.isActive ? label(a.connectionStatus) : "Inactive"}</span>
+                          {a.lastTestError && <p className="mt-1 max-w-[260px] text-[11px] text-rose-600">{a.lastTestError}</p>}
+                        </td>
+                        <td className="px-4 py-2.5">{a.lastTestedAt ? new Date(a.lastTestedAt).toLocaleString("en-BD") : "Never"}</td>
+                        <td className="px-4 py-2.5">{a.hasCredentials ? "Yes" : "No"}</td>
+                      </tr>
+                    ))}
+                    {!sellerCouriers.accounts.length && <tr><td colSpan={5} className="px-4 py-3 text-[#7b6d8c]">No seller has connected a courier account yet.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <div className="rounded-xl border border-[#eee6f7] p-4">
+                <h3 className="flex items-center gap-2 text-[12px] font-bold text-[#302344]"><Truck size={14} className="text-brand-600" /> Booked shipments by courier and status</h3>
+                <p className="mt-1 text-[12px] text-[#5e526d]">{sellerCouriers.shipmentStats.map((s) => `${s.provider} · ${label(s.status)}: ${s.count}`).join(" · ") || "No courier bookings yet."}</p>
+              </div>
+            </>
+          )}
         </div>
       )}
 
