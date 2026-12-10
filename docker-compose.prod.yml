@@ -1,0 +1,87 @@
+# ANAN production run on one Linux server with Docker.
+# Copy .env.production.example to .env.production, fill the real values,
+# then run: docker compose -f docker-compose.prod.yml up -d --build
+#
+# The database volume holds the live data. Back it up before every deploy.
+# The API runs reviewed migrations on start (prisma migrate deploy).
+# Never use `prisma db push` in production.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-anan}
+      POSTGRES_USER: ${POSTGRES_USER:-anan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - anan_postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-anan} -d $${POSTGRES_DB:-anan}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-anan}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-anan}?schema=public
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS to your public web address}
+      OTP_PROVIDER: ${OTP_PROVIDER:-auto}
+      OTP_HASH_SECRET: ${OTP_HASH_SECRET:?Set OTP_HASH_SECRET in .env.production}
+      COURIER_CREDENTIAL_SECRET: ${COURIER_CREDENTIAL_SECRET:-}
+      ANAN_DEMO_LOGIN: "false"
+      ANAN_PUBLIC_WEB_URL: ${ANAN_PUBLIC_WEB_URL:-}
+      ANAN_PUBLIC_API_URL: ${ANAN_PUBLIC_API_URL:-}
+      BULKSMSBD_API_KEY: ${BULKSMSBD_API_KEY:-}
+      BULKSMSBD_SENDER_ID: ${BULKSMSBD_SENDER_ID:-}
+      MFS_WEBHOOK_SECRET: ${MFS_WEBHOOK_SECRET:-}
+      SSLCOMMERZ_STORE_ID: ${SSLCOMMERZ_STORE_ID:-}
+      SSLCOMMERZ_STORE_PASSWORD: ${SSLCOMMERZ_STORE_PASSWORD:-}
+      OUTBOX_DISPATCHER_ENABLED: ${OUTBOX_DISPATCHER_ENABLED:-true}
+    ports:
+      - "127.0.0.1:4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://anan.com}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      ANAN_API_URL: http://api:4000/api/v1
+      ANAN_API_BASE: http://api:4000
+      ANAN_APP_ORIGIN: ${ANAN_APP_ORIGIN:-}
+      ANAN_TRUSTED_ORIGINS: ${ANAN_TRUSTED_ORIGINS:-}
+      ANAN_DEMO_LOGIN: "false"
+      NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://anan.com}
+    ports:
+      - "${WEB_BIND:-0.0.0.0:3000}"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+volumes:
+  anan_postgres_prod_data:

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminLiveQueues } from "@/components/admin-live-queues";
 import {
-  ArrowRight, Bell, Crown, ImageIcon, PackageCheck, RotateCcw, ShieldCheck,
-  ShoppingBag, Sparkles, Store,
+  ArrowRight, BadgePercent, Bell, Crown, ImageIcon, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
+  ShoppingBag, Sparkles, Store, Truck, Wallet,
 } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -67,6 +67,33 @@ const monitoring = [
     title: "Social moderation",
     detail: "Approve community posts, comments and reported content.",
     icon: Sparkles,
+  },
+];
+
+const running = [
+  {
+    href: "/admin/promotions",
+    title: "Pricing & promotions",
+    detail: "Platform coupons, offer rules and redemption checks.",
+    icon: BadgePercent,
+  },
+  {
+    href: "/admin/delivery",
+    title: "Delivery settings",
+    detail: "Courier switches, rates, free-delivery rules and seller couriers.",
+    icon: Truck,
+  },
+  {
+    href: "/admin/settlements",
+    title: "Seller settlements",
+    detail: "Payouts, holds and seller money movement.",
+    icon: Wallet,
+  },
+  {
+    href: "/admin/cms",
+    title: "Central CMS",
+    detail: "Hero slides, pages, blog posts and announcements.",
+    icon: LayoutTemplate,
   },
 ];
 
@@ -168,6 +195,28 @@ export default function AdminHomePage() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {monitoring.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="group flex flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]"
+            >
+              <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#F5F5F6] text-[#282C3F] transition group-hover:bg-[#FFF0F4] group-hover:text-[#FF3F6C]">
+                <item.icon size={15} aria-hidden />
+              </span>
+              <h3 className="mt-3 text-[12.5px] font-extrabold text-[#282C3F]">{item.title}</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#535766]">{item.detail}</p>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="mb-3">
+          <h2 className="text-[16px] font-extrabold text-[#282C3F]">Run the marketplace</h2>
+          <p className="mt-0.5 text-[11.5px] text-[#535766]">Settings and tools for prices, delivery, payouts and content.</p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {running.map((item) => (
             <Link
               key={item.href}
               href={item.href}
