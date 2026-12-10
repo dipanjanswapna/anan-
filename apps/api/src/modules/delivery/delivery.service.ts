@@ -1103,7 +1103,44 @@ export class DeliveryService {
     };
   }
 
-  /** Record a failed booking attempt so a retry is safe and auditable. */
+  /**
+   * Record one booking attempt in the append-only history. A retry always
+   * adds a new row; the earlier failure is never overwritten. The shipment
+   * row keeps only the latest error as a fast summary for screens.
+   */
+  private async recordBookingAttempt(input: {
+    shipmentId: string;
+    sellerOrderId: string;
+    provider: CourierProvider;
+    sellerCourierAccountId: string | null;
+    success: boolean;
+    providerReference?: string | null;
+    failureCode?: string | null;
+    failureMessage?: string | null;
+    attemptNumber: number;
+    idempotencyKey: string;
+  }) {
+    await this.prisma.courierBookingAttempt.create({
+      data: {
+        shipmentId: input.shipmentId,
+        sellerOrderId: input.sellerOrderId,
+        provider: input.provider,
+        sellerCourierAccountId: input.sellerCourierAccountId,
+        success: input.success,
+        providerReference: input.providerReference ?? null,
+        failureCode: input.failureCode ?? null,
+        failureMessage: input.failureMessage?.slice(0, 500) ?? null,
+        attemptNumber: input.attemptNumber,
+        idempotencyKey: input.idempotencyKey,
+      },
+    });
+  }
+
+  /**
+   * Record a failed booking attempt so a retry is safe and auditable.
+   * The failure is also flagged to Admin operations when attempts keep
+   * failing, so a provider outage is never silent.
+   */
   private async recordBookingFailure(
     sellerOrderId: string,
     provider: CourierProvider,
@@ -1111,7 +1148,7 @@ export class DeliveryService {
     idempotencyKey: string,
     message: string,
   ) {
-    await this.prisma.courierShipment.upsert({
+    const shipment = await this.prisma.courierShipment.upsert({
       where: { sellerOrderId },
       create: {
         sellerOrderId,
@@ -1130,6 +1167,30 @@ export class DeliveryService {
         lastBookingError: message.slice(0, 500),
       },
     });
+    const attemptNumber = shipment.bookingAttempts;
+    await this.recordBookingAttempt({
+      shipmentId: shipment.id,
+      sellerOrderId,
+      provider,
+      sellerCourierAccountId,
+      success: false,
+      failureMessage: message,
+      attemptNumber,
+      idempotencyKey,
+    });
+    if (attemptNumber >= 3) {
+      await this.prisma.adminNotification.create({
+        data: {
+          type: "COURIER_BOOKING_FAILED",
+          title: `${COURIER_LABELS[provider]} booking keeps failing`,
+          message: `Seller order ${sellerOrderId} failed booking attempt ${attemptNumber} with ${COURIER_LABELS[provider]}: ${message.slice(0, 200)}`,
+          targetType: "SELLER_ORDER",
+          targetId: sellerOrderId,
+          dedupeKey: `courier-booking-failed:${shipment.id}:${attemptNumber}`,
+        },
+      }).catch(() => undefined);
+    }
+    return shipment;
   }
 
   /**
@@ -1161,7 +1222,18 @@ export class DeliveryService {
     });
     if (!sellerOrder) throw new NotFoundException("Seller order not found.");
     if (sellerOrder.shipment?.provider) {
-      return { shipment: sellerOrder.shipment, message: "This parcel is already booked with " + COURIER_LABELS[sellerOrder.shipment.provider] + ".", replayed: true };
+      // A previous attempt failed and left no tracking number. Retrying is
+      // the seller's explicit decision for this courier (passed in now).
+      // Booking never falls silently to another courier: if the seller
+      // picked a different provider, say so in the answer.
+      const priorProvider = sellerOrder.shipment.provider;
+      const hasRealBooking = Boolean(sellerOrder.shipment.trackingNumber?.trim());
+      if (hasRealBooking) {
+        return { shipment: sellerOrder.shipment, message: "This parcel is already booked with " + COURIER_LABELS[priorProvider] + ".", replayed: true };
+      }
+      if (priorProvider !== provider) {
+        await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`).catch(() => undefined);
+      }
     }
     if (!["ACCEPTED", "PROCESSING", "SHIPPED"].includes(sellerOrder.status)) {
       throw new ConflictException("Accept the order before booking a delivery.");
@@ -1332,6 +1404,18 @@ export class DeliveryService {
           eventType: "COURIER_BOOKED",
           note: `${COURIER_LABELS[provider]} parcel booked (${booking.trackingNumber}).`,
           metadata: { sellerOrderId, provider, consignmentId: booking.consignmentId, trackingNumber: booking.trackingNumber },
+        },
+      });
+      await tx.courierBookingAttempt.create({
+        data: {
+          shipmentId: created.id,
+          sellerOrderId,
+          provider,
+          sellerCourierAccountId: sellerAccount?.id ?? null,
+          success: true,
+          providerReference: booking.trackingNumber || booking.consignmentId || null,
+          attemptNumber: created.bookingAttempts || 1,
+          idempotencyKey,
         },
       });
       return created;
@@ -1575,13 +1659,29 @@ export class DeliveryService {
       const now = new Date();
       const mapped = update.mapping;
       const alreadyDelivered = shipment.status === "DELIVERED";
+      // Out-of-order protection: a late courier event must never move a
+      // shipment backwards (for example DELIVERED -> IN_TRANSIT). The raw
+      // provider status is still recorded for audit, but the normalized
+      // status only moves forward. DELIVERY_FAILED also never overrides a
+      // confirmed delivery.
+      const rank: Record<string, number> = {
+        LABEL_CREATED: 1, PICKED_UP: 2, IN_TRANSIT: 3, OUT_FOR_DELIVERY: 4, DELIVERED: 5, RETURNED: 5,
+      };
+      const currentRank = rank[shipment.status] ?? 0;
+      const incomingRank = rank[mapped] ?? 0;
+      const isRegression = incomingRank > 0 && currentRank >= 5 && mapped !== "RETURNED";
+      const isStaleStep = incomingRank > 0 && incomingRank < currentRank;
+      const effectiveMapped = isRegression || isStaleStep ? shipment.status : mapped;
       const data: Record<string, unknown> = { providerStatus: update.providerStatus.slice(0, 120) || null };
       if (mapped === "DELIVERED" && !alreadyDelivered) data.deliveredAt = now;
       if (mapped === "PICKED_UP" && !shipment.shippedAt) data.shippedAt = now;
-      if (mapped === "DELIVERED" || mapped === "RETURNED") data.status = mapped;
+      if ((effectiveMapped === "DELIVERED" || effectiveMapped === "RETURNED") && effectiveMapped !== shipment.status) data.status = effectiveMapped;
+      if (mapped === "DELIVERY_FAILED" && shipment.status !== "DELIVERED" && shipment.status !== "RETURNED") data.status = "DELIVERY_FAILED";
 
+      const isStaleEvent = isRegression || isStaleStep;
       const shouldRecordEvent =
-        shipment.providerStatus !== update.providerStatus || ["DELIVERED", "RETURNED", "DELIVERY_FAILED"].includes(mapped);
+        !isStaleEvent &&
+        (shipment.providerStatus !== update.providerStatus || ["DELIVERED", "RETURNED", "DELIVERY_FAILED"].includes(mapped));
       if (shouldRecordEvent && mapped !== "UNKNOWN") {
         data.events = {
           create: {

@@ -1185,6 +1185,7 @@ model CourierShipment {
   idempotencyKey              String?   @unique
   bookingAttempts             Int       @default(0)
   lastBookingError            String?
+  bookingHistory              CourierBookingAttempt[]
   /// Courier's own charge, kept apart from what the customer pays ANAN.
   actualCourierChargePaisa    BigInt?
   /// Snapshot of the customer delivery charge for this shipment.
@@ -1233,10 +1234,38 @@ model SellerCourierAccount {
   updatedAt            DateTime        @updatedAt
   seller               SellerProfile   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   shipments            CourierShipment[]
+  bookingAttempts      CourierBookingAttempt[]
   preferences          SellerCourierPreferences[]
 
   @@unique([sellerId, provider])
   @@index([sellerId, isActive])
+}
+
+/// Append-only history of every courier booking attempt for a shipment.
+/// A failed attempt is never overwritten: a retry creates a new row, and a
+/// successful booking keeps the earlier failures visible for audit. The
+/// shipment row keeps only the latest error as a fast summary.
+model CourierBookingAttempt {
+  id                   String           @id @default(cuid())
+  shipmentId           String
+  sellerOrderId        String
+  provider             CourierProvider
+  sellerCourierAccountId String?
+  /// Provider told us the parcel exists (true) or rejected/failed (false).
+  success              Boolean
+  /// Courier consignment/tracking reference returned on success.
+  providerReference    String?
+  /// Safe provider error code or short status text, when the provider gave one.
+  failureCode          String?
+  failureMessage       String?
+  attemptNumber        Int
+  idempotencyKey       String
+  createdAt            DateTime         @default(now())
+  shipment             CourierShipment  @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  sellerCourierAccount SellerCourierAccount? @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
+
+  @@index([shipmentId, createdAt])
+  @@index([sellerOrderId, createdAt])
 }
 
 /// A pickup point a seller ships from (shop, warehouse, home). The courier
