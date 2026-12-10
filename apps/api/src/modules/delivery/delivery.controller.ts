@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
 import { BookDeliveryDto, CancelDeliveryDto, UpdateCourierSettingDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
@@ -38,6 +38,11 @@ export class DeliveryController {
   @Get("public")
   publicCouriers() {
     return this.delivery.publicCouriers();
+  }
+
+  @Get("postcode")
+  postcodeCheck(@Query("postcode") postcode: string, @Query("division") division?: string, @Query("subtotalPaisa") subtotalPaisa?: string) {
+    return this.delivery.postcodeCheck(postcode ?? "", division, subtotalPaisa);
   }
 
   @Post("webhooks/:provider")

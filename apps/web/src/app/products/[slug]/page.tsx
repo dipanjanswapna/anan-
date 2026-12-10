@@ -348,7 +348,7 @@ export default async function ProductDetailsPage({
               <p className="mt-3 text-[13px] leading-6 text-[#94969F]">The seller has not added a description yet.</p>
             )}
 
-            <DeliveryPincodeCheck productName={product.nameEn} />
+            <DeliveryPincodeCheck productName={product.nameEn} pricePaisa={product.pricePaisa} />
 
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">

@@ -247,6 +247,47 @@ export class CustomerCommerceService {
     return { removed: result.count === 1, message: "Removed from your wishlist." };
   }
 
+  /**
+   * Public product-page check for one postcode: the real delivery fee and
+   * window for a destination division. This is the same table and the same
+   * rules the checkout uses, so the fee shown here cannot drift from the
+   * fee charged later. It reveals nothing private — only a public price
+   * for a public destination the caller already typed.
+   */
+  async postcodeCheck(postcode: string, division: string | null | undefined, subtotalPaisa?: string) {
+    const code = (postcode ?? "").trim();
+    if (!/^\d{4}$/.test(code)) throw new BadRequestException("Enter a 4-digit Bangladeshi postcode.");
+    const subtotal = subtotalPaisa && /^\d{1,18}$/.test(subtotalPaisa) ? BigInt(subtotalPaisa) : 0n;
+    const rates = await this.prisma.deliveryRate.findMany({
+      where: { active: true },
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
+    });
+    const rate = resolveDeliveryRate(rates, division);
+    if (!rate) {
+      return {
+        postcode: code,
+        division: division?.trim() || null,
+        feePaisa: null,
+        feePaisaBase: null,
+        freeAboveSubtotalPaisa: null,
+        freeShippingApplied: false,
+        minDays: null,
+        maxDays: null,
+      };
+    }
+    const priced = priceDelivery(rate, subtotal);
+    return {
+      postcode: code,
+      division: division?.trim() || null,
+      feePaisa: priced.feePaisa.toString(),
+      feePaisaBase: rate.feePaisa.toString(),
+      freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
+      freeShippingApplied: priced.freeShippingApplied,
+      minDays: priced.minDays,
+      maxDays: priced.maxDays,
+    };
+  }
+
   /** Active delivery rate for an address division, read from the delivery table. */
   private async deliveryRateFor(tx: Prisma.TransactionClient, division: string) {
     const rates = await tx.deliveryRate.findMany({

@@ -13,6 +13,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
+import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import {
@@ -247,6 +248,46 @@ export class DeliveryService {
     const rows = await this.settings();
     const creds = credentialStatus();
     return {
+      couriers: rows.map((row) => ({
+        provider: row.provider,
+        slug: COURIER_SLUGS[row.provider],
+        label: COURIER_LABELS[row.provider],
+        enabled: row.enabled,
+        ready: row.enabled && creds[row.provider],
+      })),
+    };
+  }
+
+  /**
+   * Postcode lookup for the product page: the delivery fee, the delivery
+   * window (in days) and the couriers that are on, all for one postcode.
+   * The caller passes the division name resolved from its own geo data;
+   * the fee comes from the same DeliveryRate table the checkout prices
+   * with, so the number shown here is the number charged at checkout.
+   */
+  async postcodeCheck(postcode: string, divisionName?: string, subtotalPaisa?: string) {
+    const code = (postcode ?? "").trim();
+    if (!/^\d{4}$/.test(code)) {
+      throw new BadRequestException("Enter a 4-digit Bangladeshi postcode.");
+    }
+    const subtotal = subtotalPaisa && /^\d{1,18}$/.test(subtotalPaisa) ? BigInt(subtotalPaisa) : 0n;
+    const rates = await this.prisma.deliveryRate.findMany({
+      where: { active: true },
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
+    });
+    const rate = resolveDeliveryRate(rates, divisionName);
+    const priced = rate ? priceDelivery(rate, subtotal) : null;
+    const rows = await this.settings();
+    const creds = credentialStatus();
+    return {
+      postcode: code,
+      division: divisionName?.trim() || null,
+      feePaisa: priced ? priced.feePaisa.toString() : null,
+      feePaisaBase: rate ? rate.feePaisa.toString() : null,
+      freeAboveSubtotalPaisa: rate?.freeAboveSubtotalPaisa?.toString() ?? null,
+      freeShippingApplied: priced?.freeShippingApplied ?? false,
+      minDays: priced?.minDays ?? null,
+      maxDays: priced?.maxDays ?? null,
       couriers: rows.map((row) => ({
         provider: row.provider,
         slug: COURIER_SLUGS[row.provider],

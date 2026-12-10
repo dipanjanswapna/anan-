@@ -4,6 +4,16 @@ import { CustomerCommerceService } from "./customer-commerce.service";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { RequestReturnDto } from "./dto/request-return.dto";
 
+@Controller("customers")
+export class PublicDeliveryController {
+  constructor(private readonly commerce: CustomerCommerceService) {}
+
+  @Get("delivery-check")
+  deliveryCheck(@Query("postcode") postcode: string, @Query("division") division?: string, @Query("subtotalPaisa") subtotalPaisa?: string) {
+    return this.commerce.postcodeCheck(postcode ?? "", division, subtotalPaisa);
+  }
+}
+
 @Controller("customers/me")
 export class CustomerCommerceController {
   constructor(private readonly commerce: CustomerCommerceService) {}
