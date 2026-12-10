@@ -83,6 +83,23 @@ The job runs on every pull request and on pushes to `main`, so schema, migration
 CI changes are covered without path filters. No production credential or customer
 data is used; the service database is destroyed when the runner exits.
 
+### Empty-database deploy and API start (`empty-database-migration` job)
+
+A second job, `empty-database-migration`, proves the full manual check automatically:
+
+1. Creates a brand-new `anan_replay_empty` database on a disposable
+   `postgres:16-alpine` service and asserts it has 0 public tables.
+2. Runs `prisma migrate deploy` from empty, then `migrate status` and the
+   zero-drift `migrate diff` against that database.
+3. Asserts the migrated schema holds 0 users and 0 `ADMIN` accounts, so no demo
+   data or default admin can slip into a clean deploy.
+4. Builds the API, starts it against the empty migrated database, and requires
+   `GET /api/v1/health/ready` to return `status: ready` with
+   `dependencies.database: ok`.
+
+If any future migration cannot apply from empty, drifts from `schema.prisma`, creates
+unexpected accounts, or leaves the API unable to start, this job fails before merge.
+
 ## 4. Inspect drift
 
 ```bash

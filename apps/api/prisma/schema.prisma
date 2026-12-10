@@ -337,7 +337,7 @@ model DeliveryFreeRule {
   minQuantity         Int                     @default(1)
   minOrderPaisa       BigInt?
   maxSubsidyPaisa     BigInt?
-  divisions           String[]                @default([])
+  divisions           String[]
   sellerId            String?
   startsAt            DateTime?
   endsAt              DateTime?
@@ -359,6 +359,7 @@ model DeliveryFreeRule {
 
   @@index([kind, isActive, startsAt, endsAt])
   @@index([sellerId, isActive])
+  @@index([status])
 }
 
 model DeliveryFreeRuleTarget {
@@ -953,9 +954,9 @@ model SellerOrder {
   /// Hybrid delivery mode chosen for this shipment (own rider or courier).
   deliveryMode         DeliveryMode        @default(EXTERNAL_COURIER)
   /// Immutable pricing snapshot: base fee, waived fee and billable weight.
-  deliveryBaseFeePaisa BigInt?             @default(0)
-  deliverySubsidyPaisa BigInt?             @default(0)
-  billableWeightGrams  Int?                @default(0)
+  deliveryBaseFeePaisa BigInt?
+  deliverySubsidyPaisa BigInt?
+  billableWeightGrams  Int?
   acceptanceDeadlineAt DateTime?
   loyaltyCreditedAt    DateTime?
   /// Seller-controlled fulfillment: parcel packed and ready for pickup.
@@ -3436,7 +3437,9 @@ model DiscountCampaign {
   endsAt              DateTime?
   totalUsageLimit     Int?
   /// Max uses per customer. Null = unlimited. 0 in forms means unlimited.
-  perCustomerLimit    Int?
+  /// Database default stays 1 from the pricing engine migration; the app
+  /// always sets this column explicitly (0 in forms becomes null).
+  perCustomerLimit    Int?                 @default(1)
   discountBudgetPaisa BigInt?
   restoreOnRefund     Boolean                @default(true)
   /// Campaign tags for Admin/Seller filtering only; no pricing effect.

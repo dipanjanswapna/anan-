@@ -140,3 +140,101 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m unittest discover -s tests -v
+
+  # Empty-database migration proof. This job starts from a brand-new database
+  # (not the shared CI ANAN_DEV database above), applies every committed
+  # migration with `prisma migrate deploy`, proves the result is empty of
+  # demo data, and starts the real API against it. The existing repository
+  # job already replays migrations, but it never starts the API on the clean
+  # schema. This job closes that gap so a broken migration fails here, before
+  # merge, instead of at first production deploy.
+  empty-database-migration:
+    name: Empty-database migration deploy and API start
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EMPTY_DB_URL: postgresql://anan_empty:anan_empty_ci_only@localhost:5432/anan_replay_empty?schema=public
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: anan_empty
+          POSTGRES_PASSWORD: anan_empty_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anan_empty -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm
+        run: npm install --global pnpm@10.0.0
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma Client
+        run: pnpm --filter @anan/api prisma:generate
+      - name: Confirm the test database is empty before migrations
+        env:
+          PGPASSWORD: anan_empty_ci_only
+        run: |
+          psql "host=localhost port=5432 dbname=postgres user=anan_empty" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE anan_replay_empty'
+          table_count="$(psql "host=localhost port=5432 dbname=anan_replay_empty user=anan_empty" -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+          test "$table_count" = "0"
+          echo "Empty database confirmed: 0 public tables before migrations."
+      - name: Apply every migration from empty
+        working-directory: apps/api
+        run: |
+          DATABASE_URL="$EMPTY_DB_URL" pnpm exec prisma migrate deploy
+          DATABASE_URL="$EMPTY_DB_URL" pnpm exec prisma migrate status
+      - name: Verify the migrated database matches the schema
+        working-directory: apps/api
+        run: DATABASE_URL="$EMPTY_DB_URL" pnpm exec prisma migrate diff --from-url "$EMPTY_DB_URL" --to-schema-datamodel prisma/schema.prisma --exit-code
+      - name: Confirm no demo data and no admin account were created
+        env:
+          PGPASSWORD: anan_empty_ci_only
+        run: |
+          user_count="$(psql "host=localhost port=5432 dbname=anan_replay_empty user=anan_empty" -Atc 'SELECT count(*) FROM "User"')"
+          test "$user_count" = "0"
+          admin_count="$(psql "host=localhost port=5432 dbname=anan_replay_empty user=anan_empty" -Atc "SELECT count(*) FROM \"User\" WHERE role = 'ADMIN'")"
+          test "$admin_count" = "0"
+          echo "Clean schema confirmed: 0 users and 0 admin accounts."
+      - name: Build API
+        run: pnpm --filter @anan/api build
+      - name: Start API against the empty migrated database and check readiness
+        env:
+          DATABASE_URL: postgresql://anan_empty:anan_empty_ci_only@localhost:5432/anan_replay_empty?schema=public
+          OTP_HASH_SECRET: anan-ci-empty-db-secret-32-characters-long
+          OTP_PROVIDER: mock
+          ANAN_DEMO_LOGIN: "false"
+          PORT: "4000"
+        run: |
+          nohup node apps/api/dist/main.js > /tmp/api-empty-db.log 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          ready="false"
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/ready > /tmp/health-ready.json 2>/dev/null; then
+              ready="true"
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              echo "API process exited before becoming ready."
+              tail -80 /tmp/api-empty-db.log
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$ready" != "true" ]; then
+            echo "API did not become ready against the empty database."
+            tail -80 /tmp/api-empty-db.log
+            exit 1
+          fi
+          cat /tmp/health-ready.json
+          python3 -c "import json; d=json.load(open('/tmp/health-ready.json')); assert d.get('status') == 'ready' and d.get('dependencies', {}).get('database') == 'ok', d"
+          echo "API started against the empty migrated database and reported ready."
