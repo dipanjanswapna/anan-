@@ -207,29 +207,40 @@ export class CourierClient {
 
     switch (provider) {
       case "STEADFAST": {
-        const result = this.unwrap(
-          await client.createOrder("steadfast", {
-            order_details: {
-              invoice: input.merchantOrderId,
-              recipient_name: input.recipientName,
-              recipient_phone: input.recipientPhone,
-              recipient_address: input.recipientAddress,
-              cod_amount: codTaka,
-              item_description: input.itemDescription,
-              total_lot: input.itemQuantity,
-              delivery_type: 0,
-            },
-          }),
-          provider,
-        );
-        const row = result as { consignment_id?: number | string; tracking_code?: string; cod_amount?: number; status?: string };
+        const orderDetails = {
+          invoice: input.merchantOrderId,
+          recipient_name: input.recipientName.slice(0, 100),
+          recipient_phone: input.recipientPhone,
+          recipient_address: input.recipientAddress.slice(0, 250),
+          cod_amount: codTaka,
+          item_description: input.itemDescription.slice(0, 250),
+          total_lot: input.itemQuantity,
+          delivery_type: 0,
+          ...(input.pathaoAuthToken ? {} : {}),
+          // Steadfast truncates long fields itself; the slices above keep
+          // our payload inside the documented limits (invoice 100,
+          // address 250 in the validator, 490 on the server).
+        };
+        let result;
+        try {
+          result = this.unwrap(await client.createOrder("steadfast", { order_details: orderDetails }), provider);
+        } catch (error) {
+          // Steadfast refuses a second parcel on the same invoice. On a
+          // retry after a timeout that refusal usually means the first
+          // booking DID land — look the invoice up and reuse that parcel
+          // instead of failing (and never double-book).
+          const recovered = await this.recoverSteadfastByInvoice(client, input.merchantOrderId).catch(() => null);
+          if (recovered) result = recovered;
+          else throw error;
+        }
+        const row = result as { consignment_id?: number | string; tracking_code?: string; cod_amount?: number; status?: string; delivery_status?: string };
         return {
           consignmentId: String(row.consignment_id ?? ""),
           trackingNumber: String(row.tracking_code ?? row.consignment_id ?? ""),
-          trackingUrl: row.tracking_code ? `https://steadfast.com.bd/tracking/${row.tracking_code}` : null,
+          trackingUrl: row.tracking_code ? `https://portal.packzy.com/track/${row.tracking_code}` : null,
           codAmountPaisa: input.codAmountPaisa,
           deliveryChargePaisa: null,
-          providerStatus: row.status ?? null,
+          providerStatus: row.status ?? row.delivery_status ?? null,
           raw: result,
         };
       }
@@ -412,9 +423,17 @@ export class CourierClient {
     const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
-        // Steadfast has no cancel call in RouteXpress; the seller returns the
-        // parcel through the return-request endpoint instead.
-        await this.unwrap(await client.createSteadfastReturnRequest({ consignment_id: Number(consignmentId), reason }), provider);
+        // Steadfast has no cancel call; the return request brings the
+        // parcel back. Send invoice alongside so it resolves even when
+        // the numeric consignment id was not kept.
+        await this.unwrap(
+          await client.createSteadfastReturnRequest({
+            consignment_id: consignmentId && !Number.isNaN(Number(consignmentId)) ? Number(consignmentId) : undefined,
+            invoice: merchantOrderId ?? undefined,
+            reason,
+          }),
+          provider,
+        );
         return;
       }
       case "CARRYBEE":
@@ -440,9 +459,20 @@ export class CourierClient {
     const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
-        const result = this.unwrap(await client.getOrderStatus({ provider: "steadfast", data: { consignment_id: consignmentId } }), provider);
-        const row = result as { delivery_status?: string; status?: number };
-        return mapProviderStatus(provider, String(row.delivery_status ?? row.status ?? ""));
+        // Prefer the invoice lookup: it works even when only the merchant
+        // reference was kept, and the response carries the same
+        // delivery_status word the doc lists.
+        let statusText = "";
+        if (merchantOrderId) {
+          const byInvoice = this.unwrap(await client.statusByInvoice(merchantOrderId), provider);
+          statusText = String((byInvoice as { delivery_status?: string }).delivery_status ?? "");
+        }
+        if (!statusText && consignmentId) {
+          const result = this.unwrap(await client.getOrderStatus({ provider: "steadfast", data: { consignment_id: consignmentId } }), provider);
+          const row = result as { delivery_status?: string; status?: number | string };
+          statusText = String(row.delivery_status ?? row.status ?? "");
+        }
+        return mapProviderStatus(provider, statusText);
       }
       case "PATHAO": {
         if (!pathaoAuthToken) throw new Error("Pathao status needs the merchant access token.");
@@ -504,7 +534,29 @@ export class CourierClient {
       this.unwrap(await client.trackPaperflyOrder("ANAN-CREDENTIAL-CHECK"), provider);
       return;
     }
+    if (provider === "STEADFAST") {
+      // GET /get_balance needs both keys and books nothing. A 401 here
+      // proves the Api-Key/Secret-Key pair the seller saved is wrong.
+      this.unwrap(await client.getSteadFastBalance(), provider);
+      return;
+    }
     throw new Error(`${provider} has no connection probe.`);
+  }
+
+  /**
+   * Steadfast duplicate-invoice recovery: ask for the parcel booked under
+   * this invoice and rebuild the booking-shaped result from it. Returns
+   * null when Steadfast has no parcel for the invoice (a real failure).
+   */
+  private async recoverSteadfastByInvoice(client: RouteXpressInstance, invoice: string) {
+    const byInvoice = this.unwrap(await client.statusByInvoice(invoice), "STEADFAST");
+    const row = byInvoice as { consignment_id?: number | string; tracking_code?: string; delivery_status?: string; status?: number | string };
+    if (!row.consignment_id && !row.tracking_code) return null;
+    return {
+      consignment_id: row.consignment_id ?? "",
+      tracking_code: String(row.tracking_code ?? row.consignment_id ?? ""),
+      status: row.delivery_status ?? String(row.status ?? ""),
+    };
   }
 
   /** Pathao merchant token, used to book and to read status. Never stored. */
@@ -632,14 +684,26 @@ export function mapProviderStatus(provider: CourierProvider, rawStatus: string, 
   const text = String(rawStatus ?? "").trim().toLowerCase().replace(/[_\-\s]+/g, " ");
   const has = (...words: string[]) => words.some((w) => text.includes(w));
 
+  // Steadfast marks rider-reported outcomes "pending": delivered_
+  // approval_pending means the rider said yes but Steadfast accounts has
+  // not confirmed it. Never settle books on it — keep the parcel in
+  // transit until the confirmed word (delivered / partial / cancelled)
+  // arrives. Same guard for partial/cancelled approval-pending words.
+  const approvalPending = has("approval pending", "awaiting confirmation");
+
   let mapping: CourierStatusUpdate["mapping"] = "UNKNOWN";
-  if (has("delivered")) mapping = "DELIVERED";
-  else if (has("return", "returned to merchant", "paid return")) mapping = "RETURNED";
-  else if (has("delivery failed", "failed", "cancel")) mapping = "DELIVERY_FAILED";
+  if (approvalPending) mapping = "IN_TRANSIT";
+  else if (has("return received", "cancelled return received")) mapping = "RETURNED";
+  else if (has("partial delivered", "partially delivered")) mapping = "DELIVERED";
+  else if (has("delivered")) mapping = "DELIVERED";
+  else if (has("return received", "cancelled return received", "returned to merchant")) mapping = "RETURNED";
+  else if (has("return", "returned")) mapping = "RETURNED";
+  else if (has("cancelled", "canceled")) mapping = "DELIVERY_FAILED";
+  else if (has("delivery failed", "failed")) mapping = "DELIVERY_FAILED";
   else if (has("out for delivery", "assigned for delivery", "picked for delivery", "delivery in progress", "pickedupfordelivery")) mapping = "OUT_FOR_DELIVERY";
   else if (has("in transit", "intransit", "on the way", "at sorting", "received at", "ready for delivery")) mapping = "IN_TRANSIT";
   else if (has("picked", "pickup")) mapping = "PICKED_UP";
-  else if (has("created", "pending", "label", "booked", "hold", "on hold")) mapping = "LABEL_CREATED";
+  else if (has("created", "pending", "label", "booked", "hold", "on hold", "in review")) mapping = "LABEL_CREATED";
 
   return {
     providerStatus: String(rawStatus ?? ""),

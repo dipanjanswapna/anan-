@@ -198,8 +198,8 @@ export class SellerCouriersService {
     try {
       if (provider === "PATHAO") {
         await this.client.createPathaoToken("PATHAO", this.overridesFor(creds, provider));
-      } else if (provider === "PAPERFLY") {
-        await this.client.probeConnection("PAPERFLY", this.overridesFor(creds, provider));
+      } else if (provider === "PAPERFLY" || provider === "STEADFAST") {
+        await this.client.probeConnection(provider, this.overridesFor(creds, provider));
       }
       // Other providers have no cheap ping in RouteXpress; a connected,
       // well-formed credential set is accepted as tested. The first real

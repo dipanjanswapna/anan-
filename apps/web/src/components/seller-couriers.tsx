@@ -48,8 +48,8 @@ const FIELD_LABELS: Record<string, string> = {
   PAPERFLY_USERNAME: "Merchant panel user name",
   PAPERFLY_PASSWORD: "Merchant panel password",
   PAPERFLY_API_KEY: "Paperfly key (paperflykey)",
-  STEADFAST_API_KEY: "API key",
-  STEADFAST_API_SECRET: "API secret",
+    STEADFAST_API_KEY: "Api-Key (API key)",
+  STEADFAST_API_SECRET: "Secret-Key (secret key)",
   PATHAO_API_KEY: "API key",
   PATHAO_API_SECRET: "API secret",
   PATHAO_USERNAME: "User name",
@@ -68,6 +68,8 @@ const FIELD_LABELS: Record<string, string> = {
  * fields so a seller in any district can connect without guessing.
  */
 const FIELD_HINTS: Record<string, string> = {
+  STEADFAST_API_KEY: "Your Api-Key from the Steadfast merchant panel (API keys section). Sent as the Api-Key header on every call.",
+  STEADFAST_API_SECRET: "Your Secret-Key from the same panel. Sent as the Secret-Key header. Keep it secret — anyone with both keys can book on your account.",
   PAPERFLY_USERNAME: "Your Paperfly merchant panel user name. Same login as paperfly.com.bd merchant panel.",
   PAPERFLY_PASSWORD: "Your Paperfly merchant panel password.",
   PAPERFLY_API_KEY: "The paperflykey from your Paperfly merchant panel (Developer / API settings). It is sent as the paperflykey header with every booking.",
@@ -75,6 +77,7 @@ const FIELD_HINTS: Record<string, string> = {
 
 /** One-line note per courier, shown above its fields. */
 const PROVIDER_NOTES: Record<string, string> = {
+  STEADFAST: "Steadfast (Packzy) collects from your pickup address and delivers nationwide. Each key belongs to one business profile. Test connection checks your balance — it never books a parcel. A rider-noted delivery waits for Steadfast confirmation before ANAN counts it delivered.",
   PAPERFLY: "Paperfly collects from your pickup address anywhere in Bangladesh and delivers nationwide. Charge: same district ৳70, periphery ৳100, other district ৳130 (first 1kg) + COD 0%/1%. Exchange parcels add 50% — supported at booking.",
 };
 
