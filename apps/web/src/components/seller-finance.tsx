@@ -22,6 +22,7 @@ type SplitRow = {
   customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
   sellerPayoutPaisa: string; sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string;
   ledgerPosted?: boolean;
+  proofPosted?: boolean; proofBalanced?: boolean; proofDrifted?: boolean;
   deliveryFeePaisa: string; platformDiscountPaisa: string;
   loyaltyPointsSpent: number; paymentMethod: string;
 };
@@ -188,6 +189,11 @@ try {
                     <td className="py-2 pr-3">
                       <p className="font-bold text-[#271b3b]">#{row.orderId.slice(-8)}</p>
                       <p className="text-[10px] text-[#a294b4]">{formatDateTime(row.deliveredAt)}</p>
+                      {row.proofDrifted ? (
+                        <p className="text-[10px] font-bold text-rose-700">Proof differs — under review</p>
+                      ) : row.proofPosted && row.proofBalanced ? (
+                        <p className="text-[10px] text-[#03A685]">Proof checked</p>
+                      ) : null}
                     </td>
                     <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.customerPaidPaisa)}</td>
                     <td className="py-2 pr-3">

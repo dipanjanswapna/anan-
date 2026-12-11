@@ -18,12 +18,19 @@ type Row = {
   courierCostSource: "manual" | "booking" | null;
   courierChanges: { at: string; oldPaisa: string | null; newPaisa: string | null; actorUserId: string }[];
   platformNetPaisa: string;
+  proof: {
+    posted: boolean; balanced: boolean; drifted: boolean;
+    customerPaidPaisa: string; sellerPayoutPaisa: string; courierCostPaisa: string;
+    ananEarnedPaisa: string; refundedPaisa: string; courierCostKnown: boolean;
+    expected: { customerPaidPaisa: string; sellerPayoutPaisa: string; courierCostPaisa: string; refundedPaisa: string };
+  } | null;
 };
 type Payload = {
   rows: Row[];
   totals: {
     orders: number; sellerOrders: number; customerPaidPaisa: string; sellerPayoutPaisa: string;
     sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string; missingLedgerOrders?: number;
+    proofDrifted?: number; proofUnbalanced?: number; proofMissing?: number;
     commissionPaisa: string; courierCostPaisa: string; unknownCourierCosts: number;
     deliveryFeePaisa: string; platformDiscountPaisa: string; platformSubsidyPaisa: string; platformNetPaisa: string;
   };
@@ -133,6 +140,12 @@ export function AdminMoneySplit() {
         <div className="border-b border-[#EAEAEC] p-4">
           <h2 className="text-sm font-extrabold text-[#282C3F]">Delivered seller orders</h2>
           <p className="mt-0.5 text-[11px] text-[#94969F]">Newest first. One row per seller; an order with two sellers has two rows.</p>
+          <p className="mt-2 text-[11px] font-bold text-[#535766]">
+            Payment proof: {(data?.rows ?? []).filter((row) => row.proof?.posted && !row.proof.drifted && row.proof.balanced).length} checked
+            {totals?.proofDrifted ? ` · ${totals.proofDrifted} differ` : ""}
+            {totals?.proofUnbalanced ? ` · ${totals.proofUnbalanced} not balancing` : ""}
+            {totals?.proofMissing ? ` · ${totals.proofMissing} not posted yet` : ""}
+          </p>
         </div>
         {!data?.rows.length ? (
           <p className="p-6 text-xs text-[#94969F]">No delivered seller order yet.</p>
@@ -158,6 +171,15 @@ export function AdminMoneySplit() {
                       <p className="font-bold text-[#282C3F]">{row.storeName}</p>
                       <p className="text-[10px] text-[#94969F]">#{row.orderId.slice(-8)} · {dhakaTime(row.deliveredAt)}</p>
                       <p className="mt-0.5 text-[10px] text-[#94969F]">{prettyStatus(row.paymentMethod)} · {prettyStatus(row.paymentStatus)}</p>
+                      {row.proof?.posted ? (
+                        row.proof.drifted || !row.proof.balanced ? (
+                          <p className="mt-0.5 text-[10px] font-bold text-rose-700">
+                            Proof differs: customer {formatTaka(row.proof.expected.customerPaidPaisa)}, seller {formatTaka(row.proof.expected.sellerPayoutPaisa)}
+                          </p>
+                        ) : (
+                          <p className="mt-0.5 text-[10px] font-bold text-[#03A685]">Proof checked</p>
+                        )
+                      ) : <p className="mt-0.5 text-[10px] text-amber-700">No proof posted</p>}
                     </td>
                     <td className="px-4 py-2.5 font-semibold text-[#282C3F]">{formatTaka(row.customerPaidPaisa)}</td>
                     <td className="px-4 py-2.5">
@@ -228,6 +250,7 @@ export function AdminMoneySplit() {
           {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}
           <li>A courier cost fills from a real booking. If the courier did not return one, type the charge in the row and save it.</li>
           <li>Every typed or corrected courier cost is saved in the Admin audit log with the old and new value.</li>
+          <li>Payment proof is a frozen copy of the split, posted inside the delivery transaction. If a later edit moves a figure, the row shows <b>Proof differs</b> and the frozen amounts stay unchanged.</li>
         </ul>
       </section>
     </div>

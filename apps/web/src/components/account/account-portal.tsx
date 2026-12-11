@@ -81,6 +81,15 @@ type SellerOrder = {
   returnStatus?: string | null;
   shipment?: { status: string; courierName?: string; provider?: string | null; trackingNumber?: string; trackingUrl?: string | null; providerStatus?: string | null; events: Array<{ id: string; status: string; note?: string | null; description?: string | null; occurredAt: string }> } | null;
   returnRequest?: { id: string; status: string; reason: string } | null;
+  paymentProof?: {
+    posted: boolean;
+    checked: boolean;
+    paidPaisa: string;
+    refundedPaisa: string;
+    deliveryFeePaisa: string;
+    discountPaisa?: string;
+    promoCode?: string | null;
+  } | null;
 };
 
 type Order = {
@@ -88,6 +97,8 @@ type Order = {
   status: string;
   paymentStatus: string;
   totalPaisa: string;
+  discountPaisa?: string;
+  promoCode?: string | null;
   createdAt: string;
   sellerOrders: SellerOrder[];
 };
@@ -1019,6 +1030,11 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
           <div>
             <p className="font-mono text-[11px] text-[#535766]">{order.id}</p>
             <p className="mt-1 text-[13px] font-bold text-[#282C3F]">{formatTaka(order.totalPaisa)}</p>
+            {order.discountPaisa && order.discountPaisa !== "0" ? (
+              <p className="mt-0.5 text-[11.5px] font-semibold text-[#03A685]">
+                Discount saved: −{formatTaka(order.discountPaisa)}{order.promoCode ? ` (${order.promoCode})` : ""}
+              </p>
+            ) : null}
           </div>
           <span
             className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[.05em] ${orderBadge(order.status).className}`}
@@ -1107,6 +1123,24 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                     ))}
                   </ul>
                 ) : null}
+              </div>
+            ) : null}
+            {seller.paymentProof?.posted ? (
+              <div className="mt-2 rounded-[4px] border border-[#EAEAEC] p-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Payment receipt</p>
+                <dl className="mt-1 space-y-0.5 text-[11.5px] text-[#535766]">
+                  <div className="flex justify-between"><dt>Paid for this store</dt><dd className="font-semibold text-[#282C3F]">{formatTaka(seller.paymentProof.paidPaisa)}</dd></div>
+                  <div className="flex justify-between"><dt>Delivery fee inside it</dt><dd>{formatTaka(seller.paymentProof.deliveryFeePaisa)}</dd></div>
+                  {seller.paymentProof.discountPaisa && seller.paymentProof.discountPaisa !== "0" ? (
+                    <div className="flex justify-between"><dt>Discount saved{seller.paymentProof.promoCode ? ` (${seller.paymentProof.promoCode})` : ""}</dt><dd className="font-semibold text-[#03A685]">−{formatTaka(seller.paymentProof.discountPaisa)}</dd></div>
+                  ) : null}
+                  {seller.paymentProof.refundedPaisa !== "0" ? (
+                    <div className="flex justify-between"><dt>Refunded</dt><dd className="font-semibold text-[#03A685]">{formatTaka(seller.paymentProof.refundedPaisa)}</dd></div>
+                  ) : null}
+                </dl>
+                <p className="mt-1 text-[10.5px] text-[#94969F]">
+                  {seller.paymentProof.checked ? "Checked: the amounts add up." : "This receipt is under review. Our team will contact you if a figure changes."}
+                </p>
               </div>
             ) : null}
             {seller.returnRequest ? (

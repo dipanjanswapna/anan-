@@ -21,6 +21,7 @@ import {
 import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 import { platformFundedShare } from "./platform-funding";
+import { readProofs } from "../finance/payment-journal";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -1141,6 +1142,9 @@ export class CustomerCommerceService {
     });
     if (!order) throw new NotFoundException("Order not found.");
     const serialized = this.serializeOrder(order);
+    // The customer sees a receipt, not the platform's costs: what they paid for
+    // each seller order, what came back, and whether the proof still balances.
+    const proofs = await readProofs(this.prisma, order.sellerOrders.map((row) => row.id));
     return {
       order: {
         ...serialized,
@@ -1158,6 +1162,24 @@ export class CustomerCommerceService {
             returnRequest: source
               ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null }
               : null,
+            paymentProof: (() => {
+              const proof = proofs.get(detail.id);
+              if (!proof) return null;
+              const discountPaisa = (detail.items ?? []).reduce(
+                (sum: bigint, item: { discountPaisa?: bigint | string | null }) =>
+                  sum + (typeof item.discountPaisa === "bigint" ? item.discountPaisa : BigInt(item.discountPaisa ?? 0)),
+                0n,
+              );
+              return {
+                posted: proof.posted,
+                checked: proof.posted && !proof.drifted && proof.balanced,
+                paidPaisa: proof.customerPaidPaisa,
+                refundedPaisa: proof.refundedPaisa,
+                deliveryFeePaisa: (detail.shipment?.customerDeliveryChargePaisa ?? detail.deliveryFeePaisa).toString(),
+                discountPaisa: discountPaisa.toString(),
+                promoCode: serialized.promoCode ?? null,
+              };
+            })(),
           };
         }),
       },

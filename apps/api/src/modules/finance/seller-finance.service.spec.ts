@@ -7,10 +7,12 @@ function fakeTx() {
     sellerOrder: { findUnique: jest.fn() },
     sellerLedgerEntry: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn(async () => []) as jest.Mock,
       create: jest.fn(),
       createMany: jest.fn(),
     },
+    paymentJournalEntry: { createMany: jest.fn(async () => ({ count: 2 })), findUnique: jest.fn() },
+    courierShipment: { findUnique: jest.fn() },
   };
 }
 
@@ -27,7 +29,7 @@ describe("SellerFinanceService commission ledger", () => {
 
   describe("recordDelivered", () => {
     it("posts the sale and the rounded snapshot commission under the delivery reference", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", subtotalPaisa: 179_800n, platformFundedDiscountPaisa: 0n, commissionRateBps: 250, status: "DELIVERED" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1", subtotalPaisa: 179_800n, platformFundedDiscountPaisa: 0n, commissionRateBps: 250, status: "DELIVERED", deliveryFeePaisa: 0n, shipment: null, deliverySubsidies: [] });
       tx.sellerLedgerEntry.findFirst.mockResolvedValue(null);
 
       const result = await service.recordDelivered(tx as never, "so-1");
@@ -56,7 +58,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("charges no commission at a 0% store and still posts both rows", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", subtotalPaisa: 50_000n, commissionRateBps: 0, status: "DELIVERED" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1", subtotalPaisa: 50_000n, commissionRateBps: 0, status: "DELIVERED", deliveryFeePaisa: 0n, shipment: null, deliverySubsidies: [] });
       tx.sellerLedgerEntry.findFirst.mockResolvedValue(null);
 
       const result = await service.recordDelivered(tx as never, "so-1");
@@ -66,7 +68,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("does not post twice for the same seller order", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", subtotalPaisa: 10_000n, commissionRateBps: 500, status: "DELIVERED" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1", subtotalPaisa: 10_000n, commissionRateBps: 500, status: "DELIVERED", deliveryFeePaisa: 0n, shipment: null, deliverySubsidies: [] });
       tx.sellerLedgerEntry.findFirst.mockResolvedValue({ id: "existing" });
 
       await expect(service.recordDelivered(tx as never, "so-1")).resolves.toEqual({ posted: false, reason: "already-posted" });
@@ -76,7 +78,7 @@ describe("SellerFinanceService commission ledger", () => {
 
   describe("recordRefund", () => {
     it("reverses the commission snapshot, not the live store rate", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([
         { kind: "SALE", amountPaisa: 100_000n },
         { kind: "COMMISSION", amountPaisa: -2_500n },
@@ -91,7 +93,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("posts each partial refund under its own reference", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([
         { kind: "SALE", amountPaisa: 100_000n },
         { kind: "COMMISSION", amountPaisa: -2_500n },
@@ -106,7 +108,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("is a no-op when the same reference is replayed", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([
         { kind: "SALE", amountPaisa: 100_000n },
         { kind: "COMMISSION", amountPaisa: -2_500n },
@@ -118,7 +120,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("caps the refundable amount at the delivered sale value", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([
         { kind: "SALE", amountPaisa: 10_000n },
         { kind: "COMMISSION", amountPaisa: -1_000n },
@@ -130,7 +132,7 @@ describe("SellerFinanceService commission ledger", () => {
     });
 
     it("does nothing when the order was never delivered", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([]);
 
       await expect(service.recordRefund(tx as never, "so-1", 10_000n, "RET-1"))
@@ -144,6 +146,7 @@ describe("SellerFinanceService commission ledger", () => {
       const prisma = {
         sellerOrder: { findMany: jest.fn() },
         sellerLedgerEntry: { findMany: jest.fn() },
+        paymentJournalEntry: { findMany: jest.fn(async () => []) },
         $transaction: jest.fn(),
       };
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
@@ -167,6 +170,7 @@ describe("SellerFinanceService commission ledger", () => {
         { sellerOrderId: "so-1", kind: "COMMISSION", amountPaisa: -5_992n },
         { sellerOrderId: "so-1", kind: "REFUND", amountPaisa: -1_000n },
       ]);
+      prisma.sellerOrder.findMany.mockResolvedValue([]);
       const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
       const service = new SellerFinanceService(prisma as never, auth as never);
 
@@ -186,6 +190,7 @@ describe("SellerFinanceService commission ledger", () => {
       const prisma = {
         sellerOrder: { findMany: jest.fn() },
         sellerLedgerEntry: { findMany: jest.fn(async () => []) },
+        paymentJournalEntry: { findMany: jest.fn(async () => []) },
         $transaction: jest.fn(),
       };
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
@@ -202,6 +207,7 @@ describe("SellerFinanceService commission ledger", () => {
           order: { totalPaisa: 10_000n, loyaltyPointsSpent: 0, paymentMethod: "CASH_ON_DELIVERY", createdAt: new Date() },
           shipment: null,
         }]);
+      prisma.sellerOrder.findMany.mockResolvedValue([]);
       const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
       const service = new SellerFinanceService(prisma as never, auth as never);
 
@@ -215,10 +221,11 @@ describe("SellerFinanceService commission ledger", () => {
     it("writes an audit row with the old and new value", async () => {
       const prisma = {
         courierShipment: {
-          findUnique: jest.fn(async () => ({ id: "ship-1", actualCourierChargePaisa: 10_000n, provider: "STEADFAST" })),
+          findUnique: jest.fn(async () => ({ id: "ship-1", actualCourierChargePaisa: 10_000n, provider: "STEADFAST", sellerOrder: { orderId: "order-1" } })),
           update: jest.fn(async () => ({ sellerOrderId: "so-1", actualCourierChargePaisa: 12_000n })),
         },
         adminAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
+        paymentJournalEntry: { findUnique: jest.fn(async () => ({ id: "j-1" })), createMany: jest.fn(async () => ({ count: 0 })) },
         $transaction: jest.fn(),
       };
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
@@ -249,7 +256,7 @@ describe("SellerFinanceService commission ledger", () => {
 
   describe("recordSubsidyReversalDebit", () => {
     it("posts one reversal per reference and treats a replay as a no-op", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.create.mockRejectedValueOnce(p2002());
 
       await expect(service.recordSubsidyReversalDebit(tx as never, "so-1", 500n, "RET-1"))

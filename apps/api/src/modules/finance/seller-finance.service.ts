@@ -3,6 +3,7 @@ import { Prisma, SellerPayoutStatus } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { StoreAuth } from "../stores/store-auth.service";
+import { ensureDeliveryProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries } from "./payment-journal";
 
 const PAYOUT_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER"] as const;
 const HOLD_DAYS = (() => {
@@ -121,6 +122,8 @@ export class SellerFinanceService {
       ],
       skipDuplicates: true,
     });
+    // Freeze the split in the payment proof journal in the same transaction.
+    await postDeliveryProof(tx, sellerOrderId);
     return { posted: true, commissionPaisa: commission.toString() };
   }
 
@@ -170,7 +173,7 @@ export class SellerFinanceService {
     if (refundPaisa <= 0n) return { posted: false, reason: "no-refund" };
     const order = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
-      select: { sellerId: true },
+      select: { sellerId: true, orderId: true },
     });
     if (!order) return { posted: false, reason: "missing-order" };
     const rows = await tx.sellerLedgerEntry.findMany({
@@ -205,6 +208,14 @@ export class SellerFinanceService {
       if (isUniqueViolation(error)) return { posted: false, reason: "already-posted" };
       throw error;
     }
+    await postJournal(tx, refundEntries({
+      sellerOrderId,
+      orderId: order.orderId,
+      reference: ref,
+      refundPaisa: cappedRefund,
+      sellerDebitPaisa: netDebit,
+      commissionReversedPaisa: commissionShare,
+    }));
     return { posted: true, netDebitPaisa: netDebit.toString(), commissionReversedPaisa: commissionShare.toString() };
   }
 
@@ -350,7 +361,9 @@ export class SellerFinanceService {
         shipment: { select: { deliveredAt: true, customerDeliveryChargePaisa: true } },
       },
     });
-    const ledger = await ledgerByOrder(this.prisma, orders.map((row) => row.id));
+    const sellerOrderIds = orders.map((row) => row.id);
+    const ledger = await ledgerByOrder(this.prisma, sellerOrderIds);
+    const proofs = await readProofs(this.prisma, sellerOrderIds);
     const rows = orders.map((row) => {
       const entry = ledger.get(row.id);
       const computedBase = row.subtotalPaisa + row.platformFundedDiscountPaisa;
@@ -375,6 +388,9 @@ export class SellerFinanceService {
         adjustmentsPaisa: adjustments.toString(),
         sellerNetPaisa: (payout - refunds + adjustments).toString(),
         ledgerPosted: Boolean(entry?.posted),
+        proofPosted: Boolean(proofs.get(row.id)?.posted),
+        proofBalanced: Boolean(proofs.get(row.id)?.balanced),
+        proofDrifted: Boolean(proofs.get(row.id)?.drifted),
         deliveryFeePaisa: (row.shipment?.customerDeliveryChargePaisa ?? row.deliveryFeePaisa).toString(),
         platformDiscountPaisa: row.platformFundedDiscountPaisa.toString(),
         loyaltyPointsSpent: row.order.loyaltyPointsSpent,
@@ -609,6 +625,10 @@ export class AdminFinanceService {
           })
         : Promise.resolve([]),
     ]);
+    // Post the proof for any delivered order that predates the journal, then
+    // read it back. This is idempotent and bounded by the page size.
+    await ensureDeliveryProofs(this.prisma, sellerOrderIds);
+    const proofs = await readProofs(this.prisma, sellerOrderIds);
     const changesByOrder = new Map<string, Array<{ at: Date; oldPaisa: string | null; newPaisa: string | null; actorUserId: string }>>();
     for (const audit of audits) {
       const meta = (audit.metadata ?? {}) as { oldPaisa?: unknown; newPaisa?: unknown };
@@ -711,6 +731,7 @@ export class AdminFinanceService {
           actorUserId: change.actorUserId,
         })),
         platformNetPaisa: platformNet.toString(),
+        proof: proofs.get(row.id) ?? null,
       };
     });
 
@@ -728,6 +749,9 @@ export class AdminFinanceService {
         courierCostPaisa: courierCostPaisa.toString(),
         unknownCourierCosts,
         missingLedgerOrders,
+        proofDrifted: rows.filter((row) => row.proof?.drifted).length,
+        proofUnbalanced: rows.filter((row) => row.proof?.posted && !row.proof.balanced).length,
+        proofMissing: rows.filter((row) => !row.proof?.posted).length,
         deliveryFeePaisa: deliveryFeePaisa.toString(),
         platformDiscountPaisa: platformDiscountPaisa.toString(),
         platformSubsidyPaisa: platformSubsidyPaisa.toString(),
@@ -736,6 +760,7 @@ export class AdminFinanceService {
       notes: [
         "Customer paid is the order total, counted once per order; other columns are per seller order.",
         "Seller figures come from the seller ledger, so they match the seller's own finance page and statement.",
+        "Payment proof freezes every delivery split the moment it posts: customer paid, seller share, courier cost and what ANAN keeps. A row marked as differing means one of those sources changed later.",
         "Courier cost is the courier's own charge from the booking. It is null for a hand-entered shipment.",
         "Platform net = commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
       ],
@@ -764,6 +789,7 @@ export class AdminFinanceService {
         data: { actualCourierChargePaisa: BigInt(value) },
         select: { sellerOrderId: true, actualCourierChargePaisa: true },
       });
+      await postCourierCostLate(tx, sellerOrderId);
       await tx.adminAuditLog.create({
         data: {
           actorUserId: actor.userId,

@@ -1221,6 +1221,26 @@ model AdminPermission {
   @@index([permission, userId])
 }
 
+/// Append-only proof of every order money movement: who sent money, who got it,
+/// how much and why. `entryKey` makes a retried posting a no-op, and rows are
+/// never edited, so an order's split can always be re-proved from one place.
+model PaymentJournalEntry {
+  id            String   @id @default(cuid())
+  entryKey      String   @unique
+  orderId       String?
+  sellerOrderId String?
+  kind          String
+  fromAccount   String
+  toAccount     String
+  amountPaisa   BigInt
+  description   String
+  createdAt     DateTime @default(now())
+
+  @@index([orderId, createdAt])
+  @@index([sellerOrderId, createdAt])
+  @@index([kind, createdAt])
+}
+
 model AdminAuditLog {
   id          String   @id @default(cuid())
   actorUserId String
