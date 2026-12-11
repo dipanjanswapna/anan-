@@ -20,7 +20,7 @@ type Payout = {
 type SplitRow = {
   sellerOrderId: string; orderId: string; deliveredAt: string;
   customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
-  sellerPayoutPaisa: string; sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string;
+  sellerPayoutPaisa: string; sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string; commissionReversedPaisa?: string;
   ledgerPosted?: boolean;
   proofPosted?: boolean; proofBalanced?: boolean; proofDrifted?: boolean;
   deliveryFeePaisa: string; platformDiscountPaisa: string;
@@ -200,6 +200,9 @@ try {
                       <p className="font-bold text-[#271b3b]">{formatTaka(row.sellerNetPaisa ?? row.sellerPayoutPaisa)}</p>
                       {row.refundsPaisa && row.refundsPaisa !== "0" ? (
                         <p className="text-[10px] text-[#a294b4]">after refund {formatTaka(row.refundsPaisa)}</p>
+                      ) : null}
+                      {row.commissionReversedPaisa && row.commissionReversedPaisa !== "0" ? (
+                        <p className="text-[10px] text-[#03A685]">commission returned {formatTaka(row.commissionReversedPaisa)}</p>
                       ) : null}
                     </td>
                     <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.commissionPaisa)} <span className="text-[10px] text-[#a294b4]">({(row.commissionRateBps / 100).toFixed(2)}%)</span></td>

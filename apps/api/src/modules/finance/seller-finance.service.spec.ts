@@ -182,6 +182,7 @@ describe("SellerFinanceService commission ledger", () => {
         sellerPayoutPaisa: "68938",
         refundsPaisa: "1000",
         sellerNetPaisa: "67938",
+        commissionReversedPaisa: "0",
         ledgerPosted: true,
       }));
     });
@@ -225,7 +226,7 @@ describe("SellerFinanceService commission ledger", () => {
           update: jest.fn(async () => ({ sellerOrderId: "so-1", actualCourierChargePaisa: 12_000n })),
         },
         adminAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
-        paymentJournalEntry: { findUnique: jest.fn(async () => ({ id: "j-1" })), createMany: jest.fn(async () => ({ count: 0 })) },
+        paymentJournalEntry: { findFirst: jest.fn(async () => ({ id: "j-1" })), findUnique: jest.fn(async () => ({ id: "j-1" })), createMany: jest.fn(async () => ({ count: 0 })) },
         $transaction: jest.fn(),
       };
       prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { SellerFinanceService, AdminFinanceService } from "./seller-finance.service";
 
 @Controller("sellers/me/finance")
@@ -57,6 +58,32 @@ export class AdminFinanceController {
   @Get("money-split")
   moneySplit(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
     return this.finance.moneySplit(authorization, limit ? Number(limit) : undefined);
+  }
+
+  @Get("money-split/export")
+  @Header("Content-Type", "text/csv; charset=utf-8")
+  async moneySplitExport(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("limit") limit: string | undefined,
+    @Res() response: Response,
+  ) {
+    const result = await this.finance.moneySplitCsv(authorization, limit ? Number(limit) : undefined);
+    response.setHeader("Content-Disposition", `attachment; filename="${result.filename}"`);
+    response.setHeader("Cache-Control", "no-store");
+    response.send(result.csv);
+  }
+
+  @Get("courier-payable")
+  courierPayable(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
+    return this.finance.courierPayable(authorization, limit ? Number(limit) : undefined);
+  }
+
+  @Post("ledger-repair")
+  repairLedger(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { apply?: boolean; sellerOrderId?: string; limit?: number },
+  ) {
+    return this.finance.repairLedger(authorization, input ?? {});
   }
 
   @Patch("money-split/:sellerOrderId/courier-cost")

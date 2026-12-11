@@ -3,7 +3,7 @@ import { Prisma, SellerPayoutStatus } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { StoreAuth } from "../stores/store-auth.service";
-import { ensureDeliveryProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries } from "./payment-journal";
+import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
 
 const PAYOUT_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER"] as const;
 const HOLD_DAYS = (() => {
@@ -387,6 +387,7 @@ export class SellerFinanceService {
         refundsPaisa: refunds.toString(),
         adjustmentsPaisa: adjustments.toString(),
         sellerNetPaisa: (payout - refunds + adjustments).toString(),
+        commissionReversedPaisa: (proofs.get(row.id)?.commissionReversedPaisa ?? "0").toString(),
         ledgerPosted: Boolean(entry?.posted),
         proofPosted: Boolean(proofs.get(row.id)?.posted),
         proofBalanced: Boolean(proofs.get(row.id)?.balanced),
@@ -652,6 +653,7 @@ export class AdminFinanceService {
     let deliveryFeePaisa = 0n;
     let platformNetPaisa = 0n;
     let platformSubsidyPaisa = 0n;
+    let commissionReversedPaisa = 0n;
     let unknownCourierCosts = 0;
     let missingLedgerOrders = 0;
     const orderIds = new Set<string>();
@@ -674,7 +676,12 @@ export class AdminFinanceService {
       const courierCost = row.shipment?.actualCourierChargePaisa ?? null;
       const platformSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.platformSharePaisa, 0n);
       const sellerSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.sellerSharePaisa, 0n);
-      const platformNet = commission + customerDelivery - (courierCost ?? 0n) - row.platformFundedDiscountPaisa - platformSubsidy;
+      // Refund e ANAN commission ferot dey. ANAN net theke sei ferot bad jay,
+      // tai refunded row e net upper bound na, sothik figure dekha jay.
+      const proof = proofs.get(row.id);
+      const reversed = BigInt(proof?.commissionReversedPaisa ?? "0");
+      const netCommission = commission - reversed;
+      const platformNet = netCommission + customerDelivery - (courierCost ?? 0n) - row.platformFundedDiscountPaisa - platformSubsidy;
       const changes = changesByOrder.get(row.id) ?? [];
 
       sellerPayoutPaisa += sellerPayout;
@@ -682,6 +689,7 @@ export class AdminFinanceService {
       refundsPaisa += refunds;
       adjustmentsPaisa += adjustments;
       commissionPaisa += commission;
+      commissionReversedPaisa += reversed;
       platformDiscountPaisa += row.platformFundedDiscountPaisa;
       deliveryFeePaisa += customerDelivery;
       platformSubsidyPaisa += platformSubsidy;
@@ -706,6 +714,8 @@ export class AdminFinanceService {
         commissionPaisa: commission.toString(),
         commissionRateBps: row.commissionRateBps,
         sellerPayoutPaisa: sellerPayout.toString(),
+        commissionReversedPaisa: reversed.toString(),
+        netCommissionPaisa: netCommission.toString(),
         sellerNetPaisa: sellerNet.toString(),
         refundsPaisa: refunds.toString(),
         adjustmentsPaisa: adjustments.toString(),
@@ -746,6 +756,8 @@ export class AdminFinanceService {
         refundsPaisa: refundsPaisa.toString(),
         adjustmentsPaisa: adjustmentsPaisa.toString(),
         commissionPaisa: commissionPaisa.toString(),
+        commissionReversedPaisa: commissionReversedPaisa.toString(),
+        netCommissionPaisa: (commissionPaisa - commissionReversedPaisa).toString(),
         courierCostPaisa: courierCostPaisa.toString(),
         unknownCourierCosts,
         missingLedgerOrders,
@@ -762,8 +774,186 @@ export class AdminFinanceService {
         "Seller figures come from the seller ledger, so they match the seller's own finance page and statement.",
         "Payment proof freezes every delivery split the moment it posts: customer paid, seller share, courier cost and what ANAN keeps. A row marked as differing means one of those sources changed later.",
         "Courier cost is the courier's own charge from the booking. It is null for a hand-entered shipment.",
-        "Platform net = commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
+        "Platform net = commission − reversed commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
+        "Reversed commission is what ANAN returned with refunds. It is read from the payment proof journal (COMMISSION_REVERSED rows), the same entries that freeze every split.",
       ],
+    };
+  }
+
+  /**
+   * Courier payable ledger: courier onujayi total known charge, unknown count
+   * ar journal COURIER row er sathe milano. Ekhon report-only — kono payment
+   * path khole na, kono notun model lagbe na.
+   */
+  async courierPayable(authorization: string | undefined, limitInput?: number) {
+    await this.auth.admin(authorization);
+    const limit = Math.min(500, Math.max(1, Number(limitInput) || 200));
+    const shipments = await this.prisma.courierShipment.findMany({
+      where: { actualCourierChargePaisa: { not: null } },
+      orderBy: { deliveredAt: "desc" },
+      take: limit,
+      select: {
+        id: true,
+        sellerOrderId: true,
+        courierName: true,
+        provider: true,
+        actualCourierChargePaisa: true,
+        deliveredAt: true,
+        sellerOrder: { select: { orderId: true, seller: { select: { storeName: true } } } },
+      },
+    });
+    const unknownCount = await this.prisma.courierShipment.count({ where: { actualCourierChargePaisa: null } });
+    const ids = shipments.map((row) => row.sellerOrderId);
+    const journal = ids.length
+      ? await this.prisma.paymentJournalEntry.findMany({
+          where: { sellerOrderId: { in: ids }, toAccount: "COURIER" },
+          select: { sellerOrderId: true, amountPaisa: true },
+        })
+      : [];
+    const journalByOrder = new Map<string, bigint>();
+    for (const row of journal) {
+      if (!row.sellerOrderId) continue;
+      journalByOrder.set(row.sellerOrderId, (journalByOrder.get(row.sellerOrderId) ?? 0n) + row.amountPaisa);
+    }
+    const byCourier = new Map<string, { name: string; provider: string | null; shipments: number; knownPaisa: bigint; journalPaisa: bigint; drifted: number }>();
+    let totalKnown = 0n;
+    let totalJournal = 0n;
+    let driftedShipments = 0;
+    for (const row of shipments) {
+      const known = row.actualCourierChargePaisa ?? 0n;
+      const journaled = journalByOrder.get(row.sellerOrderId) ?? 0n;
+      const key = `${String(row.provider ?? "")}|${row.courierName ?? ""}`;
+      const bucket = byCourier.get(key) ?? { name: row.courierName ?? "Unknown", provider: row.provider ? String(row.provider) : null, shipments: 0, knownPaisa: 0n, journalPaisa: 0n, drifted: 0 };
+      bucket.shipments += 1;
+      bucket.knownPaisa += known;
+      bucket.journalPaisa += journaled;
+      if (journaled !== known) { bucket.drifted += 1; driftedShipments += 1; }
+      byCourier.set(key, bucket);
+      totalKnown += known;
+      totalJournal += journaled;
+    }
+    return {
+      rows: [...byCourier.values()].sort((a, b) => (a.knownPaisa < b.knownPaisa ? 1 : -1)).map((row) => ({
+        courierName: row.name,
+        provider: row.provider,
+        shipments: row.shipments,
+        knownPayablePaisa: row.knownPaisa.toString(),
+        journalPayablePaisa: row.journalPaisa.toString(),
+        driftedShipments: row.drifted,
+      })),
+      totals: {
+        shipments: shipments.length,
+        unknownShipments: unknownCount,
+        knownPayablePaisa: totalKnown.toString(),
+        journalPayablePaisa: totalJournal.toString(),
+        driftedShipments,
+      },
+      notes: [
+        "Known payable = CourierShipment.actualCourierChargePaisa er jogfol, courier/provider onujayi group kora.",
+        "Journal payable = payment proof journal er COURIER account e ja post hoyeche. Dujon mil na thakle drifted count bare — ledger repair diye thik kora jay.",
+        "Unknown shipments er charge ekhono jana jayni. Segulo payable te dhora hoyna.",
+      ],
+    };
+  }
+
+  /** Split report er CSV. Paisa integer thake, jate spreadsheet e cents na hare. */
+  async moneySplitCsv(authorization: string | undefined, limitInput?: number) {
+    const report = await this.moneySplit(authorization, limitInput ?? 100);
+    const escape = (value: unknown) => {
+      const text = value === null || value === undefined ? "" : String(value);
+      return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const header = [
+      "sellerOrderId", "orderId", "storeName", "deliveredAt", "paymentMethod", "paymentStatus",
+      "customerPaidPaisa", "sellerBasePaisa", "commissionPaisa", "commissionReversedPaisa", "netCommissionPaisa", "commissionRateBps",
+      "sellerPayoutPaisa", "sellerNetPaisa", "refundsPaisa", "adjustmentsPaisa", "deliveryFeePaisa",
+      "platformDiscountPaisa", "platformSubsidyPaisa", "courierName", "courierProvider", "courierCostPaisa", "courierCostSource",
+      "platformNetPaisa", "ledgerPosted", "proofPosted", "proofBalanced", "proofDrifted",
+      "proofCustomerPaidPaisa", "proofSellerPayoutPaisa", "proofCourierCostPaisa", "proofAnanEarnedPaisa", "proofRefundedPaisa", "proofCommissionReversedPaisa",
+    ];
+    const lines = [header.join(",")];
+    for (const row of report.rows) {
+      lines.push([
+        row.sellerOrderId, row.orderId, row.storeName, row.deliveredAt instanceof Date ? row.deliveredAt.toISOString() : row.deliveredAt,
+        row.paymentMethod, row.paymentStatus, row.customerPaidPaisa, row.sellerBasePaisa, row.commissionPaisa,
+        row.commissionReversedPaisa, row.netCommissionPaisa, row.commissionRateBps, row.sellerPayoutPaisa, row.sellerNetPaisa,
+        row.refundsPaisa, row.adjustmentsPaisa, row.deliveryFeePaisa, row.platformDiscountPaisa, row.platformSubsidyPaisa,
+        row.courierName ?? "", row.courierProvider ?? "", row.courierCostPaisa ?? "", row.courierCostSource ?? "",
+        row.platformNetPaisa, row.ledgerPosted ? "true" : "false",
+        row.proof?.posted ? "true" : "false", row.proof?.balanced ? "true" : "false", row.proof?.drifted ? "true" : "false",
+        row.proof?.customerPaidPaisa ?? "", row.proof?.sellerPayoutPaisa ?? "", row.proof?.courierCostPaisa ?? "",
+        row.proof?.ananEarnedPaisa ?? "", row.proof?.refundedPaisa ?? "", row.proof?.commissionReversedPaisa ?? "",
+      ].map(escape).join(","));
+    }
+    return { csv: lines.join("\n"), filename: `money-split-${new Date().toISOString().slice(0, 10)}.csv`, rows: report.rows.length };
+  }
+
+  /**
+   * Ledger repair tool (Admin-only): dry-run default. Missing ledger backfill,
+   * delivery proof, refund proof (incl. COMMISSION_REVERSED) rebuild kore.
+   * Frozen row kokhono edit kore na — shudhu missing row post kore, tai
+   * dobar chalaleo safe. Proti apply ekta audit row lekhe.
+   */
+  async repairLedger(authorization: string | undefined, input: { apply?: boolean; sellerOrderId?: string; limit?: number } = {}) {
+    const actor = await this.auth.admin(authorization);
+    const apply = Boolean(input.apply);
+    const limit = Math.min(200, Math.max(1, Number(input.limit) || 100));
+    const where: Prisma.SellerOrderWhereInput = input.sellerOrderId
+      ? { id: input.sellerOrderId }
+      : { status: "DELIVERED" };
+    const orders = await this.prisma.sellerOrder.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      take: limit,
+      select: { id: true, sellerId: true, status: true, ledgerEntries: { select: { kind: true } } },
+    });
+    const ids = orders.map((row) => row.id);
+    const proofsBefore = await readProofs(this.prisma, ids);
+    const missingLedger = orders.filter((row) => !row.ledgerEntries.some((entry) => entry.kind === "SALE"));
+    const missingProof = ids.filter((id) => !proofsBefore.get(id)?.posted);
+    const drifted = ids.filter((id) => proofsBefore.get(id)?.drifted);
+    const refundOrders = orders.filter((row) => row.ledgerEntries.some((entry) => entry.kind === "REFUND"));
+    let ledgerPosted = 0;
+    let proofsPosted = 0;
+    let refundProofsPosted = 0;
+    if (apply) {
+      const sellerService = new SellerFinanceService(this.prisma, this.auth);
+      for (const row of missingLedger) {
+        const result = await this.prisma.$transaction((tx) => sellerService.recordDelivered(tx, row.id), { isolationLevel: "Serializable" });
+        if ("posted" in result && result.posted) ledgerPosted += 1;
+      }
+      proofsPosted = await ensureDeliveryProofs(this.prisma, ids);
+      for (const row of refundOrders) {
+        refundProofsPosted += await ensureRefundProofs(this.prisma, row.id);
+      }
+      // Late courier cost thakle sei proof o post koro.
+      for (const id of ids) await postCourierCostLate(this.prisma, id);
+      await this.prisma.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "LEDGER_REPAIR_APPLIED",
+          targetType: "LEDGER_REPAIR",
+          targetId: input.sellerOrderId ?? "batch",
+          metadata: { scanned: ids.length, missingLedger: missingLedger.length, missingProof: missingProof.length, drifted: drifted.length, ledgerPosted, proofsPosted, refundProofsPosted },
+        },
+      });
+    }
+    const proofsAfter = apply ? await readProofs(this.prisma, ids) : proofsBefore;
+    return {
+      mode: apply ? "apply" : "dry-run",
+      scanned: ids.length,
+      missingLedgerOrders: missingLedger.length,
+      missingProofOrders: missingProof.length,
+      driftedOrders: drifted.length,
+      refundOrders: refundOrders.length,
+      ledgerPosted,
+      proofsPosted,
+      refundProofsPosted,
+      remainingDrifted: ids.filter((id) => proofsAfter.get(id)?.drifted).length,
+      remainingMissingProof: ids.filter((id) => !proofsAfter.get(id)?.posted).length,
+      note: apply
+        ? "Repair applied. Frozen journal rows edit hoyni — shudhu missing ledger/proof row post hoyeche. Aborting? Audit log e LEDGER_REPAIR_APPLIED row dekho."
+        : "Dry-run: kichui lekha hoyni. Apply korte body te { apply: true } pathao.",
     };
   }
 

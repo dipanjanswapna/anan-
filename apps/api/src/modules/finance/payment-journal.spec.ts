@@ -180,5 +180,34 @@ describe("payment journal", () => {
       const proofs = await readProofs(prisma([], order), ["so-1"]);
       expect(proofs.get("so-1")).toEqual(expect.objectContaining({ posted: false, balanced: false, drifted: false }));
     });
+
+    it("tracks reversed commission from the journal and flags a missing reversal row", async () => {
+      const refundedOrder = {
+        ...order,
+        ledgerEntries: [
+          { kind: "SALE", amountPaisa: 100_000n },
+          { kind: "COMMISSION", amountPaisa: -10_000n },
+          { kind: "REFUND", amountPaisa: -48_750n },
+        ],
+      };
+      const refundProof = [
+        ...frozen,
+        { sellerOrderId: "so-1", kind: "REFUND_TO_CUSTOMER", fromAccount: "PLATFORM", toAccount: "CUSTOMER", amountPaisa: 54_167n },
+        { sellerOrderId: "so-1", kind: "REFUND_FROM_SELLER", fromAccount: "SELLER", toAccount: "PLATFORM", amountPaisa: 48_750n },
+        { sellerOrderId: "so-1", kind: "COMMISSION_REVERSED", fromAccount: "EARNINGS", toAccount: "PLATFORM", amountPaisa: 5_417n },
+      ];
+      const proofs = await readProofs(prisma(refundProof, refundedOrder), ["so-1"]);
+      expect(proofs.get("so-1")).toEqual(expect.objectContaining({
+        commissionReversedPaisa: "5417",
+        expected: expect.objectContaining({ commissionReversedPaisa: "5417", refundedPaisa: "54167" }),
+        drifted: false,
+      }));
+
+      const withoutCommissionRow = refundProof.filter((row) => (row as { kind?: string }).kind !== "COMMISSION_REVERSED");
+      const missing = await readProofs(prisma(withoutCommissionRow, refundedOrder), ["so-1"]);
+      expect(missing.get("so-1")?.commissionReversedPaisa).toBe("0");
+      expect(missing.get("so-1")?.expected.commissionReversedPaisa).toBe("5417");
+      expect(missing.get("so-1")?.drifted).toBe(true);
+    });
   });
 });

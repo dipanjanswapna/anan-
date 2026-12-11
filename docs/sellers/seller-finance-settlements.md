@@ -82,6 +82,19 @@ Admin (Admin session or `STORE_MANAGE` permission via `StoreAuth`):
 - `GET /api/v1/admin/settlements/revenue` — platform commission, gross
   merchandise value, refund and adjustment totals, six-month monthly rows and
   the top five stores by commission.
+- `GET /api/v1/admin/settlements/money-split?limit=` — per-order split with
+  `commissionReversedPaisa`, `netCommissionPaisa` and `platformNetPaisa`
+  (net = commission − reversed commission + delivery fee − courier cost −
+  platform-funded discount − platform subsidy).
+- `GET /api/v1/admin/settlements/money-split/export?limit=` — the same split as
+  CSV (paisa integers).
+- `GET /api/v1/admin/settlements/courier-payable?limit=` — known courier
+  charges grouped by courier/provider, compared with the journal COURIER
+  account; report only.
+- `POST /api/v1/admin/settlements/ledger-repair` — dry-run by default; with
+  `{ apply: true }` posts only missing ledger/proof rows (including refund
+  `COMMISSION_REVERSED` proof) and writes an audit row. See
+  `money-split.md`.
 - `PATCH /api/v1/admin/settlements/:id` — body `{ action: "APPROVE" | "REJECT" | "PAID", note?, rejectionReason?, payoutReference? }`.
 
 Web same-origin proxies:
@@ -89,6 +102,9 @@ Web same-origin proxies:
 - `GET/POST /api/seller/finance…`
 - `GET /api/admin/settlements`, `PATCH /api/admin/settlements/:id`,
   `GET /api/admin/settlements/revenue`
+- `GET /api/admin/money-split`, `GET /api/admin/money-split/export`,
+  `PATCH /api/admin/money-split/:sellerOrderId/courier-cost`,
+  `GET /api/admin/courier-payable`, `POST /api/admin/ledger-repair`
 
 ## UI
 
@@ -121,6 +137,11 @@ Navigation adds **Finance & payouts** under Seller “Money” and **Seller sett
 Not recorded: browser click-through, Playwright, concurrent/duplicate-request stress, production migration or real money movement.
 
 ## Remaining finance work
+
+Implemented in this increment: reversed-commission tracking (journal
+`COMMISSION_REVERSED` per row and in totals, subtracted from ANAN net), the
+courier payable report, money-split CSV export, and the Admin ledger repair
+tool (dry-run scan + audited apply that only posts missing rows). Still open:
 
 1. Add automatic payout provider integration (bKash disbursement or bank API) with signed callbacks, reconciliation and idempotency keys.
 3. Add negative-balance handling and a dispute hold policy.

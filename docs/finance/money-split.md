@@ -1,7 +1,8 @@
 # Order money split (who gets what)
 
-Status: local increment, uncommitted. A read-only Admin report for delivered
-seller orders. It does not move money and does not open a new payment path.
+Status: implemented increment. A read-only Admin report for delivered seller
+orders, plus a courier payable summary, CSV export and a ledger repair tool.
+It does not move money and does not open a new payment path.
 
 ## Where
 
@@ -17,11 +18,11 @@ Per delivered seller order:
 | Customer paid | `Order.totalPaisa`, counted once per order even when several sellers share it |
 | Delivered at | `CourierShipment.deliveredAt`, falling back to the seller order's update time, shown in Dhaka |
 | Seller gets | The seller's net: SALE − COMMISSION − REFUND + ADJUSTMENT from the seller ledger. The delivery share alone shows when refunds exist |
-| ANAN commission | The COMMISSION ledger amount from delivery, so the row matches the seller statement |
+| ANAN commission | The COMMISSION ledger amount from delivery, so the row matches the seller statement. `commissionReversedPaisa` (from the journal `COMMISSION_REVERSED` rows) and `netCommissionPaisa` show the amount given back with refunds |
 | Delivery fee | `CourierShipment.customerDeliveryChargePaisa`, falling back to the seller order delivery fee |
 | Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; when the courier returns no charge, Admin types it in the row and saves (`PATCH /admin/settlements/money-split/:sellerOrderId/courier-cost`, 0–৳100,000). The source (booking or Admin) and the edit history show under the value |
 | ANAN funded | Platform-funded discount (campaigns + loyalty) and platform delivery subsidy |
-| ANAN net | commission + customer delivery fee − courier cost − platform-funded discount − platform subsidy |
+| ANAN net | commission − reversed commission + customer delivery fee − courier cost − platform-funded discount − platform subsidy |
 
 `SellerDeliverySharePaisa` and loyalty points are shown as notes on the row.
 
@@ -59,29 +60,54 @@ page shows these under **Delivered order split**, with Dhaka times.
 - This is reporting, not settlement. Seller money still moves through the
   existing ledger and manual payout flow; the courier is paid by its own
   contract.
-- ANAN net per row is the delivery-time figure. When an order is refunded, the
-  seller's part of the commission comes back (the REFUND ledger row already
-  nets it), but the ledger keeps no separate reversed-commission row, so this
-  page does not subtract it from ANAN net yet. Treat a refunded row's ANAN net
-  as an upper bound.
+- Reversed commission is tracked per row and in totals. It is the amount ANAN
+  handed back with refunds, read from the payment proof journal
+  (`COMMISSION_REVERSED` rows, EARNINGS → PLATFORM). The seller ledger REFUND
+  row nets the same share, and `readProofs` solves it back to prove the two
+  agree; a missing or partial journal row shows as drift. `netCommissionPaisa`
+  (commission − reversed) is what ANAN actually kept, and ANAN net uses it,
+  so a refunded row's net is exact, not an upper bound.
 - Courier cost is unknown until a real booking stores it. The page shows
   "Not recorded" and counts those rows.
 - Online payment capture is still SSLCommerz sandbox only. Mobile-money paths
   store attempts; no live gateway refund exists.
 - Currency is paisa in the API and taka in the UI.
 
+## Courier payable, export and repair
+
+- `GET /api/v1/admin/settlements/courier-payable?limit=` — courier payable
+  ledger (report only, no new model and no payment path). Known payable is the
+  sum of `actualCourierChargePaisa` grouped by provider + courier name;
+  journal payable is what the payment proof froze in the COURIER account.
+  Shipments whose known charge has no matching journal row count as drifted.
+  Unknown-charge shipments are counted separately and never added to payable.
+- `GET /api/v1/admin/settlements/money-split/export?limit=` — CSV of the same
+  money-split rows (paisa integers, Admin only). Delivered from the web money
+  split page with the **Download CSV** button.
+- `POST /api/v1/admin/settlements/ledger-repair` — Admin-only repair tool.
+  Default is dry-run (`{}`): it reports scanned, missing ledger, missing proof
+  and drifted orders without writing. `{ apply: true }` posts only missing
+  rows — ledger backfill via `recordDelivered`, delivery proof via
+  `ensureDeliveryProofs`, refund proof (including `COMMISSION_REVERSED`) via
+  `ensureRefundProofs`, and late courier-cost proof via `postCourierCostLate`.
+  Frozen journal rows are never edited; every apply writes an
+  `  AdminAuditLog` row `LEDGER_REPAIR_APPLIED`. Optional `sellerOrderId` and
+  `limit` (1–200) scope the scan. The page has **Scan** and **Apply repair**
+  buttons next to the courier payable table. Late courier-cost posting is
+  guarded so an order that already has any COURIER journal row never gets a
+  second one — frozen rows are never edited either way.
+
 ## Checks recorded
 
-- API `tsc --noEmit` and Jest 258/258 pass; web `tsc`, ESLint and `next build`
-  pass.
-- Live check: the endpoint returned one delivered row and its totals, with the
-  explanatory notes; an anonymous request got `401`.
-- Live check, 8/8: courier cost saved as 12,000 paisa and the split used it;
-  a negative cost got `400`; seller splits returned one row with base 74,900,
-  commission 5,992 and payout 68,908; no session got `401`.
-- Browser check of the page: customer paid ৳74,900, sellers get ৳68,908, ANAN
-  commission ৳5,992, courier cost 0 (1 unknown), ANAN net ৳5,922, with the
-  editable courier-cost cell. The seller page showed **Delivered order split**
-  with the same numbers in Dhaka time. No page errors.
+- API `tsc --noEmit` and Jest 279/279 pass; web `tsc --noEmit` passes.
+- New Jest coverage: `readProofs` tracks reversed commission from the journal
+  and flags a missing `COMMISSION_REVERSED` row as drift; seller splits expose
+  `commissionReversedPaisa`.
+- Previous recorded checks remain: endpoint returned one delivered row with
+  totals (anonymous `401`); courier cost saved as 12,000 paisa and used by the
+  split (negative cost `400`); seller splits returned base 74,900, commission
+  5,992, payout 68,908; browser check showed customer paid ৳74,900, sellers get
+  ৳68,908, ANAN commission ৳5,992, courier cost 0 (1 unknown), ANAN net ৳5,922,
+  seller page with the same numbers in Dhaka time.
 - Not checked: a real courier booking with a stored charge, a multi-seller order,
-  production data.
+  production data, live gateway refund (credentials unavailable).

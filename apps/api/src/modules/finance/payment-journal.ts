@@ -39,6 +39,8 @@ export type OrderProof = {
   courierCostKnown: boolean;
   ananEarnedPaisa: string;
   refundedPaisa: string;
+  /** Commission ANAN handed back with refunds (journal COMMISSION_REVERSED rows). */
+  commissionReversedPaisa: string;
   /** The frozen rows still obey total in = total out. */
   balanced: boolean;
   /** A current order, shipment or ledger figure no longer matches the frozen proof. */
@@ -49,6 +51,7 @@ export type OrderProof = {
     sellerPayoutPaisa: string;
     courierCostPaisa: string;
     refundedPaisa: string;
+    commissionReversedPaisa: string;
   };
 };
 
@@ -224,7 +227,13 @@ export async function postCourierCostLate(client: Client, sellerOrderId: string)
   });
   const cost = shipment?.actualCourierChargePaisa;
   if (!cost || cost <= 0n) return false;
-  const existing = await client.paymentJournalEntry.findUnique({ where: { entryKey: `courier:${sellerOrderId}` } });
+  // Delivery somoy jodi courier row post hoye thake, late row ar lagbe na.
+  // Duto courier row post hole journal courier payable double hobe ar proof
+  // drift korbe, tai dujoner je kono ekta thaklei tham.
+  const existing = await client.paymentJournalEntry.findFirst({
+    where: { sellerOrderId, toAccount: "COURIER" },
+    select: { id: true },
+  });
   if (existing) return false;
   await postJournal(client, [
     {
@@ -251,7 +260,7 @@ export async function postCourierCostLate(client: Client, sellerOrderId: string)
   return true;
 }
 
-type ProofRow = { sellerOrderId: string | null; fromAccount: string; toAccount: string; amountPaisa: bigint };
+type ProofRow = { sellerOrderId: string | null; kind?: string; fromAccount: string; toAccount: string; amountPaisa: bigint };
 
 /**
  * Read the frozen proof for these seller orders and compare it with what the
@@ -269,7 +278,7 @@ export async function readProofs(
   const [rows, orders] = await Promise.all([
     client.paymentJournalEntry.findMany({
       where: { sellerOrderId: { in: sellerOrderIds } },
-      select: { sellerOrderId: true, fromAccount: true, toAccount: true, amountPaisa: true },
+            select: { sellerOrderId: true, kind: true, fromAccount: true, toAccount: true, amountPaisa: true },
     }) as Promise<ProofRow[]>,
     client.sellerOrder.findMany({
       where: { id: { in: sellerOrderIds } },
@@ -279,7 +288,7 @@ export async function readProofs(
         subtotalPaisa: true,
         deliveryFeePaisa: true,
         shipment: { select: { customerDeliveryChargePaisa: true, actualCourierChargePaisa: true } },
-        deliverySubsidies: { select: { platformSharePaisa: true } },
+                deliverySubsidies: { select: { platformSharePaisa: true } },
         ledgerEntries: { where: { kind: { in: ["SALE", "COMMISSION", "REFUND"] } }, select: { kind: true, amountPaisa: true } },
       },
     }),
@@ -306,6 +315,12 @@ export async function readProofs(
     const earningsOut = sum("EARNINGS", "PLATFORM");
     const refunded = sum("PLATFORM", "CUSTOMER");
     const sellerReturned = sum("SELLER", "PLATFORM");
+    // Journal COMMISSION_REVERSED rows are EARNINGS→PLATFORM; the same
+    // outflow also carries PLATFORM_EARNING_CORRECTION (late courier cost),
+    // so the reversed-commission figure sums only the first move.
+    const commissionReversed = proofRows
+      .filter((row) => row.fromAccount === "EARNINGS" && row.toAccount === "PLATFORM" && row.kind === "COMMISSION_REVERSED")
+      .reduce((total, row) => total + row.amountPaisa, 0n);
 
     const inflow = customerPaid + sellerReturned + earningsOut;
     const outflow = sellerPayout + courierCost + refunded + earningsIn;
@@ -320,16 +335,26 @@ export async function readProofs(
     const expectedCustomer = order.subtotalPaisa + delivery - subsidy;
     const expectedSeller = (sale?.amountPaisa ?? 0n) - commission;
     const expectedCourier = order.shipment?.actualCourierChargePaisa ?? 0n;
-    const expectedRefunded = ledger
-      .filter((row) => row.kind === "REFUND")
-      .reduce((total, row) => total + (row.amountPaisa < 0n ? -row.amountPaisa : 0n), 0n);
+    // The journal stores the gross refund; the ledger stores the seller's net
+    // debit. Solve each REFUND row back to its gross so the two agree, and so
+    // the reversed-commission share implied by the ledger is exact.
+    const solvedRefunds = (sale?.amountPaisa ?? 0n) > 0n
+      ? ledger.filter((row) => row.kind === "REFUND").map((row) =>
+          solveRefund(row.amountPaisa < 0n ? -row.amountPaisa : 0n, sale?.amountPaisa ?? 0n, commission))
+      : [];
+    const expectedRefundedFromLedger = solvedRefunds.length
+      ? solvedRefunds.reduce((total, row) => total + row.refundPaisa, 0n)
+      : ledger.filter((row) => row.kind === "REFUND").reduce((total, row) => total + (row.amountPaisa < 0n ? -row.amountPaisa : 0n), 0n);
+    const expectedRefunded = expectedRefundedFromLedger;
+    const expectedCommissionReversed = solvedRefunds.reduce((total, row) => total + row.commissionReversedPaisa, 0n);
 
     const posted = proofRows.length > 0;
     const drifted = posted && (
       customerPaid !== expectedCustomer ||
       sellerPayout !== expectedSeller ||
       (expectedCourier > 0n && courierCost !== expectedCourier) ||
-      refunded !== expectedRefunded
+      refunded !== expectedRefunded ||
+      commissionReversed !== expectedCommissionReversed
     );
 
     result.set(order.id, {
@@ -342,6 +367,7 @@ export async function readProofs(
       courierCostKnown: order.shipment?.actualCourierChargePaisa !== null && order.shipment !== null,
       ananEarnedPaisa: (earningsIn - earningsOut).toString(),
       refundedPaisa: refunded.toString(),
+      commissionReversedPaisa: commissionReversed.toString(),
       balanced,
       drifted,
       expected: {
@@ -349,6 +375,7 @@ export async function readProofs(
         sellerPayoutPaisa: expectedSeller.toString(),
         courierCostPaisa: expectedCourier.toString(),
         refundedPaisa: expectedRefunded.toString(),
+        commissionReversedPaisa: expectedCommissionReversed.toString(),
       },
     });
   }
@@ -421,7 +448,10 @@ export async function ensureRefundProofs(client: PrismaService, sellerOrderId: s
     if (row.kind !== "REFUND" || row.amountPaisa >= 0n) continue;
     const debit = -row.amountPaisa;
     const reference = row.reference || "refund";
-    if (done.has(`refund:${sellerOrderId}:${reference}:customer`)) continue;
+    // Do not skip when the customer row exists: an older partial backfill may
+    // have posted the customer and seller rows but missed the commission
+    // row. postJournal skips duplicates by entryKey, so reposting is safe.
+    void done;
     const solved = solveRefund(debit, sale.amountPaisa, commission);
     const count = await postJournal(client, refundEntries({
       sellerOrderId,
