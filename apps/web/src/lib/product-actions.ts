@@ -52,7 +52,7 @@ export function useProductActions(productId: string, nextPath: string, variantId
         }
         if (!response.ok) throw new Error(data.message || "Could not add this product to your cart.");
         setAdded(true);
-        announce("Added to cart");
+        announce(data.message || "Added to your cart.");
         window.dispatchEvent(new Event(CART_UPDATED_EVENT));
         return true;
       } catch (error) {

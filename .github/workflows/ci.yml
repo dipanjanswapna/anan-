@@ -209,7 +209,7 @@ jobs:
       - name: Start API against the empty migrated database and check readiness
         env:
           DATABASE_URL: postgresql://anan_empty:anan_empty_ci_only@localhost:5432/anan_replay_empty?schema=public
-          OTP_HASH_SECRET: anan-ci-empty-db-secret-32-characters-long
+          OTP_HASH_SECRET: ${{ secrets.CI_OTP_HASH_SECRET || 'ci-dummy-otp-hash-secret-not-real-0123456789' }}
           OTP_PROVIDER: mock
           ANAN_DEMO_LOGIN: "false"
           PORT: "4000"

@@ -1,0 +1,6 @@
+# Dummy CI-only OTP_HASH_SECRET in .github/workflows/ci.yml (empty-database
+# job). It is not a real credential: the job runs against a disposable
+# database with demo login disabled, and the value rotates with the workflow.
+# Once the workflow value also stops matching the generic-api-key rule, this
+# entry can be deleted.
+211f5a129f567e3c3f8ccd991a7d6511e7b6555b:.github/workflows/ci.yml:generic-api-key:212
