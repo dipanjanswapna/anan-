@@ -16,10 +16,10 @@ Per delivered seller order:
 |---|---|
 | Customer paid | `Order.totalPaisa`, counted once per order even when several sellers share it |
 | Delivered at | `CourierShipment.deliveredAt`, falling back to the seller order's update time, shown in Dhaka |
-| Seller gets | Commission base − commission (the SALE ledger amount minus COMMISSION) |
-| ANAN commission | `round(base × rate)`, where base = subtotal + platform-funded discount |
+| Seller gets | The seller's net: SALE − COMMISSION − REFUND + ADJUSTMENT from the seller ledger. The delivery share alone shows when refunds exist |
+| ANAN commission | The COMMISSION ledger amount from delivery, so the row matches the seller statement |
 | Delivery fee | `CourierShipment.customerDeliveryChargePaisa`, falling back to the seller order delivery fee |
-| Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; when the courier returns no charge, Admin types it in the row and saves (`PATCH /admin/settlements/money-split/:sellerOrderId/courier-cost`, 0–৳100,000) |
+| Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; when the courier returns no charge, Admin types it in the row and saves (`PATCH /admin/settlements/money-split/:sellerOrderId/courier-cost`, 0–৳100,000). The source (booking or Admin) and the edit history show under the value |
 | ANAN funded | Platform-funded discount (campaigns + loyalty) and platform delivery subsidy |
 | ANAN net | commission + customer delivery fee − courier cost − platform-funded discount − platform subsidy |
 
@@ -27,6 +27,25 @@ Per delivered seller order:
 
 Totals repeat the same sums; customer paid is de-duplicated by order so a
 multi-seller basket is not counted twice.
+
+## Ledger alignment
+
+Every money figure on this page comes from the seller ledger (`SALE`,
+`COMMISSION`, `REFUND`, `ADJUSTMENT`), not from the store's current rate or the
+live order value. A delivered order keeps its own snapshot, so editing the order
+later cannot move the split. The seller page uses the same rows, so the Admin
+total and the seller statement always agree. A row with no ledger entry yet is
+marked **Not in the ledger yet** and falls back to the order value; the seller
+finance load posts the missing rows through the backfill.
+
+## Courier cost audit
+
+Every courier-cost save writes an `AdminAuditLog` row: `COURIER_COST_SET` for the
+first value and `COURIER_COST_CHANGED` after that, with `targetType
+COURIER_COST`, the seller order id, the shipment id, the old value and the new
+value. The money split page lists the newest five changes per row, so a wrong or
+overwritten charge can be traced without touching the database. Admin can correct
+a saved cost with **Change** in the row.
 
 ## Seller view
 
@@ -40,6 +59,11 @@ page shows these under **Delivered order split**, with Dhaka times.
 - This is reporting, not settlement. Seller money still moves through the
   existing ledger and manual payout flow; the courier is paid by its own
   contract.
+- ANAN net per row is the delivery-time figure. When an order is refunded, the
+  seller's part of the commission comes back (the REFUND ledger row already
+  nets it), but the ledger keeps no separate reversed-commission row, so this
+  page does not subtract it from ANAN net yet. Treat a refunded row's ANAN net
+  as an upper bound.
 - Courier cost is unknown until a real booking stores it. The page shows
   "Not recorded" and counts those rows.
 - Online payment capture is still SSLCommerz sandbox only. Mobile-money paths

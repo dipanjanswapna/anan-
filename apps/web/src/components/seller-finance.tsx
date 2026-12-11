@@ -20,7 +20,9 @@ type Payout = {
 type SplitRow = {
   sellerOrderId: string; orderId: string; deliveredAt: string;
   customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
-  sellerPayoutPaisa: string; deliveryFeePaisa: string; platformDiscountPaisa: string;
+  sellerPayoutPaisa: string; sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string;
+  ledgerPosted?: boolean;
+  deliveryFeePaisa: string; platformDiscountPaisa: string;
   loyaltyPointsSpent: number; paymentMethod: string;
 };
 type Payload = {
@@ -168,7 +170,7 @@ try {
       {splits.length ? (
         <section className="rounded-[12px] border border-[#e9e2f3] bg-white p-4">
           <h2 className="text-sm font-extrabold text-[#271b3b]">Delivered order split</h2>
-          <p className="mt-0.5 text-[11px] text-[#8d809d]">Your share, ANAN commission and the delivery fee on each delivered order. Times are Dhaka.</p>
+          <p className="mt-0.5 text-[11px] text-[#8d809d]">Your share, ANAN commission and the delivery fee on each delivered order. These figures come from your earnings ledger. Times are Dhaka.</p>
           <div className="mt-3 overflow-x-auto soft-scrollbar">
             <table className="w-full min-w-[620px] text-left text-xs">
               <thead className="text-[10px] uppercase tracking-wider text-[#a294b4]">
@@ -188,7 +190,12 @@ try {
                       <p className="text-[10px] text-[#a294b4]">{formatDateTime(row.deliveredAt)}</p>
                     </td>
                     <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.customerPaidPaisa)}</td>
-                    <td className="py-2 pr-3 font-bold text-[#271b3b]">{formatTaka(row.sellerPayoutPaisa)}</td>
+                    <td className="py-2 pr-3">
+                      <p className="font-bold text-[#271b3b]">{formatTaka(row.sellerNetPaisa ?? row.sellerPayoutPaisa)}</p>
+                      {row.refundsPaisa && row.refundsPaisa !== "0" ? (
+                        <p className="text-[10px] text-[#a294b4]">after refund {formatTaka(row.refundsPaisa)}</p>
+                      ) : null}
+                    </td>
                     <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.commissionPaisa)} <span className="text-[10px] text-[#a294b4]">({(row.commissionRateBps / 100).toFixed(2)}%)</span></td>
                     <td className="py-2 text-[#535766]">{formatTaka(row.deliveryFeePaisa)}</td>
                   </tr>

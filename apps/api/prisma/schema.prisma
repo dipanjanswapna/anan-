@@ -562,6 +562,9 @@ model CommissionSchedule {
   appliedAt       DateTime?
   /// Set when the one-day-before email was sent, so a poll never repeats it.
   reminderSentAt  DateTime?
+  /// Failed reminder attempts. The sweep retries until this reaches the cap,
+  /// then stops and alerts the Admin instead of retrying forever.
+  reminderAttempts Int            @default(0)
   createdAt       DateTime        @default(now())
 
   @@index([appliedAt, effectiveAt])

@@ -92,6 +92,12 @@ accepts the email. A missing address, missing settings or a refused email clears
 the claim, so a later sweep retries and the row never looks reminded without a
 real send. Reminders need the same email settings as the change notice.
 
+Retries are capped. `CommissionSchedule.reminderAttempts` counts each failed
+send; at 3 the sweep stops picking the row, the Admin page shows **Reminder
+email failed 3 times**, and one `AdminNotification` (`COMMISSION_REMINDER_FAILED`)
+tells the Admin to contact the seller directly. A successful send never needs
+the counter. The cap stops a bad address from emailing the provider forever.
+
 ### Dhaka time
 
 Every date on the Admin page is shown in Dhaka time (Asia/Dhaka, UTC+6, no

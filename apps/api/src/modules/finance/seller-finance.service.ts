@@ -23,6 +23,40 @@ function ledgerReference(value: string | undefined): string {
   return (value ?? "").trim().slice(0, 80) || "refund";
 }
 
+type LedgerTotals = { sale: bigint; commission: bigint; refunds: bigint; adjustments: bigint; posted: boolean };
+
+/**
+ * Ledger totals per seller order, keyed by seller order id. Both the seller
+ * split and the Admin report read money from here, so they always agree.
+ */
+async function ledgerByOrder(prisma: PrismaService, sellerOrderIds: string[]) {
+  const result = new Map<string, LedgerTotals>();
+  if (!sellerOrderIds.length) return result;
+  const entries = await prisma.sellerLedgerEntry.findMany({
+    where: {
+      sellerOrderId: { in: sellerOrderIds },
+      kind: { in: ["SALE", "COMMISSION", "REFUND", "ADJUSTMENT"] },
+    },
+    select: { sellerOrderId: true, kind: true, amountPaisa: true },
+  });
+  for (const entry of entries) {
+    if (!entry.sellerOrderId) continue;
+    const bucket = result.get(entry.sellerOrderId) ?? { sale: 0n, commission: 0n, refunds: 0n, adjustments: 0n, posted: false };
+    if (entry.kind === "SALE") {
+      bucket.sale = entry.amountPaisa > 0n ? entry.amountPaisa : 0n;
+      bucket.posted = true;
+    } else if (entry.kind === "COMMISSION") {
+      bucket.commission = entry.amountPaisa < 0n ? -entry.amountPaisa : 0n;
+    } else if (entry.kind === "REFUND") {
+      bucket.refunds = bucket.refunds + (entry.amountPaisa < 0n ? -entry.amountPaisa : 0n);
+    } else if (entry.kind === "ADJUSTMENT") {
+      bucket.adjustments = bucket.adjustments + entry.amountPaisa;
+    }
+    result.set(entry.sellerOrderId, bucket);
+  }
+  return result;
+}
+
 @Injectable()
 export class SellerFinanceService {
   constructor(
@@ -292,10 +326,14 @@ export class SellerFinanceService {
 
   /**
    * Delivered orders, split for the seller: gross share, ANAN commission and
-   * net. Courier cost is platform information and is not exposed here.
+   * net. Every money figure comes from the seller ledger, so this table always
+   * matches the earnings ledger and the summary totals, even if the order was
+   * edited after delivery. Courier cost is platform information and is not
+   * exposed here.
    */
   async splits(authorization?: string) {
     const seller = await this.auth.seller(authorization);
+    await this.backfill(seller.id);
     const orders = await this.prisma.sellerOrder.findMany({
       where: { sellerId: seller.id, status: "DELIVERED" },
       orderBy: { updatedAt: "desc" },
@@ -312,9 +350,18 @@ export class SellerFinanceService {
         shipment: { select: { deliveredAt: true, customerDeliveryChargePaisa: true } },
       },
     });
+    const ledger = await ledgerByOrder(this.prisma, orders.map((row) => row.id));
     const rows = orders.map((row) => {
-      const base = row.subtotalPaisa + row.platformFundedDiscountPaisa;
-      const commission = row.commissionRateBps > 0 ? (base * BigInt(row.commissionRateBps) + 5000n) / 10000n : 0n;
+      const entry = ledger.get(row.id);
+      const computedBase = row.subtotalPaisa + row.platformFundedDiscountPaisa;
+      const computedCommission = row.commissionRateBps > 0
+        ? (computedBase * BigInt(row.commissionRateBps) + 5000n) / 10000n
+        : 0n;
+      const base = entry?.posted ? entry.sale : computedBase;
+      const commission = entry?.posted ? entry.commission : computedCommission;
+      const refunds = entry?.refunds ?? 0n;
+      const adjustments = entry?.adjustments ?? 0n;
+      const payout = base - commission;
       return {
         sellerOrderId: row.id,
         orderId: row.orderId,
@@ -323,7 +370,11 @@ export class SellerFinanceService {
         sellerBasePaisa: base.toString(),
         commissionPaisa: commission.toString(),
         commissionRateBps: row.commissionRateBps,
-        sellerPayoutPaisa: (base - commission).toString(),
+        sellerPayoutPaisa: payout.toString(),
+        refundsPaisa: refunds.toString(),
+        adjustmentsPaisa: adjustments.toString(),
+        sellerNetPaisa: (payout - refunds + adjustments).toString(),
+        ledgerPosted: Boolean(entry?.posted),
         deliveryFeePaisa: (row.shipment?.customerDeliveryChargePaisa ?? row.deliveryFeePaisa).toString(),
         platformDiscountPaisa: row.platformFundedDiscountPaisa.toString(),
         loyaltyPointsSpent: row.order.loyaltyPointsSpent,
@@ -332,6 +383,7 @@ export class SellerFinanceService {
     });
     return { rows };
   }
+
 
   /** Mark every commission/account notice as read for the signed-in seller. */
   async markNotificationsRead(authorization?: string) {
@@ -545,7 +597,35 @@ export class AdminFinanceService {
       },
     });
 
+    const sellerOrderIds = orders.map((row) => row.id);
+    const [ledger, audits] = await Promise.all([
+      ledgerByOrder(this.prisma, sellerOrderIds),
+      sellerOrderIds.length
+        ? this.prisma.adminAuditLog.findMany({
+            where: { targetType: "COURIER_COST", targetId: { in: sellerOrderIds } },
+            orderBy: { createdAt: "desc" },
+            take: 200,
+            select: { targetId: true, actorUserId: true, metadata: true, createdAt: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const changesByOrder = new Map<string, Array<{ at: Date; oldPaisa: string | null; newPaisa: string | null; actorUserId: string }>>();
+    for (const audit of audits) {
+      const meta = (audit.metadata ?? {}) as { oldPaisa?: unknown; newPaisa?: unknown };
+      const list = changesByOrder.get(audit.targetId) ?? [];
+      list.push({
+        at: audit.createdAt,
+        oldPaisa: meta.oldPaisa == null ? null : String(meta.oldPaisa),
+        newPaisa: meta.newPaisa == null ? null : String(meta.newPaisa),
+        actorUserId: audit.actorUserId,
+      });
+      changesByOrder.set(audit.targetId, list);
+    }
+
     let sellerPayoutPaisa = 0n;
+    let sellerNetPaisa = 0n;
+    let refundsPaisa = 0n;
+    let adjustmentsPaisa = 0n;
     let commissionPaisa = 0n;
     let courierCostPaisa = 0n;
     let platformDiscountPaisa = 0n;
@@ -553,27 +633,41 @@ export class AdminFinanceService {
     let platformNetPaisa = 0n;
     let platformSubsidyPaisa = 0n;
     let unknownCourierCosts = 0;
+    let missingLedgerOrders = 0;
     const orderIds = new Set<string>();
     let customerPaidPaisa = 0n;
     const seenOrders = new Set<string>();
 
     const rows = orders.map((row) => {
-      const base = row.subtotalPaisa + row.platformFundedDiscountPaisa;
-      const commission = row.commissionRateBps > 0 ? (base * BigInt(row.commissionRateBps) + 5000n) / 10000n : 0n;
+      // Money figures come from the seller ledger, the same rows the seller
+      // statement sums, so the two screens can never disagree.
+      const entry = ledger.get(row.id);
+      const computedBase = row.subtotalPaisa + row.platformFundedDiscountPaisa;
+      const computedCommission = row.commissionRateBps > 0 ? (computedBase * BigInt(row.commissionRateBps) + 5000n) / 10000n : 0n;
+      const base = entry?.posted ? entry.sale : computedBase;
+      const commission = entry?.posted ? entry.commission : computedCommission;
+      const refunds = entry?.refunds ?? 0n;
+      const adjustments = entry?.adjustments ?? 0n;
       const sellerPayout = base - commission;
+      const sellerNet = sellerPayout - refunds + adjustments;
       const customerDelivery = row.shipment?.customerDeliveryChargePaisa ?? row.deliveryFeePaisa;
       const courierCost = row.shipment?.actualCourierChargePaisa ?? null;
       const platformSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.platformSharePaisa, 0n);
       const sellerSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.sellerSharePaisa, 0n);
       const platformNet = commission + customerDelivery - (courierCost ?? 0n) - row.platformFundedDiscountPaisa - platformSubsidy;
+      const changes = changesByOrder.get(row.id) ?? [];
 
       sellerPayoutPaisa += sellerPayout;
+      sellerNetPaisa += sellerNet;
+      refundsPaisa += refunds;
+      adjustmentsPaisa += adjustments;
       commissionPaisa += commission;
       platformDiscountPaisa += row.platformFundedDiscountPaisa;
       deliveryFeePaisa += customerDelivery;
       platformSubsidyPaisa += platformSubsidy;
       platformNetPaisa += platformNet;
       if (courierCost === null) unknownCourierCosts += 1; else courierCostPaisa += courierCost;
+      if (!entry?.posted) missingLedgerOrders += 1;
       orderIds.add(row.order.id);
       if (!seenOrders.has(row.order.id)) {
         seenOrders.add(row.order.id);
@@ -592,6 +686,10 @@ export class AdminFinanceService {
         commissionPaisa: commission.toString(),
         commissionRateBps: row.commissionRateBps,
         sellerPayoutPaisa: sellerPayout.toString(),
+        sellerNetPaisa: sellerNet.toString(),
+        refundsPaisa: refunds.toString(),
+        adjustmentsPaisa: adjustments.toString(),
+        ledgerPosted: Boolean(entry?.posted),
         deliveryFeePaisa: customerDelivery.toString(),
         platformDiscountPaisa: row.platformFundedDiscountPaisa.toString(),
         platformSubsidyPaisa: platformSubsidy.toString(),
@@ -601,6 +699,17 @@ export class AdminFinanceService {
         courierName: row.shipment?.courierName ?? null,
         courierProvider: row.shipment?.provider ?? null,
         courierCostPaisa: courierCost === null ? null : courierCost.toString(),
+        courierCostSource: changes.length
+          ? "manual"
+          : row.shipment?.provider
+            ? "booking"
+            : courierCost === null ? null : "manual",
+        courierChanges: changes.slice(0, 5).map((change) => ({
+          at: change.at,
+          oldPaisa: change.oldPaisa,
+          newPaisa: change.newPaisa,
+          actorUserId: change.actorUserId,
+        })),
         platformNetPaisa: platformNet.toString(),
       };
     });
@@ -612,9 +721,13 @@ export class AdminFinanceService {
         sellerOrders: rows.length,
         customerPaidPaisa: customerPaidPaisa.toString(),
         sellerPayoutPaisa: sellerPayoutPaisa.toString(),
+        sellerNetPaisa: sellerNetPaisa.toString(),
+        refundsPaisa: refundsPaisa.toString(),
+        adjustmentsPaisa: adjustmentsPaisa.toString(),
         commissionPaisa: commissionPaisa.toString(),
         courierCostPaisa: courierCostPaisa.toString(),
         unknownCourierCosts,
+        missingLedgerOrders,
         deliveryFeePaisa: deliveryFeePaisa.toString(),
         platformDiscountPaisa: platformDiscountPaisa.toString(),
         platformSubsidyPaisa: platformSubsidyPaisa.toString(),
@@ -622,30 +735,58 @@ export class AdminFinanceService {
       },
       notes: [
         "Customer paid is the order total, counted once per order; other columns are per seller order.",
+        "Seller figures come from the seller ledger, so they match the seller's own finance page and statement.",
         "Courier cost is the courier's own charge from the booking. It is null for a hand-entered shipment.",
         "Platform net = commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
       ],
     };
   }
 
-  /** Record the courier's own charge when a booking did not return one. */
+  /**
+   * Record or correct the courier's own charge. Every write leaves an audit row
+   * with the old and new value, so a wrong figure can always be traced.
+   */
   async setCourierCost(authorization: string | undefined, sellerOrderId: string, input: { courierCostPaisa: number }) {
-    await this.auth.admin(authorization);
+    const actor = await this.auth.admin(authorization);
     const value = Number(input.courierCostPaisa);
     if (!Number.isInteger(value) || value < 0 || value > 10_000_000) {
       throw new BadRequestException("Courier cost must be a whole number of paisa between 0 and 10,000,000 (৳0–৳100,000).");
     }
-    const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId }, select: { id: true } });
+    const shipment = await this.prisma.courierShipment.findUnique({
+      where: { sellerOrderId },
+      select: { id: true, actualCourierChargePaisa: true, provider: true },
+    });
     if (!shipment) throw new NotFoundException("This seller order has no courier shipment yet. Book the parcel first.");
-    const updated = await this.prisma.courierShipment.update({
-      where: { id: shipment.id },
-      data: { actualCourierChargePaisa: BigInt(value) },
-      select: { sellerOrderId: true, actualCourierChargePaisa: true },
+    const previous = shipment.actualCourierChargePaisa;
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.courierShipment.update({
+        where: { id: shipment.id },
+        data: { actualCourierChargePaisa: BigInt(value) },
+        select: { sellerOrderId: true, actualCourierChargePaisa: true },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: previous === null ? "COURIER_COST_SET" : "COURIER_COST_CHANGED",
+          targetType: "COURIER_COST",
+          targetId: sellerOrderId,
+          metadata: {
+            shipmentId: shipment.id,
+            oldPaisa: previous === null ? null : previous.toString(),
+            newPaisa: saved.actualCourierChargePaisa?.toString() ?? null,
+            bookingProvider: shipment.provider,
+          },
+        },
+      });
+      return saved;
     });
     return {
       sellerOrderId: updated.sellerOrderId,
       courierCostPaisa: (updated.actualCourierChargePaisa ?? 0n).toString(),
-      message: "Courier cost saved for this shipment.",
+      previousPaisa: previous === null ? null : previous.toString(),
+      message: previous === null
+        ? "Courier cost saved for this shipment. The change is in the Admin audit log."
+        : `Courier cost changed from ${previous.toString()} to ${value} paisa. The change is in the Admin audit log.`,
     };
   }
 

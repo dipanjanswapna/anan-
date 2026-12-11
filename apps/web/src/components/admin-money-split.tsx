@@ -9,16 +9,21 @@ type Row = {
   sellerOrderId: string; orderId: string; storeName: string; deliveredAt: string;
   paymentMethod: string; paymentStatus: string;
   customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
-  sellerPayoutPaisa: string; deliveryFeePaisa: string; platformDiscountPaisa: string;
+  sellerPayoutPaisa: string; sellerNetPaisa: string; refundsPaisa: string; adjustmentsPaisa: string;
+  ledgerPosted: boolean;
+  deliveryFeePaisa: string; platformDiscountPaisa: string;
   platformSubsidyPaisa: string; sellerDeliverySharePaisa: string;
   loyaltyPointsSpent: number; loyaltyDiscountPaisa: string;
   courierName: string | null; courierProvider: string | null; courierCostPaisa: string | null;
+  courierCostSource: "manual" | "booking" | null;
+  courierChanges: { at: string; oldPaisa: string | null; newPaisa: string | null; actorUserId: string }[];
   platformNetPaisa: string;
 };
 type Payload = {
   rows: Row[];
   totals: {
     orders: number; sellerOrders: number; customerPaidPaisa: string; sellerPayoutPaisa: string;
+    sellerNetPaisa?: string; refundsPaisa?: string; adjustmentsPaisa?: string; missingLedgerOrders?: number;
     commissionPaisa: string; courierCostPaisa: string; unknownCourierCosts: number;
     deliveryFeePaisa: string; platformDiscountPaisa: string; platformSubsidyPaisa: string; platformNetPaisa: string;
   };
@@ -33,6 +38,7 @@ export function AdminMoneySplit() {
   const [error, setError] = useState("");
   const [courierInputs, setCourierInputs] = useState<Record<string, string>>({});
   const [savingCost, setSavingCost] = useState("");
+  const [editingCost, setEditingCost] = useState("");
 
   async function load() {
     setLoading(true); setError("");
@@ -64,6 +70,8 @@ export function AdminMoneySplit() {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to save the courier cost.");
       toast(payload.message || "Courier cost saved");
+      setEditingCost("");
+      setCourierInputs((rows) => ({ ...rows, [sellerOrderId]: "" }));
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save the courier cost.");
@@ -91,7 +99,7 @@ export function AdminMoneySplit() {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ["Customer paid", totals?.customerPaidPaisa ?? "0", `${totals?.orders ?? 0} orders`, Users],
-          ["Sellers get", totals?.sellerPayoutPaisa ?? "0", "After commission", Store],
+          ["Sellers get", totals?.sellerPayoutPaisa ?? "0", totals?.refundsPaisa && totals.refundsPaisa !== "0" ? `Net ${formatTaka(totals.sellerNetPaisa ?? "0")} after refunds` : "After commission", Store],
           ["ANAN commission", totals?.commissionPaisa ?? "0", "Before costs", BadgePercent],
           ["Courier cost", totals?.courierCostPaisa ?? "0", totals?.unknownCourierCosts ? `${totals.unknownCourierCosts} unknown` : "Recorded bookings", Truck],
         ].map(([label, value, help, Icon]) => (
@@ -153,8 +161,15 @@ export function AdminMoneySplit() {
                     </td>
                     <td className="px-4 py-2.5 font-semibold text-[#282C3F]">{formatTaka(row.customerPaidPaisa)}</td>
                     <td className="px-4 py-2.5">
-                      <p className="font-semibold text-[#282C3F]">{formatTaka(row.sellerPayoutPaisa)}</p>
+                      <p className="font-semibold text-[#282C3F]">{formatTaka(row.sellerNetPaisa)}</p>
+                      {row.refundsPaisa !== "0" || row.adjustmentsPaisa !== "0" ? (
+                        <p className="text-[10px] text-[#94969F]">
+                          {formatTaka(row.sellerPayoutPaisa)} − refunds {formatTaka(row.refundsPaisa)}
+                          {row.adjustmentsPaisa !== "0" ? ` + adj ${formatTaka(row.adjustmentsPaisa)}` : ""}
+                        </p>
+                      ) : null}
                       {row.sellerDeliverySharePaisa !== "0" ? <p className="text-[10px] text-[#94969F]">+ delivery share {formatTaka(row.sellerDeliverySharePaisa)}</p> : null}
+                      {!row.ledgerPosted ? <p className="text-[10px] text-amber-700">Not in the ledger yet</p> : null}
                     </td>
                     <td className="px-4 py-2.5">
                       <p className="font-semibold text-[#282C3F]">{formatTaka(row.commissionPaisa)}</p>
@@ -162,7 +177,7 @@ export function AdminMoneySplit() {
                     </td>
                     <td className="px-4 py-2.5 text-[#535766]">{formatTaka(row.deliveryFeePaisa)}</td>
                     <td className="px-4 py-2.5">
-                      {row.courierCostPaisa === null ? (
+                      {row.courierCostPaisa === null || editingCost === row.sellerOrderId ? (
                         <span className="flex items-center gap-1">
                           <input value={courierInputs[row.sellerOrderId] ?? ""} onChange={(event) => setCourierInputs((rows) => ({ ...rows, [row.sellerOrderId]: event.target.value }))} inputMode="decimal" aria-label="Courier cost in taka" placeholder="৳ cost" className="w-20 rounded-[4px] border border-[#EAEAEC] px-1.5 py-1 text-[10px]" />
                           <button type="button" onClick={() => void saveCourierCost(row.sellerOrderId)} disabled={savingCost === row.sellerOrderId} className="rounded-[4px] border border-[#EAEAEC] px-1.5 py-1 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
@@ -170,9 +185,27 @@ export function AdminMoneySplit() {
                           </button>
                         </span>
                       ) : (
-                        <p className="text-[#535766]">{formatTaka(row.courierCostPaisa)}</p>
+                        <p className="flex items-center gap-1.5 text-[#535766]">
+                          {formatTaka(row.courierCostPaisa)}
+                          <button type="button" onClick={() => setEditingCost(row.sellerOrderId)} className="rounded-[4px] border border-[#EAEAEC] px-1 py-0.5 text-[9px] font-bold text-[#535766] hover:border-[#282C3F]">Change</button>
+                        </p>
                       )}
-                      <p className="mt-0.5 text-[10px] text-[#94969F]">{row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}</p>
+                      <p className="mt-0.5 text-[10px] text-[#94969F]">
+                        {row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}
+                        {row.courierCostSource === "manual" ? " · typed by Admin" : row.courierCostSource === "booking" ? " · from booking" : ""}
+                      </p>
+                      {row.courierChanges.length ? (
+                        <details className="mt-0.5 text-[10px] text-[#94969F]">
+                          <summary className="cursor-pointer font-bold">Edited {row.courierChanges.length}×</summary>
+                          <ul className="mt-1 space-y-0.5">
+                            {row.courierChanges.map((change) => (
+                              <li key={`${change.at}-${change.newPaisa}`}>
+                                {dhakaTime(change.at)}: {change.oldPaisa === null ? "set" : formatTaka(change.oldPaisa)} → {change.newPaisa === null ? "cleared" : formatTaka(change.newPaisa)}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      ) : null}
                     </td>
                     <td className="px-4 py-2.5">
                       <p className="text-[#535766]">{formatTaka(row.platformDiscountPaisa)}</p>
@@ -194,6 +227,7 @@ export function AdminMoneySplit() {
         <ul className="mt-1.5 list-disc space-y-1 pl-4">
           {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}
           <li>A courier cost fills from a real booking. If the courier did not return one, type the charge in the row and save it.</li>
+          <li>Every typed or corrected courier cost is saved in the Admin audit log with the old and new value.</li>
         </ul>
       </section>
     </div>

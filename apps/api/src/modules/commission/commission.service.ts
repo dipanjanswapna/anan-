@@ -9,6 +9,8 @@ const MIN_RATE_BPS = 0;
 const MAX_RATE_BPS = 5000;
 const SCHEDULE_LOCK_ID = 92420261211n;
 const APPLY_NOW_WINDOW_MS = 60_000;
+/** After this many failed sends the sweep stops and alerts the Admin. */
+const REMINDER_MAX_ATTEMPTS = 3;
 
 const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 
@@ -144,7 +146,10 @@ export class CommissionService {
         rateBps: row.rateBps,
         effectiveAt: row.effectiveAt,
         reason: row.reason,
+        reminderAttempts: row.reminderAttempts,
+        reminderFailed: row.reminderAttempts >= REMINDER_MAX_ATTEMPTS,
       })),
+      reminderMaxAttempts: REMINDER_MAX_ATTEMPTS,
       totalCommissionPaisa: totalCommissionPaisa.toString(),
     };
   }
@@ -417,7 +422,7 @@ export class CommissionService {
   /** Worker entry point. Safe across replicas: one advisory lock per sweep. */
   async runDueSchedules(limit = 25) {
     const pending: PendingEmail[] = [];
-    const reminders: Array<{ id: string; sellerProfileId: string; rateBps: number; effectiveAt: Date; reason: string | null }> = [];
+    const reminders: Array<{ id: string; sellerProfileId: string; rateBps: number; effectiveAt: Date; reason: string | null; reminderAttempts: number }> = [];
     const applied = await this.prisma.$transaction(async (tx) => {
       const locks = await tx.$queryRaw<Array<{ locked: boolean }>>`
         SELECT pg_try_advisory_xact_lock(${SCHEDULE_LOCK_ID}) AS locked
@@ -439,22 +444,31 @@ export class CommissionService {
         }
       }
 
-      // Remind the seller one day before a store schedule starts.
+      // Remind the seller one day before a store schedule starts. A row that
+      // already used up its attempts is skipped: the Admin was alerted instead.
       const soon = await tx.commissionSchedule.findMany({
         where: {
           scope: "STORE",
           appliedAt: null,
           reminderSentAt: null,
+          reminderAttempts: { lt: REMINDER_MAX_ATTEMPTS },
           sellerProfileId: { not: null },
           effectiveAt: { gt: new Date(), lte: new Date(Date.now() + 24 * 60 * 60 * 1000) },
         },
         take: limit,
-        select: { id: true, sellerProfileId: true, rateBps: true, effectiveAt: true, reason: true },
+        select: { id: true, sellerProfileId: true, rateBps: true, effectiveAt: true, reason: true, reminderAttempts: true },
       });
       for (const row of soon) {
         const claimed = await tx.commissionSchedule.updateMany({ where: { id: row.id, reminderSentAt: null }, data: { reminderSentAt: new Date() } });
         if (claimed.count && row.sellerProfileId) {
-          reminders.push({ id: row.id, sellerProfileId: row.sellerProfileId, rateBps: row.rateBps, effectiveAt: row.effectiveAt, reason: row.reason });
+          reminders.push({
+            id: row.id,
+            sellerProfileId: row.sellerProfileId,
+            rateBps: row.rateBps,
+            effectiveAt: row.effectiveAt,
+            reason: row.reason,
+            reminderAttempts: row.reminderAttempts,
+          });
         }
       }
       return count;
@@ -474,11 +488,26 @@ export class CommissionService {
         remindersSent += 1;
       } else {
         // The claim was only a lease: clear it so a later sweep retries. A
-        // reminder must never look sent when the seller got no email.
+        // reminder must never look sent when the seller got no email. Each
+        // failure counts, and the last one alerts the Admin once.
+        const attempts = reminder.reminderAttempts + 1;
         await this.prisma.commissionSchedule.updateMany({
           where: { id: reminder.id, reminderSentAt: { not: null } },
-          data: { reminderSentAt: null },
+          data: { reminderSentAt: null, reminderAttempts: attempts },
         });
+        if (attempts >= REMINDER_MAX_ATTEMPTS) {
+          await this.prisma.adminNotification.createMany({
+            data: [{
+              type: "COMMISSION_REMINDER_FAILED",
+              title: "Commission reminder email failed",
+              message: `The reminder for ${store?.storeName ?? "a store"} was not sent after ${attempts} attempts (${result.reason}). Tell the seller directly before the rate starts.`,
+              targetType: "COMMISSION_SCHEDULE",
+              targetId: reminder.id,
+              dedupeKey: `commission-reminder-failed:${reminder.id}`,
+            }],
+            skipDuplicates: true,
+          });
+        }
       }
     }
     return { applied, reminders: remindersSent };

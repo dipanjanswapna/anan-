@@ -15,6 +15,7 @@ type Change = {
 };
 type Scheduled = {
   id: string; scope: "DEFAULT" | "STORE"; storeName: string; rateBps: number; effectiveAt: string; reason: string | null;
+  reminderAttempts?: number; reminderFailed?: boolean;
 };
 type Payload = {
   policy: { defaultRateBps: number; updatedAt: string; minRateBps: number; maxRateBps: number };
@@ -240,6 +241,11 @@ export function AdminCommission() {
                 <div>
                   <p className="font-bold text-[#282C3F]">{row.storeName}</p>
                   <p className="text-[10px] text-[#94969F]">{row.scope === "DEFAULT" ? "Platform default" : "Store rate"} → {percent(row.rateBps)}{row.reason ? ` · ${row.reason}` : ""}</p>
+                  {row.reminderFailed ? (
+                    <p className="mt-0.5 text-[10px] font-bold text-rose-700">Reminder email failed {row.reminderAttempts} times. Tell the seller directly.</p>
+                  ) : row.reminderAttempts ? (
+                    <p className="mt-0.5 text-[10px] text-[#94969F]">Reminder retry {row.reminderAttempts} of 3.</p>
+                  ) : null}
                 </div>
                 <span className="flex items-center gap-2">
                   <span className="rounded-full border border-[#EAEAEC] px-2 py-0.5 text-[10px] font-bold text-[#535766]">From {dhakaTime(row.effectiveAt)}</span>

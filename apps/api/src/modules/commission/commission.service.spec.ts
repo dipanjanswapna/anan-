@@ -11,6 +11,7 @@ describe("CommissionService", () => {
     sellerNotification: { create: Mock; createMany: Mock };
     commissionSchedule: { create: Mock; findMany: Mock; updateMany: Mock };
     sellerLedgerEntry: { groupBy: Mock };
+    adminNotification: { createMany: Mock };
     $queryRaw: Mock;
     $transaction: Mock;
   };
@@ -25,6 +26,7 @@ describe("CommissionService", () => {
       sellerNotification: { create: jest.fn(), createMany: jest.fn() },
       commissionSchedule: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       sellerLedgerEntry: { groupBy: jest.fn(async () => []) },
+      adminNotification: { createMany: jest.fn(async () => ({ count: 1 })) },
       $queryRaw: jest.fn(async () => [{ locked: true }]),
       $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
@@ -161,7 +163,7 @@ describe("CommissionService", () => {
   it("sends one reminder a day before a store schedule starts", async () => {
     prisma.commissionSchedule.findMany
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "sched-5", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null }]);
+      .mockResolvedValueOnce([{ id: "sched-5", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null, reminderAttempts: 0 }]);
     prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
     prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "A", user: { email: "a@example.com" } });
 
@@ -175,7 +177,7 @@ describe("CommissionService", () => {
   it("clears the reminder mark when the email cannot be sent", async () => {
     prisma.commissionSchedule.findMany
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ id: "sched-6", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null }]);
+      .mockResolvedValueOnce([{ id: "sched-6", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null, reminderAttempts: 0 }]);
     prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
     prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "A", user: { email: "a@example.com" } });
     email.sendReminder.mockResolvedValueOnce({ sent: false, reason: "http-500" });
@@ -183,7 +185,43 @@ describe("CommissionService", () => {
     const result = await service.runDueSchedules();
 
     expect(result.reminders).toBe(0);
-    expect(prisma.commissionSchedule.updateMany).toHaveBeenLastCalledWith({ where: { id: "sched-6", reminderSentAt: { not: null } }, data: { reminderSentAt: null } });
+    expect(prisma.commissionSchedule.updateMany).toHaveBeenLastCalledWith({
+      where: { id: "sched-6", reminderSentAt: { not: null } },
+      data: { reminderSentAt: null, reminderAttempts: 1 },
+    });
+    expect(prisma.adminNotification.createMany).not.toHaveBeenCalled();
+  });
+
+  it("stops retrying after the third failure and alerts the Admin once", async () => {
+    prisma.commissionSchedule.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "sched-7", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null, reminderAttempts: 2 }]);
+    prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "Store A", user: { email: "a@example.com" } });
+    email.sendReminder.mockResolvedValueOnce({ sent: false, reason: "http-500" });
+
+    await service.runDueSchedules();
+
+    expect(prisma.commissionSchedule.updateMany).toHaveBeenLastCalledWith({
+      where: { id: "sched-7", reminderSentAt: { not: null } },
+      data: { reminderSentAt: null, reminderAttempts: 3 },
+    });
+    const alert = prisma.adminNotification.createMany.mock.calls[0][0];
+    expect(alert.skipDuplicates).toBe(true);
+    expect(alert.data[0]).toEqual(expect.objectContaining({
+      type: "COMMISSION_REMINDER_FAILED",
+      targetId: "sched-7",
+      dedupeKey: "commission-reminder-failed:sched-7",
+    }));
+  });
+
+  it("never picks a row that already used all reminder attempts", async () => {
+    prisma.commissionSchedule.findMany.mockResolvedValue([]);
+
+    await service.runDueSchedules();
+
+    const reminderQuery = prisma.commissionSchedule.findMany.mock.calls[1][0];
+    expect(reminderQuery.where).toEqual(expect.objectContaining({ reminderAttempts: { lt: 3 } }));
   });
 
   it("keeps one replica out when the advisory lock is taken", async () => {

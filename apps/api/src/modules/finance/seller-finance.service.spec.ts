@@ -1,4 +1,4 @@
-import { SellerFinanceService } from "./seller-finance.service";
+import { AdminFinanceService, SellerFinanceService } from "./seller-finance.service";
 
 const p2002 = () => Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
 
@@ -136,6 +136,114 @@ describe("SellerFinanceService commission ledger", () => {
       await expect(service.recordRefund(tx as never, "so-1", 10_000n, "RET-1"))
         .resolves.toEqual({ posted: false, reason: "no-delivery-ledger" });
       expect(tx.sellerLedgerEntry.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("splits", () => {
+    it("reads the ledger snapshot instead of the live order fields", async () => {
+      const prisma = {
+        sellerOrder: { findMany: jest.fn() },
+        sellerLedgerEntry: { findMany: jest.fn() },
+        $transaction: jest.fn(),
+      };
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
+      prisma.sellerOrder.findMany
+        // backfill finds nothing to post
+        .mockResolvedValueOnce([])
+        // the split rows: the order was edited after delivery
+        .mockResolvedValueOnce([{
+          id: "so-1",
+          orderId: "order-1",
+          subtotalPaisa: 74_900n,
+          platformFundedDiscountPaisa: 0n,
+          deliveryFeePaisa: 0n,
+          commissionRateBps: 800,
+          updatedAt: new Date("2026-12-10T10:00:00Z"),
+          order: { totalPaisa: 74_900n, loyaltyPointsSpent: 0, paymentMethod: "CASH_ON_DELIVERY", createdAt: new Date() },
+          shipment: { deliveredAt: new Date("2026-12-10T09:00:00Z"), customerDeliveryChargePaisa: 0n },
+        }]);
+      prisma.sellerLedgerEntry.findMany.mockResolvedValue([
+        { sellerOrderId: "so-1", kind: "SALE", amountPaisa: 74_930n },
+        { sellerOrderId: "so-1", kind: "COMMISSION", amountPaisa: -5_992n },
+        { sellerOrderId: "so-1", kind: "REFUND", amountPaisa: -1_000n },
+      ]);
+      const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
+      const service = new SellerFinanceService(prisma as never, auth as never);
+
+      const result = await service.splits(undefined);
+
+      expect(result.rows[0]).toEqual(expect.objectContaining({
+        sellerBasePaisa: "74930",
+        commissionPaisa: "5992",
+        sellerPayoutPaisa: "68938",
+        refundsPaisa: "1000",
+        sellerNetPaisa: "67938",
+        ledgerPosted: true,
+      }));
+    });
+
+    it("falls back to the order value when no ledger row exists yet", async () => {
+      const prisma = {
+        sellerOrder: { findMany: jest.fn() },
+        sellerLedgerEntry: { findMany: jest.fn(async () => []) },
+        $transaction: jest.fn(),
+      };
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
+      prisma.sellerOrder.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{
+          id: "so-2",
+          orderId: "order-2",
+          subtotalPaisa: 10_000n,
+          platformFundedDiscountPaisa: 0n,
+          deliveryFeePaisa: 0n,
+          commissionRateBps: 1_000,
+          updatedAt: new Date(),
+          order: { totalPaisa: 10_000n, loyaltyPointsSpent: 0, paymentMethod: "CASH_ON_DELIVERY", createdAt: new Date() },
+          shipment: null,
+        }]);
+      const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
+      const service = new SellerFinanceService(prisma as never, auth as never);
+
+      const result = await service.splits(undefined);
+
+      expect(result.rows[0]).toEqual(expect.objectContaining({ sellerBasePaisa: "10000", commissionPaisa: "1000", ledgerPosted: false }));
+    });
+  });
+
+  describe("setCourierCost", () => {
+    it("writes an audit row with the old and new value", async () => {
+      const prisma = {
+        courierShipment: {
+          findUnique: jest.fn(async () => ({ id: "ship-1", actualCourierChargePaisa: 10_000n, provider: "STEADFAST" })),
+          update: jest.fn(async () => ({ sellerOrderId: "so-1", actualCourierChargePaisa: 12_000n })),
+        },
+        adminAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
+        $transaction: jest.fn(),
+      };
+      prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prisma));
+      const auth = { admin: jest.fn(async () => ({ userId: "admin-1" })) };
+      const service = new AdminFinanceService(prisma as never, auth as never);
+
+      const result = await service.setCourierCost(undefined, "so-1", { courierCostPaisa: 12_000 });
+
+      expect(result).toEqual(expect.objectContaining({ courierCostPaisa: "12000", previousPaisa: "10000" }));
+      expect(prisma.adminAuditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          action: "COURIER_COST_CHANGED",
+          targetType: "COURIER_COST",
+          targetId: "so-1",
+          actorUserId: "admin-1",
+          metadata: expect.objectContaining({ oldPaisa: "10000", newPaisa: "12000" }),
+        }),
+      });
+    });
+
+    it("refuses a negative charge", async () => {
+      const auth = { admin: jest.fn(async () => ({ userId: "admin-1" })) };
+      const service = new AdminFinanceService({} as never, auth as never);
+
+      await expect(service.setCourierCost(undefined, "so-1", { courierCostPaisa: -1 })).rejects.toThrow("Courier cost must be");
     });
   });
 
