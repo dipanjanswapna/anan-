@@ -45,9 +45,9 @@ describe("AdminLoginService", () => {
     const { prisma, sessions } = prismaWithUser(user({ passwordHash: hash }));
     const result = await new AdminLoginService(prisma).login("OWNER@anan.test", PASSWORD);
     expect(result.authenticated).toBe(true);
-    expect(result.user.role).toBe("ADMIN");
-    expect(result.user.isSuperAdmin).toBe(true);
-    expect(result.sessionToken.length).toBeGreaterThan(20);
+    expect(result.user?.role).toBe("ADMIN");
+    expect(result.user?.isSuperAdmin).toBe(true);
+    expect(result.sessionToken?.length).toBeGreaterThan(20);
     expect(sessions[0].userId).toBe("user-1");
     expect(JSON.stringify(result)).not.toContain(PASSWORD);
   });

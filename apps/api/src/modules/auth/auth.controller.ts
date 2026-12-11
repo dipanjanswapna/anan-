@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, No
 import type { Request, Response } from "express";
 import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
+import { AdminMfaVerifyDto } from "./dto/admin-mfa.dto";
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
 import { DemoLoginDto } from "./dto/demo-login.dto";
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
@@ -129,6 +130,25 @@ export class AuthController {
     const loggedIn = await this.adminLogin.login(input.email, input.password);
     await this.rateLimits.refund("admin.login.ip", ip);
     return loggedIn;
+  }
+
+  /**
+   * Second factor for admin sign-in. Only reachable with the short-lived
+   * challenge token from the password step and a live 6-digit phone code.
+   * The same IP limit as the password step applies, so codes cannot be
+   * guessed faster than passwords.
+   */
+  @Post("admin/login/mfa")
+  @HttpCode(HttpStatus.OK)
+  async adminMfaVerify(
+    @Body() input: AdminMfaVerifyDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    const verified = await this.adminLogin.verifyMfa(input.challengeToken, input.code);
+    await this.rateLimits.refund("admin.login.ip", ip);
+    return verified;
   }
 
   @Post("demo")

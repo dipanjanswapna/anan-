@@ -193,6 +193,7 @@ model User {
   paymentAttempts        PaymentAttempt[]
   cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
   sessions               CustomerSession[]
+  adminMfaChallenges     AdminMfaChallenge[]
   authIdentityLogs       AuthIdentityLog[]
   addresses              CustomerAddress[]
   cartItems              CartItem[]
@@ -241,6 +242,22 @@ model AuthIdentityLog {
 
   @@index([userId, createdAt])
   @@index([action, createdAt])
+}
+
+/// Short-lived second-factor handle for admin password sign-in. Only the
+/// SHA-256 hash is stored; the raw token lives for one response. The row is
+/// spent by the first correct phone code and expires after five minutes.
+model AdminMfaChallenge {
+  id            String    @id @default(cuid())
+  userId        String
+  challengeHash String    @unique
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, consumedAt, expiresAt])
+  @@index([expiresAt])
 }
 
 model CustomerSession {

@@ -3,7 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { UserRole } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
-import { checkPasswordStrength, hashPassword, verifyDummyPassword, verifyPassword } from "./password";
+import { checkPasswordStrength, hashPasswordArgon2id, verifyDummyPassword, verifyPassword } from "./password";
 
 export interface ProvisionResult {
   created: boolean;
@@ -115,7 +115,7 @@ export class AdminProvisioningService {
     }
 
     await this.assertPassword(input.password, email);
-    const passwordHash = await hashPassword(input.password);
+    const passwordHash = await hashPasswordArgon2id(input.password);
     const now = new Date();
     const user = await this.prisma.user.create({
       data: {
@@ -187,7 +187,7 @@ export class AdminProvisioningService {
       );
     }
     await this.assertPassword(input.password, email);
-    const passwordHash = await hashPassword(input.password);
+    const passwordHash = await hashPasswordArgon2id(input.password);
     const user = await this.prisma.user.create({
       data: {
         email,

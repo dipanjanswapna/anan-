@@ -26,6 +26,17 @@ export class SocialMediaStorageService {
     return Boolean(this.config.get<string>("AWS_REGION") && this.config.get<string>("AWS_S3_BUCKET") && this.config.get<string>("AWS_ACCESS_KEY_ID") && this.config.get<string>("AWS_SECRET_ACCESS_KEY"));
   }
 
+  /**
+   * S3-compatible endpoint override. Cloudflare R2 uses the same SigV4
+   * signing with region `auto`, e.g. S3_ENDPOINT_URL=
+   * https://<ACCOUNT_ID>.r2.cloudflarestorage.com and AWS_REGION=auto.
+   * Leave unset for real AWS S3 (virtual-hosted style).
+   */
+  private endpointUrl(): string | null {
+    const raw = this.config.get<string>("S3_ENDPOINT_URL")?.trim();
+    return raw ? raw.replace(/\/+$/, "") : null;
+  }
+
   private localRoot() {
     return path.resolve(this.config.get<string>("MEDIA_LOCAL_DIR") || path.resolve(process.cwd(), ".media"));
   }
@@ -82,9 +93,15 @@ export class SocialMediaStorageService {
     const secretAccessKey = this.config.get<string>("AWS_SECRET_ACCESS_KEY");
     const sessionToken = this.config.get<string>("AWS_SESSION_TOKEN");
     if (!region || !bucket || !accessKeyId || !secretAccessKey) throw new ServiceUnavailableException("Social media storage is not configured.");
-    const host = `${bucket}.s3.${region}.amazonaws.com`;
+    const endpoint = this.endpointUrl();
+    const host = endpoint ? new URL(endpoint).host : `${bucket}.s3.${region}.amazonaws.com`;
     const publicBaseUrl = (this.config.get<string>("MEDIA_PUBLIC_BASE_URL") || `https://${host}`).replace(/\/$/, "");
-    return { region, bucket, accessKeyId, secretAccessKey, sessionToken, host, publicBaseUrl };
+    return { region, bucket, accessKeyId, secretAccessKey, sessionToken, host, endpoint, publicBaseUrl };
+  }
+
+  /** Path prefix for the bucket on an endpoint-style host (R2). AWS virtual-hosted style has none. */
+  private objectPath(cfg: ReturnType<SocialMediaStorageService["storage"]>, storageKey: string): string {
+    return cfg.endpoint ? `/${cfg.bucket}/${encodeKey(storageKey)}` : `/${encodeKey(storageKey)}`;
   }
 
   private async creator(authorization?: string) {
@@ -191,13 +208,13 @@ export class SocialMediaStorageService {
     // SigV4 canonical headers must not contain a trailing newline: the join below adds the required separator.
     // Bind Content-Type into the signature so a client cannot change the declared media type after URL issuance.
     const canonicalHeaders = `content-type:${input.contentType}\nhost:${cfg.host}`;
-    const canonicalRequest = ["PUT", `/${encodeKey(storageKey)}`, query, canonicalHeaders, "content-type;host", "UNSIGNED-PAYLOAD"].join("\n");
+    const canonicalRequest = ["PUT", this.objectPath(cfg, storageKey), query, canonicalHeaders, "content-type;host", "UNSIGNED-PAYLOAD"].join("\n");
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
     return {
       mode: "S3" as const,
       storageKey,
-      uploadUrl: `https://${cfg.host}/${encodeKey(storageKey)}?${query}&X-Amz-Signature=${signature}`,
+      uploadUrl: `https://${cfg.host}${this.objectPath(cfg, storageKey)}?${query}&X-Amz-Signature=${signature}`,
       contentType: input.contentType,
       sizeBytes: input.sizeBytes,
       expiresInSeconds: 300,
@@ -221,14 +238,14 @@ export class SocialMediaStorageService {
     // Do not append a newline here; the canonical-request join supplies exactly one header separator.
     const canonicalHeaders = `host:${cfg.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}${cfg.sessionToken ? `\nx-amz-security-token:${cfg.sessionToken}` : ""}`;
     const signedHeaders = `host;x-amz-content-sha256;x-amz-date${cfg.sessionToken ? ";x-amz-security-token" : ""}`;
-    const canonicalRequest = ["HEAD", `/${encodeKey(input.storageKey)}`, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const canonicalRequest = ["HEAD", this.objectPath(cfg, input.storageKey), "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
     const auth = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     let response: Response;
     try {
-      response = await fetch(`https://${cfg.host}/${encodeKey(input.storageKey)}`, {
+      response = await fetch(`https://${cfg.host}${this.objectPath(cfg, input.storageKey)}`, {
         method: "HEAD",
         headers: { Authorization: auth, "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash, ...(cfg.sessionToken ? { "x-amz-security-token": cfg.sessionToken } : {}) },
         signal: AbortSignal.timeout(8000),
@@ -241,12 +258,12 @@ export class SocialMediaStorageService {
 
     // HEAD metadata is not file validation. Fetch only the first 16 bytes and reject MIME/signature mismatches.
     const range = "bytes=0-15";
-    const getCanonicalRequest = ["GET", `/${encodeKey(input.storageKey)}`, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const getCanonicalRequest = ["GET", this.objectPath(cfg, input.storageKey), "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const getStringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(getCanonicalRequest)].join("\n");
     const getSignature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(getStringToSign).digest("hex");
     let signatureResponse: Response;
     try {
-      signatureResponse = await fetch(`https://${cfg.host}/${encodeKey(input.storageKey)}`, {
+      signatureResponse = await fetch(`https://${cfg.host}${this.objectPath(cfg, input.storageKey)}`, {
         method: "GET",
         headers: { Authorization: `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${getSignature}`,
           "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash, Range: range,

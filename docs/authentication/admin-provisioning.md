@@ -51,6 +51,10 @@ route checks the role again on the server.
 
 ## First admin: secure seed
 
+> Production: prefer **`pnpm admin:bootstrap`** below. It proves the mobile
+> number with an SMS code over Argon2id inside a locked transaction. The seed
+> remains for local development and older servers.
+
 1. Put your own values in the API environment (never in Git):
 
 ```bash
@@ -71,8 +75,8 @@ pnpm admin:seed
 
 Behaviour:
 
-- Creates the account with `role=ADMIN`, `isSuperAdmin=true`, a scrypt hash and
-  `emailVerifiedAt`.
+- Creates the account with `role=ADMIN`, `isSuperAdmin=true`, an **Argon2id**
+  hash and `emailVerifiedAt`.
 - Re-running with the same email changes nothing and does **not** reset the
   password.
 - If the email belongs to a customer or seller, the run fails and nothing is
@@ -86,6 +90,71 @@ Behaviour:
 
 The seed is plain code in `apps/api/prisma/seed-admin.ts`, so it can also run on
 a server with `pnpm admin:seed` after the database is migrated.
+
+## Production first admin: `pnpm admin:bootstrap`
+
+Run this **on the production server only**, once. There is no HTTP endpoint
+for it, no default password, and nothing runs in CI.
+
+1. On the server, with migrations already applied, set:
+
+   ```bash
+   NODE_ENV=production
+   ALLOW_INITIAL_ADMIN_SEED=true   # this one run only; remove it right after
+   DATABASE_URL=...               # the Supabase direct/session URL is fine
+   OTP_HASH_SECRET=...            # 32+ chars (the API refuses to start without it)
+   OTP_PROVIDER=bulksmsbd         # a real SMS provider must be configured
+   BULKSMSBD_API_KEY=...
+   BULKSMSBD_SENDER_ID=...
+   ```
+
+2. Run it in an interactive terminal:
+
+   ```bash
+   pnpm admin:bootstrap
+   # optional pre-fill: --email you@site.com --phone 01712345678 --name "Your Name"
+   ```
+
+   It asks for email, phone and name, sends a 6-digit SMS code to the phone,
+   then reads the code and the password (twice, never echoed, never a
+   command-line argument). Passwords are never accepted as arguments.
+
+3. What the command guarantees:
+
+   - Refuses outside production, and in production unless
+     `ALLOW_INITIAL_ADMIN_SEED=true` is set for this run.
+   - Proves the phone with a live one-time code before creating anything;
+     a wrong or expired code burns an attempt and creates nothing. If SMS
+     is not configured, the run fails closed.
+   - One transaction behind `pg_advisory_xact_lock`: the "no super admin
+     exists" check and the insert cannot race a second run.
+   - Never promotes or resets an existing customer, seller or admin: an
+     email/phone collision fails the run.
+   - `SUPER_ADMIN` account (`role=ADMIN`, `isSuperAdmin=true`) with
+     Argon2id hash, `emailVerifiedAt` and `phoneVerifiedAt` both set, and an
+     `ADMIN_PROVISION_BOOTSTRAP` audit row in the same transaction.
+   - A second run, or any run when a super admin already exists, is refused.
+
+4. Remove `ALLOW_INITIAL_ADMIN_SEED` from the server environment immediately
+   after success. Bootstrap is then disabled for good; later administrators
+   are added by `pnpm admin:create` (below) from an authenticated super admin.
+
+5. Sign in at `/admin/login` with the email and password. Because the account
+   has a verified phone, the password step sends a mobile code and only the
+   correct code creates the session (5-minute, single-use challenge). If the
+   code never arrives, check the SMS provider before retrying — the password
+   was accepted, no session exists yet.
+
+Troubleshooting: "Super admin bootstrap runs only in production" →
+`NODE_ENV` is not `production` on this terminal. "SMS verification is not
+available" → configure BulkSMSBD first. "A super admin already exists" →
+bootstrap is finished; use `pnpm admin:create --actor <email>`.
+
+For later administrators, an authenticated super admin runs
+`pnpm admin:create --actor <your email>`: it re-checks that actor's password,
+keeps least privilege (new admins are never created as super admins), and
+records the role change in `AdminAuditLog`. Public registration cannot create
+admins of any kind.
 
 ## Later admins: authorized CLI
 
@@ -128,10 +197,10 @@ or returned by an API.
 - No endpoint accepts a role or `isSuperAdmin` value. The profile update
   endpoint accepts only `name` and `email`; the global validation pipe rejects
   extra fields.
-- Passwords use scrypt (N=16384, r=8, p=1) with a per-password salt, stored as
-  `scrypt$N$r$p$salt$hash`. Argon2id was preferred but needs a native
-  dependency; scrypt is the built-in memory-hard equivalent, and the format
-  keeps the parameters so the algorithm can change without breaking old hashes.
+- Passwords use **Argon2id** (64 MiB, 3 iterations, parallelism 4) for every
+  admin account created by bootstrap, seed and CLI, stored as `$argon2id$...`.
+  Customer and seller password sign-ups still use scrypt; `verifyPassword`
+  recognises both formats, so existing accounts keep signing in.
 - Login is timing-equalized: an unknown email still pays for one hash
   comparison, and every failure returns the same message.
 - `isActive=false` blocks sign-in and existing sessions.
@@ -169,13 +238,19 @@ or returned by an API.
 
 ## Tests
 
-`apps/api/src/modules/auth/admin-provisioning.spec.ts` and
+`apps/api/src/modules/auth/admin-provisioning.spec.ts`,
+`apps/api/src/modules/auth/admin-bootstrap.spec.ts`,
+`apps/api/src/modules/auth/password-auth.spec.ts` and
 `apps/api/src/modules/auth/admin-login.spec.ts` cover: hash format and password
 policy, seed create/idempotence, no promotion of a customer or seller, refusal
 of a second bootstrap, production flag, additional-admin creation with the
 actor recorded, non-super-admin and inactive actors refused, duplicate emails,
 CLI actor authorization, correct/wrong/unknown/suspended password logins, and
-role isolation for admin, seller and customer sessions.
+role isolation for admin, seller and customer sessions. The bootstrap suite
+also covers: production-only refusal without the flag, phone-proof failure
+creating nothing, Argon2id storage with the plaintext password absent, second
+bootstrap refused, and admin password sign-in issuing no session until the
+mobile code is consumed (single-use challenge).
 
 Verified locally against a disposable PostgreSQL database: seed ran twice
 (second run created nothing), CLI created an administrator with an audit row,

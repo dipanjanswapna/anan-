@@ -28,6 +28,16 @@ export interface IssuedSession {
   expiresAt: string;
 }
 
+export interface PasswordLoginResult extends Partial<IssuedSession> {
+  authenticated: boolean;
+  user: ReturnType<typeof publicUser>;
+  requiresPhoneVerification?: boolean;
+  mfaRequired?: boolean;
+  mfaChallengeToken?: string;
+  mfaExpiresAt?: string;
+  message: string;
+}
+
 /** Fields safe to return to the caller. Never a hash, a token or an OTP. */
 function publicUser(user: {
   id: string;
@@ -182,7 +192,7 @@ export class PasswordAuthService {
     };
   }
 
-  async login(input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN" }, ip?: string | null) {
+  async login(input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN" }, ip?: string | null): Promise<PasswordLoginResult> {
     const identifier = input.identifier.trim();
     const isEmail = isEmailShape(identifier);
     const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
@@ -240,12 +250,41 @@ export class PasswordAuthService {
       where: { id: user.id },
       data: { failedLoginCount: 0, lockedUntil: null },
     });
+
+    // Second factor for privileged accounts. The admin console signs admins
+    // and staff in through this unified route (workspace ADMIN), so an
+    // account with a verified phone must finish with a mobile code before
+    // any session exists. This is the same challenge the dedicated admin
+    // password route issues; verifyMfa consumes it and creates the session.
+    if (input.workspace === "ADMIN") {
+      const mfaPhone = user.normalizedPhone ?? user.phone ?? null;
+      if (mfaPhone && user.phoneVerifiedAt) {
+        await this.otp.request(mfaPhone, OtpPurpose.ADMIN_LOGIN);
+        const rawChallenge = randomBytes(32).toString("base64url");
+        const challengeHash = createHash("sha256").update(rawChallenge).digest("hex");
+        const challengeExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+        await this.prisma.adminMfaChallenge.create({
+          data: { userId: user.id, challengeHash, expiresAt: challengeExpiresAt },
+        });
+        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: "mfa-pending" });
+        return {
+          authenticated: false,
+          mfaRequired: true,
+          mfaChallengeToken: rawChallenge,
+          mfaExpiresAt: challengeExpiresAt.toISOString(),
+          user: publicUser(user),
+          message: "Password accepted. Enter the 6-digit code sent to your mobile number to finish signing in.",
+        };
+      }
+    }
+
     const session = await this.issueSession(user.id);
     await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip });
     auditAuth(this.logger, "password.login", "success", { role: user.role, userId: user.id });
 
     return {
-      ...session,
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
       authenticated: true,
       user: publicUser(user),
       requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt,

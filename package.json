@@ -16,6 +16,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "admin:create": "pnpm --filter @anan/api admin:create",
+    "admin:bootstrap": "pnpm --filter @anan/api admin:bootstrap",
     "admin:seed": "pnpm --filter @anan/api admin:seed"
   },
   "devDependencies": {

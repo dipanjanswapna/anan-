@@ -109,3 +109,101 @@ Never create production credentials in chat or commit them.
 - Keep development, staging and production on different databases, different
   secret files and different domains. Demo sign-in stays off in production
   (`ANAN_DEMO_LOGIN=false` in both API and web services).
+
+## Singapore cloud setup (staging first, then production)
+
+Chosen shape: **Vercel** (web) + **Render Singapore** (API) + **Supabase
+PostgreSQL, Singapore (`ap-southeast-1`)** (database) + **Cloudflare R2**
+(media) + **GitHub Actions** (CI). Start on free tiers; add a custom domain
+later. Do not deploy production until staging passes the checks below.
+
+### 1. Supabase (database)
+
+- Create the project in **ap-southeast-1**. Free limits at time of writing:
+  500 MB database quota, 2 GB disk, project pauses after a week idle.
+- Use two URLs:
+  - `DATABASE_URL`: the Supavisor **transaction pooler** URL with
+    `?pgbouncer=true` (port 6543). This is what the running API uses.
+  - `DIRECT_URL`: the session/direct URL (port 5432) used only for
+    `prisma migrate deploy`. Migrations must not run through transaction
+    pooling. If the direct host is IPv6-only in your account, use the
+    session pooler URL (port 5432) as `DIRECT_URL`.
+- The app validates `DATABASE_URL` itself; without it in production the API
+  refuses to start.
+
+Run migrations from CI or a one-off job (never on every boot):
+
+```bash
+DATABASE_URL="$DIRECT_URL" pnpm --filter @anan/api exec prisma migrate deploy
+```
+
+### 2. Cloudflare R2 (media)
+
+Social Studio uploads already speak S3 SigV4. Point the same service at R2
+with an endpoint override (region `auto`):
+
+```text
+AWS_REGION=auto
+AWS_S3_BUCKET=<your R2 bucket>
+AWS_ACCESS_KEY_ID=<R2 access key>
+AWS_SECRET_ACCESS_KEY=<R2 secret>
+S3_ENDPOINT_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+MEDIA_PUBLIC_BASE_URL=<public bucket base URL, e.g. the R2 public URL or a CDN domain>
+```
+
+R2 free tier at time of writing: 10 GB-month storage, 1M Class A and 10M
+Class B requests/month, free egress. Direct browser uploads are
+endpoint-style (`https://<account>.r2.cloudflarestorage.com/<bucket>/<key>`);
+the code handles both AWS virtual-hosted style and this endpoint style.
+
+Product photos uploaded through the local `.media` driver are
+development-only: Render's free service has no persistent disk, so
+production media must use R2.
+
+### 3. Render (API, Singapore)
+
+`render.yaml` at the repo root defines the service:
+
+- Region `singapore`, plan `free` for staging. A free service spins down
+  after ~15 minutes idle and takes about a minute to wake; instance is
+  0.1 CPU / 512 MB RAM with no persistent disk.
+- Build: `corepack enable && pnpm install --frozen-lockfile && pnpm --filter @anan/api build`
+- Start: `pnpm --filter @anan/api start`; health check `/api/v1/health/ready`.
+- Set every secret in the Render dashboard (never in git): `DATABASE_URL`,
+  `DIRECT_URL`, `OTP_HASH_SECRET` (32+ chars), `OTP_PROVIDER=bulksmsbd`,
+  `BULKSMSBD_API_KEY`, `BULKSMSBD_SENDER_ID`, R2 values above,
+  `ANAN_TRUSTED_ORIGINS` / `ANAN_APP_ORIGIN` (the Vercel origin),
+  `ANAN_PUBLIC_WEB_URL`, `ANAN_PUBLIC_API_URL`, courier/payment keys as
+  needed. `ALLOW_INITIAL_ADMIN_SEED=true` only for the one bootstrap run.
+
+Free-tier request quotas are workspace-wide and change; recheck before
+launch and budget by outbound bandwidth (API responses count).
+
+### 4. Vercel (web)
+
+`apps/web/vercel.json` pins the framework, build command and the Singapore
+region (`sin1`). In the Vercel project set:
+
+- Root Directory: `apps/web` is not required because the build command is
+  scoped; keep the repo root and let `vercel.json` drive the build.
+- Environment: `ANAN_API_URL` (Render public URL + `/api/v1`),
+  `ANAN_TRUSTED_ORIGINS` and `ANAN_APP_ORIGIN` (your Vercel origin — the
+  cookie write needs the exact browser origin), `NEXT_PUBLIC_SITE_URL`.
+- Hobby limits at time of writing: 100 GB/month fast data transfer, no
+  monthly build-minute pool (45 minutes per deployment). Custom domain can
+  be attached later; until then the `*.vercel.app` origin works.
+
+### 5. Staging acceptance checks (before production)
+
+1. Migrations deploy cleanly on the empty Supabase database.
+2. `GET /api/v1/health/ready` returns ready after the Render wake-up.
+3. Storefront loads on Vercel; add-to-cart and COD checkout work end to end.
+4. SMS OTP arrives from BulkSMSBD (test number only).
+5. A product image uploads to R2 and is served from `MEDIA_PUBLIC_BASE_URL`.
+6. `pnpm admin:bootstrap` creates the first super admin on staging; a second
+   run is refused; admin password sign-in asks for the mobile code.
+7. Demo sign-in returns 404 in production mode.
+
+Only after staging passes: repeat with production projects, fresh secrets
+everywhere, and run the production bootstrap once on the server. Never run
+the bootstrap in CI, during development, or against the staging database.

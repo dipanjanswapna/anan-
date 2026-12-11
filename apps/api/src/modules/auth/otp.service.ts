@@ -172,7 +172,14 @@ export class OtpService {
    * which account the number belongs to.
    */
   async consume(phoneInput: string, purpose: OtpPurpose, code: string): Promise<void> {
-    if (purpose !== OtpPurpose.PHONE_VERIFICATION && purpose !== OtpPurpose.PASSWORD_RESET) {
+    // ADMIN_LOGIN is allowed here only when the caller already proved the
+    // password (admin password login's second factor) or is the operator-run
+    // bootstrap CLI. It stays out of the session-creating `verify` path.
+    if (
+      purpose !== OtpPurpose.PHONE_VERIFICATION &&
+      purpose !== OtpPurpose.PASSWORD_RESET &&
+      purpose !== OtpPurpose.ADMIN_LOGIN
+    ) {
       throw new ForbiddenException("This verification purpose cannot be used here.");
     }
     const phone = toE164Bd(phoneInput);

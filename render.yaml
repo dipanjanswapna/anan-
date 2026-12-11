@@ -1,0 +1,33 @@
+# ANAN API on Render (Singapore), minimum-cost staging first.
+#
+# Free plan notes (check before launch — quotas change):
+# - A free web service spins down after ~15 minutes without inbound traffic
+#   and takes about a minute to wake. That is fine for staging checks.
+# - 512 MB RAM: the API fits, but keep heavy jobs off the web dyno.
+# - No persistent disk: uploaded media must go to Cloudflare R2, not local
+#   disk. Local `.media` storage is development-only.
+#
+# Secrets are never written here. Set them in the Render dashboard
+# (Environment tab) or with `render.yaml` sync prompts:
+#   DATABASE_URL, DIRECT_URL, OTP_HASH_SECRET, OTP_PROVIDER (bulksmsbd),
+#   BULKSMSBD_API_KEY, BULKSMSBD_SENDER_ID, AWS_ACCESS_KEY_ID,
+#   AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET, AWS_REGION=auto,
+#   S3_ENDPOINT_URL (https://<ACCOUNT_ID>.r2.cloudflarestorage.com),
+#   MEDIA_PUBLIC_BASE_URL, ANAN_TRUSTED_ORIGINS, ANAN_APP_ORIGIN,
+#   ALLOW_INITIAL_ADMIN_SEED (only for the one bootstrap run, then remove).
+services:
+  - type: web
+    name: anan-api
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @anan/api build
+    startCommand: pnpm --filter @anan/api start
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22.11.0"
+      - key: PORT
+        value: "4000"

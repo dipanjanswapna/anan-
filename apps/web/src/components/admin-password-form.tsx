@@ -19,8 +19,13 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Set when the password was accepted and a phone code is required. The
+  // challenge token is kept only in memory for this sign-in attempt; it is
+  // spent by the first correct code and expires in five minutes.
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,10 +39,38 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Sign-in failed. Check your details and password.");
+      // Two-step accounts: the API accepted the password but created no
+      // session yet. Show the code field and wait for the mobile code.
+      if (typeof data?.mfaChallengeToken === "string") {
+        setMfaToken(data.mfaChallengeToken);
+        setPassword("");
+        return;
+      }
       router.replace(nextPath);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign-in failed. Check your details and password.");
+      setBusy(false);
+    }
+  }
+
+  async function submitCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!mfaToken) return;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/auth/admin/login/mfa", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ challengeToken: mfaToken, code: code.trim() }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "The code is wrong. Check the number again.");
+      router.replace(nextPath);
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The code is wrong. Check the number again.");
       setBusy(false);
     }
   }
@@ -51,7 +84,40 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       <p className="mt-1 text-[11px] leading-4 text-[#94969F]">
         Use the administrator account created by the secure seed or the admin CLI.
       </p>
-      <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
+      {mfaToken ? (
+        <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
+          <p className="rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#535766]">
+            Password accepted. Enter the 6-digit code sent to your mobile number. It stays valid for five minutes.
+          </p>
+          <div>
+            <label className={labelClass} htmlFor="admin-mfa-code">
+              Mobile code
+            </label>
+            <input
+              id="admin-mfa-code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              className={fieldClass}
+              value={code}
+              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="123456"
+              maxLength={6}
+              required
+            />
+          </div>
+          {error ? (
+            <p role="alert" className="rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]">
+              {error}
+            </p>
+          ) : null}
+          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
+            {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <ShieldCheck size={16} aria-hidden />}
+            {busy ? "Checking…" : "Verify and sign in"}
+          </button>
+        </form>
+      ) : null}
+      <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate aria-hidden={Boolean(mfaToken)} hidden={Boolean(mfaToken)}>
         <div>
           <label className={labelClass} htmlFor="admin-email">
             Email or mobile number

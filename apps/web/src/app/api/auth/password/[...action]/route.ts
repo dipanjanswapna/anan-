@@ -11,6 +11,7 @@ import { cookieSecure, isSameOriginRequest, noStoreHeaders } from "@/lib/same-or
 const ALLOWED: Record<string, string> = {
   "signup": "/auth/signup",
   "login": "/auth/login",
+  "admin/login/mfa": "/auth/admin/login/mfa",
   "reset/request": "/auth/password/reset/request",
   "reset": "/auth/password/reset",
   "phone/request": "/auth/phone/request",

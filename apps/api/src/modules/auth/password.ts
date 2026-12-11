@@ -1,4 +1,10 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- argon2 ships CommonJS without a default export
+const argon2 = require("argon2") as {
+  hash(password: string, options?: { type?: number; memoryCost?: number; timeCost?: number; parallelism?: number }): Promise<string>;
+  verify(hash: string, password: string): Promise<boolean>;
+  argon2id: number;
+};
 
 /** Promise wrapper: the promisified overload drops the options argument. */
 function scrypt(password: string, salt: Buffer, keyLength: number, options: ScryptOptions): Promise<Buffer> {
@@ -37,7 +43,29 @@ export async function hashPassword(password: string): Promise<string> {
   return ["scrypt", N, R, P, salt.toString("base64"), key.toString("base64")].join("$");
 }
 
+/**
+ * Argon2id hashing for the production super-admin bootstrap. The stored
+ * value starts with `$argon2id$`, and `verifyPassword` recognises it, so
+ * accounts created here sign in through the same checks as scrypt accounts.
+ * OWASP parameters: 64 MiB memory, 3 iterations, parallelism 4.
+ */
+export async function hashPasswordArgon2id(password: string): Promise<string> {
+  return argon2.hash(password.normalize("NFKC"), {
+    type: argon2.argon2id,
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 4,
+  });
+}
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  if (stored.startsWith("$argon2id$")) {
+    try {
+      return await argon2.verify(stored, password.normalize("NFKC"));
+    } catch {
+      return false;
+    }
+  }
   const parts = stored.split("$");
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
   const [, n, r, p, saltBase64, hashBase64] = parts;
@@ -52,6 +80,19 @@ export async function verifyPassword(password: string, stored: string): Promise<
 
 /** Burn the same work as a real check so a missing account is not faster. */
 export async function verifyDummyPassword(password: string): Promise<void> {
+  // Match the cost of the domain the caller is checking against: an Argon2id
+  // row would take longer than this scrypt pass, so use Argon2id here too and
+  // keep unknown-account answers at the same speed as known ones.
+  if (password.length > 0) {
+    const probe = await argon2.hash(password.normalize("NFKC").slice(0, 1) + "dummy-probe", {
+      type: argon2.argon2id,
+      memoryCost: 65536,
+      timeCost: 3,
+      parallelism: 4,
+    });
+    await argon2.verify(probe, "dummy-probe-x").catch(() => false);
+    return;
+  }
   await scrypt(password.normalize("NFKC"), Buffer.alloc(SALT_LENGTH, 7), KEY_LENGTH, { N, r: R, p: P });
 }
 
