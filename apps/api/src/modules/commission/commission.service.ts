@@ -6,6 +6,8 @@ const POLICY_ID = "platform";
 const MIN_RATE_BPS = 0;
 const MAX_RATE_BPS = 5000;
 
+const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
 /**
  * ANAN's commission settings. The platform default applies to newly approved
  * sellers; each store keeps its own rate. A delivered order keeps the rate it
@@ -92,7 +94,7 @@ export class CommissionService {
 
   async setDefault(
     authorization: string | undefined,
-    input: { rateBps: number; reason?: string; applyToStores?: boolean },
+    input: { rateBps: number; reason?: string; applyToStores?: boolean; moveZeroRateStores?: boolean },
   ) {
     const actor = await this.auth.admin(authorization);
     this.checkRate(input.rateBps);
@@ -121,11 +123,15 @@ export class CommissionService {
       }
 
       let movedStores = 0;
-      if (input.applyToStores && changed) {
-        const affected = await tx.sellerProfile.findMany({
-          where: { commissionRateBps: oldRateBps },
-          select: { id: true, storeName: true },
-        });
+      if (input.applyToStores || input.moveZeroRateStores) {
+        const rateFilters: Array<{ commissionRateBps: number }> = [];
+        if (input.applyToStores) rateFilters.push({ commissionRateBps: oldRateBps });
+        if (input.moveZeroRateStores) rateFilters.push({ commissionRateBps: 0 });
+        const affected = (await tx.sellerProfile.findMany({
+          where: { OR: rateFilters },
+          select: { id: true, storeName: true, commissionRateBps: true },
+        })).filter((store) => store.commissionRateBps !== input.rateBps);
+
         if (affected.length) {
           await tx.sellerProfile.updateMany({
             where: { id: { in: affected.map((store) => store.id) } },
@@ -136,23 +142,34 @@ export class CommissionService {
               scope: "STORE" as const,
               sellerProfileId: store.id,
               storeName: store.storeName,
-              oldRateBps,
+              oldRateBps: store.commissionRateBps,
               newRateBps: input.rateBps,
               reason: reason ? `${reason} (default change)` : "Default commission change",
               actorUserId: actor.userId,
+            })),
+          });
+          await tx.sellerNotification.createMany({
+            data: affected.map((store) => ({
+              sellerProfileId: store.id,
+              type: "COMMISSION_RATE_CHANGED",
+              title: "Commission rate changed",
+              message: `ANAN commission moved from ${percent(store.commissionRateBps)} to ${percent(input.rateBps)}. Orders delivered before today keep the old rate.${reason ? ` Reason: ${reason}` : ""}`,
             })),
           });
           movedStores = affected.length;
         }
       }
 
+      const parts: string[] = [];
+      if (changed) parts.push(`Default commission is now ${percent(input.rateBps)}`);
+      if (movedStores) parts.push(`${movedStores} store(s) moved to it`);
       return {
         defaultRateBps: input.rateBps,
         changed,
         movedStores,
-        message: changed
-          ? `Default commission is now ${(input.rateBps / 100).toFixed(2)}%${movedStores ? ` and ${movedStores} store(s) moved with it` : ""}. Past delivered orders keep their saved rate.`
-          : "The default commission is already set to that rate.",
+        message: parts.length
+          ? `${parts.join(" and ")}. Past delivered orders keep their saved rate.`
+          : "Nothing changed: the default already uses that rate and no store needs moving.",
       };
     });
   }
@@ -191,10 +208,18 @@ export class CommissionService {
           actorUserId: actor.userId,
         },
       });
+      await tx.sellerNotification.create({
+        data: {
+          sellerProfileId: store.id,
+          type: "COMMISSION_RATE_CHANGED",
+          title: "Commission rate changed",
+          message: `ANAN commission moved from ${percent(store.commissionRateBps)} to ${percent(input.rateBps)}. Orders delivered before today keep the old rate.${reason ? ` Reason: ${reason}` : ""}`,
+        },
+      });
       return {
         store: updated,
         changed: true,
-        message: `${store.storeName} now pays ${(input.rateBps / 100).toFixed(2)}%. Past delivered orders keep their saved rate.`,
+        message: `${store.storeName} now pays ${percent(input.rateBps)}%. Past delivered orders keep their saved rate.`,
       };
     });
   }

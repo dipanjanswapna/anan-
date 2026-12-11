@@ -39,8 +39,11 @@ Admin session (or `STORE_MANAGE` permission via `StoreAuth`):
 - `GET /api/v1/admin/commission` — policy, every store with its current rate,
   products and commission earned, plus the last 40 changes.
 - `PATCH /api/v1/admin/commission/default` — body
-  `{ rateBps, reason?, applyToStores? }`. `applyToStores` moves only stores that
-  still sit on the old default; stores with a custom rate are not touched.
+  `{ rateBps, reason?, applyToStores?, moveZeroRateStores? }`. `applyToStores`
+  moves stores on the old default. `moveZeroRateStores` moves stores that pay 0%
+  today, for example stores created before a default existed. Running either
+  switch alone works even when the default itself does not change. Stores with
+  another custom rate are never touched.
 - `PATCH /api/v1/admin/commission/stores/:id` — body `{ rateBps, reason? }`.
 - `PATCH /api/v1/admin/stores/:id/commission` — existing store form, kept, and it
   now writes the same history row.
@@ -48,14 +51,20 @@ Admin session (or `STORE_MANAGE` permission via `StoreAuth`):
 All mutations write `StoreCommissionChange` and the store form still writes its
 `AdminAuditLog` entry. A change to the same value is a no-op.
 
+Every moved or changed store also gets a `SellerNotification` row
+(`COMMISSION_RATE_CHANGED`) that states the old and new rate and the reason.
+The seller finance payload includes the last ten notices and an unread count;
+`POST /api/v1/sellers/me/finance/notifications/read` marks them read.
+
 ## Where it appears
 
 - Admin: **Commission** under People & partners (`/admin/commission`) — default
-  rate with an optional reason and "also move stores on the old default", a
+  rate with an optional reason, two move switches (old default and 0% stores), a
   store table with inline rates, and the change trail.
 - Admin store detail (`/admin/stores`) still has the per-store field.
 - Seller finance (`/seller/finance`) shows the seller's current rate next to the
-  commission card.
+  commission card, and a **Commission updates** panel lists the notices with a
+  "Mark all read" button.
 - New seller approval copies `CommissionPolicy.defaultRateBps` into the store.
 
 ## Checks recorded
@@ -64,7 +73,15 @@ All mutations write `StoreCommissionChange` and the store form still writes its
 - Migration applied locally; `prisma migrate diff` reports no difference.
 - Live check against the local API, 9/9: overview loads; default changes to
   12.5%; store changes to 7.5%; both appear in overview and history; 60% is
-  refused with `400`; no session gets `401`. Test rows removed and old rates
-  restored.
-- Not checked: browser click-through of `/admin/commission`, approval of a real
-  seller application to confirm the default seed, production migration.
+  refused with `400`; no session gets `401`.
+- Live approval check, 7/7: default set to 13.5%; a real seller application
+  approved through `PATCH /admin/seller-applications/:id/review` produced a store
+  at exactly 13.5%; a separate 0% store moved to 13.5% with
+  `moveZeroRateStores`; it received an unread notice reading
+  "ANAN commission moved from 0.00% to 13.50%". Test data and rates restored.
+- Browser check of `/admin/commission` against the local dev server: page renders
+  with the Commission heading, default card at 10.00%, both move checkboxes, five
+  stores and the change trail; no page errors. Screenshot recorded during the
+  check.
+- Not checked: production migration, a seller opening the notice panel, and email
+  or push delivery (notices are in-app only).

@@ -28,6 +28,8 @@ type Payload = {
   };
   entries: Entry[];
   payouts: Payout[];
+  notifications: { id: string; type: string; title: string; message: string; readAt: string | null; createdAt: string }[];
+  unreadNotifications: number;
   monthly: { month: string; grossPaisa: string; commissionPaisa: string; refundsPaisa: string }[];
 };
 
@@ -68,6 +70,13 @@ export function SellerFinance() {
   }
 
   useEffect(() => { void load(); }, []);
+
+  async function markNotificationsRead() {
+    try {
+      await fetch("/api/seller/finance/notifications/read", { method: "POST", cache: "no-store" });
+      await load();
+    } catch { /* the next load retries */ }
+  }
 
   async function requestPayout() {
     setBusy("request"); setError("");
@@ -112,6 +121,35 @@ try {
       </section>
 
       {error ? <div className="flex items-start gap-2 rounded-[10px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
+
+      {data?.notifications?.length ? (
+        <section className="rounded-[12px] border border-[#e9e2f3] bg-white p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-[#271b3b]">Commission updates</h2>
+              <p className="mt-0.5 text-[11px] text-[#8d809d]">
+                {data.unreadNotifications ? `${data.unreadNotifications} unread notice${data.unreadNotifications === 1 ? "" : "s"}.` : "All notices are read."}
+              </p>
+            </div>
+            {data.unreadNotifications ? (
+              <button type="button" onClick={() => void markNotificationsRead()} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#271b3b]">
+                Mark all read
+              </button>
+            ) : null}
+          </div>
+          <ul className="mt-3 space-y-2 text-xs">
+            {data.notifications.map((notice) => (
+              <li key={notice.id} className={`rounded-[8px] border p-3 ${notice.readAt ? "border-[#F4F2F6] bg-white" : "border-[#FFD9E4] bg-[#FFF5F8]"}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-[#271b3b]">{notice.title}</p>
+                  <span className="text-[10px] text-[#a294b4]">{formatDate(notice.createdAt)}</span>
+                </div>
+                <p className="mt-0.5 text-[#8d809d]">{notice.message}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[

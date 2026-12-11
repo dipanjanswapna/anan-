@@ -21,4 +21,9 @@ export class AdminCommissionDefaultDto extends AdminCommissionRateDto {
   @IsOptional()
   @IsBoolean()
   applyToStores?: boolean;
+
+  /** Also move stores that pay 0% (for example stores created before a default existed). */
+  @IsOptional()
+  @IsBoolean()
+  moveZeroRateStores?: boolean;
 }

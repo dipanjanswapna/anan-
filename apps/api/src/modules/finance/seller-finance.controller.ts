@@ -10,6 +10,11 @@ export class SellerFinanceController {
     return this.finance.summary(authorization);
   }
 
+  @Post("notifications/read")
+  markNotificationsRead(@Headers("authorization") authorization?: string) {
+    return this.finance.markNotificationsRead(authorization);
+  }
+
   @Post("payouts")
   requestPayout(
     @Headers("authorization") authorization: string | undefined,

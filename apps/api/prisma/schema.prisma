@@ -533,6 +533,21 @@ model CommissionPolicy {
   updatedAt       DateTime @updatedAt
 }
 
+/// Seller-facing notice, for example a commission rate change. Read state is per
+/// row; the seller finance page lists the newest unread ones.
+model SellerNotification {
+  id              String    @id @default(cuid())
+  sellerProfileId String
+  type            String
+  title           String
+  message         String
+  readAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([sellerProfileId, readAt, createdAt])
+  @@index([createdAt])
+}
+
 /// Append-only trail of commission rate changes, for both the platform default
 /// and single stores. A delivered order keeps its own snapshot, so changing a
 /// rate never rewrites past earnings.

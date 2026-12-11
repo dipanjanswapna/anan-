@@ -30,6 +30,7 @@ export function AdminCommission() {
   const [defaultRate, setDefaultRate] = useState("");
   const [reason, setReason] = useState("");
   const [applyToStores, setApplyToStores] = useState(false);
+  const [moveZeroRateStores, setMoveZeroRateStores] = useState(false);
   const [storeRates, setStoreRates] = useState<Record<string, string>>({});
 
   async function load() {
@@ -121,11 +122,15 @@ export function AdminCommission() {
             <input type="checkbox" checked={applyToStores} onChange={(event) => setApplyToStores(event.target.checked)} />
             Also move stores still on the old default
           </label>
-          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
+          <label className="flex items-center gap-2 pb-2 text-[11px] font-semibold text-[#535766]">
+            <input type="checkbox" checked={moveZeroRateStores} onChange={(event) => setMoveZeroRateStores(event.target.checked)} />
+            Also move 0% stores (no commission today)
+          </label>
+          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores, moveZeroRateStores })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
             {busy === "default" ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />} Save default
           </button>
         </div>
-        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings.</p>
+        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification.</p>
       </section>
 
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">

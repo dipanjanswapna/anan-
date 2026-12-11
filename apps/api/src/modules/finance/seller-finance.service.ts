@@ -247,10 +247,19 @@ export class SellerFinanceService {
     const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
     const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
     const netEarningsPaisa = grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa;
-    const store = await this.prisma.sellerProfile.findUnique({
-      where: { id: seller.id },
-      select: { commissionRateBps: true },
-    });
+    const [store, notifications, unreadNotifications] = await Promise.all([
+      this.prisma.sellerProfile.findUnique({
+        where: { id: seller.id },
+        select: { commissionRateBps: true },
+      }),
+      this.prisma.sellerNotification.findMany({
+        where: { sellerProfileId: seller.id },
+        orderBy: { createdAt: "desc" },
+        take: 10,
+        select: { id: true, type: true, title: true, message: true, readAt: true, createdAt: true },
+      }),
+      this.prisma.sellerNotification.count({ where: { sellerProfileId: seller.id, readAt: null } }),
+    ]);
 
     return {
       seller,
@@ -270,6 +279,8 @@ export class SellerFinanceService {
       },
       entries,
       payouts,
+      notifications,
+      unreadNotifications,
       monthly: monthlyRows.map((row) => ({
         month: row.month,
         grossPaisa: row.gross.toString(),
@@ -277,6 +288,16 @@ export class SellerFinanceService {
         refundsPaisa: (-row.refunds).toString(),
       })),
     };
+  }
+
+  /** Mark every commission/account notice as read for the signed-in seller. */
+  async markNotificationsRead(authorization?: string) {
+    const seller = await this.auth.seller(authorization);
+    const result = await this.prisma.sellerNotification.updateMany({
+      where: { sellerProfileId: seller.id, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { markedRead: result.count };
   }
 
   async requestPayout(
