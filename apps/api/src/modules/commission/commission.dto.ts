@@ -1,4 +1,4 @@
-import { IsBoolean, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { IsBoolean, IsISO8601, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 
 /**
  * Commission is always basis points: 1000 = 10.00%. The 50% ceiling matches the
@@ -14,6 +14,11 @@ export class AdminCommissionRateDto {
   @IsString()
   @MaxLength(300)
   reason?: string;
+
+  /** ISO date-time. A value more than a minute ahead schedules the rate. */
+  @IsOptional()
+  @IsISO8601()
+  effectiveAt?: string;
 }
 
 export class AdminCommissionDefaultDto extends AdminCommissionRateDto {

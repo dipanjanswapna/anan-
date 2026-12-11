@@ -548,6 +548,24 @@ model SellerNotification {
   @@index([createdAt])
 }
 
+/// A commission rate that starts later. The worker applies it at `effectiveAt`,
+/// writes the usual change row and notifies the seller. Checkout keeps using the
+/// store's rate, so a scheduled rate never changes an order placed before it.
+model CommissionSchedule {
+  id              String          @id @default(cuid())
+  scope           CommissionScope
+  sellerProfileId String?
+  rateBps         Int
+  effectiveAt     DateTime
+  reason          String?
+  createdByUserId String?
+  appliedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  @@index([appliedAt, effectiveAt])
+  @@index([sellerProfileId, appliedAt])
+}
+
 /// Append-only trail of commission rate changes, for both the platform default
 /// and single stores. A delivered order keeps its own snapshot, so changing a
 /// rate never rewrites past earnings.

@@ -83,6 +83,12 @@ const running = [
     icon: Wallet,
   },
   {
+    href: "/admin/commission",
+    title: "Commission",
+    detail: "ANAN's share: default rate, store rates and scheduled changes.",
+    icon: BadgePercent,
+  },
+  {
     href: "/admin/cms",
     title: "Central CMS",
     detail: "Hero slides, pages, blog posts and announcements.",

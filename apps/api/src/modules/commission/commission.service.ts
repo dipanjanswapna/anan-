@@ -1,23 +1,36 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { StoreAuth } from "../stores/store-auth.service";
+import { RateNoticeEmailService } from "./rate-notice-email.service";
 
 const POLICY_ID = "platform";
 const MIN_RATE_BPS = 0;
 const MAX_RATE_BPS = 5000;
+const SCHEDULE_LOCK_ID = 92420261211n;
+const APPLY_NOW_WINDOW_MS = 60_000;
 
 const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+type PendingEmail = { sellerProfileId: string; oldRateBps: number; newRateBps: number; reason: string | null };
+type Tx = Prisma.TransactionClient;
 
 /**
  * ANAN's commission settings. The platform default applies to newly approved
  * sellers; each store keeps its own rate. A delivered order keeps the rate it
  * was snapshotted with, so a change here never rewrites past earnings.
+ *
+ * A change can be future-dated. The schedule row is applied by
+ * `CommissionScheduleWorker`, not at checkout time.
  */
 @Injectable()
 export class CommissionService {
+  private readonly logger = new Logger(CommissionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: StoreAuth,
+    private readonly email: RateNoticeEmailService,
   ) {}
 
   private policy() {
@@ -34,9 +47,39 @@ export class CommissionService {
     }
   }
 
+  /** A date far enough ahead becomes a schedule. Anything else applies now. */
+  private futureDate(value?: string) {
+    if (!value) return null;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) throw new BadRequestException("Choose a valid effective date.");
+    return date.getTime() > Date.now() + APPLY_NOW_WINDOW_MS ? date : null;
+  }
+
+  private async emailNotice(id: string) {
+    const store = await this.prisma.sellerProfile.findUnique({
+      where: { id },
+      select: { storeName: true, user: { select: { email: true } } },
+    });
+    return store;
+  }
+
+  private async sendEmails(notices: PendingEmail[]) {
+    for (const notice of notices) {
+      const store = await this.emailNotice(notice.sellerProfileId);
+      if (!store?.user.email) continue;
+      await this.email.send({
+        email: store.user.email,
+        storeName: store.storeName,
+        oldRateBps: notice.oldRateBps,
+        newRateBps: notice.newRateBps,
+        reason: notice.reason,
+      });
+    }
+  }
+
   async overview(authorization?: string) {
     await this.auth.admin(authorization);
-    const [policy, stores, changes, commissionRows] = await Promise.all([
+    const [policy, stores, changes, commissionRows, scheduled] = await Promise.all([
       this.policy(),
       this.prisma.sellerProfile.findMany({
         orderBy: { storeName: "asc" },
@@ -55,6 +98,11 @@ export class CommissionService {
         by: ["sellerId"],
         where: { kind: "COMMISSION" },
         _sum: { amountPaisa: true },
+      }),
+      this.prisma.commissionSchedule.findMany({
+        where: { appliedAt: null, effectiveAt: { gt: new Date() } },
+        orderBy: { effectiveAt: "asc" },
+        take: 40,
       }),
     ]);
 
@@ -88,19 +136,42 @@ export class CommissionService {
         reason: change.reason,
         createdAt: change.createdAt,
       })),
+      scheduled: scheduled.map((row) => ({
+        id: row.id,
+        scope: row.scope,
+        sellerProfileId: row.sellerProfileId,
+        storeName: stores.find((store) => store.id === row.sellerProfileId)?.storeName ?? "All stores (default)",
+        rateBps: row.rateBps,
+        effectiveAt: row.effectiveAt,
+        reason: row.reason,
+      })),
       totalCommissionPaisa: totalCommissionPaisa.toString(),
     };
   }
 
   async setDefault(
     authorization: string | undefined,
-    input: { rateBps: number; reason?: string; applyToStores?: boolean; moveZeroRateStores?: boolean },
+    input: { rateBps: number; reason?: string; applyToStores?: boolean; moveZeroRateStores?: boolean; effectiveAt?: string },
   ) {
     const actor = await this.auth.admin(authorization);
     this.checkRate(input.rateBps);
     const reason = input.reason?.trim() || null;
+    const effectiveAt = this.futureDate(input.effectiveAt);
 
-    return this.prisma.$transaction(async (tx) => {
+    if (effectiveAt) {
+      const schedule = await this.prisma.commissionSchedule.create({
+        data: { scope: "DEFAULT", rateBps: input.rateBps, effectiveAt, reason, createdByUserId: actor.userId },
+      });
+      return {
+        scheduled: true,
+        effectiveAt: schedule.effectiveAt,
+        defaultRateBps: input.rateBps,
+        message: `Default commission will change to ${percent(input.rateBps)} on ${schedule.effectiveAt.toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+      };
+    }
+
+    const pending: PendingEmail[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const policy = await tx.commissionPolicy.upsert({ where: { id: POLICY_ID }, create: { id: POLICY_ID }, update: {} });
       const oldRateBps = policy.defaultRateBps;
       const changed = oldRateBps !== input.rateBps;
@@ -156,6 +227,12 @@ export class CommissionService {
               message: `ANAN commission moved from ${percent(store.commissionRateBps)} to ${percent(input.rateBps)}. Orders delivered before today keep the old rate.${reason ? ` Reason: ${reason}` : ""}`,
             })),
           });
+          pending.push(...affected.map((store) => ({
+            sellerProfileId: store.id,
+            oldRateBps: store.commissionRateBps,
+            newRateBps: input.rateBps,
+            reason,
+          })));
           movedStores = affected.length;
         }
       }
@@ -172,27 +249,52 @@ export class CommissionService {
           : "Nothing changed: the default already uses that rate and no store needs moving.",
       };
     });
+
+    await this.sendEmails(pending);
+    return result;
   }
 
   async setStore(
     authorization: string | undefined,
     storeId: string,
-    input: { rateBps: number; reason?: string },
+    input: { rateBps: number; reason?: string; effectiveAt?: string },
   ) {
     const actor = await this.auth.admin(authorization);
     this.checkRate(input.rateBps);
     const reason = input.reason?.trim() || null;
+    const effectiveAt = this.futureDate(input.effectiveAt);
 
-    return this.prisma.$transaction(async (tx) => {
-      const store = await tx.sellerProfile.findUnique({
-        where: { id: storeId },
-        select: { id: true, storeName: true, commissionRateBps: true },
+    const store = await this.prisma.sellerProfile.findUnique({
+      where: { id: storeId },
+      select: { id: true, storeName: true, commissionRateBps: true },
+    });
+    if (!store) throw new NotFoundException("Store not found.");
+
+    if (effectiveAt) {
+      const schedule = await this.prisma.commissionSchedule.create({
+        data: {
+          scope: "STORE",
+          sellerProfileId: store.id,
+          rateBps: input.rateBps,
+          effectiveAt,
+          reason,
+          createdByUserId: actor.userId,
+        },
       });
-      if (!store) throw new NotFoundException("Store not found.");
-      if (store.commissionRateBps === input.rateBps) {
-        return { store: { id: store.id, storeName: store.storeName, commissionRateBps: store.commissionRateBps }, changed: false, message: "This store already uses that commission rate." };
-      }
-      const updated = await tx.sellerProfile.update({
+      return {
+        scheduled: true,
+        effectiveAt: schedule.effectiveAt,
+        store: { id: store.id, storeName: store.storeName, commissionRateBps: store.commissionRateBps },
+        message: `${store.storeName} will pay ${percent(input.rateBps)} from ${schedule.effectiveAt.toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+      };
+    }
+
+    if (store.commissionRateBps === input.rateBps) {
+      return { store: { id: store.id, storeName: store.storeName, commissionRateBps: store.commissionRateBps }, changed: false, message: "This store already uses that commission rate." };
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.sellerProfile.update({
         where: { id: store.id },
         data: { commissionRateBps: input.rateBps },
         select: { id: true, storeName: true, commissionRateBps: true },
@@ -216,11 +318,99 @@ export class CommissionService {
           message: `ANAN commission moved from ${percent(store.commissionRateBps)} to ${percent(input.rateBps)}. Orders delivered before today keep the old rate.${reason ? ` Reason: ${reason}` : ""}`,
         },
       });
-      return {
-        store: updated,
-        changed: true,
-        message: `${store.storeName} now pays ${percent(input.rateBps)}%. Past delivered orders keep their saved rate.`,
-      };
+      return saved;
     });
+
+    await this.sendEmails([{ sellerProfileId: store.id, oldRateBps: store.commissionRateBps, newRateBps: input.rateBps, reason }]);
+    return {
+      store: updated,
+      changed: true,
+      message: `${store.storeName} now pays ${percent(input.rateBps)}%. Past delivered orders keep their saved rate.`,
+    };
+  }
+
+  private async applyDue(tx: Tx, schedule: { id: string; scope: "DEFAULT" | "STORE"; sellerProfileId: string | null; rateBps: number; reason: string | null; effectiveAt: Date }) {
+    const now = new Date();
+    const claimed = await tx.commissionSchedule.updateMany({
+      where: { id: schedule.id, appliedAt: null, effectiveAt: { lte: now } },
+      data: { appliedAt: now },
+    });
+    if (!claimed.count) return false;
+
+    if (schedule.scope === "DEFAULT") {
+      const policy = await tx.commissionPolicy.upsert({ where: { id: POLICY_ID }, create: { id: POLICY_ID }, update: {} });
+      if (policy.defaultRateBps === schedule.rateBps) return true;
+      await tx.commissionPolicy.update({ where: { id: POLICY_ID }, data: { defaultRateBps: schedule.rateBps } });
+      await tx.storeCommissionChange.create({
+        data: {
+          scope: "DEFAULT",
+          storeName: "All stores (default)",
+          oldRateBps: policy.defaultRateBps,
+          newRateBps: schedule.rateBps,
+          reason: schedule.reason ? `${schedule.reason} (scheduled)` : "Scheduled default change",
+        },
+      });
+      return true;
+    }
+
+    const store = schedule.sellerProfileId
+      ? await tx.sellerProfile.findUnique({ where: { id: schedule.sellerProfileId }, select: { id: true, storeName: true, commissionRateBps: true } })
+      : null;
+    if (!store || !schedule.sellerProfileId) return true;
+    if (store.commissionRateBps === schedule.rateBps) return true;
+
+    await tx.sellerProfile.update({ where: { id: store.id }, data: { commissionRateBps: schedule.rateBps } });
+    await tx.storeCommissionChange.create({
+      data: {
+        scope: "STORE",
+        sellerProfileId: store.id,
+        storeName: store.storeName,
+        oldRateBps: store.commissionRateBps,
+        newRateBps: schedule.rateBps,
+        reason: schedule.reason ? `${schedule.reason} (scheduled)` : "Scheduled commission change",
+      },
+    });
+    await tx.sellerNotification.create({
+      data: {
+        sellerProfileId: store.id,
+        type: "COMMISSION_RATE_CHANGED",
+        title: "Scheduled commission rate applied",
+        message: `ANAN commission moved from ${percent(store.commissionRateBps)} to ${percent(schedule.rateBps)}. Orders delivered before today keep the old rate.${schedule.reason ? ` Reason: ${schedule.reason}` : ""}`,
+      },
+    });
+    return { sellerProfileId: store.id, oldRateBps: store.commissionRateBps, newRateBps: schedule.rateBps, reason: schedule.reason };
+  }
+
+  /** Worker entry point. Safe across replicas: one advisory lock per sweep. */
+  async runDueSchedules(limit = 25) {
+    const pending: PendingEmail[] = [];
+    const applied = await this.prisma.$transaction(async (tx) => {
+      const locks = await tx.$queryRaw<Array<{ locked: boolean }>>`
+        SELECT pg_try_advisory_xact_lock(${SCHEDULE_LOCK_ID}) AS locked
+      `;
+      if (!locks[0]?.locked) return 0;
+
+      const due = await tx.commissionSchedule.findMany({
+        where: { appliedAt: null, effectiveAt: { lte: new Date() } },
+        orderBy: { effectiveAt: "asc" },
+        take: limit,
+        select: { id: true, scope: true, sellerProfileId: true, rateBps: true, reason: true, effectiveAt: true },
+      });
+      let count = 0;
+      for (const row of due) {
+        const outcome = await this.applyDue(tx, row);
+        if (outcome) {
+          count += 1;
+          if (typeof outcome === "object") pending.push(outcome);
+        }
+      }
+      return count;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 30_000 });
+
+    if (applied) {
+      this.logger.log(`Applied ${applied} scheduled commission rate change(s).`);
+      await this.sendEmails(pending);
+    }
+    return { applied };
   }
 }

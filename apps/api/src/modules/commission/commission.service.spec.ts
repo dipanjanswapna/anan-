@@ -1,0 +1,162 @@
+import { BadRequestException } from "@nestjs/common";
+import { CommissionService } from "./commission.service";
+
+type Mock = jest.Mock;
+
+describe("CommissionService", () => {
+  let prisma: {
+    commissionPolicy: { upsert: Mock; update: Mock };
+    sellerProfile: { findMany: Mock; updateMany: Mock; findUnique: Mock; update: Mock };
+    storeCommissionChange: { create: Mock; createMany: Mock; findMany: Mock };
+    sellerNotification: { create: Mock; createMany: Mock };
+    commissionSchedule: { create: Mock; findMany: Mock; updateMany: Mock };
+    sellerLedgerEntry: { groupBy: Mock };
+    $queryRaw: Mock;
+    $transaction: Mock;
+  };
+  let email: { send: Mock };
+  let service: CommissionService;
+
+  beforeEach(() => {
+    prisma = {
+      commissionPolicy: { upsert: jest.fn(), update: jest.fn() },
+      sellerProfile: { findMany: jest.fn(), updateMany: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+      storeCommissionChange: { create: jest.fn(), createMany: jest.fn(), findMany: jest.fn() },
+      sellerNotification: { create: jest.fn(), createMany: jest.fn() },
+      commissionSchedule: { create: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+      sellerLedgerEntry: { groupBy: jest.fn(async () => []) },
+      $queryRaw: jest.fn(async () => [{ locked: true }]),
+      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
+    };
+    email = { send: jest.fn(async () => ({ sent: false, reason: "not-configured" })) };
+    const auth = { admin: jest.fn(async () => ({ userId: "admin-1", role: "ADMIN" })) };
+    service = new CommissionService(prisma as never, auth as never, email as never);
+  });
+
+  it("changes the default, moves old-default and 0% stores, and notifies each", async () => {
+    prisma.commissionPolicy.upsert.mockResolvedValue({ defaultRateBps: 1000 });
+    // The database applies the OR filter; the mock returns only matching rows.
+    prisma.sellerProfile.findMany.mockResolvedValue([
+      { id: "store-a", storeName: "A", commissionRateBps: 1000 },
+      { id: "store-b", storeName: "B", commissionRateBps: 0 },
+    ]);
+    prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "A", user: { email: "a@example.com" } });
+
+    const result = await service.setDefault(undefined, { rateBps: 1500, reason: "Festival", applyToStores: true, moveZeroRateStores: true });
+
+    expect(result).toMatchObject({ defaultRateBps: 1500, changed: true, movedStores: 2 });
+    expect(prisma.commissionPolicy.update).toHaveBeenCalledWith({ where: { id: "platform" }, data: { defaultRateBps: 1500, updatedByUserId: "admin-1" } });
+    expect(prisma.sellerProfile.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["store-a", "store-b"] } }, data: { commissionRateBps: 1500 } });
+    const notifications = prisma.sellerNotification.createMany.mock.calls[0][0].data;
+    expect(notifications).toHaveLength(2);
+    expect(notifications[0].message).toContain("10.00% to 15.00%");
+    expect(email.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not need the default to change before moving 0% stores", async () => {
+    prisma.commissionPolicy.upsert.mockResolvedValue({ defaultRateBps: 1500 });
+    prisma.sellerProfile.findMany.mockResolvedValue([{ id: "store-b", storeName: "B", commissionRateBps: 0 }]);
+    prisma.sellerProfile.findUnique.mockResolvedValue(null);
+
+    const result = await service.setDefault(undefined, { rateBps: 1500, moveZeroRateStores: true });
+
+    expect(result).toMatchObject({ changed: false, movedStores: 1 });
+    expect(result.message).toContain("1 store(s) moved");
+    expect(prisma.commissionPolicy.update).not.toHaveBeenCalled();
+  });
+
+  it("schedules a future default instead of applying it", async () => {
+    const effectiveAt = new Date(Date.now() + 86_400_000);
+    prisma.commissionSchedule.create.mockResolvedValue({ id: "sched-1", effectiveAt });
+
+    const result = await service.setDefault(undefined, { rateBps: 1200, effectiveAt: effectiveAt.toISOString() });
+
+    expect(result).toMatchObject({ scheduled: true, defaultRateBps: 1200 });
+    expect(prisma.commissionSchedule.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ scope: "DEFAULT", rateBps: 1200 }) }));
+    expect(prisma.commissionPolicy.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses a rate above the 50% ceiling", async () => {
+    await expect(service.setStore(undefined, "store-a", { rateBps: 6000 })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it("leaves a store alone when the rate is unchanged", async () => {
+    prisma.sellerProfile.findUnique.mockResolvedValue({ id: "store-a", storeName: "A", commissionRateBps: 1200 });
+
+    const result = await service.setStore(undefined, "store-a", { rateBps: 1200 });
+
+    expect(result).toMatchObject({ changed: false });
+    expect(prisma.sellerProfile.update).not.toHaveBeenCalled();
+    expect(prisma.sellerNotification.create).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("changes a store rate, writes history and a notice, then emails", async () => {
+    prisma.sellerProfile.findUnique
+      .mockResolvedValueOnce({ id: "store-a", storeName: "A", commissionRateBps: 1200 })
+      .mockResolvedValueOnce({ storeName: "A", user: { email: "a@example.com" } });
+    prisma.sellerProfile.update.mockResolvedValue({ id: "store-a", storeName: "A", commissionRateBps: 900 });
+
+    const result = await service.setStore(undefined, "store-a", { rateBps: 900, reason: "Partner deal" });
+
+    expect(result).toMatchObject({ changed: true });
+    expect(prisma.storeCommissionChange.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ oldRateBps: 1200, newRateBps: 900, sellerProfileId: "store-a" }) }));
+    expect(prisma.sellerNotification.create).toHaveBeenCalledTimes(1);
+    expect(email.send).toHaveBeenCalledWith(expect.objectContaining({ email: "a@example.com", oldRateBps: 1200, newRateBps: 900 }));
+  });
+
+  it("schedules a future store rate with the store attached", async () => {
+    const effectiveAt = new Date(Date.now() + 3_600_000);
+    prisma.sellerProfile.findUnique.mockResolvedValue({ id: "store-a", storeName: "A", commissionRateBps: 1200 });
+    prisma.commissionSchedule.create.mockResolvedValue({ id: "sched-2", effectiveAt });
+
+    const result = await service.setStore(undefined, "store-a", { rateBps: 1000, effectiveAt: effectiveAt.toISOString() });
+
+    expect(result).toMatchObject({ scheduled: true });
+    expect(prisma.commissionSchedule.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ scope: "STORE", sellerProfileId: "store-a", rateBps: 1000 }),
+    }));
+    expect(prisma.sellerProfile.update).not.toHaveBeenCalled();
+  });
+
+  it("applies a due store schedule and notifies the seller", async () => {
+    prisma.commissionSchedule.findMany.mockResolvedValue([{
+      id: "sched-3", scope: "STORE", sellerProfileId: "store-a", rateBps: 700, reason: "Annual review", effectiveAt: new Date(Date.now() - 1000),
+    }]);
+    prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.sellerProfile.findUnique
+      .mockResolvedValueOnce({ id: "store-a", storeName: "A", commissionRateBps: 1200 })
+      .mockResolvedValueOnce({ storeName: "A", user: { email: "a@example.com" } });
+
+    const result = await service.runDueSchedules();
+
+    expect(result.applied).toBe(1);
+    expect(prisma.sellerProfile.update).toHaveBeenCalledWith({ where: { id: "store-a" }, data: { commissionRateBps: 700 } });
+    expect(prisma.sellerNotification.create).toHaveBeenCalledTimes(1);
+    expect(email.send).toHaveBeenCalledWith(expect.objectContaining({ oldRateBps: 1200, newRateBps: 700 }));
+  });
+
+  it("applies a due default schedule without touching stores", async () => {
+    prisma.commissionSchedule.findMany.mockResolvedValue([{
+      id: "sched-4", scope: "DEFAULT", sellerProfileId: null, rateBps: 1100, reason: null, effectiveAt: new Date(Date.now() - 1000),
+    }]);
+    prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.commissionPolicy.upsert.mockResolvedValue({ defaultRateBps: 1300 });
+
+    const result = await service.runDueSchedules();
+
+    expect(result.applied).toBe(1);
+    expect(prisma.commissionPolicy.update).toHaveBeenCalledWith({ where: { id: "platform" }, data: { defaultRateBps: 1100 } });
+    expect(prisma.sellerProfile.update).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("keeps one replica out when the advisory lock is taken", async () => {
+    prisma.$queryRaw.mockResolvedValue([{ locked: false }]);
+
+    const result = await service.runDueSchedules();
+
+    expect(result.applied).toBe(0);
+    expect(prisma.commissionSchedule.findMany).not.toHaveBeenCalled();
+  });
+});

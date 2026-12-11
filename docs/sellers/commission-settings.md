@@ -56,6 +56,26 @@ Every moved or changed store also gets a `SellerNotification` row
 The seller finance payload includes the last ten notices and an unread count;
 `POST /api/v1/sellers/me/finance/notifications/read` marks them read.
 
+### Email notice
+
+The same change also tries an email through the Resend HTTP API. It needs two
+environment values: `RESEND_API_KEY` and `EMAIL_FROM` (for example
+`ANAN <no-reply@anan.com>`). Without them the email step is skipped and the
+in-app notice still works. A refused or failed email never fails the rate
+change; it is logged. The email goes only to the store owner's account email.
+
+### Future-dated rates
+
+Both PATCH routes accept `effectiveAt` (ISO date-time). A value more than one
+minute ahead is saved as a `CommissionSchedule` row instead of changing the rate
+now; anything earlier applies immediately. `CommissionScheduleWorker` runs every
+60 seconds under a PostgreSQL advisory lock, so several API replicas cannot
+apply the same row twice. Applying a schedule writes the normal change row, the
+seller notice and the email (store scope), or only the policy change for the
+platform default. Checkout keeps using the store's current rate, so an order
+placed before the effective date is never repriced. The Admin page lists
+scheduled changes with their date.
+
 ## Where it appears
 
 - Admin: **Commission** under People & partners (`/admin/commission`) — default
@@ -69,7 +89,11 @@ The seller finance payload includes the last ten notices and an unread count;
 
 ## Checks recorded
 
-- API `tsc --noEmit` and web `tsc --noEmit` + ESLint pass; Jest 244/244.
+- API `tsc --noEmit` and web `tsc --noEmit` + ESLint pass. Jest covers ten
+  commission-service cases (default change, old-default and 0% moves, schedules,
+  same-rate no-op, invalid rate, history/notice/email writes, due store and
+  default schedules, advisory-lock skip) and three email-sender cases
+  (not configured, success, refused).
 - Migration applied locally; `prisma migrate diff` reports no difference.
 - Live check against the local API, 9/9: overview loads; default changes to
   12.5%; store changes to 7.5%; both appear in overview and history; 60% is
@@ -81,7 +105,12 @@ The seller finance payload includes the last ten notices and an unread count;
   "ANAN commission moved from 0.00% to 13.50%". Test data and rates restored.
 - Browser check of `/admin/commission` against the local dev server: page renders
   with the Commission heading, default card at 10.00%, both move checkboxes, five
-  stores and the change trail; no page errors. Screenshot recorded during the
-  check.
-- Not checked: production migration, a seller opening the notice panel, and email
-  or push delivery (notices are in-app only).
+  stores and the change trail; no page errors.
+- Browser check of the seller notice panel at `/seller/finance` with a real seller
+  session: the panel showed "1 unread notice" and both notices, and "Mark all
+  read" changed it to "All notices are read." The first attempt returned no
+  change because the web proxy had no route for the new endpoint; the route was
+  added and the flow then worked. Screenshot recorded.
+- Email delivery itself was not sent: no Resend key is configured here. The
+  sender was covered by unit tests with a mocked HTTP endpoint.
+- Not checked: production migration and real email delivery.

@@ -13,10 +13,14 @@ type Change = {
   id: string; scope: "DEFAULT" | "STORE"; storeName: string; oldRateBps: number; newRateBps: number;
   reason: string | null; sellerProfileId: string | null; createdAt: string;
 };
+type Scheduled = {
+  id: string; scope: "DEFAULT" | "STORE"; storeName: string; rateBps: number; effectiveAt: string; reason: string | null;
+};
 type Payload = {
   policy: { defaultRateBps: number; updatedAt: string; minRateBps: number; maxRateBps: number };
   stores: StoreRow[];
   changes: Change[];
+  scheduled: Scheduled[];
   totalCommissionPaisa: string;
 };
 
@@ -32,6 +36,8 @@ export function AdminCommission() {
   const [applyToStores, setApplyToStores] = useState(false);
   const [moveZeroRateStores, setMoveZeroRateStores] = useState(false);
   const [storeRates, setStoreRates] = useState<Record<string, string>>({});
+  const [defaultEffectiveAt, setDefaultEffectiveAt] = useState("");
+  const [storeEffectiveAt, setStoreEffectiveAt] = useState<Record<string, string>>({});
 
   async function load() {
     setLoading(true); setError("");
@@ -126,11 +132,14 @@ export function AdminCommission() {
             <input type="checkbox" checked={moveZeroRateStores} onChange={(event) => setMoveZeroRateStores(event.target.checked)} />
             Also move 0% stores (no commission today)
           </label>
-          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores, moveZeroRateStores })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
+          <label className="text-[10px] font-bold text-[#535766]">Effective from (optional)
+            <input value={defaultEffectiveAt} onChange={(event) => setDefaultEffectiveAt(event.target.value)} type="datetime-local" className="mt-1 block w-48 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs font-normal" />
+          </label>
+          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores, moveZeroRateStores, ...(defaultEffectiveAt ? { effectiveAt: new Date(defaultEffectiveAt).toISOString() } : {}) })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
             {busy === "default" ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />} Save default
           </button>
         </div>
-        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification.</p>
+        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification, and the email goes out when it is configured. A future date becomes a scheduled change.</p>
       </section>
 
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
@@ -147,6 +156,7 @@ export function AdminCommission() {
                 <th className="px-4 py-2 font-bold">Products</th>
                 <th className="px-4 py-2 font-bold">Commission earned</th>
                 <th className="px-4 py-2 font-bold">Rate %</th>
+                <th className="px-4 py-2 font-bold">Effective from</th>
                 <th className="px-4 py-2 font-bold"><span className="sr-only">Save</span></th>
               </tr>
             </thead>
@@ -164,7 +174,10 @@ export function AdminCommission() {
                     <input value={storeRates[store.id] ?? ""} onChange={(event) => setStoreRates((rows) => ({ ...rows, [store.id]: event.target.value }))} type="number" min={0} max={50} step={0.1} className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs" />
                   </td>
                   <td className="px-4 py-2">
-                    <button type="button" onClick={() => void save(`/api/admin/commission/stores/${store.id}`, storeRates[store.id] ?? "", store.id)} disabled={busy === store.id} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
+                    <input value={storeEffectiveAt[store.id] ?? ""} onChange={(event) => setStoreEffectiveAt((rows) => ({ ...rows, [store.id]: event.target.value }))} type="datetime-local" className="w-44 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[10px]" />
+                  </td>
+                  <td className="px-4 py-2">
+                    <button type="button" onClick={() => void save(`/api/admin/commission/stores/${store.id}`, storeRates[store.id] ?? "", store.id, storeEffectiveAt[store.id] ? { effectiveAt: new Date(storeEffectiveAt[store.id]).toISOString() } : {})} disabled={busy === store.id} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
                       {busy === store.id ? "Saving…" : "Save"}
                     </button>
                   </td>
@@ -174,6 +187,24 @@ export function AdminCommission() {
           </table>
         </div>
       </section>
+
+      {data?.scheduled?.length ? (
+        <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
+          <h2 className="text-sm font-extrabold text-[#282C3F]">Scheduled changes</h2>
+          <p className="mt-0.5 text-[11px] text-[#94969F]">The API applies these at the stated time, then notifies the seller.</p>
+          <ul className="mt-3 divide-y divide-[#F4F2F6] text-xs">
+            {data.scheduled.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <p className="font-bold text-[#282C3F]">{row.storeName}</p>
+                  <p className="text-[10px] text-[#94969F]">{row.scope === "DEFAULT" ? "Platform default" : "Store rate"} → {percent(row.rateBps)}{row.reason ? ` · ${row.reason}` : ""}</p>
+                </div>
+                <span className="rounded-full border border-[#EAEAEC] px-2 py-0.5 text-[10px] font-bold text-[#535766]">From {new Date(row.effectiveAt).toLocaleString()}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
         <h2 className="text-sm font-extrabold text-[#282C3F]">Recent changes</h2>

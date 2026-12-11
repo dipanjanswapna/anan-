@@ -94,6 +94,9 @@ import { CommissionModule } from "./modules/commission/commission.module";
         OTP_MOCK_ALLOWED_PHONES: Joi.string().allow("").optional(),
         // BulkSMSBD (bulksmsbd.net) OTP delivery. Both values must be present;
         // BulkSMSBD wins over the generic adapter when both are configured.
+        // Optional transactional email for seller rate notices (Resend API).
+        RESEND_API_KEY: Joi.string().allow("").optional(),
+        EMAIL_FROM: Joi.string().allow("").max(200).optional(),
         BULKSMSBD_API_KEY: Joi.string().allow("").optional(),
         BULKSMSBD_SENDER_ID: Joi.string().allow("").max(60).optional(),
         BULKSMSBD_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
