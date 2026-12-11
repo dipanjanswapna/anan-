@@ -19,10 +19,19 @@ type Payload = {
   pagination: { page: number; limit: number; total: number; pages: number };
   summary: Record<string, { count: number; amountPaisa: string }>;
 };
+type Revenue = {
+  totals: {
+    grossSalesPaisa: string; commissionPaisa: string; refundsPaisa: string; adjustmentsPaisa: string;
+    netSellerEarningsPaisa: string; paidOutPaisa: string; openPayoutsPaisa: string;
+  };
+  monthly: { month: string; grossPaisa: string; commissionPaisa: string; refundsPaisa: string }[];
+  topSellers: { sellerId: string; storeName: string; storeSlug: string; commissionRateBps: number; commissionPaisa: string }[];
+};
 const STATUSES = ["", "REQUESTED", "APPROVED", "PAID", "REJECTED"] as const;
 
 export function AdminSettlements() {
   const [data, setData] = useState<Payload | null>(null);
+  const [revenue, setRevenue] = useState<Revenue | null>(null);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -41,11 +50,15 @@ export function AdminSettlements() {
       const query = new URLSearchParams();
       if (search.trim()) query.set("search", search.trim());
       if (nextStatus) query.set("status", nextStatus);
-      const response = await fetch(`/api/admin/settlements?${query.toString()}`, { cache: "no-store" });
+      const [response, revenueResponse] = await Promise.all([
+        fetch(`/api/admin/settlements?${query.toString()}`, { cache: "no-store" }),
+        fetch("/api/admin/settlements/revenue", { cache: "no-store" }),
+      ]);
       if (response.status === 401) { window.location.assign("/admin/login"); return; }
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to load settlements.");
       setData(payload as Payload);
+      if (revenueResponse.ok) setRevenue((await revenueResponse.json()) as Revenue);
       if (!selectedId && payload.payouts?.length) setSelectedId(payload.payouts[0].id);
       if (selectedId && !payload.payouts?.some((row: Payout) => row.id === selectedId)) setSelectedId("");
     } catch (reason) {
@@ -84,6 +97,21 @@ export function AdminSettlements() {
 
       {error ? <div className="flex items-start gap-2 rounded-[4px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
       
+
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Platform commission", revenue?.totals.commissionPaisa ?? "0", "Charged on delivered orders"],
+          ["Gross merchandise value", revenue?.totals.grossSalesPaisa ?? "0", "Delivered seller subtotal"],
+          ["Refund adjustments", revenue?.totals.refundsPaisa ?? "0", "Net seller share reversed"],
+          ["Paid out", revenue?.totals.paidOutPaisa ?? "0", `${formatTaka(revenue?.totals.openPayoutsPaisa ?? "0")} open`],
+        ].map(([label, value, help]) => (
+          <div key={String(label)} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+            <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#94969F]">{String(label)}</p>
+            <p className="mt-1.5 text-xl font-extrabold text-[#282C3F]">{formatTaka(String(value))}</p>
+            <p className="text-[10px] text-[#94969F]">{String(help)}</p>
+          </div>
+        ))}
+      </section>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(["REQUESTED", "APPROVED", "PAID", "REJECTED"] as const).map((key) => (
@@ -141,7 +169,8 @@ export function AdminSettlements() {
                 </div>
                 <dl className="mt-3 grid gap-1.5 text-xs">
                   <div className="flex justify-between"><dt className="text-[#94969F]">Store</dt><dd className="font-bold text-[#282C3F]">{selected.seller.storeName}</dd></div>
-                  <div className="flex justify-between"><dt className="text-[#94969F]">Commission</dt><dd className="font-bold text-[#282C3F]">{(selected.seller.commissionRateBps / 100).toFixed(2)}%</dd></div>
+                  <div className="flex justify-between"><dt className="text-[#94969F]">Store commission (current)</dt><dd className="font-bold text-[#282C3F]">{(selected.seller.commissionRateBps / 100).toFixed(2)}%</dd></div>
+                  <p className="text-[10px] leading-4 text-[#94969F]">Each delivered order keeps the rate saved when it was placed, so a later change does not rewrite past payouts.</p>
                   <div className="flex justify-between"><dt className="text-[#94969F]">Method</dt><dd className="font-bold text-[#282C3F]">{prettyStatus(selected.method)}</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-[#94969F]">Account</dt><dd className="text-right font-mono text-[11px] font-bold text-[#282C3F]">{selected.accountReference}</dd></div>
                   <div className="flex justify-between"><dt className="text-[#94969F]">Requested</dt><dd className="text-[#535766]">{formatDateTime(selected.requestedAt)}</dd></div>

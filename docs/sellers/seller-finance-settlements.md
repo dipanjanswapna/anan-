@@ -24,7 +24,10 @@ Status: local increment, uncommitted. Delivered-order earnings, commission snaps
   - `COMMISSION`: platform commission, negative.
   - `REFUND`: seller-funded refund reversal, negative.
   - `ADJUSTMENT`: reserved for manual reconciliation; no UI yet.
-  - Unique `(sellerOrderId, kind)` prevents duplicate delivery or refund posting.
+  - Unique `(sellerOrderId, kind, reference)` prevents duplicate posting. SALE
+    and COMMISSION use the fixed reference `delivery`; each refund or subsidy
+    reversal carries its own return reference, so several partial refunds for
+    one order all post instead of being silently skipped.
   - `availableAt` carries the settlement hold; `payoutId` reserves an entry for a request.
 - `SellerPayout` — `REQUESTED → APPROVED → PAID`, or `REJECTED`. Rejection releases ledger entries back to available. `payoutReference` is the external transfer reference recorded by Admin.
 - `SellerOrder.commissionRateBps` — percentage basis points copied from the store at checkout, so later commission changes do not rewrite historical earnings.
@@ -41,12 +44,16 @@ For each delivered seller order:
 gross sale          = SellerOrder.subtotalPaisa (after seller-funded discounts)
 commission          = round(gross sale × commissionRateBps / 10000)
 net earning         = gross sale − commission
-refund net debit    = refund amount − round(refund amount × commissionRateBps / 10000)
+refund net debit    = refund amount − round(refund amount × charged commission / delivered sale)
 lifetime net        = SALE + COMMISSION + REFUND + ADJUSTMENT
 ```
 
 - Commission base is the delivered seller-order merchandise subtotal, excluding delivery fee and platform-funded campaign discounts already removed from the subtotal. This must be confirmed against the final platform policy before production.
-- A refund reverses the seller's net share, including the proportional commission share. This is a policy choice, not an automatic gateway refund.
+- A refund reverses the seller's net share, including the proportional
+  commission share. The share comes from the ledger rows written on delivery,
+  not the store's current rate, so an Admin commission change after delivery
+  never changes a past refund. This is a policy choice, not an automatic
+  gateway refund.
 - `deliveryFeePaisa` is not seller revenue and is never posted to the ledger.
 - Legacy delivered orders with no ledger are backfilled lazily on the Seller finance read, capped at 500 per read.
 
@@ -69,24 +76,33 @@ Seller (Bearer session, approved store):
 Admin (Admin session or `STORE_MANAGE` permission via `StoreAuth`):
 
 - `GET /api/v1/admin/settlements?status=&search=&page=&limit=`
+- `GET /api/v1/admin/settlements/revenue` — platform commission, gross
+  merchandise value, refund and adjustment totals, six-month monthly rows and
+  the top five stores by commission.
 - `PATCH /api/v1/admin/settlements/:id` — body `{ action: "APPROVE" | "REJECT" | "PAID", note?, rejectionReason?, payoutReference? }`.
 
 Web same-origin proxies:
 
 - `GET/POST /api/seller/finance…`
-- `GET /api/admin/settlements`, `PATCH /api/admin/settlements/:id`
+- `GET /api/admin/settlements`, `PATCH /api/admin/settlements/:id`,
+  `GET /api/admin/settlements/revenue`
 
 ## UI
 
 - `/seller/finance` — gross sales, commission, net earnings, available balance, pending/in-review/paid, request form, payout history and signed ledger.
-- `/admin/settlements` — status summary, search/status filter, request review, approve, reject with reason, mark paid with required external reference.
+- `/admin/settlements` — platform commission and payout summary cards, status
+  summary, search/status filter, request review, approve, reject with reason,
+  mark paid with required external reference. The dialog labels the store rate
+  as current and states that past orders keep their saved rate.
 
 Navigation adds **Finance & payouts** under Seller “Money” and **Seller settlements** under Admin “People & partners”.
 
 ## Idempotency and concurrency
 
 - Delivery ledger writes run inside the existing Serializable delivery transaction and use `createMany({ skipDuplicates: true })` plus a pre-check.
-- Refund posting is unique per seller order and runs inside the Admin refund transaction.
+- Refund posting is unique per (seller order, reference) and runs inside the
+  Admin refund transaction, so a replayed reference is a no-op and a second
+  partial refund with a new reference posts.
 - Payout creation rechecks open requests and sweeps unassigned entries inside a Serializable retried transaction.
 - Admin status transitions enforce current state, so repeated callbacks cannot double-approve or double-pay a request.
 

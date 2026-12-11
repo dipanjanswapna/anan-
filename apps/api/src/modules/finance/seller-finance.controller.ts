@@ -39,6 +39,11 @@ export class AdminFinanceController {
     });
   }
 
+  @Get("revenue")
+  revenue(@Headers("authorization") authorization?: string) {
+    return this.finance.revenue(authorization);
+  }
+
   @Patch(":id")
   review(
     @Headers("authorization") authorization: string | undefined,

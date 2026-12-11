@@ -1093,6 +1093,11 @@ model SellerLedgerEntry {
   sellerOrderId String?
   payoutId      String?
   kind          SellerLedgerKind
+  /// One row per (seller order, kind, reference). SALE and COMMISSION use
+  /// "delivery"; every refund/reversal carries its own return reference, so
+  /// several partial refunds can post for one order instead of being
+  /// silently skipped by a two-column unique key.
+  reference     String           @default("")
   /// Signed paisa: credits are positive, commission/refunds are negative.
   amountPaisa   BigInt
   description   String
@@ -1103,7 +1108,7 @@ model SellerLedgerEntry {
   sellerOrder   SellerOrder?     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   payout        SellerPayout?    @relation(fields: [payoutId], references: [id], onDelete: SetNull)
 
-  @@unique([sellerOrderId, kind])
+  @@unique([sellerOrderId, kind, reference])
   @@index([sellerId, availableAt])
   @@index([payoutId])
 }

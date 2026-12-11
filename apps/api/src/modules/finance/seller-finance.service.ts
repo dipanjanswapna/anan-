@@ -12,6 +12,17 @@ const HOLD_DAYS = (() => {
 
 type Client = Prisma.TransactionClient | PrismaService;
 
+const DELIVERY_REFERENCE = "delivery";
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "P2002";
+}
+
+/** Ledger references are short, trimmed and never empty. */
+function ledgerReference(value: string | undefined): string {
+  return (value ?? "").trim().slice(0, 80) || "refund";
+}
+
 @Injectable()
 export class SellerFinanceService {
   constructor(
@@ -52,6 +63,7 @@ export class SellerFinanceService {
           sellerId: order.sellerId,
           sellerOrderId,
           kind: "SALE",
+          reference: DELIVERY_REFERENCE,
           amountPaisa: order.subtotalPaisa,
           availableAt,
           description: `Delivered order value (${(order.commissionRateBps / 100).toFixed(2)}% commission snapshot).`,
@@ -60,6 +72,7 @@ export class SellerFinanceService {
           sellerId: order.sellerId,
           sellerOrderId,
           kind: "COMMISSION",
+          reference: DELIVERY_REFERENCE,
           amountPaisa: -commission,
           availableAt,
           description: `ANAN platform commission at ${(order.commissionRateBps / 100).toFixed(2)}%.`,
@@ -70,13 +83,11 @@ export class SellerFinanceService {
     return { posted: true, commissionPaisa: commission.toString() };
   }
 
-  /** Reverse the seller's net share of an externally completed refund. */
   /**
-   * Debit the seller's share of a reversed delivery subsidy. The REFUND kind
-   * is already used by recordRefund for the item refund itself, and the ledger
-   * allows one entry per kind per seller order, so the subsidy share is
-   * posted as ADJUSTMENT with a description that names the reversal.
-   * Idempotent: a second call for the same seller order posts nothing.
+   * Debit the seller's share of a reversed delivery subsidy. Posted as
+   * ADJUSTMENT (REFUND already represents the item refund itself). The
+   * reference makes it idempotent per return request while still allowing
+   * several reversals for one seller order.
    */
   async recordSubsidyReversalDebit(tx: Client, sellerOrderId: string, sellerSharePaisa: bigint, reference: string) {
     if (sellerSharePaisa <= 0n) return { posted: false, reason: "no-seller-share" };
@@ -85,51 +96,75 @@ export class SellerFinanceService {
       select: { sellerId: true },
     });
     if (!order) return { posted: false, reason: "missing-order" };
-    const existing = await tx.sellerLedgerEntry.findFirst({
-      where: { sellerOrderId, kind: "ADJUSTMENT" },
-      select: { id: true },
-    });
-    if (existing) return { posted: false, reason: "already-posted" };
-    await tx.sellerLedgerEntry.create({
-      data: {
-        sellerId: order.sellerId,
-        sellerOrderId,
-        kind: "ADJUSTMENT",
-        amountPaisa: -sellerSharePaisa,
-        availableAt: new Date(),
-        description: `Delivery subsidy reversal (${reference}); seller share of the waived delivery fee is clawed back.`,
-      },
-    });
+    const ref = ledgerReference(reference);
+    try {
+      await tx.sellerLedgerEntry.create({
+        data: {
+          sellerId: order.sellerId,
+          sellerOrderId,
+          kind: "ADJUSTMENT",
+          reference: ref,
+          amountPaisa: -sellerSharePaisa,
+          availableAt: new Date(),
+          description: `Delivery subsidy reversal (${ref}); seller share of the waived delivery fee is clawed back.`,
+        },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return { posted: false, reason: "already-posted" };
+      throw error;
+    }
     return { posted: true, debitPaisa: sellerSharePaisa.toString() };
   }
 
+  /**
+   * Reverse the seller's net share of an externally completed refund.
+   *
+   * The commission share comes from the ledger rows written on delivery, not
+   * from the store's current rate, so an Admin rate change after delivery can
+   * never under- or over-refund the commission part. Every refund posts under
+   * its own reference, so several partial refunds for one order all land; a
+   * retried reference is a no-op through the unique key.
+   */
   async recordRefund(tx: Client, sellerOrderId: string, refundPaisa: bigint, reference: string) {
     if (refundPaisa <= 0n) return { posted: false, reason: "no-refund" };
     const order = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
-      select: { sellerId: true, commissionRateBps: true },
+      select: { sellerId: true },
     });
     if (!order) return { posted: false, reason: "missing-order" };
-    const sale = await tx.sellerLedgerEntry.findFirst({
-      where: { sellerOrderId, kind: "SALE" },
-      select: { id: true },
+    const rows = await tx.sellerLedgerEntry.findMany({
+      where: { sellerOrderId, kind: { in: ["SALE", "COMMISSION"] } },
+      select: { kind: true, amountPaisa: true },
     });
+    const sale = rows.find((row) => row.kind === "SALE");
     if (!sale) return { posted: false, reason: "no-delivery-ledger" };
-    const commissionShare = this.commissionFor(refundPaisa, order.commissionRateBps);
-    const netDebit = refundPaisa - commissionShare;
+    const grossSalePaisa = sale.amountPaisa > 0n ? sale.amountPaisa : 0n;
+    const commissionRow = rows.find((row) => row.kind === "COMMISSION");
+    const chargedCommission = commissionRow && commissionRow.amountPaisa < 0n ? -commissionRow.amountPaisa : 0n;
+    const cappedRefund = grossSalePaisa > 0n && refundPaisa > grossSalePaisa ? grossSalePaisa : refundPaisa;
+    const commissionShare = grossSalePaisa > 0n
+      ? (chargedCommission * cappedRefund + grossSalePaisa / 2n) / grossSalePaisa
+      : 0n;
+    const netDebit = cappedRefund - commissionShare;
     if (netDebit <= 0n) return { posted: false, reason: "nothing-to-reverse" };
-    await tx.sellerLedgerEntry.createMany({
-      data: [{
-        sellerId: order.sellerId,
-        sellerOrderId,
-        kind: "REFUND",
-        amountPaisa: -netDebit,
-        availableAt: new Date(),
-        description: `Refund adjustment (${reference}); seller-funded refund reduces net earnings.`,
-      }],
-      skipDuplicates: true,
-    });
-    return { posted: true, netDebitPaisa: netDebit.toString() };
+    const ref = ledgerReference(reference);
+    try {
+      await tx.sellerLedgerEntry.create({
+        data: {
+          sellerId: order.sellerId,
+          sellerOrderId,
+          kind: "REFUND",
+          reference: ref,
+          amountPaisa: -netDebit,
+          availableAt: new Date(),
+          description: `Refund adjustment (${ref}); ${commissionShare.toString()} paisa commission reversed with the refund.`,
+        },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) return { posted: false, reason: "already-posted" };
+      throw error;
+    }
+    return { posted: true, netDebitPaisa: netDebit.toString(), commissionReversedPaisa: commissionShare.toString() };
   }
 
   /** Backfill legacy delivered orders once, for data created before this ledger. */
@@ -321,6 +356,78 @@ export class AdminFinanceService {
         count: row._count._all,
         amountPaisa: (row._sum.amountPaisa ?? 0n).toString(),
       }])),
+    };
+  }
+
+  /**
+   * Platform-wide commission and payout totals for the Admin settlement page.
+   * Commission is the amount charged on delivered orders; a refund row is
+   * already net of the commission share returned with that refund, so the two
+   * figures never double-count.
+   */
+  async revenue(authorization: string | undefined) {
+    await this.auth.admin(authorization);
+    const [byKind, payoutTotals, monthlyRows, topCommission] = await Promise.all([
+      this.prisma.sellerLedgerEntry.groupBy({ by: ["kind"], _sum: { amountPaisa: true } }),
+      this.prisma.sellerPayout.groupBy({ by: ["status"], _sum: { amountPaisa: true }, _count: { _all: true } }),
+      this.prisma.$queryRaw<Array<{ month: string; gross: bigint; commission: bigint; refunds: bigint }>>`
+        SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
+               COALESCE(SUM(CASE WHEN "kind" = 'SALE' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS gross,
+               COALESCE(SUM(CASE WHEN "kind" = 'COMMISSION' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS commission,
+               COALESCE(SUM(CASE WHEN "kind" = 'REFUND' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS refunds
+        FROM "SellerLedgerEntry"
+        GROUP BY 1
+        ORDER BY 1 DESC
+        LIMIT 6
+      `,
+      this.prisma.sellerLedgerEntry.groupBy({
+        by: ["sellerId"],
+        where: { kind: "COMMISSION" },
+        _sum: { amountPaisa: true },
+        orderBy: { _sum: { amountPaisa: "asc" } },
+        take: 5,
+      }),
+    ]);
+    const kindTotals = new Map(byKind.map((row) => [row.kind, row._sum.amountPaisa ?? 0n]));
+    const commissionPaisa = -(kindTotals.get("COMMISSION") ?? 0n);
+    const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
+    const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
+    const grossSalesPaisa = kindTotals.get("SALE") ?? 0n;
+    const payouts = new Map(payoutTotals.map((row) => [row.status, row._sum.amountPaisa ?? 0n]));
+    const sellerIds = topCommission.map((row) => row.sellerId);
+    const sellers = sellerIds.length
+      ? await this.prisma.sellerProfile.findMany({
+          where: { id: { in: sellerIds } },
+          select: { id: true, storeName: true, storeSlug: true, commissionRateBps: true },
+        })
+      : [];
+    const sellerById = new Map(sellers.map((row) => [row.id, row]));
+    return {
+      totals: {
+        grossSalesPaisa: grossSalesPaisa.toString(),
+        commissionPaisa: commissionPaisa.toString(),
+        refundsPaisa: refundsPaisa.toString(),
+        adjustmentsPaisa: adjustmentsPaisa.toString(),
+        netSellerEarningsPaisa: (grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa).toString(),
+        paidOutPaisa: (payouts.get("PAID") ?? 0n).toString(),
+        openPayoutsPaisa: ((payouts.get("REQUESTED") ?? 0n) + (payouts.get("APPROVED") ?? 0n)).toString(),
+      },
+      monthly: monthlyRows.map((row) => ({
+        month: row.month,
+        grossPaisa: row.gross.toString(),
+        commissionPaisa: (-row.commission).toString(),
+        refundsPaisa: (-row.refunds).toString(),
+      })),
+      topSellers: topCommission.map((row) => {
+        const seller = sellerById.get(row.sellerId);
+        return {
+          sellerId: row.sellerId,
+          storeName: seller?.storeName ?? "Unknown store",
+          storeSlug: seller?.storeSlug ?? "",
+          commissionRateBps: seller?.commissionRateBps ?? 0,
+          commissionPaisa: (-(row._sum.amountPaisa ?? 0n)).toString(),
+        };
+      }),
     };
   }
 

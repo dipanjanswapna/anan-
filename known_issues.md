@@ -107,11 +107,16 @@
 - **Action:** Provider adapters, signed webhooks, replay protection, event dedupe, retry/DLQ and reconciliation.
 - **State:** Open; partial.
 
-### P1 — Return/refund records do not move money
+### P2 — Refunds adjust the seller ledger; no provider payout yet
 - **Area:** Returns/finance.
-- **Evidence:** Admin can record manual/external refund method, amount and reference. No provider refund or full finance ledger is verified.
-- **Action:** Explicit UI wording; finance ledger, provider adapters, reconciliation and evidence.
-- **State:** Open; partial.
+- **Evidence:** An Admin-recorded refund now debits the seller's net share from
+  the ledger, reverses the commission snapshot proportionally, can post several
+  partial refunds per order (reference-scoped unique key), writes a wallet credit
+  for `WALLET` refunds and claws back loyalty points. There is still no provider
+  refund/void API, no reconciliation feed and no signed provider evidence.
+- **Action:** Add a provider refund adapter and reconciliation only with gateway
+  credentials.
+- **State:** Ledger side implemented and unit-tested; provider side open.
 
 ### P1 — Production migration workflow and clean database evidence
 - **Area:** Database/CI.
