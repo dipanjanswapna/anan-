@@ -290,6 +290,49 @@ export class SellerFinanceService {
     };
   }
 
+  /**
+   * Delivered orders, split for the seller: gross share, ANAN commission and
+   * net. Courier cost is platform information and is not exposed here.
+   */
+  async splits(authorization?: string) {
+    const seller = await this.auth.seller(authorization);
+    const orders = await this.prisma.sellerOrder.findMany({
+      where: { sellerId: seller.id, status: "DELIVERED" },
+      orderBy: { updatedAt: "desc" },
+      take: 40,
+      select: {
+        id: true,
+        orderId: true,
+        subtotalPaisa: true,
+        platformFundedDiscountPaisa: true,
+        deliveryFeePaisa: true,
+        commissionRateBps: true,
+        updatedAt: true,
+        order: { select: { totalPaisa: true, loyaltyPointsSpent: true, paymentMethod: true, createdAt: true } },
+        shipment: { select: { deliveredAt: true, customerDeliveryChargePaisa: true } },
+      },
+    });
+    const rows = orders.map((row) => {
+      const base = row.subtotalPaisa + row.platformFundedDiscountPaisa;
+      const commission = row.commissionRateBps > 0 ? (base * BigInt(row.commissionRateBps) + 5000n) / 10000n : 0n;
+      return {
+        sellerOrderId: row.id,
+        orderId: row.orderId,
+        deliveredAt: row.shipment?.deliveredAt ?? row.updatedAt,
+        customerPaidPaisa: row.order.totalPaisa.toString(),
+        sellerBasePaisa: base.toString(),
+        commissionPaisa: commission.toString(),
+        commissionRateBps: row.commissionRateBps,
+        sellerPayoutPaisa: (base - commission).toString(),
+        deliveryFeePaisa: (row.shipment?.customerDeliveryChargePaisa ?? row.deliveryFeePaisa).toString(),
+        platformDiscountPaisa: row.platformFundedDiscountPaisa.toString(),
+        loyaltyPointsSpent: row.order.loyaltyPointsSpent,
+        paymentMethod: row.order.paymentMethod,
+      };
+    });
+    return { rows };
+  }
+
   /** Mark every commission/account notice as read for the signed-in seller. */
   async markNotificationsRead(authorization?: string) {
     const seller = await this.auth.seller(authorization);
@@ -497,7 +540,7 @@ export class AdminFinanceService {
             createdAt: true,
           },
         },
-        shipment: { select: { provider: true, courierName: true, actualCourierChargePaisa: true, customerDeliveryChargePaisa: true } },
+        shipment: { select: { provider: true, courierName: true, actualCourierChargePaisa: true, customerDeliveryChargePaisa: true, deliveredAt: true } },
         deliverySubsidies: { select: { platformSharePaisa: true, sellerSharePaisa: true } },
       },
     });
@@ -541,7 +584,7 @@ export class AdminFinanceService {
         sellerOrderId: row.id,
         orderId: row.order.id,
         storeName: row.seller.storeName,
-        deliveredAt: row.updatedAt,
+        deliveredAt: row.shipment?.deliveredAt ?? row.updatedAt,
         paymentMethod: row.order.paymentMethod,
         paymentStatus: row.order.paymentStatus,
         customerPaidPaisa: row.order.totalPaisa.toString(),
@@ -582,6 +625,27 @@ export class AdminFinanceService {
         "Courier cost is the courier's own charge from the booking. It is null for a hand-entered shipment.",
         "Platform net = commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
       ],
+    };
+  }
+
+  /** Record the courier's own charge when a booking did not return one. */
+  async setCourierCost(authorization: string | undefined, sellerOrderId: string, input: { courierCostPaisa: number }) {
+    await this.auth.admin(authorization);
+    const value = Number(input.courierCostPaisa);
+    if (!Number.isInteger(value) || value < 0 || value > 10_000_000) {
+      throw new BadRequestException("Courier cost must be a whole number of paisa between 0 and 10,000,000 (৳0–৳100,000).");
+    }
+    const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId }, select: { id: true } });
+    if (!shipment) throw new NotFoundException("This seller order has no courier shipment yet. Book the parcel first.");
+    const updated = await this.prisma.courierShipment.update({
+      where: { id: shipment.id },
+      data: { actualCourierChargePaisa: BigInt(value) },
+      select: { sellerOrderId: true, actualCourierChargePaisa: true },
+    });
+    return {
+      sellerOrderId: updated.sellerOrderId,
+      courierCostPaisa: (updated.actualCourierChargePaisa ?? 0n).toString(),
+      message: "Courier cost saved for this shipment.",
     };
   }
 

@@ -86,9 +86,11 @@ platform default. Checkout keeps using the store's current rate, so an order
 placed before the effective date is never repriced. The Admin page lists
 scheduled changes with their date.
 
-One day before a store schedule starts, the worker sends one reminder email and
-sets `CommissionSchedule.reminderSentAt`, so a poll never repeats it. Reminders
-need the same email settings as the change notice.
+One day before a store schedule starts, the worker claims the reminder and sends
+one email. `CommissionSchedule.reminderSentAt` is kept only when the provider
+accepts the email. A missing address, missing settings or a refused email clears
+the claim, so a later sweep retries and the row never looks reminded without a
+real send. Reminders need the same email settings as the change notice.
 
 ### Dhaka time
 

@@ -10,6 +10,11 @@ export class SellerFinanceController {
     return this.finance.summary(authorization);
   }
 
+  @Get("splits")
+  splits(@Headers("authorization") authorization?: string) {
+    return this.finance.splits(authorization);
+  }
+
   @Post("notifications/read")
   markNotificationsRead(@Headers("authorization") authorization?: string) {
     return this.finance.markNotificationsRead(authorization);
@@ -52,6 +57,15 @@ export class AdminFinanceController {
   @Get("money-split")
   moneySplit(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
     return this.finance.moneySplit(authorization, limit ? Number(limit) : undefined);
+  }
+
+  @Patch("money-split/:sellerOrderId/courier-cost")
+  setCourierCost(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("sellerOrderId") sellerOrderId: string,
+    @Body() input: { courierCostPaisa: number },
+  ) {
+    return this.finance.setCourierCost(authorization, sellerOrderId, input);
   }
 
   @Patch(":id")

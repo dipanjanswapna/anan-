@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BadgePercent, Banknote, CircleAlert, LoaderCircle, Store, Truck, Users } from "lucide-react";
 import { formatTaka, prettyStatus } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 type Row = {
   sellerOrderId: string; orderId: string; storeName: string; deliveredAt: string;
@@ -30,6 +31,8 @@ export function AdminMoneySplit() {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [courierInputs, setCourierInputs] = useState<Record<string, string>>({});
+  const [savingCost, setSavingCost] = useState("");
 
   async function load() {
     setLoading(true); setError("");
@@ -45,6 +48,27 @@ export function AdminMoneySplit() {
   }
 
   useEffect(() => { void load(); }, []);
+
+  async function saveCourierCost(sellerOrderId: string) {
+    const raw = courierInputs[sellerOrderId] ?? "";
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) { setError("Enter the courier cost in taka."); return; }
+    setSavingCost(sellerOrderId); setError("");
+    try {
+      const response = await fetch(`/api/admin/money-split/${sellerOrderId}/courier-cost`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ courierCostPaisa: Math.round(value * 100) }),
+        cache: "no-store",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to save the courier cost.");
+      toast(payload.message || "Courier cost saved");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save the courier cost.");
+    } finally { setSavingCost(""); }
+  }
 
   if (loading && !data) {
     return <div className="flex items-center gap-2 p-10 text-sm text-[#8d809d]"><LoaderCircle size={18} className="animate-spin" /> Loading money split…</div>;
@@ -138,8 +162,17 @@ export function AdminMoneySplit() {
                     </td>
                     <td className="px-4 py-2.5 text-[#535766]">{formatTaka(row.deliveryFeePaisa)}</td>
                     <td className="px-4 py-2.5">
-                      <p className="text-[#535766]">{row.courierCostPaisa === null ? "Not recorded" : formatTaka(row.courierCostPaisa)}</p>
-                      <p className="text-[10px] text-[#94969F]">{row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}</p>
+                      {row.courierCostPaisa === null ? (
+                        <span className="flex items-center gap-1">
+                          <input value={courierInputs[row.sellerOrderId] ?? ""} onChange={(event) => setCourierInputs((rows) => ({ ...rows, [row.sellerOrderId]: event.target.value }))} inputMode="decimal" aria-label="Courier cost in taka" placeholder="৳ cost" className="w-20 rounded-[4px] border border-[#EAEAEC] px-1.5 py-1 text-[10px]" />
+                          <button type="button" onClick={() => void saveCourierCost(row.sellerOrderId)} disabled={savingCost === row.sellerOrderId} className="rounded-[4px] border border-[#EAEAEC] px-1.5 py-1 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
+                            {savingCost === row.sellerOrderId ? "…" : "Save"}
+                          </button>
+                        </span>
+                      ) : (
+                        <p className="text-[#535766]">{formatTaka(row.courierCostPaisa)}</p>
+                      )}
+                      <p className="mt-0.5 text-[10px] text-[#94969F]">{row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}</p>
                     </td>
                     <td className="px-4 py-2.5">
                       <p className="text-[#535766]">{formatTaka(row.platformDiscountPaisa)}</p>
@@ -160,7 +193,7 @@ export function AdminMoneySplit() {
         <p className="flex items-center gap-1.5 font-bold text-[#282C3F]"><Banknote size={14} /> How to read this</p>
         <ul className="mt-1.5 list-disc space-y-1 pl-4">
           {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}
-          <li>A courier cost shows after a real booking stores the courier charge. A hand-entered shipment leaves it empty.</li>
+          <li>A courier cost fills from a real booking. If the courier did not return one, type the charge in the row and save it.</li>
         </ul>
       </section>
     </div>

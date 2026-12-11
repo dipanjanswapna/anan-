@@ -30,7 +30,7 @@ describe("CommissionService", () => {
     };
     email = {
       send: jest.fn(async () => ({ sent: false, reason: "not-configured" })),
-      sendReminder: jest.fn(async () => ({ sent: false, reason: "not-configured" })),
+      sendReminder: jest.fn(async () => ({ sent: true as const })),
     };
     const auth = { admin: jest.fn(async () => ({ userId: "admin-1", role: "ADMIN" })) };
     service = new CommissionService(prisma as never, auth as never, email as never);
@@ -170,6 +170,20 @@ describe("CommissionService", () => {
     expect(result).toEqual({ applied: 0, reminders: 1 });
     expect(email.sendReminder).toHaveBeenCalledTimes(1);
     expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("clears the reminder mark when the email cannot be sent", async () => {
+    prisma.commissionSchedule.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "sched-6", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null }]);
+    prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "A", user: { email: "a@example.com" } });
+    email.sendReminder.mockResolvedValueOnce({ sent: false, reason: "http-500" });
+
+    const result = await service.runDueSchedules();
+
+    expect(result.reminders).toBe(0);
+    expect(prisma.commissionSchedule.updateMany).toHaveBeenLastCalledWith({ where: { id: "sched-6", reminderSentAt: { not: null } }, data: { reminderSentAt: null } });
   });
 
   it("keeps one replica out when the advisory lock is taken", async () => {

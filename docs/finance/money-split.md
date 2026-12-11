@@ -15,10 +15,11 @@ Per delivered seller order:
 | Column | Meaning |
 |---|---|
 | Customer paid | `Order.totalPaisa`, counted once per order even when several sellers share it |
+| Delivered at | `CourierShipment.deliveredAt`, falling back to the seller order's update time, shown in Dhaka |
 | Seller gets | Commission base − commission (the SALE ledger amount minus COMMISSION) |
 | ANAN commission | `round(base × rate)`, where base = subtotal + platform-funded discount |
 | Delivery fee | `CourierShipment.customerDeliveryChargePaisa`, falling back to the seller order delivery fee |
-| Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; empty for a hand-entered shipment |
+| Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; when the courier returns no charge, Admin types it in the row and saves (`PATCH /admin/settlements/money-split/:sellerOrderId/courier-cost`, 0–৳100,000) |
 | ANAN funded | Platform-funded discount (campaigns + loyalty) and platform delivery subsidy |
 | ANAN net | commission + customer delivery fee − courier cost − platform-funded discount − platform subsidy |
 
@@ -26,6 +27,13 @@ Per delivered seller order:
 
 Totals repeat the same sums; customer paid is de-duplicated by order so a
 multi-seller basket is not counted twice.
+
+## Seller view
+
+`GET /api/v1/sellers/me/finance/splits` returns the same delivered rows for the
+signed-in seller: customer paid, their gross share, ANAN commission and the
+delivery fee. Courier cost and platform net stay Admin-only. The Seller finance
+page shows these under **Delivered order split**, with Dhaka times.
 
 ## Boundaries
 
@@ -44,7 +52,12 @@ multi-seller basket is not counted twice.
   pass.
 - Live check: the endpoint returned one delivered row and its totals, with the
   explanatory notes; an anonymous request got `401`.
+- Live check, 8/8: courier cost saved as 12,000 paisa and the split used it;
+  a negative cost got `400`; seller splits returned one row with base 74,900,
+  commission 5,992 and payout 68,908; no session got `401`.
 - Browser check of the page: customer paid ৳74,900, sellers get ৳68,908, ANAN
-  commission ৳5,992, courier cost 0 (1 unknown), ANAN net ৳5,922. No page errors.
+  commission ৳5,992, courier cost 0 (1 unknown), ANAN net ৳5,922, with the
+  editable courier-cost cell. The seller page showed **Delivered order split**
+  with the same numbers in Dhaka time. No page errors.
 - Not checked: a real courier booking with a stored charge, a multi-seller order,
   production data.

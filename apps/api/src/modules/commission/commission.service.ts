@@ -417,7 +417,7 @@ export class CommissionService {
   /** Worker entry point. Safe across replicas: one advisory lock per sweep. */
   async runDueSchedules(limit = 25) {
     const pending: PendingEmail[] = [];
-    const reminders: Array<{ sellerProfileId: string; rateBps: number; effectiveAt: Date; reason: string | null }> = [];
+    const reminders: Array<{ id: string; sellerProfileId: string; rateBps: number; effectiveAt: Date; reason: string | null }> = [];
     const applied = await this.prisma.$transaction(async (tx) => {
       const locks = await tx.$queryRaw<Array<{ locked: boolean }>>`
         SELECT pg_try_advisory_xact_lock(${SCHEDULE_LOCK_ID}) AS locked
@@ -454,7 +454,7 @@ export class CommissionService {
       for (const row of soon) {
         const claimed = await tx.commissionSchedule.updateMany({ where: { id: row.id, reminderSentAt: null }, data: { reminderSentAt: new Date() } });
         if (claimed.count && row.sellerProfileId) {
-          reminders.push({ sellerProfileId: row.sellerProfileId, rateBps: row.rateBps, effectiveAt: row.effectiveAt, reason: row.reason });
+          reminders.push({ id: row.id, sellerProfileId: row.sellerProfileId, rateBps: row.rateBps, effectiveAt: row.effectiveAt, reason: row.reason });
         }
       }
       return count;
@@ -464,11 +464,23 @@ export class CommissionService {
       this.logger.log(`Applied ${applied} scheduled commission rate change(s).`);
       await this.sendEmails(pending);
     }
+    let remindersSent = 0;
     for (const reminder of reminders) {
       const store = await this.prisma.sellerProfile.findUnique({ where: { id: reminder.sellerProfileId }, select: { storeName: true, user: { select: { email: true } } } });
-      if (!store?.user.email) continue;
-      await this.email.sendReminder({ email: store.user.email, storeName: store.storeName, rateBps: reminder.rateBps, effectiveAt: reminder.effectiveAt, reason: reminder.reason });
+      const result = store?.user.email
+        ? await this.email.sendReminder({ email: store.user.email, storeName: store.storeName, rateBps: reminder.rateBps, effectiveAt: reminder.effectiveAt, reason: reminder.reason })
+        : { sent: false as const, reason: "no-email" };
+      if (result.sent) {
+        remindersSent += 1;
+      } else {
+        // The claim was only a lease: clear it so a later sweep retries. A
+        // reminder must never look sent when the seller got no email.
+        await this.prisma.commissionSchedule.updateMany({
+          where: { id: reminder.id, reminderSentAt: { not: null } },
+          data: { reminderSentAt: null },
+        });
+      }
     }
-    return { applied, reminders: reminders.length };
+    return { applied, reminders: remindersSent };
   }
 }

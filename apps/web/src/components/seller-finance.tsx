@@ -17,6 +17,12 @@ type Payout = {
   note: string | null; rejectionReason: string | null; requestedAt: string; paidAt: string | null;
   payoutReference: string | null;
 };
+type SplitRow = {
+  sellerOrderId: string; orderId: string; deliveredAt: string;
+  customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
+  sellerPayoutPaisa: string; deliveryFeePaisa: string; platformDiscountPaisa: string;
+  loyaltyPointsSpent: number; paymentMethod: string;
+};
 type Payload = {
   seller: { storeName: string; storeSlug: string };
   settlementHoldDays: number;
@@ -49,6 +55,7 @@ const KIND_LABEL: Record<string, string> = {
 
 export function SellerFinance() {
   const [data, setData] = useState<Payload | null>(null);
+  const [splits, setSplits] = useState<SplitRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -59,11 +66,18 @@ export function SellerFinance() {
   async function load() {
     setLoading(true); setError("");
     try {
-      const response = await fetch("/api/seller/finance", { cache: "no-store" });
+      const [response, splitResponse] = await Promise.all([
+        fetch("/api/seller/finance", { cache: "no-store" }),
+        fetch("/api/seller/finance/splits", { cache: "no-store" }),
+      ]);
       if (response.status === 401) { window.location.assign("/seller/login"); return; }
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to load your earnings.");
       setData(payload as Payload);
+      if (splitResponse.ok) {
+        const splitPayload = await splitResponse.json();
+        setSplits((splitPayload.rows ?? []) as SplitRow[]);
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to load your earnings.");
     } finally { setLoading(false); }
@@ -148,6 +162,40 @@ try {
               </li>
             ))}
           </ul>
+        </section>
+      ) : null}
+
+      {splits.length ? (
+        <section className="rounded-[12px] border border-[#e9e2f3] bg-white p-4">
+          <h2 className="text-sm font-extrabold text-[#271b3b]">Delivered order split</h2>
+          <p className="mt-0.5 text-[11px] text-[#8d809d]">Your share, ANAN commission and the delivery fee on each delivered order. Times are Dhaka.</p>
+          <div className="mt-3 overflow-x-auto soft-scrollbar">
+            <table className="w-full min-w-[620px] text-left text-xs">
+              <thead className="text-[10px] uppercase tracking-wider text-[#a294b4]">
+                <tr>
+                  <th className="py-2 pr-3 font-bold">Order</th>
+                  <th className="py-2 pr-3 font-bold">Customer paid</th>
+                  <th className="py-2 pr-3 font-bold">Your share</th>
+                  <th className="py-2 pr-3 font-bold">ANAN commission</th>
+                  <th className="py-2 font-bold">Delivery fee</th>
+                </tr>
+              </thead>
+              <tbody>
+                {splits.map((row) => (
+                  <tr key={row.sellerOrderId} className="border-t border-[#F4F2F6]">
+                    <td className="py-2 pr-3">
+                      <p className="font-bold text-[#271b3b]">#{row.orderId.slice(-8)}</p>
+                      <p className="text-[10px] text-[#a294b4]">{formatDateTime(row.deliveredAt)}</p>
+                    </td>
+                    <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.customerPaidPaisa)}</td>
+                    <td className="py-2 pr-3 font-bold text-[#271b3b]">{formatTaka(row.sellerPayoutPaisa)}</td>
+                    <td className="py-2 pr-3 text-[#535766]">{formatTaka(row.commissionPaisa)} <span className="text-[10px] text-[#a294b4]">({(row.commissionRateBps / 100).toFixed(2)}%)</span></td>
+                    <td className="py-2 text-[#535766]">{formatTaka(row.deliveryFeePaisa)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
 
