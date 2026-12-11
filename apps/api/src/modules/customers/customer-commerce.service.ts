@@ -20,6 +20,7 @@ import {
 } from "./free-delivery-engine";
 import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
+import { platformFundedShare } from "./platform-funding";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -395,6 +396,8 @@ export class CustomerCommerceService {
       storeName: string;
       commissionRateBps: number;
       subtotalPaisa: bigint;
+      /// Discount paid by ANAN (platform campaigns, loyalty points).
+      platformFundedDiscountPaisa: bigint;
       deliveryFeePaisa: bigint;
       baseFeePaisa: bigint;
       shippingDiscountPaisa: bigint;
@@ -456,6 +459,7 @@ export class CustomerCommerceService {
         storeName: product.seller.storeName,
         commissionRateBps: product.seller.commissionRateBps,
         subtotalPaisa: 0n,
+        platformFundedDiscountPaisa: 0n,
         deliveryFeePaisa: 0n,
         baseFeePaisa: deliveryRate.feePaisa,
         shippingDiscountPaisa: 0n,
@@ -499,6 +503,22 @@ export class CustomerCommerceService {
         // Seller payouts follow the discounted line value, never the gross.
         group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
       }
+      // A platform-owned campaign is funded by ANAN, so the seller still
+      // earns it. The share is snapshotted on the seller order and added back
+      // to the commission base at delivery; seller coupons are not included.
+      group.platformFundedDiscountPaisa = platformFundedShare(
+        quote.price.applications.map((application) => ({
+          campaignId: application.campaignId,
+          amountPaisa: application.amountPaisa,
+          lineKeys: application.lineKeys,
+        })),
+        new Set(quote.platformFundedCampaignIds),
+        group.lines.map((line) => ({
+          key: line.lineKey,
+          lineTotalPaisa: line.lineTotalPaisa,
+          discountPaisa: line.discountPaisa,
+        })),
+      );
       // Each seller ships separately, so delivery is priced per seller
       // shipment: division base fee, weight steps, then the free-delivery
       // engine picks the single highest eligible benefit (minimum order,
@@ -637,6 +657,19 @@ export class CustomerCommerceService {
       loyaltyDiscountPaisa = goodsAfterPromo > 0n ? BigInt(loyaltyPointsApplied) * PAISA_PER_POINT_VALUE : 0n;
       if (loyaltyDiscountPaisa > goodsAfterPromo) loyaltyDiscountPaisa = goodsAfterPromo;
       if (loyaltyPointsApplied > 0 && loyaltyDiscountPaisa === 0n) loyaltyPointsApplied = 0;
+      // Loyalty points are paid by ANAN, like a platform campaign: split the
+      // redemption across sellers so each one still earns the full item value.
+      const goodsTotal = pricedGroups.reduce((sum, group) => sum + group.subtotalPaisa, 0n);
+      if (loyaltyDiscountPaisa > 0n && goodsTotal > 0n) {
+        let assigned = 0n;
+        pricedGroups.forEach((group, index) => {
+          const part = index === pricedGroups.length - 1
+            ? loyaltyDiscountPaisa - assigned
+            : (loyaltyDiscountPaisa * group.subtotalPaisa) / goodsTotal;
+          group.platformFundedDiscountPaisa += part > group.subtotalPaisa ? group.subtotalPaisa : part;
+          assigned += part;
+        });
+      }
     }
 
     return {
@@ -791,6 +824,7 @@ export class CustomerCommerceService {
               sellerId: group.sellerId,
               commissionRateBps: group.commissionRateBps,
               subtotalPaisa: group.subtotalPaisa,
+              platformFundedDiscountPaisa: group.platformFundedDiscountPaisa,
               deliveryFeePaisa: group.deliveryFeePaisa,
               deliveryBaseFeePaisa: group.baseFeePaisa,
               deliverySubsidyPaisa: group.shippingDiscountPaisa,
@@ -911,7 +945,7 @@ export class CustomerCommerceService {
     }
   }
 
-  private serializeOrder<T extends { subtotalPaisa: bigint; discountPaisa?: bigint; deliveryFeePaisa: bigint; totalPaisa?: bigint; sellerOrders: Array<{ subtotalPaisa: bigint; deliveryFeePaisa: bigint; items: Array<{ unitPricePaisa: bigint; lineTotalPaisa: bigint; discountPaisa?: bigint }> }> }>(order: T) {
+  private serializeOrder<T extends { subtotalPaisa: bigint; discountPaisa?: bigint; deliveryFeePaisa: bigint; totalPaisa?: bigint; sellerOrders: Array<{ subtotalPaisa: bigint; platformFundedDiscountPaisa?: bigint; deliveryFeePaisa: bigint; items: Array<{ unitPricePaisa: bigint; lineTotalPaisa: bigint; discountPaisa?: bigint }> }> }>(order: T) {
     return {
       ...order,
       subtotalPaisa: order.subtotalPaisa.toString(),
@@ -921,6 +955,7 @@ export class CustomerCommerceService {
       sellerOrders: order.sellerOrders.map((sellerOrder) => ({
         ...sellerOrder,
         subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
+        platformFundedDiscountPaisa: (sellerOrder.platformFundedDiscountPaisa ?? 0n).toString(),
         deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
         items: sellerOrder.items.map((item) => ({
           ...item,

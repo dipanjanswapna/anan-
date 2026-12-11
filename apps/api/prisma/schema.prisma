@@ -1006,6 +1006,10 @@ model SellerOrder {
   rejectionReason      String?
   /// Commission rate snapshot at checkout, so later Admin edits cannot rewrite history.
   commissionRateBps    Int                       @default(0)
+  /// Part of the cart discount paid by ANAN (platform campaigns and loyalty
+  /// points). The seller still earns it, so it is added back to the
+  /// commission base at delivery; seller-funded coupons are NOT included.
+  platformFundedDiscountPaisa BigInt             @default(0)
   subtotalPaisa        BigInt
   deliveryFeePaisa     BigInt                    @default(0)
   createdAt            DateTime                  @default(now())

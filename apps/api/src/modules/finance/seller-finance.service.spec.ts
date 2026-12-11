@@ -27,7 +27,7 @@ describe("SellerFinanceService commission ledger", () => {
 
   describe("recordDelivered", () => {
     it("posts the sale and the rounded snapshot commission under the delivery reference", async () => {
-      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", subtotalPaisa: 179_800n, commissionRateBps: 250, status: "DELIVERED" });
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", subtotalPaisa: 179_800n, platformFundedDiscountPaisa: 0n, commissionRateBps: 250, status: "DELIVERED" });
       tx.sellerLedgerEntry.findFirst.mockResolvedValue(null);
 
       const result = await service.recordDelivered(tx as never, "so-1");
@@ -37,6 +37,22 @@ describe("SellerFinanceService commission ledger", () => {
       expect(rows).toHaveLength(2);
       expect(rows[0]).toEqual(expect.objectContaining({ kind: "SALE", reference: "delivery", amountPaisa: 179_800n }));
       expect(rows[1]).toEqual(expect.objectContaining({ kind: "COMMISSION", reference: "delivery", amountPaisa: -4_495n }));
+    });
+
+    it("adds a platform-funded discount back to the commission base", async () => {
+      tx.sellerOrder.findUnique.mockResolvedValue({
+        sellerId: "seller-1", subtotalPaisa: 90_000n, platformFundedDiscountPaisa: 10_000n, commissionRateBps: 1_000, status: "DELIVERED",
+      });
+      tx.sellerLedgerEntry.findFirst.mockResolvedValue(null);
+
+      const result = await service.recordDelivered(tx as never, "so-1");
+
+      // Seller earns the full ৳1,000; commission is 10% of 100,000 paisa.
+      expect(result).toEqual({ posted: true, commissionPaisa: "10000" });
+      const rows = tx.sellerLedgerEntry.createMany.mock.calls[0][0].data;
+      expect(rows[0].amountPaisa).toBe(100_000n);
+      expect(rows[1].amountPaisa).toBe(-10_000n);
+      expect(rows[0].description).toContain("10000 paisa platform-funded discount");
     });
 
     it("charges no commission at a 0% store and still posts both rows", async () => {

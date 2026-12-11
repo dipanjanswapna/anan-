@@ -46,7 +46,7 @@ export class SellerFinanceService {
   async recordDelivered(tx: Client, sellerOrderId: string) {
     const order = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
-      select: { sellerId: true, subtotalPaisa: true, commissionRateBps: true, status: true },
+      select: { sellerId: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, commissionRateBps: true, status: true },
     });
     if (!order || order.status !== "DELIVERED") return { posted: false, reason: "not-delivered" };
     const existing = await tx.sellerLedgerEntry.findFirst({
@@ -55,7 +55,12 @@ export class SellerFinanceService {
     });
     if (existing) return { posted: false, reason: "already-posted" };
 
-    const commission = this.commissionFor(order.subtotalPaisa, order.commissionRateBps);
+    // Commission base: the discounted line value the seller really earns, plus
+    // any discount ANAN paid for (platform campaigns, loyalty points). A
+    // seller-funded coupon is already excluded from the subtotal.
+    const platformFundedDiscountPaisa = order.platformFundedDiscountPaisa ?? 0n;
+    const commissionBasePaisa = order.subtotalPaisa + platformFundedDiscountPaisa;
+    const commission = this.commissionFor(commissionBasePaisa, order.commissionRateBps);
     const availableAt = this.holdUntil(new Date());
     await tx.sellerLedgerEntry.createMany({
       data: [
@@ -64,9 +69,11 @@ export class SellerFinanceService {
           sellerOrderId,
           kind: "SALE",
           reference: DELIVERY_REFERENCE,
-          amountPaisa: order.subtotalPaisa,
+          amountPaisa: commissionBasePaisa,
           availableAt,
-          description: `Delivered order value (${(order.commissionRateBps / 100).toFixed(2)}% commission snapshot).`,
+          description: platformFundedDiscountPaisa > 0n
+            ? `Delivered order value including ${platformFundedDiscountPaisa.toString()} paisa platform-funded discount (${(order.commissionRateBps / 100).toFixed(2)}% commission snapshot).`
+            : `Delivered order value (${(order.commissionRateBps / 100).toFixed(2)}% commission snapshot).`,
         },
         {
           sellerId: order.sellerId,

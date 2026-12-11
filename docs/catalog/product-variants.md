@@ -32,8 +32,9 @@ model ProductImage {
 
 Migration: `prisma/migrations/20261129213000_product_variants` (append-only).
 
-`barcode` stays in the database and in the API contract: it is the seller/ops
-identifier used for stock and label printing. The customer-facing PDP no longer
+`barcode` stays in the database and in the API contract (the product builder has
+an editable barcode field per row, 8–14 digits, auto-generated when blank): it is
+the seller/ops identifier used for stock and label printing. The customer-facing PDP no longer
 draws a barcode-style pattern, because that pattern was decorative and could be
 mistaken for a scannable EAN/UPC symbol. The QR code is a real, scannable code.
 
@@ -109,8 +110,11 @@ seed data for development only.
 - Cart and checkout are still keyed by product, not by variant. Selecting a
   colour and size shows the true SKU/QR but the bag stores the product; adding
   `variantId` to `CartItem` and `OrderItem` is the next increment.
-- Sellers and admins cannot yet edit variants in the product forms; the seed and
-  database are the only source.
+- Sellers and admins now edit variants in the product builder (`product-builder.tsx`):
+  colour, hex, size, SKU, barcode, price and stock per row, plus the colour ×
+  size grid generator. Saving upserts by `(productId, colorName, size)` and does
+  not delete and recreate variants, so existing stock and order links stay valid.
+  A variant that appears in an order cannot be removed; the API answers `409`.
 - Variant stock is informational on this page; it does not reserve inventory.
 - The QR encodes a website URL, so a scan needs a working storefront host; there
   is no offline/GS1 payload.

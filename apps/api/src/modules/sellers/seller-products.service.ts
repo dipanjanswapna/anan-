@@ -252,7 +252,7 @@ export class SellerProductsService {
    * barcode values are generated from the product code; supplied values are kept
    * but must be unique, so a duplicate tag can never reach the printer.
    */
-  private async planVariants(productCode: string, variants: NonNullable<UpdateProductDto["variants"]>): Promise<PlannedVariant[]> {
+  private async planVariants(productCode: string, variants: NonNullable<UpdateProductDto["variants"]>, productId?: string): Promise<PlannedVariant[]> {
     if (variants.length > 80) throw new ConflictException("A product can have at most 80 colour × size variants.");
     const combinations = new Set<string>();
     const usedSkus = new Set<string>();
@@ -268,12 +268,15 @@ export class SellerProductsService {
 
       let sku = variant.sku?.trim() || variantSku(productCode, colorName, size);
       if (variant.sku?.trim()) {
-        const clash = usedSkus.has(sku) || (await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true } }));
+        const found = await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true, productId: true } });
+        const clash = usedSkus.has(sku) || (found !== null && found.productId !== productId);
         if (clash) throw new ConflictException(`SKU ${sku} is already used. Every variant needs its own SKU.`);
       } else {
         const base = sku;
         let attempt = 1;
-        while (usedSkus.has(sku) || (await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true } }))) {
+        for (;;) {
+          const found = await this.prisma.productVariant.findUnique({ where: { sku }, select: { id: true, productId: true } });
+          if (!usedSkus.has(sku) && (found === null || found.productId === productId)) break;
           attempt += 1;
           sku = `${base}-${attempt}`;
           if (attempt > 40) throw new ConflictException("Could not generate a unique SKU for this variant.");
@@ -284,11 +287,14 @@ export class SellerProductsService {
       let barcode = variant.barcode?.trim() || barcodeForSku(sku);
       if (variant.barcode?.trim()) {
         if (!/^\d{8,14}$/.test(barcode)) throw new ConflictException("A barcode must be 8 to 14 digits.");
-        const clash = usedBarcodes.has(barcode) || (await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true } }));
+        const found = await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true, productId: true } });
+        const clash = usedBarcodes.has(barcode) || (found !== null && found.productId !== productId);
         if (clash) throw new ConflictException(`Barcode ${barcode} is already used.`);
       } else {
         let attempt = 0;
-        while (usedBarcodes.has(barcode) || (await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true } }))) {
+        for (;;) {
+          const found = await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true, productId: true } });
+          if (!usedBarcodes.has(barcode) && (found === null || found.productId === productId)) break;
           attempt += 1;
           barcode = barcodeForSku(`${sku}-${attempt}`);
           if (attempt > 40) throw new ConflictException("Could not generate a unique barcode for this variant.");
@@ -530,7 +536,7 @@ export class SellerProductsService {
       input.costPricePaisa !== undefined ? input.costPricePaisa : existing.costPricePaisa === null ? null : Number(existing.costPricePaisa);
     this.validatePricing(pricePaisa, compareAtPricePaisa, costPricePaisa);
 
-    const variants = input.variants ? await this.planVariants(existing.productCode, input.variants) : undefined;
+    const variants = input.variants ? await this.planVariants(existing.productCode, input.variants, productId) : undefined;
     const attributes = input.attributes !== undefined ? normalizeAttributes(input.attributes) : undefined;
     const nextCategoryId = input.categoryId ?? existing.categoryId;
     let attributeValues: { attributeId: string; value: string }[] | undefined;
@@ -615,8 +621,29 @@ export class SellerProductsService {
 
     const updated = await this.prisma.$transaction(async (tx) => {
       if (variants) {
-        await tx.productVariant.deleteMany({ where: { productId } });
-        for (const variant of variants) await tx.productVariant.create({ data: { productId, ...variant } });
+        // Keep existing variant ids: carts and order lines point at them, so a
+        // save must not delete and recreate every row. Rows whose colour/size
+        // was removed are deleted only when no order line references them.
+        const current = await tx.productVariant.findMany({
+          where: { productId },
+          select: { id: true, colorName: true, size: true, _count: { select: { orderItems: true } } },
+        });
+        const keyOf = (colorName: string, size: string) => `${colorName.trim().toLowerCase()}::${size.trim().toLowerCase()}`;
+        const plannedKeys = new Set(variants.map((variant) => keyOf(variant.colorName, variant.size)));
+        const removed = current.filter((row) => !plannedKeys.has(keyOf(row.colorName, row.size)));
+        const blocked = removed.find((row) => row._count.orderItems > 0);
+        if (blocked) {
+          throw new ConflictException(
+            `Variant ${blocked.colorName} / ${blocked.size} appears in customer orders and cannot be removed. Set its stock to 0 instead.`,
+          );
+        }
+        if (removed.length) await tx.productVariant.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } });
+        const currentByKey = new Map(current.map((row) => [keyOf(row.colorName, row.size), row.id]));
+        for (const variant of variants) {
+          const existingId = currentByKey.get(keyOf(variant.colorName, variant.size));
+          if (existingId) await tx.productVariant.update({ where: { id: existingId }, data: variant });
+          else await tx.productVariant.create({ data: { productId, ...variant } });
+        }
       }
       if (attributeValues !== undefined) {
         await tx.productAttributeValue.deleteMany({ where: { productId } });

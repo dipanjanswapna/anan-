@@ -25,6 +25,7 @@ export type BuilderVariant = {
   colorHex: string;
   size: string;
   sku: string;
+  barcode?: string;
   pricePaisa: string | null;
   stockOnHand: number;
 };
@@ -73,7 +74,7 @@ export type BuilderProduct = {
   variants: BuilderVariant[];
 };
 
-type VariantRow = { key: string; colorName: string; colorHex: string; size: string; sku: string; price: string; stock: string };
+type VariantRow = { key: string; colorName: string; colorHex: string; size: string; sku: string; barcode: string; price: string; stock: string };
 type AttributeRow = { key: string; label: string; value: string };
 type ChartRow = { key: string; size: string; cells: string[] };
 
@@ -232,6 +233,7 @@ export function ProductBuilder({
       colorHex: variant.colorHex,
       size: variant.size,
       sku: variant.sku,
+      barcode: variant.barcode ?? "",
       price: paisaToTakaInput(variant.pricePaisa),
       stock: String(variant.stockOnHand),
     })),
@@ -329,6 +331,7 @@ export function ProductBuilder({
             colorHex: colour.hex,
             size,
             sku: "",
+            barcode: "",
             price: "",
             stock: "0",
           },
@@ -365,6 +368,7 @@ export function ProductBuilder({
         colorHex: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F",
         size: row.size.trim(),
         ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
+        ...(row.barcode.trim() ? { barcode: row.barcode.trim() } : {}),
         stockOnHand: Number.parseInt(row.stock, 10) || 0,
         ...(row.price.trim() && takaToPaisa(row.price) !== null ? { pricePaisa: takaToPaisa(row.price) } : {}),
       }));
@@ -780,6 +784,7 @@ export function ProductBuilder({
                   <th className="px-2 font-bold">Hex</th>
                   <th className="px-2 font-bold">Size</th>
                   <th className="px-2 font-bold">SKU (auto if blank)</th>
+                  <th className="px-2 font-bold">Barcode (auto if blank)</th>
                   <th className="px-2 font-bold">Price (৳)</th>
                   <th className="px-2 font-bold">Stock</th>
                   <th className="px-2 font-bold"><span className="sr-only">Remove</span></th>
@@ -797,6 +802,7 @@ export function ProductBuilder({
                     </td>
                     <td className="px-2"><input value={row.size} onChange={(event) => updateVariant(row.key, { size: event.target.value })} maxLength={20} aria-label="Size" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
                     <td className="px-2"><input value={row.sku} onChange={(event) => updateVariant(row.key, { sku: event.target.value })} maxLength={64} aria-label="SKU" placeholder="auto" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2 font-mono text-[11px]" /></td>
+                    <td className="px-2"><input value={row.barcode} onChange={(event) => updateVariant(row.key, { barcode: event.target.value })} inputMode="numeric" maxLength={14} aria-label="Barcode" placeholder="8–14 digits" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2 font-mono text-[11px]" /></td>
                     <td className="px-2"><input value={row.price} onChange={(event) => updateVariant(row.key, { price: event.target.value })} inputMode="decimal" aria-label="Variant price" placeholder="same" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
                     <td className="px-2"><input value={row.stock} onChange={(event) => updateVariant(row.key, { stock: event.target.value })} inputMode="numeric" aria-label="Variant stock" className="w-16 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
                     <td className="px-2">
@@ -818,7 +824,7 @@ export function ProductBuilder({
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
-            onClick={() => setVariantRows((rows) => [...rows, { key: nextKey(), colorName: "", colorHex: "#282C3F", size: "", sku: "", price: "", stock: "0" }])}
+            onClick={() => setVariantRows((rows) => [...rows, { key: nextKey(), colorName: "", colorHex: "#282C3F", size: "", sku: "", barcode: "", price: "", stock: "0" }])}
             className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"
           >
             <Plus size={13} aria-hidden /> Add one variant

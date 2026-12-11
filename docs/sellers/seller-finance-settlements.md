@@ -1,6 +1,6 @@
 # Seller finance and settlements
 
-Status: local increment, uncommitted. Delivered-order earnings, commission snapshots, refund adjustments, Seller payout requests and Admin settlement review are implemented against the existing commerce models. No automated bank/bKash transfer, payment gateway or platform-funded-discount reimbursement exists.
+Status: local increment, uncommitted. Delivered-order earnings, commission snapshots, refund adjustments, Seller payout requests and Admin settlement review are implemented against the existing commerce models. The commission base includes platform-funded discounts, which the platform pays for through the commission it forgoes. No automated bank/bKash transfer or payment gateway exists.
 
 ## Scope
 
@@ -20,7 +20,8 @@ Status: local increment, uncommitted. Delivered-order earnings, commission snaps
 ## Data model
 
 - `SellerLedgerEntry` — immutable, signed paisa entries:
-  - `SALE`: delivered seller-order subtotal, positive.
+  - `SALE`: delivered-order value the commission is charged on (seller subtotal
+    plus any platform-funded discount), positive.
   - `COMMISSION`: platform commission, negative.
   - `REFUND`: seller-funded refund reversal, negative.
   - `ADJUSTMENT`: reserved for manual reconciliation; no UI yet.
@@ -31,10 +32,11 @@ Status: local increment, uncommitted. Delivered-order earnings, commission snaps
   - `availableAt` carries the settlement hold; `payoutId` reserves an entry for a request.
 - `SellerPayout` — `REQUESTED → APPROVED → PAID`, or `REJECTED`. Rejection releases ledger entries back to available. `payoutReference` is the external transfer reference recorded by Admin.
 - `SellerOrder.commissionRateBps` — percentage basis points copied from the store at checkout, so later commission changes do not rewrite historical earnings.
+- `SellerOrder.platformFundedDiscountPaisa` — the part of the order discount funded by platform campaigns (seller profile null) or loyalty points, snapshotted at checkout. A seller-funded coupon reduces the subtotal already, so the two never overlap.
 - `SellerProfile.ledgerEntries` / `payouts` — owner relations.
 - Admin actions write `AdminAuditLog` entries `SELLER_PAYOUT_APPROVE`, `SELLER_PAYOUT_REJECT` and `SELLER_PAYOUT_PAID`.
 
-Migrations: `20261130103213_seller_finance_settlement` creates the tables and snapshot column; `20261130104310_seller_finance_commission_backfill` copies each store's current commission into pre-snapshot seller orders so historical deliveries are not settled at 0%.
+Migrations: `20261130103213_seller_finance_settlement` creates the tables and snapshot column; `20261130104310_seller_finance_commission_backfill` copies each store's current commission into pre-snapshot seller orders so historical deliveries are not settled at 0%; `20261211210000_seller_ledger_reference` makes the ledger unique per reference; `20261211220000_seller_order_platform_funded_discount` adds the platform-funded snapshot column.
 
 ## Calculation policy
 
@@ -42,13 +44,14 @@ For each delivered seller order:
 
 ```
 gross sale          = SellerOrder.subtotalPaisa (after seller-funded discounts)
+                      + SellerOrder.platformFundedDiscountPaisa
 commission          = round(gross sale × commissionRateBps / 10000)
 net earning         = gross sale − commission
 refund net debit    = refund amount − round(refund amount × charged commission / delivered sale)
 lifetime net        = SALE + COMMISSION + REFUND + ADJUSTMENT
 ```
 
-- Commission base is the delivered seller-order merchandise subtotal, excluding delivery fee and platform-funded campaign discounts already removed from the subtotal. This must be confirmed against the final platform policy before production.
+- Commission base is the delivered order value after seller-funded discounts, with platform-funded discounts added back, excluding delivery fee. Decided policy: a seller coupon lowers the seller's revenue and the commission on it; a platform campaign or loyalty redemption does not, because the platform funds it. Checkout splits the total discount across sellers by largest remainder (`platform-funding.ts`) and stores each share; the finance service never recalculates it from the current campaign.
 - A refund reverses the seller's net share, including the proportional
   commission share. The share comes from the ledger rows written on delivery,
   not the store's current rate, so an Admin commission change after delivery
@@ -112,14 +115,14 @@ Navigation adds **Finance & payouts** under Seller “Money” and **Seller sett
 - API `tsc --noEmit` and `nest build` pass.
 - Web `tsc --noEmit` passes; `/seller/finance` and `/admin/settlements` return HTTP 200 from the local Next dev server.
 - Local HTTP flow: COD checkout (৳1,798, 2% commission) → seller accept → shipment → delivered → ledger `SALE 179800` + `COMMISSION -3596` → hold released in test data → Seller payout `176204` → Admin approve → mark paid with reference → Seller summary reports `paidPaisa 176204`.
+- Commission live test 2026-12-11 (local API + local PostgreSQL): 10% auto-applied platform campaign on a ৳1,000 item → quote `discountPaisa 10000` → seller order `subtotalPaisa 90000`, `platformFundedDiscountPaisa 10000` → delivered → Seller finance `grossSalesPaisa 100000`, `commissionPaisa 10000`, `netEarningsPaisa 90000`; Admin revenue commission rose by exactly `10000`. 11/11 checks passed, test data removed.
 - Seller and Admin web proxies returned the same balances.
 
 Not recorded: browser click-through, Playwright, concurrent/duplicate-request stress, production migration or real money movement.
 
 ## Remaining finance work
 
-1. Decide and encode the final commission base and platform-funded discount reimbursement.
-2. Add automatic payout provider integration (bKash disbursement or bank API) with signed callbacks, reconciliation and idempotency keys.
+1. Add automatic payout provider integration (bKash disbursement or bank API) with signed callbacks, reconciliation and idempotency keys.
 3. Add negative-balance handling and a dispute hold policy.
 4. Add Admin adjustment UI and exportable settlement statements.
 5. Add tests for duplicate delivery/refund and concurrent payout requests.

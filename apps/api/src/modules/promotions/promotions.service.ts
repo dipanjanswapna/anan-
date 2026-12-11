@@ -49,6 +49,12 @@ export type PricedCart = {
   autoShippingCampaigns: Array<{ campaignId: string; shippingDiscountPercent: number; maxShippingDiscountPaisa: bigint | null; sellerProfileId: string | null; combineWithShippingDiscounts: boolean }>;
   /** Coupon side of shipping combinations for the typed coupon. */
   combineWithShippingDiscounts: boolean;
+  /**
+   * Campaigns owned by ANAN (no seller owner). Their discount is platform
+   * funded: the seller still earns it, so checkout adds it back to the
+   * commission base.
+   */
+  platformFundedCampaignIds: string[];
 };
 
 const CAMPAIGN_INCLUDE = {
@@ -388,7 +394,7 @@ export class PromotionsService {
       include: CAMPAIGN_INCLUDE,
       orderBy: [{ priority: "desc" }, { createdAt: "asc" }],
     });
-    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null, maxShippingDiscountPaisa: null, autoShippingCampaigns: [], combineWithShippingDiscounts: true };
+    if (!campaigns.length && !resolvedCode) return { price: priceCart({ lines: input.lines, candidates: [] }), promoCode: null, promoCodeId: null, shippingDiscountPercent: 0, shippingCampaignId: null, maxShippingDiscountPaisa: null, autoShippingCampaigns: [], combineWithShippingDiscounts: true, platformFundedCampaignIds: [] };
 
     const codeCampaignId = resolvedCode?.campaignId ?? null;
     const inWindowCampaigns = campaigns.filter((campaign) => withinWindow(now, campaign.startsAt, campaign.endsAt));
@@ -473,6 +479,9 @@ export class PromotionsService {
       maxShippingDiscountPaisa: shippingCampaign?.maxShippingDiscountPaisa ?? null,
       autoShippingCampaigns,
       combineWithShippingDiscounts: shippingCampaign ? (shippingCampaign.combineWithShippingDiscounts ?? true) : true,
+      platformFundedCampaignIds: activeCampaigns
+        .filter((campaign) => campaign.sellerProfileId === null)
+        .map((campaign) => campaign.id),
     };
   }
 
