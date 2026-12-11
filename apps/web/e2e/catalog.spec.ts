@@ -108,7 +108,8 @@ test.describe("product listing", () => {
     // The header has its own search box inside <main>, so take the listing form.
     const search = page.locator('main form[role="search"]').last();
     await search.getByLabel("Search products").fill("panjabi");
-    await search.getByRole("button", { name: "Search" }).click();
+    // exact: the form also renders a "Clear search" button once text is typed.
+    await search.getByRole("button", { name: "Search", exact: true }).click();
     // Wait for the new document first; asserting the URL while the form
     // navigation is still committing sees an empty location.
     await expect(page.getByText(/Results for .panjabi./)).toBeVisible();
@@ -230,6 +231,16 @@ test.describe("cart with a real session", () => {
     await expect(demo).toBeVisible();
     await demo.getByRole("button", { name: /Demo customer/ }).click();
     await expect(page).toHaveURL(/\/account/, { timeout: 20_000 });
+
+    // Start clean: the shared demo account may hold items from an earlier run,
+    // and the empty-cart assertion below needs a known-empty cart.
+    const cartResponse = await page.request.get("/api/account/me/cart");
+    const cart = await cartResponse.json().catch(() => ({}));
+    for (const item of cart?.items ?? []) {
+      await page.request.delete(
+        `/api/account/me/cart/items/${encodeURIComponent(item.product.id)}?variantId=${encodeURIComponent(item.variant?.id ?? "")}`,
+      );
+    }
 
     await page.goto("/products/handloom-cotton-panjabi");
     await page.getByRole("button", { name: "Add to Bag" }).first().click();

@@ -67,22 +67,32 @@ test.describe("checkout with a real session", () => {
     }
 
     // Choose the Dhaka address: Dhaka's published rate applies.
+    // The fee is rendered twice (totals row + per-seller row), so use .first()
+    // to avoid the strict-mode duplicate. On mobile (below lg) the summary
+    // starts collapsed behind "Order summary"; open it first. On desktop the
+    // summary is always expanded and the button is inert (pointer-events-
+    // none), so only click it on a phone-sized viewport.
     await page.locator("label").filter({ hasText: "E2E Dhaka" }).click();
-    await expect(page.getByText("৳70")).toBeVisible({ timeout: 15_000 });
+    if ((page.viewportSize()?.width ?? 9999) < 1024) {
+      const summaryButton = page.getByRole("button", { name: /Order summary/ });
+      await summaryButton.scrollIntoViewIfNeeded();
+      await summaryButton.click();
+    }
+    await expect(page.getByText("৳70").first()).toBeVisible({ timeout: 15_000 });
     await goToReview();
     const dhakaTotal = (await placeButton.textContent()) ?? "";
 
     // Switching to Sylhet changes both the delivery fee and the total.
     await page.getByRole("button", { name: "Edit" }).first().click();
     await page.locator("label").filter({ hasText: "E2E Sylhet" }).click();
-    await expect(page.getByText("৳120")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("৳120").first()).toBeVisible({ timeout: 15_000 });
     await goToReview();
     await expect(placeButton).not.toHaveText(dhakaTotal);
 
     // Place the order from the Dhaka address.
     await page.getByRole("button", { name: "Edit" }).first().click();
     await page.locator("label").filter({ hasText: "E2E Dhaka" }).click();
-    await expect(page.getByText("৳70")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText("৳70").first()).toBeVisible({ timeout: 15_000 });
     await goToReview();
     await placeButton.click();
     await expect(page).toHaveURL(/\/orders\/[^/]+\?placed=1/, { timeout: 30_000 });
