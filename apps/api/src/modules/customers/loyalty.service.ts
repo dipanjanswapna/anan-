@@ -199,6 +199,54 @@ export class LoyaltyService {
     return { clawedPoints: appliedClaw, spendClawedPaisa: spendClawed };
   }
 
+  /**
+   * Expire one ORDER_EARN row that is past its validity window.
+   *
+   * Idempotent: a POINT_EXPIRY row for the same seller order marks the earn
+   * row as processed, so a retried sweep can never expire it twice. The
+   * expired amount is capped at the current balance, so spending points first
+   * can never drive the balance negative. A row is still written when the
+   * capped amount is zero, to record that the earn row was already consumed.
+   */
+  async expireEarnedPoints(
+    tx: Prisma.TransactionClient,
+    earn: { accountId: string; userId: string; sellerOrderId: string; points: number },
+    months: number,
+  ): Promise<{ expired: boolean; points: number }> {
+    if (!Number.isInteger(earn.points) || earn.points <= 0) return { expired: false, points: 0 };
+    const previous = await tx.loyaltyLedger.findFirst({
+      where: { sellerOrderId: earn.sellerOrderId, type: "POINT_EXPIRY" },
+      select: { id: true },
+    });
+    if (previous) return { expired: false, points: 0 };
+
+    const account = await tx.loyaltyAccount.findUnique({
+      where: { id: earn.accountId },
+      select: { id: true, pointsBalance: true },
+    });
+    if (!account) return { expired: false, points: 0 };
+
+    const expired = Math.min(earn.points, Math.max(0, account.pointsBalance));
+    if (expired > 0) {
+      await tx.loyaltyAccount.update({
+        where: { id: account.id },
+        data: { pointsBalance: { decrement: expired } },
+      });
+    }
+    await tx.loyaltyLedger.create({
+      data: {
+        accountId: account.id,
+        userId: earn.userId,
+        sellerOrderId: earn.sellerOrderId,
+        type: "POINT_EXPIRY",
+        points: expired > 0 ? -expired : 0,
+        amountPaisa: 0n,
+        description: `Expired ${expired} point(s) earned more than ${months} month(s) ago.`,
+      },
+    });
+    return { expired: true, points: expired };
+  }
+
   private async syncTier(tx: Prisma.TransactionClient, accountId: string, lifetimeSpendPaisa: bigint) {
     const tier = loyaltyTierForSpend(lifetimeSpendPaisa);
     await tx.loyaltyAccount.update({ where: { id: accountId }, data: { tier } });

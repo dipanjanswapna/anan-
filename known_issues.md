@@ -120,16 +120,16 @@
 - **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
 - **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
 
-### P1 — Loyalty earn is shared-service; expiry policy still absent
+### P2 — Loyalty lifecycle complete; tier perks are status-only
 - **Area:** Customer retention/finance.
-- **Evidence:** Earn, redemption spend, cancel refund and refund clawback now run through one `LoyaltyService` (100 points = ৳1, capped at the goods total after promo; balance floored at 0; lifetime spend reduced on clawback). Verified by live HTTP smoke: earn once under double-deliver, spend→cancel refund, refund clawback. Expiry rules are still not implemented.
-- **Impact:** Points never expire today; decide an expiry window before marketing a points balance.
-- **Action:** Add an expiry policy (window + sweep) per product decision.
-- **State:** Redemption and clawback implemented and smoke-verified; expiry open.
+- **Evidence:** Earn, redemption spend, cancel refund, refund clawback, 24-month expiry and audited Admin adjustments all run through `LoyaltyService` with one ledger. Expiry is a serializable, advisory-locked sweep (`LoyaltyExpiryWorker`, every 6 h) that expires each `ORDER_EARN` row at most once and never below the balance. `POINT_EXPIRY` rows are visible in the customer ledger. Unit tests cover every movement. Live HTTP smoke verified earn-once, redeem, cancel-refund and clawback; the expiry sweep is unit-tested, not yet run against a large staging dataset.
+- **Impact:** Tiers currently grant status only; there is no tier-based earn multiplier or free-shipping perk.
+- **Action:** Decide tier perks (earn rate or shipping) before advertising them.
+- **State:** Lifecycle implemented; tier perks and a staging soak run open.
 
 ### P2 — Outbox coverage and PostgreSQL integration tests incomplete
 - **Area:** Background processing.
-- **Evidence:** The outbox now has schema, transactional enqueue, a `FOR UPDATE SKIP LOCKED` dispatcher with leases, exponential backoff, dead-letter handling, a handler registry, one producer/handler (`ORDER_PLACED`) and Admin inspect/replay routes. The claim SQL has only unit-level coverage with mocked Prisma; no PostgreSQL integration test exercises concurrency, rollback atomicity, lease reclaim or replay. Only one producer is migrated.
+- **Evidence:** The outbox now has schema, transactional enqueue, a `FOR UPDATE SKIP LOCKED` dispatcher with leases, exponential backoff, dead-letter handling, a handler registry, two producers/handlers (`ORDER_PLACED` and `PAYMENT_CONFIRMED`) and Admin inspect/replay routes. `PAYMENT_CONFIRMED` previously dead-lettered because no handler existed; it now writes an idempotent Admin notification. The claim SQL has only unit-level coverage with mocked Prisma; no PostgreSQL integration test exercises concurrency, rollback atomicity, lease reclaim or replay.
 - **Impact:** Delivery is at-least-once only. Do not describe general asynchronous jobs as durable, and do not claim exactly-once delivery or that every side effect is outbox-backed.
 - **Action:** Add disposable-PostgreSQL integration tests, then migrate external side effects (SMS/email, courier, payment) one at a time with provider idempotency keys and alerting on `DEAD_LETTER` growth.
 - **State:** Open; dispatcher implemented, integration coverage and producer migration pending.

@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 export const OUTBOX_EVENT_TYPES = {
   ORDER_PLACED: "ORDER_PLACED",
+  PAYMENT_CONFIRMED: "PAYMENT_CONFIRMED",
 } as const;
 
 export type OutboxEventType = (typeof OUTBOX_EVENT_TYPES)[keyof typeof OUTBOX_EVENT_TYPES];

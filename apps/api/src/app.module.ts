@@ -30,6 +30,10 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
         NODE_ENV: Joi.string().valid("development", "test", "production").default("development"),
         PORT: Joi.number().port().default(4000),
         ORDER_EXPIRY_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).default(60000),
+        // Loyalty points expire 24 months after they are earned; the sweep
+        // runs every six hours and is safe across API replicas.
+        LOYALTY_EXPIRY_MONTHS: Joi.number().integer().min(1).max(120).default(24),
+        LOYALTY_EXPIRY_INTERVAL_MS: Joi.number().integer().min(60000).max(86400000).default(21600000),
         SELLER_SETTLEMENT_HOLD_DAYS: Joi.number().integer().min(0).max(90).default(7),
         RETURN_REQUEST_WINDOW_DAYS: Joi.number().integer().min(1).max(30).default(7),
         CORS_ORIGINS: Joi.string().default("http://localhost:3000"),

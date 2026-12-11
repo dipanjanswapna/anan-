@@ -14,7 +14,7 @@ no exactly-once claim is made.
 | Dispatcher | `apps/api/src/modules/outbox/outbox-dispatcher.service.ts` |
 | Handler registry | `apps/api/src/modules/outbox/outbox-handler.registry.ts` |
 | Admin API | `apps/api/src/modules/outbox/outbox-admin.controller.ts` |
-| Registered handlers | `apps/api/src/modules/outbox/order-placed.handler.ts` |
+| Registered handlers | `apps/api/src/modules/outbox/order-placed.handler.ts`, `apps/api/src/modules/outbox/payment-confirmed.handler.ts` |
 
 ## Producer contract
 
@@ -28,10 +28,15 @@ no exactly-once claim is made.
 - `OutboxService` is exported from the global `PrismaModule`, so any feature
   service can inject it without a module import.
 
-Current producer: customer COD checkout enqueues `ORDER_PLACED` in the checkout
-transaction (`customer-commerce.service.ts`). Additional producers must be
-migrated one event type at a time with a regression test proving the atomic
-domain-write + enqueue behaviour.
+Current producers:
+
+- `ORDER_PLACED` — customer COD checkout (`customer-commerce.service.ts`).
+- `PAYMENT_CONFIRMED` — SSLCommerz IPN validation and MFA/Admin payment review
+  approval (`payments.service.ts`), enqueued in the same transaction that marks
+  the order paid.
+
+Additional producers must be migrated one event type at a time with a
+regression test proving the atomic domain-write + enqueue behaviour.
 
 ## Lifecycle
 
@@ -68,7 +73,10 @@ error, and an event type with no handler is dead-lettered immediately with an
 explicit reason so it is visible to an operator instead of silently retried.
 
 `ORDER_PLACED` writes an `AdminNotification` with the stable key
-`order-placed:<orderId>`. The notification upsert makes redelivery harmless.
+`order-placed:<orderId>`. `PAYMENT_CONFIRMED` writes one with the stable key
+`payment-confirmed:<orderId>` and the paid amount plus gateway transaction id.
+Both notification upserts make redelivery harmless, so a duplicate IPN or a
+retried delivery cannot create a second alert.
 
 To add a handler:
 
@@ -118,8 +126,9 @@ that is terminated mid-delivery loses only the lease, and the work is reclaimed.
 
 ## Verification status
 
-Local verification for this increment: API `tsc --noEmit` and the Jest suite
-(policy, dispatcher, enqueue and service tests) pass. The raw claim SQL has not
-been exercised against a live PostgreSQL instance in this session; the CI job
-that replays migrations and runs API tests remains the gate before merge. No
-production deployment, dispatcher soak test or provider integration is verified.
+API `tsc --noEmit` and the Jest suite (policy, dispatcher, enqueue, handler and
+service tests) pass, including unit tests for both registered handlers. The raw
+claim SQL is not yet exercised by a PostgreSQL integration test; the CI job that
+replays migrations and runs API tests remains the gate before merge. No
+production deployment, dispatcher soak test or provider integration is verified;
+confirm `GET /api/v1/admin/outbox/stats` shows no `DEAD_LETTER` growth on staging.

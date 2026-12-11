@@ -20,6 +20,7 @@ enum LoyaltyLedgerType {
   ORDER_REDEEM
   ORDER_REDEEM_REFUND
   REFUND_CLAWBACK
+  POINT_EXPIRY
 }
 
 enum UserRole {
@@ -2206,6 +2207,7 @@ model LoyaltyLedger {
   @@unique([sellerOrderId, type])
   @@index([userId, createdAt])
   @@index([accountId, createdAt])
+  @@index([type, createdAt])
 }
 
 /// A promotion code shown to shoppers in the account portal. Codes are

@@ -5,6 +5,8 @@ import { CreateCustomerAddressDto } from "./dto/create-customer-address.dto";
 import { UpdateCustomerAddressDto } from "./dto/update-customer-address.dto";
 import { UpdateCustomerProfileDto } from "./dto/update-customer-profile.dto";
 import { PromotionsService } from "../promotions/promotions.service";
+import { POINTS_EXPIRY_MONTHS } from "./loyalty-policy";
+import { PAISA_PER_POINT_VALUE } from "./loyalty.service";
 
 @Injectable()
 export class CustomersService {
@@ -101,6 +103,9 @@ export class CustomersService {
         nextTier,
         spendToNextTierPaisa: nextThreshold === null ? "0" : (nextThreshold > current.lifetimeSpendPaisa ? nextThreshold - current.lifetimeSpendPaisa : BigInt(0)).toString(),
         earnRule: "1 point per ৳100 of delivered merchandise value",
+        redemptionRule: `100 points = ৳${PAISA_PER_POINT_VALUE / 100n} off at checkout, capped at the goods total after discounts`,
+        expiryRule: `Points expire ${POINTS_EXPIRY_MONTHS} months after they are earned`,
+        pointsExpiryMonths: POINTS_EXPIRY_MONTHS,
         updatedAt: current.updatedAt?.toISOString() ?? null,
       },
       ledger: current.entries.map((entry) => ({

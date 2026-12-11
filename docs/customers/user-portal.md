@@ -75,7 +75,12 @@ The existing membership API: tier badge, points balance, lifetime spend, distanc
 to the next tier, points ledger and tier benefits. Points redeem at checkout
 (100 points = ৳1 off, capped at the goods total after promo discounts); spent
 points are returned when the shopper cancels before seller acceptance, and a
-refunded return claws back the points that amount earned.
+refunded return claws back the points that amount earned. Points expire 24
+months after they are earned; the API returns `expiryRule` and
+`pointsExpiryMonths`, and an expired earn row appears in the ledger as
+`POINT_EXPIRY`. Support can correct a balance with an audited Admin adjustment
+(`POST /admin/membership/customers/:userId/points`, visible as
+`ADMIN_ADJUSTMENT`).
 
 ### Profile
 Key/value table (name, email, mobile, member since) with a green ✓ on verified

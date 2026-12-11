@@ -17,7 +17,8 @@
     "prisma:seed": "prisma db seed",
     "admin:create": "tsx scripts/admin-create.ts",
     "admin:bootstrap": "tsx scripts/admin-bootstrap.ts",
-    "admin:seed": "tsx prisma/seed-admin.ts"
+    "admin:seed": "tsx prisma/seed-admin.ts",
+    "staging:smoke": "node scripts/staging-smoke.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",

@@ -1,5 +1,6 @@
-import { Controller, Get, Headers, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Post, Query } from "@nestjs/common";
 import { AdminMembershipService } from "./admin-membership.service";
+import { AdjustPointsDto } from "./dto/adjust-points.dto";
 
 @Controller("admin/membership")
 export class AdminMembershipController {
@@ -13,5 +14,14 @@ export class AdminMembershipController {
     @Query("page") page?: string,
   ) {
     return this.membership.segments(authorization, segment, days, page);
+  }
+
+  @Post("customers/:userId/points")
+  adjustPoints(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("userId") userId: string,
+    @Body() body: AdjustPointsDto,
+  ) {
+    return this.membership.adjustPoints(authorization, userId, body);
   }
 }

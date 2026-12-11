@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 
@@ -8,7 +9,7 @@ const RETENTION_PERMISSION = "CUSTOMER_RETENTION_VIEW";
 export class AdminMembershipService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async authorize(authorization?: string) {
+  private async authorize(authorization?: string): Promise<string> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) throw new UnauthorizedException("An administrator session is required.");
     const tokenHash = createHash("sha256").update(match[1]).digest("hex");
@@ -25,6 +26,7 @@ export class AdminMembershipService {
       if (!permission) throw new ForbiddenException("Customer retention reporting permission is required.");
     }
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+    return session.userId;
   }
 
   async segments(authorization: string | undefined, segmentValue = "ALL", daysValue = "30", pageValue = "1") {
@@ -82,5 +84,72 @@ export class AdminMembershipService {
       pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
       notice: "This is a reporting-only segment. No customer messages or campaigns are sent.",
     };
+  }
+
+  /**
+   * Audited manual points adjustment. Positive points are a goodwill credit,
+   * negative points a correction. A deduction can never take the balance below
+   * zero, and every move writes one ADMIN_ADJUSTMENT ledger row inside the same
+   * serializable transaction as the audit entry.
+   */
+  async adjustPoints(
+    authorization: string | undefined,
+    userId: string,
+    input: { points: number; reason: string },
+  ) {
+    const actorUserId = await this.authorize(authorization);
+    if (!Number.isInteger(input.points) || input.points === 0) {
+      throw new BadRequestException("Points must be a non-zero whole number.");
+    }
+    const reason = String(input.reason ?? "").trim();
+    if (reason.length < 3 || reason.length > 200) {
+      throw new BadRequestException("A reason between 3 and 200 characters is required.");
+    }
+    const points = input.points;
+
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+      if (!user) throw new NotFoundException("Customer not found.");
+      if (user.role !== "CUSTOMER") throw new BadRequestException("Points can only be adjusted for customer accounts.");
+
+      const account = await tx.loyaltyAccount.upsert({
+        where: { userId },
+        create: { userId, pointsBalance: 0, lifetimeSpendPaisa: 0n, tier: "BRONZE" },
+        update: {},
+        select: { id: true, pointsBalance: true },
+      });
+
+      if (points < 0) {
+        const debited = await tx.loyaltyAccount.updateMany({
+          where: { id: account.id, pointsBalance: { gte: -points } },
+          data: { pointsBalance: { decrement: -points } },
+        });
+        if (debited.count !== 1) throw new BadRequestException("The member does not have enough points for this deduction.");
+      } else {
+        await tx.loyaltyAccount.update({ where: { id: account.id }, data: { pointsBalance: { increment: points } } });
+      }
+
+      await tx.loyaltyLedger.create({
+        data: {
+          accountId: account.id,
+          userId,
+          type: "ADMIN_ADJUSTMENT",
+          points,
+          amountPaisa: 0n,
+          description: `Admin adjustment: ${reason}`,
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId,
+          action: "LOYALTY_POINTS_ADJUSTMENT",
+          targetType: "USER",
+          targetId: userId,
+          metadata: { points, reason, pointsBalanceBefore: account.pointsBalance } as Prisma.InputJsonValue,
+        },
+      });
+      const fresh = await tx.loyaltyAccount.findUnique({ where: { id: account.id }, select: { pointsBalance: true } });
+      return { userId, adjustedPoints: points, pointsBalance: fresh?.pointsBalance ?? account.pointsBalance + points };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
 }

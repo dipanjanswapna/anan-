@@ -1,0 +1,43 @@
+# staging blueprint — ANAN API on Render (Singapore).
+#
+# Create a Render Blueprint from this file for the STAGING environment only.
+# Production keeps using render.yaml. Staging gets its own empty Supabase
+# database and its own secrets; never reuse production values here.
+#
+# Free plan notes (check before launch — quotas change):
+# - Spins down after ~15 minutes idle and takes about a minute to wake.
+# - 512 MB RAM, no persistent disk: media must go to Cloudflare R2.
+#
+# Secrets (Render dashboard → Environment, never in git):
+#   DATABASE_URL, DIRECT_URL, OTP_HASH_SECRET (32+), OTP_PROVIDER=bulksmsbd,
+#   BULKSMSBD_API_KEY, BULKSMSBD_SENDER_ID, AWS_ACCESS_KEY_ID,
+#   AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET, AWS_REGION=auto,
+#   S3_ENDPOINT_URL, MEDIA_PUBLIC_BASE_URL, ANAN_TRUSTED_ORIGINS,
+#   ANAN_APP_ORIGIN, ANAN_PUBLIC_WEB_URL, ANAN_PUBLIC_API_URL.
+#   ALLOW_INITIAL_ADMIN_SEED=true only for the one staging bootstrap run.
+services:
+  - type: web
+    name: anan-api-staging
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @anan/api exec prisma generate && pnpm --filter @anan/api build
+    startCommand: pnpm --filter @anan/api start
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: NODE_ENV
+        # Production-grade config validation (DATABASE_URL and OTP_HASH_SECRET
+        # required, demo sign-in off unless explicitly enabled).
+        value: production
+      - key: NODE_VERSION
+        value: "22.11.0"
+      - key: PORT
+        value: "4000"
+      - key: ANAN_DEMO_LOGIN
+        # Staging may use the demo accounts for manual checks. Production must
+        # leave this unset or "false".
+        value: "true"
+      - key: LOYALTY_EXPIRY_MONTHS
+        value: "24"
+      - key: LOYALTY_EXPIRY_INTERVAL_MS
+        value: "21600000"
