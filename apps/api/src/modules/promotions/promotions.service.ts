@@ -554,6 +554,7 @@ export class PromotionsService {
         scopeKey: `campaign:${campaign.id}`,
         campaignId: campaign.id,
         limit: campaign.totalUsageLimit,
+        budgetPaisa: campaign.discountBudgetPaisa,
         amountPaisa: application.amountPaisa,
         message: `“${campaign.name}” has reached its usage limit.`,
       });
@@ -574,6 +575,7 @@ export class PromotionsService {
           campaignId: campaign.id,
           promoCodeId: row.id,
           limit: row.totalUsageLimit,
+          budgetPaisa: campaign.discountBudgetPaisa,
           amountPaisa: application.amountPaisa,
           message: "This promo code has reached its usage limit.",
         });
@@ -635,25 +637,37 @@ export class PromotionsService {
 
   private async consumeCounter(
     tx: Tx,
-    input: { scopeKey: string; campaignId: string; promoCodeId?: string; limit: number | null; amountPaisa: bigint; message: string },
+    input: { scopeKey: string; campaignId: string; promoCodeId?: string; limit: number | null; budgetPaisa?: bigint | null; amountPaisa: bigint; message: string },
   ) {
     const counter = await tx.discountUsageCounter.upsert({
       where: { scopeKey: input.scopeKey },
       create: { scopeKey: input.scopeKey, campaignId: input.campaignId, promoCodeId: input.promoCodeId ?? null, usedCount: 0 },
       update: {},
     });
-    if (input.limit !== null) {
-      const updated = await tx.discountUsageCounter.updateMany({
-        where: { id: counter.id, usedCount: { lt: input.limit } },
-        data: { usedCount: { increment: 1 }, discountPaisa: { increment: input.amountPaisa } },
-      });
-      if (updated.count !== 1) throw new ConflictException(input.message);
-      return;
+    const where: Prisma.DiscountUsageCounterWhereInput = { id: counter.id };
+    if (input.limit !== null) where.usedCount = { lt: input.limit };
+    if (input.budgetPaisa != null) {
+      // No amount may take the campaign past its taka budget. Decimal text
+      // is cast directly so a very large budget is not rounded.
+      const fits = await tx.$queryRaw<Array<{ fits: boolean }>>`
+        SELECT ("discountPaisa" + ${input.amountPaisa}::bigint) <= (${input.budgetPaisa}::bigint) AS fits
+        FROM "DiscountUsageCounter" WHERE "id" = ${counter.id}`;
+      if (!fits[0]?.fits) {
+        throw new ConflictException("The discount budget for this offer is used up.");
+      }
+      where.discountPaisa = { lte: input.budgetPaisa - input.amountPaisa };
     }
-    await tx.discountUsageCounter.update({
-      where: { id: counter.id },
+    const updated = await tx.discountUsageCounter.updateMany({
+      where,
       data: { usedCount: { increment: 1 }, discountPaisa: { increment: input.amountPaisa } },
     });
+    if (updated.count !== 1) {
+      throw new ConflictException(
+        input.budgetPaisa != null
+          ? "The discount budget for this offer is used up."
+          : input.message,
+      );
+    }
   }
 
   /** Verified payment: the reservation becomes a final redemption. */

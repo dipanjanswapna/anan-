@@ -131,6 +131,30 @@ describe("SellerFinanceService commission ledger", () => {
       expect(result).toEqual({ posted: true, netDebitPaisa: "9000", commissionReversedPaisa: "1000" });
     });
 
+    it("caps cumulative partial refunds at the delivered sale value", async () => {
+      tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
+      // First call: only the sale + commission rows are visible.
+      // Second call: the first REFUND (net 48,750 for an 50,000 refund at 2.5%) is visible too.
+      tx.sellerLedgerEntry.findMany
+        .mockResolvedValueOnce([
+          { kind: "SALE", amountPaisa: 100_000n },
+          { kind: "COMMISSION", amountPaisa: -2_500n },
+        ])
+        .mockResolvedValueOnce([
+          { kind: "SALE", amountPaisa: 100_000n },
+          { kind: "COMMISSION", amountPaisa: -2_500n },
+          { kind: "REFUND", amountPaisa: -48_750n },
+        ]);
+
+      const first = await service.recordRefund(tx as never, "so-1", 50_000n, "RET-1");
+      expect(first).toEqual({ posted: true, netDebitPaisa: "48750", commissionReversedPaisa: "1250" });
+
+      // Second refund asks for 80,000 but only 50,000 gross remains, so the
+      // net debit must be capped at the remaining seller share.
+      const second = await service.recordRefund(tx as never, "so-1", 80_000n, "RET-2");
+      expect(second).toEqual({ posted: true, netDebitPaisa: "48750", commissionReversedPaisa: "1250" });
+    });
+
     it("does nothing when the order was never delivered", async () => {
       tx.sellerOrder.findUnique.mockResolvedValue({ sellerId: "seller-1", orderId: "order-1" });
       tx.sellerLedgerEntry.findMany.mockResolvedValue([]);

@@ -88,6 +88,7 @@ type SellerOrder = {
     refundedPaisa: string;
     deliveryFeePaisa: string;
     discountPaisa?: string;
+    platformFundedDiscountPaisa?: string;
     promoCode?: string | null;
   } | null;
 };
@@ -1133,6 +1134,9 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                   <div className="flex justify-between"><dt>Delivery fee inside it</dt><dd>{formatTaka(seller.paymentProof.deliveryFeePaisa)}</dd></div>
                   {seller.paymentProof.discountPaisa && seller.paymentProof.discountPaisa !== "0" ? (
                     <div className="flex justify-between"><dt>Discount saved{seller.paymentProof.promoCode ? ` (${seller.paymentProof.promoCode})` : ""}</dt><dd className="font-semibold text-[#03A685]">−{formatTaka(seller.paymentProof.discountPaisa)}</dd></div>
+                  ) : null}
+                  {seller.paymentProof.platformFundedDiscountPaisa && seller.paymentProof.platformFundedDiscountPaisa !== "0" ? (
+                    <div className="flex justify-between"><dt>ANAN paid from points / platform offer</dt><dd className="font-semibold text-[#03A685]">−{formatTaka(seller.paymentProof.platformFundedDiscountPaisa)}</dd></div>
                   ) : null}
                   {seller.paymentProof.refundedPaisa !== "0" ? (
                     <div className="flex justify-between"><dt>Refunded</dt><dd className="font-semibold text-[#03A685]">{formatTaka(seller.paymentProof.refundedPaisa)}</dd></div>

@@ -476,10 +476,13 @@ export class SellerOrdersService {
         })),
         linesTotalPaisa: linesTotal.toString(),
         deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
+        platformFundedDiscountPaisa: (sellerOrder.platformFundedDiscountPaisa ?? 0n).toString(),
         subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
-        // What the seller is paid for this parcel: goods after discounts plus
-        // the delivery fee it collected from the buyer.
-        totalPaisa: (sellerOrder.subtotalPaisa + sellerOrder.deliveryFeePaisa).toString(),
+        // Buyer paid for this parcel = net item value + ANAN-funded item
+        // discount + the delivery fee the buyer paid. This is the same rule
+        // as the customer receipt, seller ledger and payment journal, so
+        // every screen shows one and the same customer total.
+        totalPaisa: (sellerOrder.subtotalPaisa + (sellerOrder.platformFundedDiscountPaisa ?? 0n) + sellerOrder.deliveryFeePaisa).toString(),
       },
     };
   }

@@ -177,7 +177,7 @@ export class SellerFinanceService {
     });
     if (!order) return { posted: false, reason: "missing-order" };
     const rows = await tx.sellerLedgerEntry.findMany({
-      where: { sellerOrderId, kind: { in: ["SALE", "COMMISSION"] } },
+      where: { sellerOrderId, kind: { in: ["SALE", "COMMISSION", "REFUND"] } },
       select: { kind: true, amountPaisa: true },
     });
     const sale = rows.find((row) => row.kind === "SALE");
@@ -185,11 +185,37 @@ export class SellerFinanceService {
     const grossSalePaisa = sale.amountPaisa > 0n ? sale.amountPaisa : 0n;
     const commissionRow = rows.find((row) => row.kind === "COMMISSION");
     const chargedCommission = commissionRow && commissionRow.amountPaisa < 0n ? -commissionRow.amountPaisa : 0n;
-    const cappedRefund = grossSalePaisa > 0n && refundPaisa > grossSalePaisa ? grossSalePaisa : refundPaisa;
-    const commissionShare = grossSalePaisa > 0n
+    // Cumulative guard: refunds for one seller order can never add up to
+    // more than the delivered sale. Earlier net debits are solved back to
+    // their gross refund, so the allowance left is exact even after
+    // several partial refunds. This matters most for the admin return path,
+    // which validates one request at a time.
+    const priorRefunded = rows
+      .filter((row) => row.kind === "REFUND" && row.amountPaisa < 0n)
+      .reduce((total, row) => total + solveRefund(-row.amountPaisa, grossSalePaisa, chargedCommission).refundPaisa, 0n);
+    const remainingRefundable = grossSalePaisa > priorRefunded ? grossSalePaisa - priorRefunded : 0n;
+    if (remainingRefundable <= 0n) return { posted: false, reason: "refund-cap-reached" };
+    let cappedRefund = grossSalePaisa > 0n && refundPaisa > remainingRefundable ? remainingRefundable : refundPaisa;
+    const priorNetDebit = rows
+      .filter((row) => row.kind === "REFUND" && row.amountPaisa < 0n)
+      .reduce((total, row) => total + -row.amountPaisa, 0n);
+    let commissionShare = grossSalePaisa > 0n
       ? (chargedCommission * cappedRefund + grossSalePaisa / 2n) / grossSalePaisa
       : 0n;
-    const netDebit = cappedRefund - commissionShare;
+    let netDebit = cappedRefund - commissionShare;
+    const remainingNet = grossSalePaisa - chargedCommission - priorNetDebit;
+    if (netDebit > remainingNet) {
+      // Rounding across partials would over-debit the seller. Shrink this
+      // refund so its net debit is exactly what remains, and put the rest
+      // into the reversed-commission share so refund = debit + share.
+      if (remainingNet <= 0n) return { posted: false, reason: "refund-cap-reached" };
+      netDebit = remainingNet;
+      commissionShare = cappedRefund - netDebit;
+      if (commissionShare < 0n) {
+        cappedRefund = netDebit + chargedCommission;
+        commissionShare = chargedCommission;
+      }
+    }
     if (netDebit <= 0n) return { posted: false, reason: "nothing-to-reverse" };
     const ref = ledgerReference(reference);
     try {

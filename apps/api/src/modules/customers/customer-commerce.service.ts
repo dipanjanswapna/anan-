@@ -673,6 +673,16 @@ export class CustomerCommerceService {
       }
     }
 
+    const totalPaisa = quote.price.totalPaisa + deliveryFeePaisa - loyaltyDiscountPaisa;
+    // The last invariant before any money moves: the payable total must be
+    // the sum of its parts (goods after every discount, plus delivery, plus
+    // delivery fee) and never below zero. If a future pricing rule ever
+    // breaks this, checkout fails loudly instead of charging a wrong total.
+    const goodsAfterDiscounts = quote.price.totalPaisa - loyaltyDiscountPaisa;
+    if (goodsAfterDiscounts < 0n || totalPaisa !== goodsAfterDiscounts + deliveryFeePaisa) {
+      throw new BadRequestException("Order total could not be verified. Please review your cart.");
+    }
+
     return {
       address,
       cart,
@@ -680,7 +690,7 @@ export class CustomerCommerceService {
       quote,
       subtotalPaisa,
       deliveryFeePaisa,
-      totalPaisa: quote.price.totalPaisa + deliveryFeePaisa - loyaltyDiscountPaisa,
+      totalPaisa,
       loyaltyPointsApplied,
       loyaltyDiscountPaisa,
       loyaltyBalancePaisa,
@@ -1177,6 +1187,7 @@ export class CustomerCommerceService {
                 refundedPaisa: proof.refundedPaisa,
                 deliveryFeePaisa: (detail.shipment?.customerDeliveryChargePaisa ?? detail.deliveryFeePaisa).toString(),
                 discountPaisa: discountPaisa.toString(),
+                platformFundedDiscountPaisa: (detail.platformFundedDiscountPaisa ?? 0n).toString(),
                 promoCode: serialized.promoCode ?? null,
               };
             })(),

@@ -65,12 +65,84 @@ export async function postJournal(client: Client, entries: JournalEntry[]): Prom
 
 export type DeliverySource = {
   orderId: string;
+  /** Net item value the seller earns on (line totals minus line discounts). */
   subtotalPaisa: bigint;
+  /** The delivery fee the customer actually paid for this seller order. */
   customerDeliveryPaisa: bigint;
+  /** Platform-funded item discount added back (commission base − subtotal). */
+  platformFundedDiscountPaisa?: bigint;
+  /** Platform-paid part of the waived delivery fee (NOT yet in customerDelivery). */
   platformSubsidyPaisa: bigint;
   sellerPayoutPaisa: bigint;
   courierCostPaisa: bigint | null;
 };
+
+/**
+ * One money rule for every screen (customer receipt, seller ledger, money
+ * split, payment proof):
+ *
+ *   customer paid = seller subtotal + platform-funded discount
+ *                 + delivery fee the customer paid
+ *
+ * `customerDeliveryPaisa` is already the FINAL fee (base fee minus the waived
+ * subsidy of both sides), and the seller side of that subsidy is debited
+ * from the seller ledger on reversal, so no subsidy is subtracted here.
+ * Subtracting any part of it again understates what the customer really
+ * paid, which made perfectly good orders look drifted.
+ *
+ * For proof posted before the platform-funded share was added to the
+ * commission base (orders delivered before that snapshot existed) the
+ * funded share is still counted, either from the seller order snapshot or
+ * from the gap between the SALE row and the subtotal.
+ */
+export function customerPaidForSellerOrder(input: {
+  subtotalPaisa: bigint;
+  platformFundedDiscountPaisa?: bigint | null;
+  salePaisa?: bigint | null;
+  customerDeliveryPaisa: bigint;
+  /**
+   * The delivery fee stored on the shipment, or null when no shipment charge
+   * was frozen there (legacy shipments). Only proof posted before the money
+   * rule changed left a customer total that already subtracted the platform
+   * subsidy, so the caller may pass it for the drift comparison.
+   */
+  legacyPostedCustomerPaisa?: bigint | null;
+  platformSubsidyPaisa?: bigint | null;
+}): bigint {
+  const funded = input.platformFundedDiscountPaisa ?? 0n;
+  const derived = input.salePaisa != null && input.salePaisa > input.subtotalPaisa
+    ? input.salePaisa - input.subtotalPaisa
+    : 0n;
+  const share = funded > derived ? funded : derived;
+  return input.subtotalPaisa + share + input.customerDeliveryPaisa;
+}
+
+/**
+ * What `readProofs` expects the frozen CUSTOMER_PAYMENT row to say.
+ *
+ * New proof uses `customerPaidForSellerOrder`. Proof posted by the older
+ * formula subtracted the platform subsidy twice (the customer delivery
+ * charge was already the final fee), so it sits exactly one platform
+ * subsidy below the new rule. Accepting that legacy figure keeps an old,
+ * internally-balanced and fully-refunded order from showing as drifted
+ * forever; the frozen row itself is never edited.
+ */
+export function expectedCustomerPaid(input: {
+  subtotalPaisa: bigint;
+  platformFundedDiscountPaisa?: bigint | null;
+  salePaisa?: bigint | null;
+  customerDeliveryPaisa: bigint;
+  platformSubsidyPaisa?: bigint | null;
+  postedCustomerPaisa?: bigint | null;
+}): bigint {
+  const current = customerPaidForSellerOrder(input);
+  const subsidy = input.platformSubsidyPaisa ?? 0n;
+  const funded = input.platformFundedDiscountPaisa ?? 0n;
+  const derived = input.salePaisa != null && input.salePaisa > input.subtotalPaisa ? input.salePaisa - input.subtotalPaisa : 0n;
+  const share = funded > derived ? funded : derived;
+  const legacy = subsidy > 0n ? input.subtotalPaisa + share + input.customerDeliveryPaisa - subsidy : current;
+  return input.postedCustomerPaisa != null && input.postedCustomerPaisa === legacy ? legacy : current;
+}
 
 /**
  * Freeze the delivery split. Reads the seller ledger rows (SALE, COMMISSION)
@@ -83,6 +155,7 @@ export async function postDeliveryProof(client: Client, sellerOrderId: string): 
       id: true,
       orderId: true,
       subtotalPaisa: true,
+      platformFundedDiscountPaisa: true,
       deliveryFeePaisa: true,
       status: true,
       shipment: { select: { customerDeliveryChargePaisa: true, actualCourierChargePaisa: true } },
@@ -102,6 +175,7 @@ export async function postDeliveryProof(client: Client, sellerOrderId: string): 
   const source: DeliverySource = {
     orderId: order.orderId,
     subtotalPaisa: order.subtotalPaisa,
+    platformFundedDiscountPaisa: order.platformFundedDiscountPaisa ?? 0n,
     customerDeliveryPaisa: order.shipment?.customerDeliveryChargePaisa ?? order.deliveryFeePaisa,
     platformSubsidyPaisa: order.deliverySubsidies.reduce((sum, item) => sum + item.platformSharePaisa, 0n),
     sellerPayoutPaisa: sale.amountPaisa - commission,
@@ -118,7 +192,14 @@ export async function postDeliveryProof(client: Client, sellerOrderId: string): 
  * platform → earnings = what ANAN keeps.
  */
 export function deliveryEntries(sellerOrderId: string, source: DeliverySource): JournalEntry[] {
-  const customerFunded = source.subtotalPaisa + source.customerDeliveryPaisa - source.platformSubsidyPaisa;
+  const customerFunded = customerPaidForSellerOrder({
+    subtotalPaisa: source.subtotalPaisa,
+    platformFundedDiscountPaisa: source.platformFundedDiscountPaisa ?? 0n,
+    // A caller that only knows SALE - commission can still be exact: the
+    // default derivation `salePaisa` is intentionally not passed from tests
+    // that predate the snapshot, and they set platformFundedDiscountPaisa: 0n.
+    customerDeliveryPaisa: source.customerDeliveryPaisa,
+  });
   const courier = source.courierCostPaisa;
   const retained = customerFunded - source.sellerPayoutPaisa - (courier ?? 0n);
   const orderId = source.orderId;
@@ -132,7 +213,7 @@ export function deliveryEntries(sellerOrderId: string, source: DeliverySource): 
       fromAccount: "CUSTOMER",
       toAccount: "PLATFORM",
       amountPaisa: customerFunded,
-      description: `Customer payment for this seller order (items ${source.subtotalPaisa.toString()} + delivery ${source.customerDeliveryPaisa.toString()} − subsidy ${source.platformSubsidyPaisa.toString()}).`,
+      description: `Customer payment for this seller order (items ${source.subtotalPaisa.toString()} + platform-funded discount ${(source.platformFundedDiscountPaisa ?? 0n).toString()} + delivery ${source.customerDeliveryPaisa.toString()}).`,
     },
     {
       entryKey: key("seller"),
@@ -286,6 +367,7 @@ export async function readProofs(
         id: true,
         orderId: true,
         subtotalPaisa: true,
+        platformFundedDiscountPaisa: true,
         deliveryFeePaisa: true,
         shipment: { select: { customerDeliveryChargePaisa: true, actualCourierChargePaisa: true } },
                 deliverySubsidies: { select: { platformSharePaisa: true } },
@@ -332,7 +414,14 @@ export async function readProofs(
     const commission = commissionRow && commissionRow.amountPaisa < 0n ? -commissionRow.amountPaisa : 0n;
     const subsidy = order.deliverySubsidies.reduce((total, item) => total + item.platformSharePaisa, 0n);
     const delivery = order.shipment?.customerDeliveryChargePaisa ?? order.deliveryFeePaisa;
-    const expectedCustomer = order.subtotalPaisa + delivery - subsidy;
+    const expectedCustomer = expectedCustomerPaid({
+      subtotalPaisa: order.subtotalPaisa,
+      platformFundedDiscountPaisa: order.platformFundedDiscountPaisa ?? 0n,
+      salePaisa: sale?.amountPaisa ?? null,
+      customerDeliveryPaisa: delivery,
+      platformSubsidyPaisa: subsidy,
+      postedCustomerPaisa: customerPaid,
+    });
     const expectedSeller = (sale?.amountPaisa ?? 0n) - commission;
     const expectedCourier = order.shipment?.actualCourierChargePaisa ?? 0n;
     // The journal stores the gross refund; the ledger stores the seller's net

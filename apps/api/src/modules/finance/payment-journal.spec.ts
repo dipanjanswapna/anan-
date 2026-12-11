@@ -1,4 +1,4 @@
-import { deliveryEntries, readProofs, refundEntries, solveRefund } from "./payment-journal";
+import { customerPaidForSellerOrder, deliveryEntries, readProofs, refundEntries, solveRefund } from "./payment-journal";
 
 const total = (entries: Array<{ entryKey: string; amountPaisa: bigint }>) => entries.reduce((sum, entry) => sum + entry.amountPaisa, 0n);
 
@@ -54,7 +54,22 @@ describe("payment journal", () => {
       });
 
       const customer = entries.find((entry) => entry.kind === "CUSTOMER_PAYMENT")!;
-      expect(customer.amountPaisa).toBe(94_000n);
+      expect(customer.amountPaisa).toBe(100_000n);
+    });
+
+    it("keeps platform-funded discount in the customer payment", () => {
+      const entries = deliveryEntries("so-3b", {
+        orderId: "order-1",
+        subtotalPaisa: 90_000n,
+        platformFundedDiscountPaisa: 10_000n,
+        customerDeliveryPaisa: 7_000n,
+        platformSubsidyPaisa: 3_000n,
+        sellerPayoutPaisa: 90_000n,
+        courierCostPaisa: 6_000n,
+      });
+      const customer = entries.find((entry) => entry.kind === "CUSTOMER_PAYMENT")!;
+      expect(customer.amountPaisa).toBe(107_000n);
+      expect(customerPaidForSellerOrder({ subtotalPaisa: 90_000n, platformFundedDiscountPaisa: 10_000n, customerDeliveryPaisa: 7_000n })).toBe(107_000n);
     });
 
     it("uses one unique key per movement", () => {
@@ -126,6 +141,7 @@ describe("payment journal", () => {
     const order = {
       id: "so-1",
       orderId: "order-1",
+      platformFundedDiscountPaisa: 0n,
       subtotalPaisa: 100_000n,
       deliveryFeePaisa: 0n,
       shipment: { customerDeliveryChargePaisa: 0n, actualCourierChargePaisa: 10_000n },

@@ -98,7 +98,7 @@ export class AdminNotificationsService {
             seller: { select: { storeName: true, storeSlug: true } },
             deliveryAssignments: { orderBy: { createdAt: "desc" }, take: 3, select: { id: true, status: true, rider: { select: { name: true } } } },
             items: { select: { id: true, productNameEn: true, productNameBn: true, quantity: true, lineTotalPaisa: true } },
-            order: { select: { id: true, paymentMethod: true, paymentStatus: true, createdAt: true } },
+            order: { select: { id: true, paymentMethod: true, paymentStatus: true, createdAt: true, totalPaisa: true, deliveryFeePaisa: true } },
           },
         },
       },
@@ -109,6 +109,9 @@ export class AdminNotificationsService {
       subsidySellerSharePaisa: item.subsidySellerSharePaisa?.toString() ?? null,
       subsidyPlatformSharePaisa: item.subsidyPlatformSharePaisa?.toString() ?? null,
       sellerOrder: { ...item.sellerOrder, subtotalPaisa: item.sellerOrder.subtotalPaisa.toString(),
+        platformFundedDiscountPaisa: (item.sellerOrder.platformFundedDiscountPaisa ?? 0n).toString(),
+        deliveryFeePaisa: (item.sellerOrder.deliveryFeePaisa ?? 0n).toString(),
+        maxRefundablePaisa: (item.sellerOrder.subtotalPaisa + (item.sellerOrder.platformFundedDiscountPaisa ?? 0n)).toString(),
         deliverySubsidyPaisa: item.sellerOrder.deliverySubsidyPaisa?.toString() ?? null,
         deliveryAssignments: item.sellerOrder.deliveryAssignments?.map((a: { id: string; status: string; rider: { name: string } | null }) => ({ id: a.id, status: a.status, riderName: a.rider?.name ?? null })) ?? [],
         items: item.sellerOrder.items.map((line) => ({ ...line, lineTotalPaisa: line.lineTotalPaisa.toString() })) },
@@ -135,7 +138,7 @@ export class AdminNotificationsService {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.returnRequest.findUnique({
         where: { id },
-        include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true } } } } },
+        include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true, totalPaisa: true, deliveryFeePaisa: true } } } } },
       });
       if (!request) throw new NotFoundException("Return request not found.");
       let status: "APPROVED" | "REJECTED" | "ITEM_RECEIVED" | "REFUNDED";
@@ -148,7 +151,24 @@ export class AdminNotificationsService {
       } else {
         if (request.status !== "ITEM_RECEIVED") throw new ConflictException("The returned item must be received before recording a refund.");
         const amount = BigInt(input.refundAmountPaisa!);
-        if (amount > request.sellerOrder.subtotalPaisa) throw new ConflictException("Refund amount cannot exceed the seller order item subtotal.");
+        // Item refund cap = net subtotal + platform-funded share (the amount
+        // the sale ledger will reverse). Delivery fee is refundable too, so
+        // allow it on top — but never beyond what this buyer paid for this
+        // parcel in total. Earlier refunds on this seller order are counted
+        // too, so several partial refunds cannot add up past the cap.
+        const itemCap = request.sellerOrder.subtotalPaisa + (request.sellerOrder.platformFundedDiscountPaisa ?? 0n);
+        const parcelPaid = itemCap + (request.sellerOrder.deliveryFeePaisa ?? 0n);
+        const priorRefunds = await tx.returnRequest.aggregate({
+          where: { sellerOrderId: request.sellerOrder.id, status: "REFUNDED", id: { not: id } },
+          _sum: { refundAmountPaisa: true },
+        });
+        const alreadyRefunded = priorRefunds._sum.refundAmountPaisa ?? 0n;
+        if (amount > parcelPaid - alreadyRefunded) {
+          throw new ConflictException(alreadyRefunded > 0n
+            ? "Refund amount exceeds what is left to refund for this parcel."
+            : "Refund amount cannot exceed what the buyer paid for this parcel.");
+        }
+        void itemCap;
         status = "REFUNDED";
         await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
         // Loyalty clawback: refunded spend stops earning points. Floored at
