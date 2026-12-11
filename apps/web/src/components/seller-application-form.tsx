@@ -31,7 +31,7 @@ const normalizePhone = (value: string) => {
 };
 const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 
-const fieldClass = "mt-2 h-12 w-full rounded-xl border border-[#e8e2f0] bg-white px-4 text-sm text-[#302344] outline-none transition placeholder:text-[#aaa1b5] focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const fieldClass = "mt-2 h-12 w-full rounded-xl border border-[#e8e2f0] bg-white px-4 text-sm text-[#282C3F] outline-none transition placeholder:text-[#aaa1b5] focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 
 export function SellerApplicationForm() {
   const [form, setForm] = useState(initialForm);
@@ -107,7 +107,7 @@ export function SellerApplicationForm() {
 
   if (success) {
     return (
-      <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
+      <div role="status" className="rounded-[4px] border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
         <CheckCircle2 size={28} className="mb-3"/>
         <h2 className="text-lg font-bold">Thank you for applying!</h2>
         <p className="mt-2 text-sm leading-6">{success}</p>

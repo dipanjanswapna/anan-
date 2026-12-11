@@ -95,13 +95,13 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
     });
   }
 
-  if (loading) return <section className="rounded-2xl border border-[#EAEAEC] bg-white p-4 text-[12px] text-[#535766]"><LoaderCircle size={14} className="mr-1 inline animate-spin" /> Loading pre-order settings…</section>;
+  if (loading) return <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 text-[12px] text-[#535766]"><LoaderCircle size={14} className="mr-1 inline animate-spin" /> Loading pre-order settings…</section>;
   if (!data) return null;
   const campaign = data.campaign;
   const editable = !campaign || ["PENDING_APPROVAL", "ACTIVE"].includes(campaign.status);
 
   return (
-    <section className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
+    <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]"><CalendarClock size={14} className="text-brand-600" /> Pre-order</h2>

@@ -21,7 +21,7 @@ type PaymentState = {
   } | null;
 };
 
-const field = "mt-1 h-11 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[13px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const field = "mt-1 h-11 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[11px] font-bold text-[#5e526d]";
 
 /**
@@ -98,7 +98,7 @@ export function MfsPaymentPanel({ orderId, totalPaisa }: { orderId: string; tota
 
   if (state.payment?.status === "VERIFIED") {
     return (
-      <section className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 sm:p-5">
+      <section className="mb-6 rounded-[4px] border border-emerald-200 bg-emerald-50 p-4 sm:p-5">
         <p className="flex items-center gap-2 text-sm font-extrabold text-emerald-900">
           <CheckCircle2 size={18} /> Payment verified
         </p>
@@ -110,8 +110,8 @@ export function MfsPaymentPanel({ orderId, totalPaisa }: { orderId: string; tota
   }
 
   return (
-    <section className="mb-6 rounded-2xl border border-[#eeeaf3] bg-white p-4 sm:p-5">
-      <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#24143f]">
+    <section className="mb-6 rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
         <Smartphone size={16} className="text-brand-600" /> Pay with {state.label}
       </h2>
       {!state.enabled ? (
@@ -120,17 +120,17 @@ export function MfsPaymentPanel({ orderId, totalPaisa }: { orderId: string; tota
         </p>
       ) : (
         <>
-          <p className="mt-2 text-[11.5px] leading-5 text-[#7b6d8c]">
-            Send <strong className="text-[#302344]">{formatTaka(totalPaisa)}</strong> to the number below, then
+          <p className="mt-2 text-[11.5px] leading-5 text-[#535766]">
+            Send <strong className="text-[#282C3F]">{formatTaka(totalPaisa)}</strong> to the number below, then
             write the number you sent from and the transaction ID from your SMS.
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-[#faf7ff] p-3">
             <div>
-              <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">{state.label} number</p>
-              <p className="mt-0.5 font-mono text-base font-extrabold tracking-wide text-[#302344]">
+              <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">{state.label} number</p>
+              <p className="mt-0.5 font-mono text-base font-extrabold tracking-wide text-[#282C3F]">
                 {state.accountNumber || "Not published"}
               </p>
-              {state.accountName ? <p className="text-[10.5px] text-[#7b6d8c]">{state.accountName}</p> : null}
+              {state.accountName ? <p className="text-[10.5px] text-[#535766]">{state.accountName}</p> : null}
             </div>
             <button
               type="button"
@@ -146,10 +146,10 @@ export function MfsPaymentPanel({ orderId, totalPaisa }: { orderId: string; tota
 
           {state.payment ? (
             <div className="mt-3 rounded-xl border border-dashed border-[#D4D5D9] px-3 py-2.5">
-              <p className="text-[11px] font-bold text-[#302344]">
+              <p className="text-[11px] font-bold text-[#282C3F]">
                 Submitted · {state.payment.status.toLowerCase()}
               </p>
-              <p className="mt-0.5 text-[10.5px] text-[#7b6d8c]">
+              <p className="mt-0.5 text-[10.5px] text-[#535766]">
                 {state.payment.senderNumber} · {state.payment.trxId}
               </p>
               {state.payment.note ? (

@@ -29,7 +29,7 @@ type Overview = {
   webhookConfigured: boolean;
 };
 
-const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const field = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
 
 export function AdminPayments() {
@@ -113,7 +113,7 @@ export function AdminPayments() {
         {error ? (
           <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={15} className="animate-spin" /> Loading payment settings…</p>
+          <p className="flex items-center gap-2 text-sm text-[#535766]"><LoaderCircle size={15} className="animate-spin" /> Loading payment settings…</p>
         )}
       </div>
     );
@@ -124,8 +124,8 @@ export function AdminPayments() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[.16em] text-brand-600">Payments</p>
-          <h1 className="mt-1 text-2xl font-extrabold text-[#24143f]">Mobile money & cash on delivery</h1>
-          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#7b6d8c]">
+          <h1 className="mt-1 text-2xl font-extrabold text-[#282C3F]">Mobile money & cash on delivery</h1>
+          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#535766]">
             Switch a personal number on to offer it at checkout. Buyers send the money to that number and submit the
             transaction ID. The SMS forwarder confirms it automatically; you can also approve or reject by hand.
           </p>
@@ -133,7 +133,7 @@ export function AdminPayments() {
         <button
           type="button"
           onClick={() => void load().catch(() => setError("Unable to refresh."))}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e8e1f0] bg-white px-3 text-[11px] font-bold text-[#5e526d]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#EAEAEC] bg-white px-3 text-[11px] font-bold text-[#5e526d]"
         >
           <RefreshCw size={13} /> Refresh
         </button>
@@ -146,9 +146,9 @@ export function AdminPayments() {
         {data.settings.map((setting) => {
           const draft = drafts[setting.platform] ?? setting;
           return (
-            <section key={setting.platform} className={`rounded-2xl border bg-white p-4 ${draft.enabled ? "border-emerald-200" : "border-[#eeeaf3]"}`}>
+            <section key={setting.platform} className={`rounded-[4px] border bg-white p-4 ${draft.enabled ? "border-emerald-200" : "border-[#EAEAEC]"}`}>
               <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]">
+                <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]">
                   <Smartphone size={14} className="text-brand-600" /> {setting.label}
                 </h2>
                 <button
@@ -163,7 +163,7 @@ export function AdminPayments() {
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${draft.enabled ? "left-[22px]" : "left-0.5"}`} />
                 </button>
               </div>
-              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#a096ad]"}`}>
+              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#94969F]"}`}>
                 {draft.enabled ? "On · shown at checkout" : "Off · hidden at checkout"}
               </p>
               <div className="mt-3 space-y-2">
@@ -212,7 +212,7 @@ export function AdminPayments() {
                   type="button"
                   disabled={busy === setting.platform}
                   onClick={() => void save(setting.platform, {})}
-                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#24143f] text-[11px] font-extrabold text-white disabled:opacity-60"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#282C3F] text-[11px] font-extrabold text-white disabled:opacity-60"
                 >
                   {busy === setting.platform ? <LoaderCircle size={12} className="animate-spin" /> : <Check size={12} />} Save {setting.label}
                 </button>
@@ -222,13 +222,13 @@ export function AdminPayments() {
         })}
       </div>
 
-      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
+      <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]">
+            <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]">
               <CreditCard size={14} className="text-brand-600" /> Payment claims
             </h2>
-            <p className="mt-1 text-[11px] text-[#7b6d8c]">Pending {data.counts.pending} · verified {data.counts.verified}</p>
+            <p className="mt-1 text-[11px] text-[#535766]">Pending {data.counts.pending} · verified {data.counts.verified}</p>
           </div>
           <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ${data.webhookConfigured ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
             {data.webhookConfigured ? <Check size={11} /> : <ShieldAlert size={11} />}
@@ -238,7 +238,7 @@ export function AdminPayments() {
         {data.payments.length ? (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-[11.5px]">
-              <thead className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">
+              <thead className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">
                 <tr>
                   <th className="pb-2">Platform</th>
                   <th className="pb-2">Order</th>
@@ -252,8 +252,8 @@ export function AdminPayments() {
               <tbody className="divide-y divide-[#f2eef7]">
                 {data.payments.map((payment) => (
                   <tr key={payment.id}>
-                    <td className="py-2 font-bold text-[#302344]">{payment.label}</td>
-                    <td className="py-2 font-mono text-[10.5px] text-[#7b6d8c]">{payment.orderId.slice(0, 12)}…</td>
+                    <td className="py-2 font-bold text-[#282C3F]">{payment.label}</td>
+                    <td className="py-2 font-mono text-[10.5px] text-[#535766]">{payment.orderId.slice(0, 12)}…</td>
                     <td className="py-2">{payment.senderNumber}</td>
                     <td className="py-2 font-mono">{payment.trxId}</td>
                     <td className="py-2 font-bold">{formatTaka(payment.amountPaisa)}</td>
@@ -275,7 +275,7 @@ export function AdminPayments() {
                             <Check size={10} /> Approve
                           </button>
                           <input
-                            className="h-7 w-28 rounded-md border border-[#e8e1f0] px-2 text-[10px]"
+                            className="h-7 w-28 rounded-md border border-[#EAEAEC] px-2 text-[10px]"
                             placeholder="Reason"
                             maxLength={200}
                             value={rejectNote[payment.id] ?? ""}
@@ -291,7 +291,7 @@ export function AdminPayments() {
                           </button>
                         </div>
                       ) : (
-                        <span className="text-[10px] text-[#a096ad]">{payment.source}</span>
+                        <span className="text-[10px] text-[#94969F]">{payment.source}</span>
                       )}
                     </td>
                   </tr>
@@ -306,23 +306,23 @@ export function AdminPayments() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
-        <h2 className="text-[13px] font-extrabold text-[#302344]">SMS forwarder</h2>
-        <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">
+      <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+        <h2 className="text-[13px] font-extrabold text-[#282C3F]">SMS forwarder</h2>
+        <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">
           Install the Android forwarder app (PayTrace SxR or bKash Sync) on the phone that holds the receiving SIM.
           Set its server URL to the address below and its key to the shared secret from{" "}
           <code className="rounded bg-[#f4f0fa] px-1 font-mono text-[10.5px]">MFS_WEBHOOK_SECRET</code>.
         </p>
-        <div className="mt-2 rounded-lg border border-[#e8e1f0] bg-[#fcfbfe] px-3 py-2">
-          <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#a096ad]">POST endpoint</p>
-          <p className="break-all font-mono text-[11px] font-bold text-[#302344]">{webhookUrl}</p>
+        <div className="mt-2 rounded-lg border border-[#EAEAEC] bg-[#fcfbfe] px-3 py-2">
+          <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">POST endpoint</p>
+          <p className="break-all font-mono text-[11px] font-bold text-[#282C3F]">{webhookUrl}</p>
           <p className="mt-1 text-[10px] text-[#8b7f9b]">Header: <span className="font-mono">Authorization: Bearer &lt;secret&gt;</span></p>
         </div>
         {data.incoming.length ? (
           <ul className="mt-3 space-y-1.5">
             {data.incoming.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#faf8fd] px-3 py-2 text-[10.5px]">
-                <span className="font-bold text-[#302344]">{row.platform} · {formatTaka(row.amountPaisa)}</span>
+                <span className="font-bold text-[#282C3F]">{row.platform} · {formatTaka(row.amountPaisa)}</span>
                 <span className="font-mono text-[#5e526d]">{row.sender} · {row.trxId}</span>
                 <span className={row.matchedPaymentId ? "font-bold text-emerald-700" : "text-[#8b7f9b]"}>
                   {row.matchedPaymentId ? "matched" : "waiting for buyer"} · {new Date(row.receivedAt).toLocaleString("en-BD")}

@@ -33,9 +33,16 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
         SELLER_SETTLEMENT_HOLD_DAYS: Joi.number().integer().min(0).max(90).default(7),
         RETURN_REQUEST_WINDOW_DAYS: Joi.number().integer().min(1).max(30).default(7),
         CORS_ORIGINS: Joi.string().default("http://localhost:3000"),
-        DATABASE_URL: Joi.string().uri({ scheme: ["postgres", "postgresql"] }).default(
-          "postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public",
-        ),
+        DATABASE_URL: Joi.string().uri({ scheme: ["postgres", "postgresql"] }).when("NODE_ENV", {
+          is: "production",
+          // Production must never silently fall back to a local development
+          // database: the API would either connect to nothing or to the
+          // wrong data. Require the real value and refuse to start without it.
+          then: Joi.required(),
+          otherwise: Joi.string().uri({ scheme: ["postgres", "postgresql"] }).default(
+            "postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public",
+          ),
+        }),
         OTP_HASH_SECRET: Joi.string().min(32).when("NODE_ENV", {
           is: "production",
           then: Joi.required(),
@@ -101,8 +108,14 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
         DIGITAL_CODE_SECRET: Joi.string().min(32).optional(),
         DIGITAL_PROVIDER_TIMEOUT_MS: Joi.number().integer().min(1000).max(30000).optional(),
         DIGITAL_PROVIDER_MAX_ATTEMPTS: Joi.number().integer().min(1).max(10).optional(),
+        DIGITAL_CLAIM_LEASE_MS: Joi.number().integer().min(10000).max(900000).optional(),
         DIGITAL_RETRY_INTERVAL_MS: Joi.number().integer().min(5000).max(900000).optional(),
         DIGITAL_RETRY_ENABLED: Joi.string().valid("true", "false").optional(),
+        PROMOTION_RESERVATION_TTL_HOURS: Joi.number().integer().min(1).max(8760).optional(),
+        PROMOTION_RESERVATION_INTERVAL_MS: Joi.number().integer().min(60000).max(3600000).optional(),
+        PROMOTION_RESERVATION_WORKER: Joi.string().valid("true", "false").optional(),
+        OTP_VERIFICATION_POLICY: Joi.string().valid("ON_SIGNUP", "BEFORE_FIRST_PURCHASE").optional(),
+        MEDIA_LOCAL_DIR: Joi.string().allow("").optional(),
         // SSLCommerz hosted checkout. Sandbox is the default and live mode is
         // refused outside production inside the payment client.
         SSLCOMMERZ_STORE_ID: Joi.string().allow("").max(60).optional(),

@@ -37,7 +37,7 @@ type Rule = {
   targets: RuleTarget[];
 };
 
-const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const field = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
 const takaToPaisa = (value: string) => {
   const cleaned = value.replace(/[^0-9.]/g, "");
@@ -210,23 +210,23 @@ export function AdminDeliveryPricing() {
   const productRules = rules.filter((rule) => rule.kind === "PRODUCT");
 
   return (
-    <section className="rounded-2xl border border-[#eee6f7] bg-white p-5">
+    <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-2 text-[15px] font-bold text-[#302344]"><Truck size={17} className="text-brand-600" /> Delivery pricing &amp; free delivery</h2>
-          <p className="mt-1 text-[12px] text-[#7b6d8c]">Zone fees, weight steps and all three free-delivery types. Checkout prices every shipment on the server.</p>
+          <h2 className="flex items-center gap-2 text-[15px] font-bold text-[#282C3F]"><Truck size={17} className="text-brand-600" /> Delivery pricing &amp; free delivery</h2>
+          <p className="mt-1 text-[12px] text-[#535766]">Zone fees, weight steps and all three free-delivery types. Checkout prices every shipment on the server.</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {([["rates", "Zone rates"], ["min", "Minimum order"], ["product", "Product-based"], ["shipments", "Shipments"]] as const).map(([key, label]) => (
             <button key={key} type="button" onClick={() => { setTab(key); if (key === "shipments") void loadShipments(); }}
-              className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${tab === key ? "bg-brand-600 text-white" : "bg-[#f6f0fb] text-[#5e526d]"}`}>
+              className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${tab === key ? "bg-brand-600 text-white" : "bg-[#F5F5F6] text-[#5e526d]"}`}>
               {label}
             </button>
           ))}
         </div>
       </div>
 
-      {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+      {error && <p role="alert" className="mt-4 rounded-[4px] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
       
 
       {tab === "rates" && (
@@ -235,11 +235,11 @@ export function AdminDeliveryPricing() {
             const draft = rateDrafts[rate.division];
             if (!draft) return null;
             return (
-              <div key={rate.id} className="grid gap-3 rounded-xl border border-[#eee6f7] p-4 md:grid-cols-7">
+              <div key={rate.id} className="grid gap-3 rounded-[4px] border border-[#EAEAEC] p-4 md:grid-cols-7">
                 <div>
                   <span className={labelClass}>Zone</span>
-                  <p className="mt-2 text-[13px] font-bold text-[#302344]">{rate.division}</p>
-                  <p className="text-[11px] text-[#7b6d8c]">{formatTaka(rate.feePaisa)} base</p>
+                  <p className="mt-2 text-[13px] font-bold text-[#282C3F]">{rate.division}</p>
+                  <p className="text-[11px] text-[#535766]">{formatTaka(rate.feePaisa)} base</p>
                 </div>
                 {([["fee", "Delivery fee (৳)"], ["freeAbove", "Free above (৳, blank = off)"], ["weight", "Per 500g step (৳)"]] as const).map(([key, label]) => (
                   <label key={key} className={labelClass}>{label}
@@ -260,13 +260,13 @@ export function AdminDeliveryPricing() {
               </div>
             );
           })}
-          {!rates.length && <p className="text-sm text-[#7b6d8c]"><LoaderCircle size={14} className="animate-spin" /> Loading zone rates…</p>}
+          {!rates.length && <p className="text-sm text-[#535766]"><LoaderCircle size={14} className="animate-spin" /> Loading zone rates…</p>}
         </div>
       )}
 
       {(tab === "min" || tab === "product") && (
         <div className="mt-5">
-          <div className="grid gap-3 rounded-xl border border-[#eee6f7] bg-[#fbf8fe] p-4 md:grid-cols-3">
+          <div className="grid gap-3 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-4 md:grid-cols-3">
             <label className={labelClass}>Rule name<input value={name} onChange={(e) => setName(e.target.value)} className={field} placeholder={tab === "min" ? "Free delivery over ৳1,500" : "Shoes free delivery"} /></label>
             {tab === "min" ? (
               <label className={labelClass}>Minimum order (৳)<input value={threshold} onChange={(e) => setThreshold(e.target.value)} className={field} inputMode="decimal" placeholder="1500" /></label>
@@ -301,10 +301,10 @@ export function AdminDeliveryPricing() {
 
           <div className="mt-5 space-y-2">
             {(tab === "min" ? minRules : productRules).map((rule) => (
-              <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6f7] px-4 py-3">
+              <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-[#EAEAEC] px-4 py-3">
                 <div>
-                  <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive && (rule.status ?? "ACTIVE") === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : (rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
-                  <p className="text-[11.5px] text-[#7b6d8c]">
+                  <p className="text-[13px] font-bold text-[#282C3F]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive && (rule.status ?? "ACTIVE") === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : (rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : "bg-[#F5F5F6] text-[#535766]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
+                  <p className="text-[11.5px] text-[#535766]">
                     {rule.kind === "MIN_ORDER" ? `Free over ${formatTaka(rule.thresholdPaisa ?? "0")}` : `${rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · qty ${rule.minQuantity}`}
                     {" · "}{rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""}
                     {rule.maxSubsidyPaisa ? ` · max ${formatTaka(rule.maxSubsidyPaisa)}` : ""}
@@ -322,23 +322,23 @@ export function AdminDeliveryPricing() {
                     </>
                   )}
                   <button type="button" disabled={busy === rule.id} onClick={() => void toggleRule(rule)}
-                    className="h-9 rounded-lg border border-[#e8e1f0] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
+                    className="h-9 rounded-lg border border-[#EAEAEC] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
                     {busy === rule.id ? "Saving…" : rule.isActive ? "Pause" : "Activate"}
                   </button>
                 </div>
               </div>
             ))}
-            {(tab === "min" ? minRules : productRules).length === 0 && <p className="text-sm text-[#7b6d8c]">No rules yet. The zone “free above” amount in Zone rates still works on its own.</p>}
+            {(tab === "min" ? minRules : productRules).length === 0 && <p className="text-sm text-[#535766]">No rules yet. The zone “free above” amount in Zone rates still works on its own.</p>}
           </div>
-          <p className="mt-3 text-[12px] text-[#7b6d8c]">Coupon free shipping lives in Pricing &amp; promotions: set a coupon’s shipping discount to 100% (for example ANAN_FREESHIP). When several offers match one shipment, checkout waives the fee once, by the highest benefit.</p>
+          <p className="mt-3 text-[12px] text-[#535766]">Coupon free shipping lives in Pricing &amp; promotions: set a coupon’s shipping discount to 100% (for example ANAN_FREESHIP). When several offers match one shipment, checkout waives the fee once, by the highest benefit.</p>
         </div>
       )}
 
       {tab === "shipments" && (
         <div className="mt-5 overflow-x-auto">
-          {busy === "shipments" && <p className="text-sm text-[#7b6d8c]"><LoaderCircle size={14} className="animate-spin" /> Loading shipments…</p>}
+          {busy === "shipments" && <p className="text-sm text-[#535766]"><LoaderCircle size={14} className="animate-spin" /> Loading shipments…</p>}
           <table className="w-full text-left text-[12px]">
-            <thead><tr className="text-[#7b6d8c]"><th className="py-2 pr-3">Store</th><th className="pr-3">Courier</th><th className="pr-3">Tracking</th><th className="pr-3">Status</th><th className="pr-3">Mode</th><th className="pr-3">Base fee</th><th className="pr-3">Subsidy</th><th>Final fee</th></tr></thead>
+            <thead><tr className="text-[#535766]"><th className="py-2 pr-3">Store</th><th className="pr-3">Courier</th><th className="pr-3">Tracking</th><th className="pr-3">Status</th><th className="pr-3">Mode</th><th className="pr-3">Base fee</th><th className="pr-3">Subsidy</th><th>Final fee</th></tr></thead>
             <tbody>
               {shipments.map((row, index) => (
                 <tr key={index} className="border-t border-[#f3eef9]">
@@ -354,7 +354,7 @@ export function AdminDeliveryPricing() {
               ))}
             </tbody>
           </table>
-          {!shipments.length && busy !== "shipments" && <p className="py-3 text-sm text-[#7b6d8c]">No courier shipments yet.</p>}
+          {!shipments.length && busy !== "shipments" && <p className="py-3 text-sm text-[#535766]">No courier shipments yet.</p>}
         </div>
       )}
     </section>

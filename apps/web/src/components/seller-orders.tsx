@@ -261,7 +261,7 @@ export function SellerOrders() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <header className="rounded-3xl border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
+      <header className="rounded-[4px] border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[9.5px] font-bold uppercase tracking-[.2em] text-[#2F8A5B]">Orders</p>
@@ -340,10 +340,10 @@ export function SellerOrders() {
 
       {loading ? (
         <div className="space-y-3" aria-busy="true">
-          {[0, 1, 2].map((key) => <div key={key} className="h-32 animate-pulse rounded-2xl bg-[#F3F6F8]" />)}
+          {[0, 1, 2].map((key) => <div key={key} className="h-32 animate-pulse rounded-[4px] bg-[#F3F6F8]" />)}
         </div>
       ) : !orders.length ? (
-        <div className="rounded-2xl border border-dashed border-[#D5DEE6] bg-white px-6 py-14 text-center">
+        <div className="rounded-[4px] border border-dashed border-[#D5DEE6] bg-white px-6 py-14 text-center">
           <Package size={24} className="mx-auto text-[#B9C4CE]" aria-hidden />
           <p className="mt-3 text-[13px] font-bold text-[#22303F]">No orders in this view</p>
           <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5C6875]">
@@ -358,7 +358,7 @@ export function SellerOrders() {
             const pending = order.status === "PENDING_ACCEPTANCE";
             const canManage = ["ACCEPTED", "PROCESSING"].includes(order.status);
             return (
-              <article key={order.id} className="overflow-hidden rounded-2xl border border-[#E7EDF3] bg-white shadow-[0_1px_2px_rgba(34,48,63,.04)]">
+              <article key={order.id} className="overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white shadow-[0_1px_2px_rgba(34,48,63,.04)]">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#F0F4F8] bg-[linear-gradient(120deg,#FAFFFC_0%,#F7FBFF_100%)] px-5 py-4">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -561,7 +561,7 @@ export function SellerOrders() {
       )}
 
       {pagination && pagination.totalPages > 1 ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E7EDF3] bg-white px-4 py-3">
+        <div className="flex items-center justify-between gap-3 rounded-[4px] border border-[#E7EDF3] bg-white px-4 py-3">
           <button
             type="button"
             disabled={pagination.page <= 1}

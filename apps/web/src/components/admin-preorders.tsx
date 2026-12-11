@@ -144,7 +144,7 @@ export function AdminPreOrders() {
 
           <div className="space-y-2">
             {visible.map((campaign) => (
-              <section key={campaign.id} className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
+              <section key={campaign.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="text-[13px] font-extrabold text-[#282C3F]">{campaign.product.nameEn}</p>
@@ -193,7 +193,7 @@ export function AdminPreOrders() {
         <div className="space-y-2">
           {pendingRequests.length === 0 && <p className="rounded-xl border border-dashed border-[#D4D5D9] bg-white p-6 text-center text-[12px] text-[#535766]">No date change is waiting for review.</p>}
           {requests.map((request) => (
-            <section key={request.id} className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
+            <section key={request.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-[13px] font-extrabold text-[#282C3F]">{request.campaign.product.nameEn}</p>
@@ -239,7 +239,7 @@ export function AdminPreOrders() {
           )}
           {refunds.length === 0 && <p className="rounded-xl border border-dashed border-[#D4D5D9] bg-white p-6 text-center text-[12px] text-[#535766]">No advance refund is open.</p>}
           {refunds.map((refund) => (
-            <section key={refund.id} className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
+            <section key={refund.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="text-[13px] font-extrabold text-[#282C3F]">{formatTaka(refund.amountPaisa)} · {refund.campaign.product.nameEn}</p>

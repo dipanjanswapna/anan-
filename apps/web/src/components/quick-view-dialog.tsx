@@ -102,7 +102,7 @@ export function QuickViewDialog({
           <X size={17} aria-hidden />
         </button>
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] sm:gap-6">
-          <div className="relative overflow-hidden rounded-2xl bg-[#f6f2fa]">
+          <div className="relative overflow-hidden rounded-[4px] bg-[#f6f2fa]">
             <div className="aspect-[4/4.4] w-full sm:aspect-[4/4.6]">
               {image?.url ? (
                 <img src={image.url} alt={image.altText || product.nameEn} className="h-full w-full object-cover" />
@@ -121,12 +121,12 @@ export function QuickViewDialog({
           </div>
           <div className="flex min-w-0 flex-col py-1 sm:py-2 sm:pr-6">
             <p className="text-[10px] font-bold uppercase tracking-[.16em] text-brand-600">{product.category.nameEn}</p>
-            <h2 id={titleId} className="mt-2 text-xl font-extrabold leading-tight tracking-[-.4px] text-[#24143f] sm:text-2xl">
+            <h2 id={titleId} className="mt-2 text-xl font-extrabold leading-tight tracking-[-.4px] text-[#282C3F] sm:text-2xl">
               {product.nameEn}
             </h2>
             {product.nameBn ? <p className="mt-1 text-sm text-[#82778f]">{product.nameBn}</p> : null}
             <div className="mt-3 flex flex-wrap items-baseline gap-2">
-              <span className="text-2xl font-black tracking-tight text-[#24143f]">{formatTaka(product.pricePaisa)}</span>
+              <span className="text-2xl font-black tracking-tight text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
               {product.compareAtPricePaisa ? (
                 <span className="text-sm text-[#a79eaf] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
               ) : null}
@@ -143,7 +143,7 @@ export function QuickViewDialog({
             ) : null}
             <Link
               href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`}
-              className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#7b6d8c] hover:text-brand-700"
+              className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#535766] hover:text-brand-700"
             >
               <Store size={13} aria-hidden /> {product.seller.storeName}
             </Link>
@@ -159,7 +159,7 @@ export function QuickViewDialog({
                 >
                   <Minus size={13} aria-hidden />
                 </button>
-                <span aria-live="polite" className="min-w-6 text-center text-sm font-bold text-[#302344]">
+                <span aria-live="polite" className="min-w-6 text-center text-sm font-bold text-[#282C3F]">
                   {quantity}
                 </span>
                 <button

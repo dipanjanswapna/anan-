@@ -234,7 +234,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
             ))}
           </nav>
 
-          <div className={`m-3 rounded-xl p-4 ${admin ? "rounded-[4px] border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
+                      <div className={`m-3 rounded-[4px] p-4 ${admin ? "border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
             <span className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-[#E8F8EE] text-[#2F8A5B]"}`}>
               <ShieldCheck size={15} aria-hidden />
             </span>

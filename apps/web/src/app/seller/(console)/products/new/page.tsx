@@ -21,7 +21,7 @@ export default async function NewSellerProductPage() {
   const categories = await getCategories();
   return (
     <div className="mx-auto w-full max-w-5xl space-y-5 sm:space-y-6">
-      <header className="rounded-2xl border border-[#F1ECF5] bg-gradient-to-br from-[#FFF7FA] via-white to-[#F7F5FF] p-5 sm:p-7">
+      <header className="rounded-[4px] border border-[#F1ECF5] bg-gradient-to-br from-[#FFF7FA] via-white to-[#F7F5FF] p-5 sm:p-7">
         <Link href="/seller/products" className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.08em] text-[#C2456B] transition hover:text-[#A83A5C]">
           <ArrowLeft size={12} aria-hidden /> Your products
         </Link>

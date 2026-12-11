@@ -24,7 +24,9 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
     if (process.env.DIGITAL_RETRY_ENABLED === "false") return;
     const configured = Number(process.env.DIGITAL_RETRY_INTERVAL_MS ?? 60000) || 60000;
     const interval = Math.min(Math.max(configured, 5000), 15 * 60 * 1000);
-    this.timer = setInterval(() => void this.tick(), interval);
+    this.timer = setInterval(() => void this.tick().catch((error: unknown) => {
+      this.logger.error(`Digital retry sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
+    }), interval);
     this.timer.unref();
   }
 

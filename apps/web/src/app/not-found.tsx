@@ -6,7 +6,7 @@ export default function NotFound() {
     <main className="grid min-h-screen place-items-center bg-[#fcfbfe] px-5 py-16">
       <div className="w-full max-w-lg text-center">
         <p className="text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Page not found</p>
-        <div className="mx-auto mt-6 grid h-20 w-20 place-items-center rounded-3xl bg-brand-50 text-brand-500" aria-hidden>
+        <div className="mx-auto mt-6 grid h-20 w-20 place-items-center rounded-[4px] bg-brand-50 text-brand-500" aria-hidden>
           <Compass size={36} strokeWidth={1.4} />
         </div>
         <h1 className="mt-6 text-3xl font-extrabold tracking-[-1px] text-[#26183c]">This page wandered off.</h1>

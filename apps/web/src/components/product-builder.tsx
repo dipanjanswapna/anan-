@@ -440,7 +440,7 @@ export function ProductBuilder({
   const shownError = localError || error;
 
   return (
-    <form onSubmit={submit} className="product-studio overflow-hidden rounded-2xl border border-[#EFF1F6] bg-white shadow-[0_1px_2px_rgba(40,44,63,.04)]">
+    <form onSubmit={submit} className="product-studio overflow-hidden rounded-[4px] border border-[#EFF1F6] bg-white shadow-[0_1px_2px_rgba(40,44,63,.04)]">
       <Section step="A · 01" title="Basic information" description="What the product is, who it is for and where it belongs in the catalogue.">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="field-label">

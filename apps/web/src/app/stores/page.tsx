@@ -34,7 +34,7 @@ export default async function StoresPage() {
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
       <SiteHeader />
-      <section className="border-b border-[#f0edf4] bg-white">
+      <section className="border-b border-[#EAEAEC] bg-white">
         <div className="container-shell py-9 sm:py-12">
           <nav aria-label="Breadcrumb" className="text-[11px] font-semibold text-[#a097ad]">
             <Link href="/" className="hover:text-brand-600">Home</Link>
@@ -49,22 +49,22 @@ export default async function StoresPage() {
 
       <section className="container-shell py-9 sm:py-12">
         {!stores ? (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
+          <div className="rounded-[4px] border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
             <Store className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">Stores are loading soon</h2>
+            <h2 className="mt-4 font-bold text-[#282C3F]">Stores are loading soon</h2>
             <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">The catalogue service is not reachable yet.</p>
             <Link href="/products" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Browse products</Link>
           </div>
         ) : stores.length ? (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {stores.map((store) => (
-              <Link key={store.storeSlug} href={`/stores/${encodeURIComponent(store.storeSlug)}`} className="group flex flex-col rounded-3xl border border-[#eeeaf3] bg-white p-6 transition hover:-translate-y-1 hover:border-brand-200 hover:shadow-soft">
+              <Link key={store.storeSlug} href={`/stores/${encodeURIComponent(store.storeSlug)}`} className="group flex flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-6 transition hover:-translate-y-1 hover:border-brand-200 hover:shadow-soft">
                 <div className="flex items-center gap-3">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#f4effb] text-lg font-black text-brand-700" aria-hidden>
+                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-[4px] bg-[#f4effb] text-lg font-black text-brand-700" aria-hidden>
                     {store.logoUrl ? <img src={store.logoUrl} alt="" className="h-full w-full object-cover" /> : store.storeName.slice(0, 1).toUpperCase()}
                   </span>
                   <div className="min-w-0">
-                    <h2 className="flex items-center gap-1 truncate text-base font-extrabold text-[#302344]">{store.storeName}{store.verified ? <BadgeCheck size={14} className="shrink-0 text-[#078461]" aria-label="Verified store" /> : null}</h2>
+                    <h2 className="flex items-center gap-1 truncate text-base font-extrabold text-[#282C3F]">{store.storeName}{store.verified ? <BadgeCheck size={14} className="shrink-0 text-[#078461]" aria-label="Verified store" /> : null}</h2>
                     <p className="mt-0.5 text-[11px] text-[#958ba2]">{store.businessCategory || "ANAN store"}{store.city ? ` · ${store.city}` : ""} · since {formatDate(store.joinedAt, { month: "long", year: "numeric" })}</p>
                   </div>
                 </div>
@@ -75,9 +75,9 @@ export default async function StoresPage() {
             ))}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
+          <div className="rounded-[4px] border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
             <Store className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">No public stores yet</h2>
+            <h2 className="mt-4 font-bold text-[#282C3F]">No public stores yet</h2>
             <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">Approved sellers appear here once their products are live.</p>
             <Link href="/sell" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Sell on ANAN</Link>
           </div>

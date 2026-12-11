@@ -21,7 +21,7 @@ type CourierSetting = {
 };
 type Overview = { couriers: CourierSetting[]; counts: { activeShipments: number; bookedLast24h: number } };
 
-const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const field = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
 
 export function AdminDelivery() {
@@ -81,7 +81,7 @@ export function AdminDelivery() {
         {error ? (
           <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>
         ) : (
-          <p className="flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={15} className="animate-spin" /> Loading delivery settings…</p>
+          <p className="flex items-center gap-2 text-sm text-[#535766]"><LoaderCircle size={15} className="animate-spin" /> Loading delivery settings…</p>
         )}
       </div>
     );
@@ -92,8 +92,8 @@ export function AdminDelivery() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[.16em] text-brand-600">Delivery</p>
-          <h1 className="mt-1 text-2xl font-extrabold text-[#24143f]">Delivery partners</h1>
-          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#7b6d8c]">
+          <h1 className="mt-1 text-2xl font-extrabold text-[#282C3F]">Delivery partners</h1>
+          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#535766]">
             Switch a courier on and sellers can book parcels with it during checkout flow. A courier can only be
             switched on when its API keys are set in the server environment. Seller store IDs (Pathao, REDX,
             CarryBee, EcoCourier locations) are saved by each seller in Seller Centre → Delivery details.
@@ -102,7 +102,7 @@ export function AdminDelivery() {
         <button
           type="button"
           onClick={() => void load().catch(() => setError("Unable to refresh."))}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#e8e1f0] bg-white px-3 text-[11px] font-bold text-[#5e526d]"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#EAEAEC] bg-white px-3 text-[11px] font-bold text-[#5e526d]"
         >
           <RefreshCw size={13} /> Refresh
         </button>
@@ -115,10 +115,10 @@ export function AdminDelivery() {
     <AdminDeliveryOps />
 
       <div className="flex flex-wrap gap-2">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f0fa] px-3 py-1.5 text-[11px] font-bold text-[#302344]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f0fa] px-3 py-1.5 text-[11px] font-bold text-[#282C3F]">
           <Package size={12} /> {data.counts.activeShipments} active parcels
         </span>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f0fa] px-3 py-1.5 text-[11px] font-bold text-[#302344]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f0fa] px-3 py-1.5 text-[11px] font-bold text-[#282C3F]">
           {data.counts.bookedLast24h} booked in the last 24h
         </span>
       </div>
@@ -128,9 +128,9 @@ export function AdminDelivery() {
           const draft = drafts[courier.provider] ?? courier;
           const canEnable = draft.hasCredentials;
           return (
-            <section key={courier.provider} className={`rounded-2xl border bg-white p-4 ${draft.enabled ? "border-emerald-200" : "border-[#eeeaf3]"}`}>
+            <section key={courier.provider} className={`rounded-[4px] border bg-white p-4 ${draft.enabled ? "border-emerald-200" : "border-[#EAEAEC]"}`}>
               <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#302344]">
+                <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]">
                   <Truck size={14} className="text-brand-600" /> {courier.label}
                 </h2>
                 <button
@@ -146,7 +146,7 @@ export function AdminDelivery() {
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${draft.enabled ? "left-[22px]" : "left-0.5"}`} />
                 </button>
               </div>
-              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#a096ad]"}`}>
+              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#94969F]"}`}>
                 {draft.enabled ? "On · sellers can book" : "Off · hidden from sellers"}
               </p>
               <p className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${courier.hasCredentials ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
@@ -200,7 +200,7 @@ export function AdminDelivery() {
                   type="button"
                   disabled={busy === courier.provider}
                   onClick={() => void save(courier.provider, {})}
-                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#24143f] text-[11px] font-extrabold text-white disabled:opacity-60"
+                  className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#282C3F] text-[11px] font-extrabold text-white disabled:opacity-60"
                 >
                   {busy === courier.provider ? <LoaderCircle size={12} className="animate-spin" /> : <Check size={12} />} Save {courier.label}
                 </button>

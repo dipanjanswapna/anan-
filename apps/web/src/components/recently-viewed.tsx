@@ -68,7 +68,7 @@ export function RecentlyViewed({ record, excludeSlug }: { record?: Snapshot; exc
           <Link
             key={item.slug}
             href={`/products/${encodeURIComponent(item.slug)}`}
-            className="group w-[42%] shrink-0 rounded-2xl border border-[#eeeaf3] bg-white p-2.5 transition hover:border-brand-200 hover:shadow-soft sm:w-[23%] lg:w-[18%]"
+            className="group w-[42%] shrink-0 rounded-[4px] border border-[#EAEAEC] bg-white p-2.5 transition hover:border-brand-200 hover:shadow-soft sm:w-[23%] lg:w-[18%]"
           >
             <div className="aspect-square overflow-hidden rounded-xl bg-[#f6f2fa]">
               {item.image ? (
@@ -84,7 +84,7 @@ export function RecentlyViewed({ record, excludeSlug }: { record?: Snapshot; exc
                 </div>
               )}
             </div>
-            <p className="mt-2 line-clamp-1 text-[11px] font-bold text-[#302344]">{item.nameEn}</p>
+            <p className="mt-2 line-clamp-1 text-[11px] font-bold text-[#282C3F]">{item.nameEn}</p>
             <p className="mt-0.5 text-[11px] font-extrabold text-[#27183e]">{formatTaka(item.pricePaisa)}</p>
           </Link>
         ))}

@@ -173,12 +173,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           </div>
 
           {categories.length ? (
-            <div className="soft-scrollbar mt-3 flex gap-1.5 overflow-x-auto">
+            <div className="soft-scrollbar -mx-3 mt-1.5 flex gap-1.5 overflow-x-auto px-3 pb-1 sm:mx-0 sm:px-0">
               {categories.filter((item) => item.parentId === null).map((item) => (
                 <Link
                   key={item.id}
                   href={hrefFor({ category: item.slug, page: undefined })}
-                  className={`shrink-0 rounded-[4px] border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  aria-current={category === item.slug ? "true" : undefined}
+                  className={`inline-flex shrink-0 whitespace-nowrap rounded-[4px] border px-2.5 py-1.5 text-[11px] font-semibold leading-4 transition ${
                     category === item.slug
                       ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#FF3F6C]"
                       : "border-[#EAEAEC] text-[#535766] hover:border-[#D4D5D9] hover:text-[#282C3F]"

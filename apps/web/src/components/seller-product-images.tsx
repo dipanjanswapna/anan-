@@ -111,7 +111,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
   ].filter((group) => group.rows.length > 0 || colours.some((colour) => colour.colorName === group.key));
 
   return (
-    <section className={embedded ? "rounded-2xl border border-[#EFF1F6] bg-white p-4 sm:p-5" : "mt-6 rounded-2xl border border-[#EFF1F6] bg-white p-5"}>
+    <section className={embedded ? "rounded-[4px] border border-[#EFF1F6] bg-white p-4 sm:p-5" : "mt-6 rounded-[4px] border border-[#EFF1F6] bg-white p-5"}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#33384A]"><ImagePlus size={15} className="text-[#D2406B]" aria-hidden /> Pictures by colour</h2>

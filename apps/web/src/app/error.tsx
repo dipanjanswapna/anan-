@@ -7,7 +7,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
   return (
     <main className="grid min-h-screen place-items-center bg-[#fcfbfe] px-5 py-16">
       <div className="w-full max-w-lg text-center">
-        <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-[#fff3e8] text-[#bd6424]" aria-hidden>
+        <div className="mx-auto grid h-20 w-20 place-items-center rounded-[4px] bg-[#fff3e8] text-[#bd6424]" aria-hidden>
           <AlertTriangle size={34} strokeWidth={1.5} />
         </div>
         <h1 className="mt-6 text-3xl font-extrabold tracking-[-1px] text-[#26183c]">Something went sideways.</h1>

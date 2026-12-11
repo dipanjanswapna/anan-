@@ -105,7 +105,7 @@ try {
             Delivered orders earn your net share after commission. Funds become available after {data?.settlementHoldDays ?? 7} days.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#e4dcf0] bg-white px-3 py-1.5 text-[11px] font-bold text-[#5b4675]">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEC] bg-white px-3 py-1.5 text-[11px] font-bold text-[#535766]">
           <BadgeCheck size={13} /> {data?.seller.storeName}
         </span>
       </section>
@@ -148,7 +148,7 @@ try {
               ["Refund adjustments", summary?.refundsPaisa ?? "0"],
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between border-b border-dashed border-[#efe9f6] py-1.5 last:border-0">
-                <dt className="text-[#6f617f]">{label}</dt>
+                <dt className="text-[#535766]">{label}</dt>
                 <dd className="font-bold text-[#271b3b]">{formatTaka(value)}</dd>
               </div>
             ))}
@@ -158,27 +158,27 @@ try {
         <div className="rounded-[12px] border border-[#e9e2f3] bg-[#faf7ff] p-4">
           <h2 className="text-sm font-extrabold text-[#271b3b]">Request a payout</h2>
           {openPayout ? (
-            <div className="mt-3 rounded-[10px] border border-[#e4dcf0] bg-white p-3 text-xs text-[#5b4675]">
+            <div className="mt-3 rounded-[10px] border border-[#EAEAEC] bg-white p-3 text-xs text-[#535766]">
               <p className="font-bold">{prettyStatus(openPayout.status)} · {formatTaka(openPayout.amountPaisa)}</p>
               <p className="mt-1">Requested {formatDate(openPayout.requestedAt)} to {openPayout.method} {openPayout.accountReference}.</p>
               <p className="mt-1 text-[#8d809d]">You can request again after this payout is settled.</p>
             </div>
           ) : available <= 0n ? (
-            <p className="mt-3 rounded-[10px] border border-dashed border-[#e4dcf0] bg-white p-3 text-xs text-[#8d809d]">
+            <p className="mt-3 rounded-[10px] border border-dashed border-[#EAEAEC] bg-white p-3 text-xs text-[#8d809d]">
               No available balance yet. Delivered orders appear here after the settlement hold.
             </p>
           ) : (
             <div className="mt-3 space-y-2.5">
               <label className="block text-[10px] font-bold uppercase tracking-[.1em] text-[#8d809d]">Payout method
-                <select value={method} onChange={(event) => setMethod(event.target.value)} className="mt-1 block w-full rounded-[8px] border border-[#e4dcf0] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]">
+                <select value={method} onChange={(event) => setMethod(event.target.value)} className="mt-1 block w-full rounded-[8px] border border-[#EAEAEC] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]">
                   {METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
               <label className="block text-[10px] font-bold uppercase tracking-[.1em] text-[#8d809d]">Account number / reference
-                <input value={accountReference} onChange={(event) => setAccountReference(event.target.value)} placeholder="01XXXXXXXXX or bank account" className="mt-1 block w-full rounded-[8px] border border-[#e4dcf0] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]" />
+                <input value={accountReference} onChange={(event) => setAccountReference(event.target.value)} placeholder="01XXXXXXXXX or bank account" className="mt-1 block w-full rounded-[8px] border border-[#EAEAEC] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]" />
               </label>
               <label className="block text-[10px] font-bold uppercase tracking-[.1em] text-[#8d809d]">Note (optional)
-                <input value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 block w-full rounded-[8px] border border-[#e4dcf0] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]" />
+                <input value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 block w-full rounded-[8px] border border-[#EAEAEC] bg-white px-2.5 py-2 text-xs font-normal text-[#271b3b]" />
               </label>
               <button type="button" onClick={() => void requestPayout()} disabled={busy === "request" || accountReference.trim().length < 4} className="inline-flex w-full items-center justify-center gap-2 rounded-[8px] bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
                 {busy === "request" ? <LoaderCircle size={14} className="animate-spin" /> : <Banknote size={14} />}
@@ -199,10 +199,10 @@ try {
               <tbody>
                 {data.payouts.map((row) => (
                   <tr key={row.id} className="border-t border-[#f2edf8]">
-                    <td className="py-2 text-[#6f617f]">{formatDate(row.requestedAt)}</td>
+                    <td className="py-2 text-[#535766]">{formatDate(row.requestedAt)}</td>
                     <td className="py-2 font-bold text-[#271b3b]">{formatTaka(row.amountPaisa)}</td>
-                    <td className="py-2 text-[#6f617f]">{prettyStatus(row.method)} · {row.accountReference}</td>
-                    <td className="py-2"><span className="rounded-full bg-[#f4effc] px-2 py-0.5 text-[10px] font-bold text-[#6b4d91]">{prettyStatus(row.status)}</span></td>
+                    <td className="py-2 text-[#535766]">{prettyStatus(row.method)} · {row.accountReference}</td>
+                    <td className="py-2"><span className="rounded-full bg-[#F5F5F6] px-2 py-0.5 text-[10px] font-bold text-[#535766]">{prettyStatus(row.status)}</span></td>
                     <td className="py-2 text-[#8d809d]">{row.payoutReference ?? "—"}</td>
                   </tr>
                 ))}
@@ -221,11 +221,11 @@ try {
               <tbody>
                 {data.entries.map((row) => (
                   <tr key={row.id} className="border-t border-[#f2edf8]">
-                    <td className="py-2 text-[#6f617f]">{formatDateTime(row.createdAt)}</td>
+                    <td className="py-2 text-[#535766]">{formatDateTime(row.createdAt)}</td>
                     <td className="py-2"><span className="font-bold text-[#271b3b]">{KIND_LABEL[row.kind] ?? prettyStatus(row.kind)}</span><span className="mt-0.5 block text-[10px] text-[#a294b4]">{row.description}</span></td>
                     <td className="py-2 font-mono text-[10px] text-[#8d809d]">{row.sellerOrder?.orderId.slice(-8) ?? "—"}</td>
                     <td className={`py-2 font-bold ${BigInt(row.amountPaisa) < 0n ? "text-red-600" : "text-emerald-700"}`}>{BigInt(row.amountPaisa) > 0n ? "+" : ""}{formatTaka(row.amountPaisa)}</td>
-                    <td className="py-2 text-[#6f617f]">{formatDate(row.availableAt)}</td>
+                    <td className="py-2 text-[#535766]">{formatDate(row.availableAt)}</td>
                   </tr>
                 ))}
               </tbody>

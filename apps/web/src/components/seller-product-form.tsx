@@ -92,7 +92,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
     <div className="mt-1">
       {createdId ? (
         <div className="space-y-4">
-          <div className="rounded-2xl border border-[#DDEEDF] bg-[#F6FBF7] p-4 sm:p-5">
+          <div className="rounded-[4px] border border-[#DDEEDF] bg-[#F6FBF7] p-4 sm:p-5">
             <p className="text-[13px] font-extrabold text-[#2E7D5B]">Draft saved</p>
             <p className="mt-1 text-[11.5px] leading-5 text-[#5F6F66]">Add a picture for every colour, then submit the listing for Admin review. Admin looks at the whole listing once — never at single pictures.</p>
             <div className="mt-3 flex flex-wrap gap-2">

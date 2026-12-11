@@ -73,7 +73,7 @@ export function PreOrderQuickSetup({
   const set = <K extends keyof PreOrderDraft>(key: K, value: PreOrderDraft[K]) => onChange({ ...draft, [key]: value });
 
   return (
-    <section className={`mt-5 overflow-hidden rounded-2xl border bg-white transition-colors ${draft.enabled ? "border-[#FBE3EA] bg-[#FFFCFD]" : "border-[#EFF1F6]"}`}>
+    <section className={`mt-5 overflow-hidden rounded-[4px] border bg-white transition-colors ${draft.enabled ? "border-[#FBE3EA] bg-[#FFFCFD]" : "border-[#EFF1F6]"}`}>
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#33384A]">

@@ -80,7 +80,7 @@ export default function HelpPage() {
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
       <SiteHeader />
-      <section className="border-b border-[#f0edf4] bg-white">
+      <section className="border-b border-[#EAEAEC] bg-white">
         <div className="container-shell py-9 sm:py-12">
           <nav aria-label="Breadcrumb" className="text-[11px] font-semibold text-[#a097ad]">
             <Link href="/" className="hover:text-brand-600">Home</Link>
@@ -106,7 +106,7 @@ export default function HelpPage() {
               </li>
             ))}
           </ul>
-          <div className="mt-5 rounded-2xl bg-[#f4effb] p-4">
+          <div className="mt-5 rounded-[4px] bg-[#f4effb] p-4">
             <p className="flex items-center gap-2 text-[11px] font-extrabold text-[#4d2f7d]"><PackageCheck size={14} aria-hidden /> Seller?</p>
             <p className="mt-2 text-[11px] leading-5 text-[#7a6a90]">Manage products, images, orders and returns in the Seller Centre.</p>
             <Link href="/seller/dashboard" className="mt-3 inline-flex text-[11px] font-bold text-brand-700 underline">Open Seller Centre</Link>
@@ -120,10 +120,10 @@ export default function HelpPage() {
               <section key={topic.id} id={topic.id} className="scroll-mt-32">
                 <h2 className="text-xl font-extrabold tracking-tight text-[#26183c]">{topic.title}</h2>
                 {items.length ? (
-                  <div className="mt-4 divide-y divide-[#f0edf4] overflow-hidden rounded-2xl border border-[#eeeaf3] bg-white">
+                  <div className="mt-4 divide-y divide-[#EAEAEC] overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white">
                     {items.map((faq) => (
                       <details key={faq.question} className="group p-5">
-                        <summary className="flex items-start justify-between gap-4 text-sm font-bold text-[#302344]">
+                        <summary className="flex items-start justify-between gap-4 text-sm font-bold text-[#282C3F]">
                           {faq.question}
                           <ChevronRight size={16} className="mt-0.5 shrink-0 text-[#a097ad] transition group-open:rotate-90" aria-hidden />
                         </summary>
@@ -132,7 +132,7 @@ export default function HelpPage() {
                     ))}
                   </div>
                 ) : topic.id === "contact" ? (
-                  <div className="mt-4 rounded-2xl border border-[#eeeaf3] bg-white p-5 sm:p-6">
+                  <div className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-5 sm:p-6">
                     <p className="text-[13px] leading-6 text-[#756987]">
                       Customer support channels are being finalised for the public launch. Until then, the fastest route is your account: order pages show the current status, and return requests are tracked there.
                     </p>

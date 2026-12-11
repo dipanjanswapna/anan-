@@ -85,13 +85,13 @@ export function PhoneVerificationPanel({
   }
 
   return (
-    <section className="rounded-2xl border border-[#ffe0e8] bg-white p-4 sm:p-5">
+    <section className="rounded-[4px] border border-[#ffe0e8] bg-white p-4 sm:p-5">
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#E6325C]">
         <ShieldCheck size={12} aria-hidden /> Phone verification
       </p>
-      <h2 className="mt-1.5 text-[14px] font-extrabold text-[#24143f]">{title}</h2>
-      <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">{detail}</p>
-      <p className="mt-2 flex items-center gap-1.5 text-[12px] font-bold text-[#24143f]">
+      <h2 className="mt-1.5 text-[14px] font-extrabold text-[#282C3F]">{title}</h2>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">{detail}</p>
+      <p className="mt-2 flex items-center gap-1.5 text-[12px] font-bold text-[#282C3F]">
         <Smartphone size={13} aria-hidden /> {phone ?? "the number on your account"}
       </p>
 
@@ -170,9 +170,9 @@ export function ChangePhoneForm({ currentPhone, onSaved }: { currentPhone?: stri
   }
 
   return (
-    <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4 sm:p-5">
-      <h2 className="text-[14px] font-extrabold text-[#24143f]">Change mobile number</h2>
-      <p className="mt-1 text-[11.5px] leading-5 text-[#7b6d8c]">
+    <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
+      <h2 className="text-[14px] font-extrabold text-[#282C3F]">Change mobile number</h2>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">
         Current number: {currentPhone || "not added"}. A new number must be verified with a code before your next order.
       </p>
       <form onSubmit={submit} className="mt-3 space-y-3" noValidate>

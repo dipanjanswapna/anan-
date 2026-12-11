@@ -45,7 +45,7 @@ type GeoData = {
   postcodes: Postcode[];
 };
 
-const field = "mt-1 h-11 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[13px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100 disabled:bg-[#f7f4fb] disabled:text-[#a096ad]";
+const field = "mt-1 h-11 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100 disabled:bg-[#f7f4fb] disabled:text-[#94969F]";
 const label = "block text-[11px] font-bold text-[#5e526d]";
 
 const EMPTY: GeoData = { divisions: [], districts: [], upazilas: [], unions: [], cities: [], postcodes: [] };
@@ -345,7 +345,7 @@ export function BangladeshAddressPicker({
         <span className="inline-flex items-center gap-1 text-[10.5px] text-[#8b7f9b]"><MapPin size={12} />{lat != null && lon != null ? `${lat.toFixed(4)}, ${lon.toFixed(4)}` : "No map pin yet"}</span>
       </div>
       {note ? <p className="text-[10.5px] text-[#6f6380]">{note}</p> : null}
-      <div className="overflow-hidden rounded-xl border border-[#e8e1f0]">
+      <div className="overflow-hidden rounded-xl border border-[#EAEAEC]">
         <iframe title="Delivery location map" src={mapSrc} className="h-48 w-full" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
       </div>
       <p className="text-[10px] leading-4 text-[#94969F]">Map data © OpenStreetMap contributors. The pin shows the selected post office, upazila or your device location; write the exact house address below.</p>

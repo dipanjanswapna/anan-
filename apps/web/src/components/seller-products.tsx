@@ -129,7 +129,7 @@ export function SellerProducts() {
 
   return (
     <div className="min-w-0">
-      <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-[4px] border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
         <div>
           <p className="text-[9.5px] font-bold uppercase tracking-[.2em] text-[#2F8A5B]">Catalogue</p>
           <h1 className="mt-2 text-[25px] font-extrabold leading-tight tracking-[-.02em] text-[#22303F] sm:text-[29px]">Your products</h1>
@@ -148,7 +148,7 @@ export function SellerProducts() {
           { label: "Drafts", value: counts.DRAFT ?? 0, tone: "from-[#EAF4FF] to-[#F7FBFF] text-[#1C64A8]" },
           { label: "Needs work", value: counts.REJECTED ?? 0, tone: "from-[#FFEDEF] to-[#FFF7F8] text-[#B0243F]" },
         ].map((item) => (
-          <div key={item.label} className={`rounded-2xl border border-[#E7EDF3] bg-gradient-to-br ${item.tone} p-4`}>
+          <div key={item.label} className={`rounded-[4px] border border-[#E7EDF3] bg-gradient-to-br ${item.tone} p-4`}>
             <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#7C8794]">{item.label}</p>
             <p className="mt-1.5 text-2xl font-extrabold">{item.value}</p>
           </div>

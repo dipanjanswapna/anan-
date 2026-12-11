@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { isSameOriginRequest } from "./same-origin";
+import { cookieSecure, isSameOriginRequest } from "./same-origin";
 
 function makeRequest(headers: Record<string, string | undefined>, method = "POST") {
   const h = new Map<string, string>();
@@ -125,5 +125,44 @@ describe("isSameOriginRequest", () => {
     process.env.ANAN_TRUSTED_ORIGINS = "*";
     const req = makeRequest({ host: "internal.local", origin: "https://evil.com" });
     expect(isSameOriginRequest(req)).toBe(false);
+  });
+});
+
+describe("cookieSecure", () => {
+  const env = process.env as Record<string, string | undefined>;
+  const savedNodeEnv = env.NODE_ENV;
+  beforeEach(() => {
+    delete process.env.ANAN_APP_ORIGIN;
+    delete env.NODE_ENV;
+  });
+  afterEach(() => {
+    delete process.env.ANAN_APP_ORIGIN;
+    if (savedNodeEnv === undefined) delete env.NODE_ENV;
+    else env.NODE_ENV = savedNodeEnv;
+  });
+
+  it("is Secure for an explicit HTTPS app origin", () => {
+    process.env.ANAN_APP_ORIGIN = "https://app.example.com";
+    expect(cookieSecure()).toBe(true);
+  });
+
+  it("is not Secure for an explicit plain HTTP app origin (local development)", () => {
+    process.env.ANAN_APP_ORIGIN = "http://localhost:3000";
+    expect(cookieSecure()).toBe(false);
+  });
+
+  it("honours an HTTPS forwarded protocol", () => {
+    const req = { headers: { get: (name: string) => (name === "x-forwarded-proto" ? "https" : null) } };
+    expect(cookieSecure(req)).toBe(true);
+  });
+
+  it("defaults to Secure in production, even without any origin signal", () => {
+    env.NODE_ENV = "production";
+    expect(cookieSecure()).toBe(true);
+  });
+
+  it("defaults to not Secure outside production", () => {
+    env.NODE_ENV = "development";
+    expect(cookieSecure()).toBe(false);
   });
 });

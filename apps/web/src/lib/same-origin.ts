@@ -71,11 +71,13 @@ export function isSameOriginRequest(request: NextRequest): boolean {
 /**
  * Whether the session cookie may be marked Secure.
  *
- * `NODE_ENV=production` alone is not enough: a developer running `next start`
- * over plain HTTP (for example on http://localhost) would get a Secure cookie
- * that the browser silently drops, so every later request looks signed out and
- * the admin console shows "Administrator sign-in required". Honour an explicit
- * HTTPS app origin, and default to Secure only when one is configured.
+ * A developer running `next start` over plain HTTP (for example on
+ * http://localhost) knows that local state. A production deployment that has
+ * no explicit HTTPS origin configured, and no HTTPS signal from the request,
+ * must never issue a session cookie without Secure: the cookie would travel
+ * over plain HTTP and a network observer could copy it. In production we
+ * therefore default to Secure and only allow the explicit local-HTTP
+ * exception when the app origin is configured as plain HTTP.
  */
 export function cookieSecure(request?: { url?: string; headers?: { get(name: string): string | null } }): boolean {
   const origin = (process.env.ANAN_APP_ORIGIN ?? "").trim();
@@ -84,9 +86,9 @@ export function cookieSecure(request?: { url?: string; headers?: { get(name: str
   try {
     if (request?.url && new URL(request.url).protocol === "https:") return true;
   } catch {
-    // ignore
+    // ignore malformed URL and fall through to the environment default
   }
-  return false;
+  return process.env.NODE_ENV === "production";
 }
 
 /** Authentication and account payloads are per-user and must never be cached. */

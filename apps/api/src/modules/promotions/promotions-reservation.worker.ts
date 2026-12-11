@@ -22,7 +22,9 @@ export class PromotionsReservationWorker implements OnModuleInit, OnModuleDestro
   onModuleInit() {
     if (process.env.PROMOTION_RESERVATION_WORKER === "false") return;
     const interval = Math.min(Math.max(Number(process.env.PROMOTION_RESERVATION_INTERVAL_MS ?? 600000) || 600000, 60000), 60 * 60 * 1000);
-    this.timer = setInterval(() => void this.tick(), interval);
+    this.timer = setInterval(() => void this.tick().catch((error: unknown) => {
+      this.logger.error(`Promotion reservation sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
+    }), interval);
     this.timer.unref();
   }
 

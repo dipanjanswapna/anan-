@@ -93,7 +93,7 @@ export function CustomerOrders() {
       <div className="container-shell max-w-4xl py-10">
         <div className="h-8 w-48 animate-pulse rounded-lg bg-[#efe9f7]" />
         <div className="mt-6 space-y-3">
-          {[0, 1].map((index) => <div key={index} className="h-32 animate-pulse rounded-2xl bg-[#f6f2fa]" />)}
+          {[0, 1].map((index) => <div key={index} className="h-32 animate-pulse rounded-[4px] bg-[#f6f2fa]" />)}
         </div>
         <p role="status" className="sr-only">Loading your orders</p>
       </div>
@@ -103,14 +103,14 @@ export function CustomerOrders() {
   return (
     <div className="container-shell max-w-4xl py-7 sm:py-11">
       <p className="text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Your purchases</p>
-      <h1 className="mt-1.5 text-[28px] font-extrabold tracking-[-1px] text-[#24143f] sm:text-[34px]">My orders</h1>
+      <h1 className="mt-1.5 text-[28px] font-extrabold tracking-[-1px] text-[#282C3F] sm:text-[34px]">My orders</h1>
       <p className="mt-1 text-[12.5px] text-[#8b7f9b]">Track deliveries, cancel before acceptance and request returns after delivery.</p>
 
       {error ? <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[11.5px] text-rose-700">{error}</p> : null}
 
       {!orders.length ? (
-        <div className="mt-6 rounded-2xl border border-[#eeeaf3] bg-white px-6 py-14 text-center">
-          <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-[#f6f0ff] text-brand-600"><Package size={28} aria-hidden /></span>
+        <div className="mt-6 rounded-[4px] border border-[#EAEAEC] bg-white px-6 py-14 text-center">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-[4px] bg-[#f6f0ff] text-brand-600"><Package size={28} aria-hidden /></span>
           <h2 className="mt-4 text-xl font-extrabold text-[#2c1c44]">No orders yet</h2>
           <p className="mx-auto mt-2 max-w-sm text-[12.5px] text-[#8b7f9b]">When you place an order, its progress will appear here.</p>
           <Link href="/products" className="mt-5 inline-flex h-11 items-center gap-2 rounded-full bg-brand-600 px-5 text-xs font-extrabold text-white">
@@ -125,17 +125,17 @@ export function CustomerOrders() {
               ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"].includes(order.status) &&
               order.sellerOrders.every((seller) => ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"].includes(seller.status));
             return (
-              <article key={order.id} className="rounded-2xl border border-[#eeeaf3] bg-white p-4 sm:p-5">
+              <article key={order.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[9.5px] font-bold uppercase tracking-[.12em] text-[#a096ad]">Order reference</p>
-                    <p className="mt-0.5 truncate font-mono text-[12px] font-bold text-[#302344]">{order.id}</p>
-                    <p className="mt-1 text-[10.5px] text-[#9a90a5]">Placed {formatDate(order.createdAt)} · {itemCount} item{itemCount === 1 ? "" : "s"}</p>
+                    <p className="text-[9.5px] font-bold uppercase tracking-[.12em] text-[#94969F]">Order reference</p>
+                    <p className="mt-0.5 truncate font-mono text-[12px] font-bold text-[#282C3F]">{order.id}</p>
+                    <p className="mt-1 text-[10.5px] text-[#94969F]">Placed {formatDate(order.createdAt)} · {itemCount} item{itemCount === 1 ? "" : "s"}</p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
                     <span className={`rounded-full px-2.5 py-1 text-[9.5px] font-extrabold ${tone(order.status)}`}>{prettyStatus(order.status)}</span>
-                    <span className="text-[15px] font-extrabold text-[#302344]">{formatTaka(order.totalPaisa)}</span>
-                    <span className="text-[9.5px] text-[#9a90a5]">COD · {prettyStatus(order.paymentStatus)}</span>
+                    <span className="text-[15px] font-extrabold text-[#282C3F]">{formatTaka(order.totalPaisa)}</span>
+                    <span className="text-[9.5px] text-[#94969F]">COD · {prettyStatus(order.paymentStatus)}</span>
                   </div>
                 </div>
 
@@ -162,7 +162,7 @@ export function CustomerOrders() {
                           <Link
                             key={item.id}
                             href={`/chat?product=${encodeURIComponent(item.productId)}&order=${encodeURIComponent(order.id)}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#eeeaf3] px-2.5 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+                            className="inline-flex items-center gap-1 rounded-full border border-[#EAEAEC] px-2.5 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
                           >
                             <MessageCircle size={10} aria-hidden /> Chat · {item.productNameEn}
                           </Link>

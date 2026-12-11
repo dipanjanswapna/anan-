@@ -85,7 +85,7 @@ export function PaymentResult({ outcome, orderId }: { outcome: Outcome; orderId?
 
   return (
     <section className="container-shell max-w-2xl py-12">
-      <div className="rounded-2xl border border-[#eeeaf3] bg-white p-6 sm:p-8">
+      <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-6 sm:p-8">
         <div className="flex items-start gap-3">
           <span
             className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${
@@ -95,10 +95,10 @@ export function PaymentResult({ outcome, orderId }: { outcome: Outcome; orderId?
             <Icon size={20} aria-hidden />
           </span>
           <div className="min-w-0">
-            <h1 className="text-xl font-extrabold text-[#24143f]">
+            <h1 className="text-xl font-extrabold text-[#282C3F]">
               {paid ? "Order paid" : review ? "Payment under review" : meta.title}
             </h1>
-            <p className="mt-1.5 text-[12.5px] leading-5 text-[#7b6d8c]">
+            <p className="mt-1.5 text-[12.5px] leading-5 text-[#535766]">
               {paid
                 ? "The gateway confirmed this payment and your order is recorded as paid."
                 : review
@@ -123,20 +123,20 @@ export function PaymentResult({ outcome, orderId }: { outcome: Outcome; orderId?
         {state ? (
           <dl className="mt-5 grid gap-2 border-t border-[#f2eef7] pt-4 text-[12px] sm:grid-cols-2">
             <div>
-              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Order</dt>
-              <dd className="mt-0.5 break-all font-bold text-[#302344]">{state.order.id}</dd>
+              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Order</dt>
+              <dd className="mt-0.5 break-all font-bold text-[#282C3F]">{state.order.id}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Amount</dt>
-              <dd className="mt-0.5 font-bold text-[#302344]">{formatTaka(state.order.totalPaisa)}</dd>
+              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Amount</dt>
+              <dd className="mt-0.5 font-bold text-[#282C3F]">{formatTaka(state.order.totalPaisa)}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Payment</dt>
-              <dd className="mt-0.5 font-bold text-[#302344]">{state.order.paymentStatus.replaceAll("_", " ")}</dd>
+              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Payment</dt>
+              <dd className="mt-0.5 font-bold text-[#282C3F]">{state.order.paymentStatus.replaceAll("_", " ")}</dd>
             </div>
             <div>
-              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#a096ad]">Order status</dt>
-              <dd className="mt-0.5 font-bold text-[#302344]">{state.order.status.replaceAll("_", " ")}</dd>
+              <dt className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Order status</dt>
+              <dd className="mt-0.5 font-bold text-[#282C3F]">{state.order.status.replaceAll("_", " ")}</dd>
             </div>
           </dl>
         ) : null}

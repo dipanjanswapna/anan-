@@ -59,9 +59,9 @@ export default async function DealsPage() {
           <span className="badge hidden bg-[#fff3e8] text-[#bd6424] sm:inline-flex"><BadgePercent size={13} aria-hidden /> Seller-set prices</span>
         </div>
         {!data ? (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
+          <div className="rounded-[4px] border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
             <PackageSearch className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">Deals are getting ready</h2>
+            <h2 className="mt-4 font-bold text-[#282C3F]">Deals are getting ready</h2>
             <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">The catalogue service is not reachable yet.</p>
           </div>
         ) : data.items.length ? (
@@ -69,9 +69,9 @@ export default async function DealsPage() {
             {data.items.map((product, index) => <CatalogProductCard key={product.id} product={product} priority={index < 4} />)}
           </div>
         ) : (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
+          <div className="rounded-[4px] border border-dashed border-[#ddd3e9] bg-white px-6 py-16 text-center">
             <PackageSearch className="mx-auto text-brand-400" size={36} aria-hidden />
-            <h2 className="mt-4 font-bold text-[#302344]">No markdowns today</h2>
+            <h2 className="mt-4 font-bold text-[#282C3F]">No markdowns today</h2>
             <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">Sellers haven’t set any sale prices yet. New arrivals are waiting, though.</p>
             <Link href="/products?sort=newest" className="mt-5 inline-flex rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">See new arrivals</Link>
           </div>

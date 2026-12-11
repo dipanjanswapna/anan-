@@ -51,7 +51,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
   const { busy, saved, status, added, addToCart, toggleWishlist } = useProductActions(product.id, productHref);
 
   return (
-    <article className="product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-[#EAEAEC] bg-white transition duration-300 hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]">
+    <article className="product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition duration-300 hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]">
       <div className="relative aspect-square overflow-hidden bg-[#F5F5F6]">
         <Link href={productHref} className="block h-full w-full focus-visible:outline-none" aria-label={`View ${product.nameEn}`}>
           {image?.url ? (
@@ -163,7 +163,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
           {preOrderRunning ? (
             <Link
               href={productHref}
-              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] bg-[#282C3F] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition hover:bg-[#14161f]"
+              className="inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] bg-[#282C3F] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-white transition hover:bg-[#14161f] sm:min-h-[28px]"
             >
               View
             </Link>
@@ -173,7 +173,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
               onClick={() => void addToCart(1)}
               disabled={outOfStock || busy !== null}
               aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
-              className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
                 added ? "bg-[#03A685]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
               }`}
             >
@@ -186,7 +186,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
         <button
           type="button"
           onClick={() => setQuickView(true)}
-          className="mt-1 inline-flex items-center gap-1 self-start text-[10px] font-semibold text-[#535766] hover:text-[#FF3F6C] sm:hidden"
+          className="mt-1 inline-flex min-h-[28px] items-center gap-1 self-start text-[10px] font-semibold text-[#535766] hover:text-[#FF3F6C] sm:hidden"
         >
           <Eye size={11} aria-hidden /> Quick view
         </button>

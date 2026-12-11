@@ -113,8 +113,8 @@ export function AdminProducts() {
             <p className="mt-1 text-sm text-[#535766]">Review each listing once — price, stock, sizes, colours and pictures — then approve it for the public catalogue.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/admin/products/new" className="inline-flex items-center gap-2 rounded-[4px] bg-[#282C3F] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white"><Plus size={14} aria-hidden /> New product</Link>
-            <button onClick={() => void load(status, search)} className="inline-flex items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white"><RefreshCw size={14} aria-hidden /> Refresh</button>
+            <Link href="/admin/products/new" className="inline-flex min-h-10 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"><Plus size={14} aria-hidden /> New product</Link>
+            <button onClick={() => void load(status, search)} className="inline-flex min-h-10 items-center gap-2 rounded-[4px] border border-[#D4D5D9] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F]"><RefreshCw size={14} aria-hidden /> Refresh</button>
           </div>
         </header>
 

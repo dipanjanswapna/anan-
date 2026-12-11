@@ -87,7 +87,7 @@ export function RiderDashboard() {
     const addr = so.address ?? {};
     const isBusy = busy === a.id;
     return (
-      <article key={a.id} className="rounded-2xl border border-[#EAEAEC] bg-white p-5">
+      <article key={a.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-extrabold text-[#282C3F]"><PackageCheck size={17} className="text-brand-600" /> {so.storeName}</h3>
           <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${a.status === "DELIVERED" ? "bg-emerald-100 text-emerald-700" : a.status === "FAILED" || a.status === "CANCELLED" ? "bg-rose-100 text-rose-700" : "bg-brand-50 text-brand-700"}`}>{label(a.status)}</span>
@@ -118,7 +118,7 @@ export function RiderDashboard() {
             </div>
             <div className="flex flex-wrap gap-2">
               {a.status === "ASSIGNED" && <button disabled={isBusy} onClick={() => void updateStatus(a, "PICKED_UP")} className="rounded-lg bg-brand-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">{isBusy ? "Updating…" : "Parcel picked up"}</button>}
-              {(a.status === "ASSIGNED" || a.status === "PICKED_UP") && <button disabled={isBusy} onClick={() => void updateStatus(a, "OUT_FOR_DELIVERY")} className="rounded-lg bg-[#24143f] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Out for delivery</button>}
+              {(a.status === "ASSIGNED" || a.status === "PICKED_UP") && <button disabled={isBusy} onClick={() => void updateStatus(a, "OUT_FOR_DELIVERY")} className="rounded-lg bg-[#282C3F] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50">Out for delivery</button>}
               <button disabled={isBusy} onClick={() => void updateStatus(a, "DELIVERED")} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"><CheckCircle2 size={14} /> Delivered</button>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -146,14 +146,14 @@ export function RiderDashboard() {
       {notice && <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
 
       <div className="mt-6 grid grid-cols-3 gap-3">
-        <div className="rounded-2xl border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-[#282C3F]">{stats?.active ?? activeJobs.length}</p><p className="text-xs font-bold text-[#535766]">Active jobs</p></div>
-        <div className="rounded-2xl border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-emerald-700">{stats?.delivered ?? finishedJobs.filter((a) => a.status === "DELIVERED").length}</p><p className="text-xs font-bold text-[#535766]">Delivered</p></div>
-        <div className="rounded-2xl border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-[#282C3F]">{stats?.total ?? assignments.length}</p><p className="text-xs font-bold text-[#535766]">Total jobs</p></div>
+        <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-[#282C3F]">{stats?.active ?? activeJobs.length}</p><p className="text-xs font-bold text-[#535766]">Active jobs</p></div>
+        <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-emerald-700">{stats?.delivered ?? finishedJobs.filter((a) => a.status === "DELIVERED").length}</p><p className="text-xs font-bold text-[#535766]">Delivered</p></div>
+        <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 text-center"><p className="text-2xl font-extrabold text-[#282C3F]">{stats?.total ?? assignments.length}</p><p className="text-xs font-bold text-[#535766]">Total jobs</p></div>
       </div>
 
       <h2 className="mt-8 text-base font-extrabold text-[#282C3F]">Active deliveries</h2>
       <div className="mt-3 space-y-4">
-        {activeJobs.length ? activeJobs.map(renderJob) : <p className="rounded-2xl border border-dashed border-[#EAEAEC] bg-white p-6 text-sm text-[#535766]">No active delivery right now. When Admin assigns a shipment to you, it appears here.</p>}
+        {activeJobs.length ? activeJobs.map(renderJob) : <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white p-6 text-sm text-[#535766]">No active delivery right now. When Admin assigns a shipment to you, it appears here.</p>}
       </div>
 
       <h2 className="mt-8 text-base font-extrabold text-[#282C3F]">Finished deliveries</h2>

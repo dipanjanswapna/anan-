@@ -18,7 +18,7 @@ type Rule = {
   targets: { kind: string; targetId: string; mode: string }[];
 };
 
-const field = "mt-1 h-10 w-full rounded-lg border border-[#e8e1f0] bg-white px-3 text-[12.5px] text-[#302344] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
+const field = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
 const takaToPaisa = (value: string) => {
   const cleaned = value.replace(/[^0-9.]/g, "");
@@ -97,9 +97,9 @@ try {
   }
 
   return (
-    <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4">
-      <h2 className="text-[13px] font-extrabold text-[#302344]">Product free delivery offers</h2>
-      <p className="mt-1 text-[12px] leading-5 text-[#7b6d8c]">
+    <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+      <h2 className="text-[13px] font-extrabold text-[#282C3F]">Product free delivery offers</h2>
+      <p className="mt-1 text-[12px] leading-5 text-[#535766]">
         Offer free delivery on your own products. A new offer needs Admin approval before it prices at checkout. By default only that product’s share of the shipment fee is waived;
         choose whole-shipment only if you want the whole fee covered. The subsidy is recorded against your store.
       </p>
@@ -131,19 +131,19 @@ try {
 
       <div className="mt-5 space-y-2">
         {rules.map((rule) => (
-          <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#eee6f7] px-4 py-3">
+          <div key={rule.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EAEAEC] px-4 py-3">
             <div>
-              <p className="text-[13px] font-bold text-[#302344]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : (rule.status ?? "ACTIVE") === "REJECTED" ? "bg-rose-100 text-rose-700" : rule.isActive ? "bg-emerald-100 text-emerald-700" : "bg-[#f6f0fb] text-[#7b6d8c]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
-              <p className="text-[11.5px] text-[#7b6d8c]">{rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · {rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""} · qty {rule.minQuantity}</p>
+              <p className="text-[13px] font-bold text-[#282C3F]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : (rule.status ?? "ACTIVE") === "REJECTED" ? "bg-rose-100 text-rose-700" : rule.isActive ? "bg-emerald-100 text-emerald-700" : "bg-[#F5F5F6] text-[#535766]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
+              <p className="text-[11.5px] text-[#535766]">{rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · {rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""} · qty {rule.minQuantity}</p>
               <p className="text-[11px] text-[#9a8bab]">{rule.targets.map((t) => t.targetId).join(", ") || "All your products"}</p>
             </div>
             <button type="button" disabled={busy === rule.id} onClick={() => void toggle(rule)}
-              className="h-9 rounded-lg border border-[#e8e1f0] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
+              className="h-9 rounded-lg border border-[#EAEAEC] px-3 text-[12px] font-bold text-[#5e526d] disabled:opacity-50">
               {busy === rule.id ? "Saving…" : rule.isActive ? "Pause" : "Activate"}
             </button>
           </div>
         ))}
-        {!rules.length && <p className="flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={14} /> No offers yet.</p>}
+        {!rules.length && <p className="flex items-center gap-2 text-sm text-[#535766]"><LoaderCircle size={14} /> No offers yet.</p>}
       </div>
     </section>
   );

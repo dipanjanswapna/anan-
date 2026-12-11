@@ -44,9 +44,9 @@ export function CustomerOtpForm() {
   }
 
   return (
-    <div className="w-full max-w-md rounded-3xl border border-[#eee8f5] bg-white p-6 shadow-[0_18px_60px_rgba(47,25,75,.07)] sm:p-8">
+    <div className="w-full max-w-md rounded-[4px] border border-[#eee8f5] bg-white p-6 shadow-[0_18px_60px_rgba(47,25,75,.07)] sm:p-8">
       <Link href="/" className="inline-flex items-center gap-2 text-xs font-semibold text-brand-700"><ArrowLeft size={15}/> Back to ANAN</Link>
-      <div className="mt-7 grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 text-brand-700"><ShieldCheck size={23}/></div>
+      <div className="mt-7 grid h-12 w-12 place-items-center rounded-[4px] bg-brand-50 text-brand-700"><ShieldCheck size={23}/></div>
       <h1 className="mt-5 text-2xl font-extrabold tracking-tight text-[#281743]">Welcome to ANAN</h1>
       <p className="mt-2 text-sm leading-6 text-[#81758e]">Verify your Bangladesh mobile number to continue.</p>
       <form onSubmit={submit} className="mt-7 space-y-4">
@@ -70,7 +70,7 @@ export function CustomerOtpForm() {
         </button>
         {step === "code" && <button type="button" onClick={() => { setStep("phone"); setCode(""); setNotice(""); setError(""); }} className="w-full text-xs font-semibold text-brand-700">Change mobile number</button>}
       </form>
-      <p className="mt-6 text-[11px] leading-5 text-[#9a90a5]">A verification code expires after 5 minutes. Up to 3 codes can be requested per 15 minutes, with a 60-second resend wait.</p>
+      <p className="mt-6 text-[11px] leading-5 text-[#94969F]">A verification code expires after 5 minutes. Up to 3 codes can be requested per 15 minutes, with a 60-second resend wait.</p>
     </div>
   );
 }

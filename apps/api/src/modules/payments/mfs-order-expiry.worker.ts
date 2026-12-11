@@ -28,9 +28,13 @@ export class MfsOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     const interval = this.config.get<number>("ORDER_EXPIRY_POLL_INTERVAL_MS", 60_000);
-    this.timer = setInterval(() => void this.sweep(), interval);
+    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
+      this.logger.error("Unpaid mobile money order sweep failed; the next poll retries.", error instanceof Error ? error.stack : String(error));
+    }), interval);
     this.timer.unref();
-    void this.sweep();
+    void this.sweep().catch((error: unknown) => {
+      this.logger.error("Initial unpaid mobile money order sweep failed.", error instanceof Error ? error.stack : String(error));
+    });
     this.logger.log(`Unpaid mobile money order expiry worker started (poll interval: ${interval}ms).`);
   }
 

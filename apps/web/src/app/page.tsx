@@ -163,7 +163,7 @@ export default async function HomePage() {
                 <Link
                   key={category.slug}
                   href={`/categories/${category.slug}`}
-                  className="rounded-2xl border border-[#eeeaf3] bg-[#faf8fd] p-4 text-sm font-bold text-[#3f2b5c] hover:border-brand-200"
+                  className="rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-4 text-sm font-bold text-[#282C3F] hover:border-[#FF3F6C]"
                 >
                   {category.name}
                 </Link>
@@ -254,23 +254,23 @@ export default async function HomePage() {
         </>
       ) : (
         <section className="container-shell py-10 sm:py-14">
-          <div className="rounded-3xl border border-dashed border-[#ded3ec] bg-[#fbf9fe] px-6 py-12 text-center sm:py-16">
-            <Sparkles className="mx-auto text-brand-400" size={30} aria-hidden />
-            <h2 className="mt-4 text-xl font-extrabold text-[#2c1c44] sm:text-2xl">The catalogue is being prepared</h2>
-            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#8b7f9b]">
+          <div className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-[#FAFBFC] px-6 py-12 text-center sm:py-16">
+            <Sparkles className="mx-auto text-[#FF3F6C]" size={30} aria-hidden />
+            <h2 className="mt-4 text-xl font-extrabold text-[#282C3F] sm:text-2xl">The catalogue is being prepared</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#535766]">
               Products appear here as soon as approved sellers publish them. Browse categories or apply to become one of
               our first stores.
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Link
                 href="/products"
-                className="inline-flex h-11 items-center gap-2 rounded-full bg-brand-600 px-5 text-xs font-extrabold text-white hover:bg-brand-700"
+                className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-xs font-extrabold uppercase tracking-[.06em] text-white hover:bg-[#E6325C]"
               >
                 Browse products <ArrowRight size={15} aria-hidden />
               </Link>
               <Link
                 href="/sell"
-                className="inline-flex h-11 items-center rounded-full border border-[#e5dcef] bg-white px-5 text-xs font-bold text-[#4b3a60] hover:border-brand-300"
+                className="inline-flex h-11 items-center rounded-[4px] border border-[#D4D5D9] bg-white px-5 text-xs font-bold uppercase tracking-[.06em] text-[#282C3F] hover:border-[#282C3F]"
               >
                 Sell on ANAN
               </Link>
@@ -280,7 +280,7 @@ export default async function HomePage() {
       )}
 
       {storeItems.length ? (
-        <section className="border-t border-[#f2eef7] bg-[#fcfbfe] py-10 sm:py-14">
+        <section className="border-t border-[#EAEAEC] bg-[#FAFBFC] py-10 sm:py-14">
           <div className="container-shell">
             <SectionHeading
               eyebrow="Stores to explore"
@@ -294,20 +294,20 @@ export default async function HomePage() {
                 <Link
                   key={store.storeSlug}
                   href={`/stores/${encodeURIComponent(store.storeSlug)}`}
-                  className="group flex flex-col items-start gap-2.5 rounded-2xl border border-[#eeeaf3] bg-white p-3.5 transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-soft sm:flex-row sm:items-center sm:gap-3 sm:p-4"
+                  className="group flex flex-col items-start gap-2.5 rounded-[4px] border border-[#EAEAEC] bg-white p-3.5 transition hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:flex-row sm:items-center sm:gap-3 sm:p-4"
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#f4edff] text-base font-black text-brand-700 sm:h-11 sm:w-11">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-base font-black text-[#E6325C] sm:h-11 sm:w-11">
                     {store.storeName.trim().charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[12px] font-bold leading-4 text-[#302344] group-hover:text-brand-700 sm:text-[12.5px] sm:leading-5">
+                    <span className="block text-[12px] font-bold leading-4 text-[#282C3F] group-hover:text-[#E6325C] sm:text-[12.5px] sm:leading-5">
                       {store.storeName}
                     </span>
-                    <span className="mt-0.5 block text-[10px] text-[#9a90a5] sm:text-[10.5px]">
+                    <span className="mt-0.5 block text-[10px] text-[#94969F] sm:text-[10.5px]">
                       {store.productCount} {store.productCount === 1 ? "product" : "products"}
                     </span>
                   </span>
-                  <Store size={15} className="ml-auto hidden shrink-0 text-[#b9aec7] sm:block" aria-hidden />
+                  <Store size={15} className="ml-auto hidden shrink-0 text-[#BFC0C6] sm:block" aria-hidden />
                 </Link>
               ))}
             </div>
@@ -316,20 +316,20 @@ export default async function HomePage() {
       ) : null}
 
       <section className="container-shell py-10 sm:py-14">
-        <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-[#f0edf4] bg-[#faf8fd] px-5 py-6 sm:flex-row sm:items-center sm:px-8">
+        <div className="flex flex-col items-start justify-between gap-4 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] px-5 py-6 sm:flex-row sm:items-center sm:px-8">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-brand-600 shadow-sm">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-white text-[#FF3F6C] shadow-sm">
               <BookOpen size={18} aria-hidden />
             </span>
             <div>
-              <p className="text-sm font-extrabold text-[#302344]">Shopping with confidence</p>
-              <p className="mt-1 max-w-lg text-[11.5px] leading-5 text-[#8b7f9b]">
+              <p className="text-sm font-extrabold text-[#282C3F]">Shopping with confidence</p>
+              <p className="mt-1 max-w-lg text-[11.5px] leading-5 text-[#535766]">
                 ANAN reviews every seller application and product listing. Checkout is cash on delivery today, and
                 returns are handled directly with the seller.
               </p>
             </div>
           </div>
-          <Link href="/help" className="shrink-0 text-xs font-bold text-brand-700 hover:underline">
+          <Link href="/help" className="shrink-0 text-xs font-bold text-[#E6325C] hover:underline">
             Read the buyer guide →
           </Link>
         </div>

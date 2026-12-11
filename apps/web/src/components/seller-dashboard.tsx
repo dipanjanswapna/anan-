@@ -118,9 +118,9 @@ export function SellerDashboard() {
   if (loading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <div className="h-28 animate-pulse rounded-3xl bg-[#F1F7F3]" />
+        <div className="h-28 animate-pulse rounded-[4px] bg-[#F1F7F3]" />
         <div className="grid gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map((key) => <div key={key} className="h-24 animate-pulse rounded-2xl bg-[#F3F7FA]" />)}
+          {[0, 1, 2].map((key) => <div key={key} className="h-24 animate-pulse rounded-[4px] bg-[#F3F7FA]" />)}
         </div>
         <p className="pt-1 text-[12px] text-[#9AA3AF]">Loading your seller workspace…</p>
       </div>
@@ -129,7 +129,7 @@ export function SellerDashboard() {
 
   if (!data) {
     return (
-      <div className="rounded-2xl border border-[#E7EDF3] bg-white p-8">
+      <div className="rounded-[4px] border border-[#E7EDF3] bg-white p-8">
         <p role="alert" className="text-[13px] font-semibold text-[#B0243F]">{error || "Seller workspace unavailable."}</p>
         <Link href="/seller/login" className="mt-3 inline-flex text-[11px] font-bold uppercase tracking-[.06em] text-[#2F8A5B] underline underline-offset-2">
           Sign in again
@@ -147,7 +147,7 @@ export function SellerDashboard() {
 
   return (
     <div className="space-y-6">
-      <header className="overflow-hidden rounded-3xl border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
+      <header className="overflow-hidden rounded-[4px] border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[9.5px] font-bold uppercase tracking-[.2em] text-[#2F8A5B]">Store overview</p>
@@ -174,7 +174,7 @@ export function SellerDashboard() {
           <Link
             key={stat.label}
             href={stat.href}
-            className={`group rounded-2xl border border-[#E7EDF3] bg-gradient-to-br ${stat.ring} p-5 transition hover:border-[#BFDCE8]`}
+            className={`group rounded-[4px] border border-[#E7EDF3] bg-gradient-to-br ${stat.ring} p-5 transition hover:border-[#BFDCE8]`}
           >
             <div className="flex items-start justify-between gap-2">
               <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#7C8794]">{stat.label}</p>
@@ -187,7 +187,7 @@ export function SellerDashboard() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
-        <section aria-labelledby="recent-orders" className="rounded-2xl border border-[#E7EDF3] bg-white">
+        <section aria-labelledby="recent-orders" className="rounded-[4px] border border-[#E7EDF3] bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-[#F0F4F8] px-5 py-3.5">
             <div>
               <h2 id="recent-orders" className="text-[14px] font-extrabold text-[#22303F]">Recent orders</h2>
@@ -227,7 +227,7 @@ export function SellerDashboard() {
           )}
         </section>
 
-        <section aria-labelledby="quick-actions" className="rounded-2xl border border-[#E7EDF3] bg-white">
+        <section aria-labelledby="quick-actions" className="rounded-[4px] border border-[#E7EDF3] bg-white">
           <div className="border-b border-[#F0F4F8] px-5 py-3.5">
             <h2 id="quick-actions" className="text-[14px] font-extrabold text-[#22303F]">Jump to</h2>
             <p className="mt-0.5 text-[11px] text-[#7C8794]">Every part of your store, one tap away.</p>
@@ -253,7 +253,7 @@ export function SellerDashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-labelledby="preorder-overview" className="rounded-2xl border border-[#E7EDF3] bg-white p-5">
+        <section aria-labelledby="preorder-overview" className="rounded-[4px] border border-[#E7EDF3] bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 id="preorder-overview" className="text-[14px] font-extrabold text-[#22303F]">Pre-orders</h2>
@@ -288,7 +288,7 @@ export function SellerDashboard() {
         </section>
 
         {policies.length ? (
-          <section aria-labelledby="selling-rules" className="rounded-2xl border border-[#E7EDF3] bg-white">
+          <section aria-labelledby="selling-rules" className="rounded-[4px] border border-[#E7EDF3] bg-white">
             <div className="border-b border-[#F0F4F8] px-5 py-3.5">
               <h2 id="selling-rules" className="text-[14px] font-extrabold text-[#22303F]">How selling works</h2>
               <p className="mt-0.5 text-[11px] text-[#7C8794]">The same rules the Admin console shows you.</p>
@@ -313,7 +313,7 @@ export function SellerDashboard() {
         ) : null}
       </div>
 
-      <section className="grid gap-2 rounded-2xl border border-[#E7EDF3] bg-[linear-gradient(120deg,#F7FCF9_0%,#F7FBFF_100%)] p-4 sm:grid-cols-3">
+      <section className="grid gap-2 rounded-[4px] border border-[#E7EDF3] bg-[linear-gradient(120deg,#F7FCF9_0%,#F7FBFF_100%)] p-4 sm:grid-cols-3">
         {[
           { href: "/seller/products/new", label: "Add a product", detail: "Save as a draft anytime", icon: Plus },
           { href: "/seller/promotions", label: "Coupons", detail: "Discounts for your buyers", icon: BadgePercent },

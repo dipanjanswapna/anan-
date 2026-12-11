@@ -91,7 +91,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
         <div className="container-shell relative py-8 sm:py-12">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="flex min-w-0 items-end gap-4">
-              <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl border border-white/20 bg-white/10 text-2xl font-black text-white shadow-lg sm:h-24 sm:w-24" style={{ boxShadow: `0 12px 40px ${accent}45` }}>
+              <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-[4px] border border-white/20 bg-white/10 text-2xl font-black text-white shadow-lg sm:h-24 sm:w-24" style={{ boxShadow: `0 12px 40px ${accent}45` }}>
                 {store.logoUrl ? <img src={store.logoUrl} alt={`${store.storeName} logo`} className="h-full w-full object-cover" /> : <StoreIcon size={34} />}
               </span>
               <div className="min-w-0 pb-1">
@@ -111,7 +111,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
             <StoreFollow sellerId={store.id} storeName={store.storeName} initialCount={data.followerCount} />
           </div>
 
-          <div className="mt-6 grid max-w-xl grid-cols-3 divide-x divide-white/10 rounded-2xl border border-white/10 bg-white/[.06] p-3 backdrop-blur">
+          <div className="mt-6 grid max-w-xl grid-cols-3 divide-x divide-white/10 rounded-[4px] border border-white/10 bg-white/[.06] p-3 backdrop-blur">
             <div className="px-2 text-center">
               <p className="flex items-center justify-center gap-1 text-lg font-extrabold">{rating.average || "—"} <Star size={13} className="fill-[#ffcb45] text-[#ffcb45]" /></p>
               <p className="text-[10px] text-white/55">{rating.count} store reviews</p>
@@ -138,7 +138,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
 
       <div className="container-shell space-y-10 py-8">
         {announcements.length ? (
-          <section className="rounded-2xl border border-[#eee7f7] bg-white p-4">
+          <section className="rounded-[4px] border border-[#eee7f7] bg-white p-4">
             <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wide" style={{ color: accent }}><Sparkles size={13} /> Store announcements</div>
             <div className="mt-2 grid gap-2 md:grid-cols-3">
               {announcements.map((announcement) => (
@@ -156,7 +156,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
           <section id="products" className="scroll-mt-16">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <h2 className="text-xl font-extrabold text-[#2d2140]">Products</h2>
+                <h2 className="text-xl font-extrabold text-[#282C3F]">Products</h2>
                 <p className="mt-1 text-xs text-[#92889f]">{data.pagination.total} approved physical products from this store</p>
               </div>
               <span className="rounded-full bg-white px-3 py-1 text-[10px] font-bold text-[#7b7089] ring-1 ring-[#eee9f3]">{store.productLayout === "LIST" ? "List layout" : "Grid layout"}</span>
@@ -168,7 +168,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
             </div>
           </section>
         ) : show("products") ? (
-          <div className="rounded-2xl border border-dashed border-[#ddd3e9] bg-white px-6 py-12 text-center">
+          <div className="rounded-[4px] border border-dashed border-[#ddd3e9] bg-white px-6 py-12 text-center">
             <Package className="mx-auto text-[#b9a6d4]" size={32} />
             <h2 className="mt-3 text-sm font-bold text-[#352546]">No products published yet</h2>
             <p className="mt-1 text-xs text-[#92889f]">Products appear here after ANAN approval.</p>
@@ -179,14 +179,14 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
           <section id="digital" className="scroll-mt-16">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <h2 className="text-xl font-extrabold text-[#2d2140]">Digital products & services</h2>
+                <h2 className="text-xl font-extrabold text-[#282C3F]">Digital products & services</h2>
                 <p className="mt-1 text-xs text-[#92889f]">Subscriptions, top-ups, licences and instant delivery</p>
               </div>
               <Link href="/digital" className="text-[11px] font-bold" style={{ color: accent }}>Browse all digital <ChevronRight size={12} className="inline" /></Link>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {digitalProducts.map((product) => (
-                <Link key={product.id} href={`/digital/${encodeURIComponent(product.slug)}`} className="group overflow-hidden rounded-2xl border border-[#eee9f3] bg-white transition hover:-translate-y-0.5 hover:shadow-md">
+                <Link key={product.id} href={`/digital/${encodeURIComponent(product.slug)}`} className="group overflow-hidden rounded-[4px] border border-[#eee9f3] bg-white transition hover:-translate-y-0.5 hover:shadow-md">
                   <span className="block aspect-[4/3] overflow-hidden bg-[#f5f1fa]">
                     {product.imageUrl ? <img src={product.imageUrl} alt={product.nameEn} className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center text-[#b9a6d4]"><StoreIcon size={26} /></span>}
                   </span>
@@ -194,7 +194,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
                     <span className="block text-[9px] font-bold uppercase tracking-wide" style={{ color: accent }}>{product.typeName}</span>
                     <span className="mt-0.5 block truncate text-xs font-extrabold text-[#352546]">{product.nameEn}</span>
                     <span className="mt-1 flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-[#2d2140]">From {formatTaka(product.fromPricePaisa)}</span>
+                      <span className="text-xs font-extrabold text-[#282C3F]">From {formatTaka(product.fromPricePaisa)}</span>
                       <ChevronRight size={13} className="text-[#b9a6d4] transition group-hover:translate-x-0.5" />
                     </span>
                   </span>
@@ -207,11 +207,11 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
         {show("collections") && collections.length ? (
           <section id="collections" className="scroll-mt-16 space-y-4">
             <div>
-              <h2 className="text-xl font-extrabold text-[#2d2140]">Collections</h2>
+              <h2 className="text-xl font-extrabold text-[#282C3F]">Collections</h2>
               <p className="mt-1 text-xs text-[#92889f]">Curated shelves picked by the seller</p>
             </div>
             {collections.map((collection) => (
-              <div key={collection.id} className="rounded-2xl border border-[#eee9f3] bg-white p-4">
+              <div key={collection.id} className="rounded-[4px] border border-[#eee9f3] bg-white p-4">
                 <div className="flex flex-wrap items-end justify-between gap-1">
                   <div>
                     <h3 className="text-sm font-extrabold text-[#352546]">{collection.title}</h3>
@@ -235,8 +235,8 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
 
         {show("about") ? (
           <section id="about" className="grid scroll-mt-16 gap-4 lg:grid-cols-[1.3fr_.7fr]">
-            <div className="rounded-2xl border border-[#eee9f3] bg-white p-5 sm:p-6">
-              <h2 className="text-xl font-extrabold text-[#2d2140]">About {store.storeName}</h2>
+            <div className="rounded-[4px] border border-[#eee9f3] bg-white p-5 sm:p-6">
+              <h2 className="text-xl font-extrabold text-[#282C3F]">About {store.storeName}</h2>
               <p className="mt-3 whitespace-pre-line text-sm leading-6 text-[#6f617f]">{store.description || "This seller has not written a store description yet."}</p>
               {socials.length ? (
                 <div className="mt-4 flex flex-wrap gap-2">
@@ -244,8 +244,8 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
                 </div>
               ) : null}
             </div>
-            <div className="rounded-2xl border border-[#eee9f3] bg-white p-5">
-              <h3 className="text-sm font-extrabold text-[#2d2140]">Store information</h3>
+            <div className="rounded-[4px] border border-[#eee9f3] bg-white p-5">
+              <h3 className="text-sm font-extrabold text-[#282C3F]">Store information</h3>
               <ul className="mt-3 space-y-2.5 text-xs text-[#6f617f]">
                 {store.address ? <li className="flex gap-2"><MapPin size={14} className="mt-0.5 shrink-0 text-[#a294b0]" /> {store.address}{store.city ? `, ${store.city}` : ""}</li> : store.city ? <li className="flex gap-2"><MapPin size={14} className="text-[#a294b0]" /> {store.city}</li> : null}
                 {store.contactEmail ? <li className="flex gap-2"><Mail size={14} className="shrink-0 text-[#a294b0]" /> <a href={`mailto:${store.contactEmail}`} className="hover:underline">{store.contactEmail}</a></li> : null}
@@ -259,10 +259,10 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
 
         {show("reviews") && reviews.length ? (
           <section id="reviews" className="scroll-mt-16">
-            <h2 className="text-xl font-extrabold text-[#2d2140]">Customer reviews</h2>
+            <h2 className="text-xl font-extrabold text-[#282C3F]">Customer reviews</h2>
             <div className="mt-4 grid gap-4 lg:grid-cols-[280px_1fr]">
-              <div className="rounded-2xl border border-[#eee9f3] bg-white p-5">
-                <p className="text-4xl font-black text-[#2d2140]">{rating.average || "—"}<span className="text-sm font-semibold text-[#a294b0]"> / 5</span></p>
+              <div className="rounded-[4px] border border-[#eee9f3] bg-white p-5">
+                <p className="text-4xl font-black text-[#282C3F]">{rating.average || "—"}<span className="text-sm font-semibold text-[#a294b0]"> / 5</span></p>
                 <p className="mt-1 flex items-center gap-1 text-sm" style={{ color: accent }}>{"★".repeat(Math.round(rating.average))}<span className="text-[#ece4f4]">{"★".repeat(5 - Math.round(rating.average))}</span></p>
                 <p className="text-[11px] text-[#92889f]">Based on {rating.count} verified purchases</p>
                 <div className="mt-3 space-y-1.5">
@@ -278,13 +278,13 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
               </div>
               <div className="space-y-2">
                 {reviews.map((review) => (
-                  <article key={review.id} className="rounded-2xl border border-[#eee9f3] bg-white p-4">
+                  <article key={review.id} className="rounded-[4px] border border-[#eee9f3] bg-white p-4">
                     <div className="flex flex-wrap items-center justify-between gap-1">
                       <p className="text-xs font-extrabold text-[#352546]">{review.customerName} <span className="ml-1 text-[10px] font-bold text-[#078461]">✓ Verified purchase</span></p>
                       <p className="text-[10px] text-[#a294b0]">{formatDate(review.createdAt)}</p>
                     </div>
                     <p className="mt-1 text-xs" style={{ color: accent }}>{"★".repeat(review.rating)}<span className="text-[#ece4f4]">{"★".repeat(5 - review.rating)}</span></p>
-                    {review.title ? <p className="mt-1.5 text-xs font-bold text-[#2d2140]">{review.title}</p> : null}
+                    {review.title ? <p className="mt-1.5 text-xs font-bold text-[#282C3F]">{review.title}</p> : null}
                     {review.body ? <p className="mt-1 text-xs leading-5 text-[#7b7089]">{review.body}</p> : null}
                     <Link href={`/products/${encodeURIComponent(review.product.slug)}`} className="mt-1.5 inline-block text-[10px] font-semibold text-[#8d809d] hover:underline">on {review.product.nameEn}</Link>
                     {review.reply ? <div className="mt-2 rounded-xl bg-[#faf8fd] p-2.5"><p className="text-[9px] font-bold" style={{ color: accent }}>Seller reply</p><p className="mt-0.5 text-[11px] text-[#6f617f]">{review.reply.body}</p></div> : null}
@@ -297,11 +297,11 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
 
         {show("policies") && policies.length ? (
           <section id="policies" className="scroll-mt-16">
-            <h2 className="text-xl font-extrabold text-[#2d2140]">Store policies</h2>
+            <h2 className="text-xl font-extrabold text-[#282C3F]">Store policies</h2>
             <p className="mt-1 text-xs text-[#92889f]">ANAN marketplace policy always applies above any seller policy.</p>
             <div className="mt-3 grid gap-2 md:grid-cols-2">
               {policies.map((policy) => (
-                <details key={policy.type} className="rounded-2xl border border-[#eee9f3] bg-white px-4 py-3">
+                <details key={policy.type} className="rounded-[4px] border border-[#eee9f3] bg-white px-4 py-3">
                   <summary className="cursor-pointer text-xs font-extrabold text-[#352546]">{POLICY_LABELS[policy.type] ?? policy.type}</summary>
                   <p className="mt-2 whitespace-pre-line text-[11px] leading-5 text-[#7b7089]">{policy.content}</p>
                   <p className="mt-1 text-[9px] text-[#a89bb5]">Updated {formatDate(policy.updatedAt)}</p>

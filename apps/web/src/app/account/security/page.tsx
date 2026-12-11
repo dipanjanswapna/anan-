@@ -44,16 +44,16 @@ export default function AccountSecurityPage() {
         <p className="mt-6 text-[12.5px] text-[#535766]">Loading your account…</p>
       ) : (
         <div className="mt-6 space-y-4">
-          <section className="rounded-2xl border border-[#eeeaf3] bg-white p-4 sm:p-5">
-            <h2 className="text-[14px] font-extrabold text-[#24143f]">Identity</h2>
+          <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
+            <h2 className="text-[14px] font-extrabold text-[#282C3F]">Identity</h2>
             <dl className="mt-3 space-y-2 text-[12px]">
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-[#7b6d8c]">Email</dt>
-                <dd className="font-bold text-[#24143f]">{profile?.email ?? "Not added"}</dd>
+                <dt className="text-[#535766]">Email</dt>
+                <dd className="font-bold text-[#282C3F]">{profile?.email ?? "Not added"}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
-                <dt className="text-[#7b6d8c]">Mobile number</dt>
-                <dd className="font-bold text-[#24143f]">
+                <dt className="text-[#535766]">Mobile number</dt>
+                <dd className="font-bold text-[#282C3F]">
                   {profile?.phone ?? "Not added"}{" "}
                   <span className={`ml-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold ${profile?.phoneVerifiedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
                     {profile?.phoneVerifiedAt ? "VERIFIED" : "UNVERIFIED"}

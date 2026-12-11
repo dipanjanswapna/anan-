@@ -142,7 +142,7 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p>}
       {loading && <p className="flex items-center gap-2 text-[12px] text-[#535766]"><LoaderCircle size={14} className="animate-spin" /> Loading campaigns…</p>}
       {!loading && !campaigns.length && (
-        <div className="rounded-2xl border border-dashed border-[#D4D5D9] bg-white p-8 text-center">
+        <div className="rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-8 text-center">
           <CalendarClock size={26} className="mx-auto text-[#BFC0C6]" />
           <p className="mt-2 text-[13px] font-bold text-[#282C3F]">No pre-order campaign yet</p>
           <p className="mt-1 text-[12px] text-[#535766]">Open any product, then turn on Pre-order in the product page to set dates and your advance.</p>
@@ -150,7 +150,7 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
       )}
 
       {campaigns.map((campaign) => (
-        <section key={campaign.id} className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
+        <section key={campaign.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="text-[13px] font-extrabold text-[#282C3F]">{campaign.product.nameEn}</p>

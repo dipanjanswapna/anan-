@@ -17,9 +17,13 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     const interval = this.config.get<number>("ORDER_EXPIRY_POLL_INTERVAL_MS", 60_000);
-    this.timer = setInterval(() => void this.sweep(), interval);
+    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
+      this.logger.error("Seller order expiry sweep failed; due work will be retried on the next poll.", error instanceof Error ? error.stack : String(error));
+    }), interval);
     this.timer.unref();
-    void this.sweep();
+    void this.sweep().catch((error: unknown) => {
+      this.logger.error("Initial seller order expiry sweep failed.", error instanceof Error ? error.stack : String(error));
+    });
     this.logger.log(`Seller order expiry worker started (poll interval: ${interval}ms).`);
   }
 
