@@ -19,6 +19,7 @@ import { SellerFinanceService } from "../finance/seller-finance.service";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { SellerCouriersService } from "./seller-couriers.service";
+import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import {
   COURIER_LABELS,
   COURIER_PROVIDERS,
@@ -1363,12 +1364,30 @@ export class DeliveryService {
         recipientArea: ids.ecourierArea ?? recipient.area,
         recipientZip: ids.ecourierZip ?? recipient.zip,
         pathaoAuthToken,
+        parcelWeightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
       }, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
       throw new ServiceUnavailableException(message);
     }
+    // Paperfly never returns its own charge, so estimate it from the rate
+    // chart. The estimate lands in deliveryChargePaisa/actualCourierChargePaisa
+    // so the money split and courier payable see a real number; Admin can
+    // correct it later with setCourierCost (audited).
+    const paperflyCharge = provider === "PAPERFLY" && booking.deliveryChargePaisa == null
+      ? estimatePaperflyChargePaisa({
+          zone: paperflyZone({
+            pickupDistrict: pickup?.district ?? null,
+            pickupDivision: pickup?.division ?? null,
+            recipientDistrict: recipient.district || null,
+            recipientDivision: recipient.division || null,
+          }),
+          weightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
+          codAmountPaisa,
+        })
+      : null;
+    const effectiveCharge = booking.deliveryChargePaisa ?? paperflyCharge;
     if (!booking.consignmentId && !booking.trackingNumber) {
       const message = `${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`;
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
@@ -1391,8 +1410,8 @@ export class DeliveryService {
           merchantOrderId,
           providerStatus: booking.providerStatus,
           codAmountPaisa: booking.codAmountPaisa,
-          deliveryChargePaisa: booking.deliveryChargePaisa,
-          actualCourierChargePaisa: booking.deliveryChargePaisa,
+          deliveryChargePaisa: effectiveCharge,
+          actualCourierChargePaisa: effectiveCharge,
           customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
           sellerCourierAccountId: sellerAccount?.id ?? null,
           pickupAddressId: pickup?.id ?? null,
@@ -1422,8 +1441,8 @@ export class DeliveryService {
           merchantOrderId,
           providerStatus: booking.providerStatus,
           codAmountPaisa: booking.codAmountPaisa,
-          deliveryChargePaisa: booking.deliveryChargePaisa,
-          actualCourierChargePaisa: booking.deliveryChargePaisa,
+          deliveryChargePaisa: effectiveCharge,
+          actualCourierChargePaisa: effectiveCharge,
           customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
           sellerCourierAccountId: sellerAccount?.id ?? null,
           pickupAddressId: pickup?.id ?? null,

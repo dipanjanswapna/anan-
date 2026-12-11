@@ -40,6 +40,48 @@ type Pickup = {
 const fieldClass = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
 const labelClass = "block text-[10.5px] font-bold text-[#5e526d]";
 
+/**
+ * Human labels for each courier's credential fields. The API still keys
+ * everything by the env-var names; only these labels are shown to sellers.
+ */
+const FIELD_LABELS: Record<string, string> = {
+  PAPERFLY_USERNAME: "Merchant panel user name",
+  PAPERFLY_PASSWORD: "Merchant panel password",
+  PAPERFLY_API_KEY: "Paperfly key (paperflykey)",
+  STEADFAST_API_KEY: "API key",
+  STEADFAST_API_SECRET: "API secret",
+  PATHAO_API_KEY: "API key",
+  PATHAO_API_SECRET: "API secret",
+  PATHAO_USERNAME: "User name",
+  PATHAO_PASSWORD: "Password",
+  REDX_API_KEY: "API key",
+  CARRYBEE_CLIENT_ID: "Client ID",
+  CARRYBEE_CLIENT_SECRET: "Client secret",
+  CARRYBEE_CLIENT_CONTEXT: "Client context",
+  ECOURIER_API_KEY: "API key",
+  ECOURIER_API_SECRET: "API secret",
+  ECOURIER_USER_ID: "User ID",
+};
+
+/**
+ * Where a seller finds each courier's keys. Shown under the credential
+ * fields so a seller in any district can connect without guessing.
+ */
+const FIELD_HINTS: Record<string, string> = {
+  PAPERFLY_USERNAME: "Your Paperfly merchant panel user name. Same login as paperfly.com.bd merchant panel.",
+  PAPERFLY_PASSWORD: "Your Paperfly merchant panel password.",
+  PAPERFLY_API_KEY: "The paperflykey from your Paperfly merchant panel (Developer / API settings). It is sent as the paperflykey header with every booking.",
+};
+
+/** One-line note per courier, shown above its fields. */
+const PROVIDER_NOTES: Record<string, string> = {
+  PAPERFLY: "Paperfly collects from your pickup address anywhere in Bangladesh and delivers nationwide. Charge: same district ৳70, periphery ৳100, other district ৳130 (first 1kg) + COD 0%/1%. Exchange parcels add 50% — supported at booking.",
+};
+
+function fieldLabel(fieldName: string): string {
+  return FIELD_LABELS[fieldName] ?? fieldName.replace(/_/g, " ").toLowerCase();
+}
+
 function statusBadge(status: string) {
   if (status === "CONNECTED") return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Connected</span>;
   if (status === "FAILED") return <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">Test failed</span>;
@@ -137,6 +179,7 @@ export function SellerCouriers() {
                   {!account && courier.platformReady && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">ANAN platform account available</span>}
                 </div>
                 {account?.lastTestError && <p className="mt-1 text-[11px] text-rose-600">{account.lastTestError}</p>}
+                {PROVIDER_NOTES[courier.provider] && <p className="mt-1.5 text-[11px] leading-relaxed text-[#535766]">{PROVIDER_NOTES[courier.provider]}</p>}
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <label className="block">
                     <span className={labelClass}>Account name (optional)</span>
@@ -144,8 +187,9 @@ export function SellerCouriers() {
                   </label>
                   {courier.requiredFields.map((fieldName) => (
                     <label key={fieldName} className="block">
-                      <span className={labelClass}>{fieldName.replace(/_/g, " ").toLowerCase()}{account?.configuredFields.includes(fieldName) ? " (saved — leave blank to keep)" : ""}</span>
+                      <span className={labelClass}>{fieldLabel(fieldName)}{account?.configuredFields.includes(fieldName) ? " (saved — leave blank to keep)" : ""}</span>
                       <input type="password" autoComplete="off" value={credInputs[courier.provider]?.[fieldName] ?? ""} onChange={(e) => setCredInputs((v) => ({ ...v, [courier.provider]: { ...(v[courier.provider] ?? {}), [fieldName]: e.target.value } }))} className={fieldClass} placeholder={account?.configuredFields.includes(fieldName) ? "Saved" : "Enter value"} />
+                      {FIELD_HINTS[fieldName] && <span className="mt-1 block text-[10px] leading-snug text-[#8E99A5]">{FIELD_HINTS[fieldName]}</span>}
                     </label>
                   ))}
                 </div>

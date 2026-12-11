@@ -192,6 +192,12 @@ export class CourierClient {
       recipientArea?: string | null;
       recipientZip?: string | null;
       pathaoAuthToken?: string | null;
+      /** Seller-declared parcel weight in grams. Paperfly books kg, so the
+       * PAPERFLY case converts it; null keeps the provider default of 1kg. */
+      parcelWeightGrams?: number | null;
+      /** Paperfly exchange parcel: the customer hands back an item at the
+       * door. Only sent when all three fields are present. */
+      exchange?: { description: string; pricePaisa: bigint; weightGrams: number } | null;
     },
     credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>,
   ): Promise<CourierBooking> {
@@ -328,17 +334,28 @@ export class CourierClient {
         };
       }
       case "PAPERFLY": {
+        const weightKg = input.parcelWeightGrams && input.parcelWeightGrams > 0
+          ? String(Math.max(0.1, Math.ceil(input.parcelWeightGrams) / 1000))
+          : "1";
+        const exchange = input.exchange;
         const result = this.unwrap(
           await client.createPaperflyOrder({
             merchantOrderReference: input.merchantOrderId,
             storeName: input.storeName || "ANAN seller",
             productBrief: input.itemDescription,
             packagePrice: String(codTaka),
-            max_weight: "1",
+            max_weight: weightKg,
             customerName: input.recipientName,
             customerAddress: input.recipientAddress,
             customerPhone: input.recipientPhone,
-            orderType: "regular",
+            ...(exchange
+              ? {
+                  orderType: "Exchange",
+                  exchangeDescription: exchange.description.slice(0, 200),
+                  exchangePrice: String(Number(exchange.pricePaisa) / 100),
+                  exchangeWeight: exchange.weightGrams > 0 ? String(Math.max(0.1, Math.ceil(exchange.weightGrams) / 1000)) : weightKg,
+                }
+              : {}),
           }),
           provider,
         );
@@ -455,7 +472,9 @@ export class CourierClient {
         const latest =
           (journey.Returned && "RETURNED") ||
           (journey.Delivered && "DELIVERED") ||
+          (journey.Partial && "DELIVERED") ||
           (journey.PickedForDelivery && "OUT_FOR_DELIVERY") ||
+          (journey.ReceivedAtPoint && "IN_TRANSIT") ||
           (journey.inTransit && "IN_TRANSIT") ||
           (journey.Pick && "PICKED_UP") ||
           "LABEL_CREATED";
@@ -470,6 +489,22 @@ export class CourierClient {
         return mapProviderStatus(provider, status);
       }
     }
+  }
+
+  /**
+   * Cheap connectivity probe for seller accounts: Paperfly has no ping
+   * endpoint, so this asks for the tracking journey of a dummy reference.
+   * A wrong username/password or paperflykey returns an error; a correct
+   * one returns "no journey" (or a success-class response), which proves
+   * the credentials work without booking anything.
+   */
+  async probeConnection(provider: CourierProvider, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<void> {
+    const client = await this.buildClient([provider], credentialOverrides);
+    if (provider === "PAPERFLY") {
+      this.unwrap(await client.trackPaperflyOrder("ANAN-CREDENTIAL-CHECK"), provider);
+      return;
+    }
+    throw new Error(`${provider} has no connection probe.`);
   }
 
   /** Pathao merchant token, used to book and to read status. Never stored. */
