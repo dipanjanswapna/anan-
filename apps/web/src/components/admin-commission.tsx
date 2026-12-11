@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BadgePercent, CircleAlert, LoaderCircle, Save } from "lucide-react";
-import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { formatTaka, prettyStatus } from "@/lib/format";
 import { toast } from "@/components/toast";
 
 type StoreRow = {
@@ -25,6 +25,14 @@ type Payload = {
 };
 
 const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+/** Bangladesh has a fixed UTC+6 offset and no daylight saving. */
+const dhakaTime = (iso: string) => `${new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" })} Dhaka`;
+/** A datetime-local value is Dhaka wall time; keep the +06:00 offset. */
+const dhakaLocalToIso = (local: string) => (local ? new Date(`${local}:00+06:00`).toISOString() : undefined);
+const dhakaNowForInput = () => {
+  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Dhaka", dateStyle: "short", timeStyle: "short" }).format(new Date());
+  return parts.replace(" ", "T");
+};
 
 export function AdminCommission() {
   const [data, setData] = useState<Payload | null>(null);
@@ -38,6 +46,8 @@ export function AdminCommission() {
   const [storeRates, setStoreRates] = useState<Record<string, string>>({});
   const [defaultEffectiveAt, setDefaultEffectiveAt] = useState("");
   const [storeEffectiveAt, setStoreEffectiveAt] = useState<Record<string, string>>({});
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState("");
 
   async function load() {
     setLoading(true); setError("");
@@ -77,6 +87,32 @@ export function AdminCommission() {
     } finally { setBusy(""); }
   }
 
+  async function cancelSchedule(id: string) {
+    setBusy(`cancel-${id}`); setError("");
+    try {
+      const response = await fetch(`/api/admin/commission/schedules/${id}`, { method: "DELETE", cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to cancel the schedule.");
+      toast(payload.message || "Scheduled change cancelled");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to cancel the schedule.");
+    } finally { setBusy(""); }
+  }
+
+  async function testEmail() {
+    setTesting(true); setTestResult("");
+    try {
+      const response = await fetch("/api/admin/commission/test-email", { method: "POST", headers: { "content-type": "application/json" }, body: "{}", cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to send the test email.");
+      setTestResult(payload.message || (payload.sent ? "Test email sent." : "Email is not configured."));
+      toast(payload.message || "Test email checked");
+    } catch (cause) {
+      setTestResult(cause instanceof Error ? cause.message : "Unable to send the test email.");
+    } finally { setTesting(false); }
+  }
+
   if (loading && !data) {
     return <div className="flex items-center gap-2 p-10 text-sm text-[#8d809d]"><LoaderCircle size={18} className="animate-spin" /> Loading commission settings…</div>;
   }
@@ -112,7 +148,7 @@ export function AdminCommission() {
           <div>
             <h2 className="text-sm font-extrabold text-[#282C3F]">Default commission</h2>
             <p className="mt-0.5 text-[11px] text-[#94969F]">
-              Used when a seller application is approved. Last changed {data ? formatDate(data.policy.updatedAt) : "—"}.
+              Used when a seller application is approved. Last changed {data ? dhakaTime(data.policy.updatedAt) : "—"}.
             </p>
           </div>
           <BadgePercent size={18} className="text-[#FF3F6C]" />
@@ -132,14 +168,20 @@ export function AdminCommission() {
             <input type="checkbox" checked={moveZeroRateStores} onChange={(event) => setMoveZeroRateStores(event.target.checked)} />
             Also move 0% stores (no commission today)
           </label>
-          <label className="text-[10px] font-bold text-[#535766]">Effective from (optional)
-            <input value={defaultEffectiveAt} onChange={(event) => setDefaultEffectiveAt(event.target.value)} type="datetime-local" className="mt-1 block w-48 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs font-normal" />
+          <label className="text-[10px] font-bold text-[#535766]">Effective from (Dhaka, optional)
+            <input value={defaultEffectiveAt} onChange={(event) => setDefaultEffectiveAt(event.target.value)} type="datetime-local" min={dhakaNowForInput()} className="mt-1 block w-48 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs font-normal" />
           </label>
-          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores, moveZeroRateStores, ...(defaultEffectiveAt ? { effectiveAt: new Date(defaultEffectiveAt).toISOString() } : {}) })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
+          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores, moveZeroRateStores, ...(defaultEffectiveAt ? { effectiveAt: dhakaLocalToIso(defaultEffectiveAt) } : {}) })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
             {busy === "default" ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />} Save default
           </button>
         </div>
-        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification, and the email goes out when it is configured. A future date becomes a scheduled change.</p>
+        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification, and the email goes out when it is configured. A future date becomes a scheduled change. All times are Dhaka (UTC+6).</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button type="button" onClick={() => void testEmail()} disabled={testing} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
+            {testing ? <LoaderCircle size={12} className="animate-spin" /> : null} Send test email
+          </button>
+          {testResult ? <p className="text-[10px] text-[#94969F]">{testResult}</p> : null}
+        </div>
       </section>
 
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
@@ -174,10 +216,10 @@ export function AdminCommission() {
                     <input value={storeRates[store.id] ?? ""} onChange={(event) => setStoreRates((rows) => ({ ...rows, [store.id]: event.target.value }))} type="number" min={0} max={50} step={0.1} className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs" />
                   </td>
                   <td className="px-4 py-2">
-                    <input value={storeEffectiveAt[store.id] ?? ""} onChange={(event) => setStoreEffectiveAt((rows) => ({ ...rows, [store.id]: event.target.value }))} type="datetime-local" className="w-44 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[10px]" />
+                    <input value={storeEffectiveAt[store.id] ?? ""} onChange={(event) => setStoreEffectiveAt((rows) => ({ ...rows, [store.id]: event.target.value }))} type="datetime-local" min={dhakaNowForInput()} className="w-44 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[10px]" />
                   </td>
                   <td className="px-4 py-2">
-                    <button type="button" onClick={() => void save(`/api/admin/commission/stores/${store.id}`, storeRates[store.id] ?? "", store.id, storeEffectiveAt[store.id] ? { effectiveAt: new Date(storeEffectiveAt[store.id]).toISOString() } : {})} disabled={busy === store.id} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
+                    <button type="button" onClick={() => void save(`/api/admin/commission/stores/${store.id}`, storeRates[store.id] ?? "", store.id, storeEffectiveAt[store.id] ? { effectiveAt: dhakaLocalToIso(storeEffectiveAt[store.id]) } : {})} disabled={busy === store.id} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
                       {busy === store.id ? "Saving…" : "Save"}
                     </button>
                   </td>
@@ -199,7 +241,12 @@ export function AdminCommission() {
                   <p className="font-bold text-[#282C3F]">{row.storeName}</p>
                   <p className="text-[10px] text-[#94969F]">{row.scope === "DEFAULT" ? "Platform default" : "Store rate"} → {percent(row.rateBps)}{row.reason ? ` · ${row.reason}` : ""}</p>
                 </div>
-                <span className="rounded-full border border-[#EAEAEC] px-2 py-0.5 text-[10px] font-bold text-[#535766]">From {new Date(row.effectiveAt).toLocaleString()}</span>
+                <span className="flex items-center gap-2">
+                  <span className="rounded-full border border-[#EAEAEC] px-2 py-0.5 text-[10px] font-bold text-[#535766]">From {dhakaTime(row.effectiveAt)}</span>
+                  <button type="button" onClick={() => void cancelSchedule(row.id)} disabled={busy === `cancel-${row.id}`} className="rounded-[4px] border border-rose-200 px-2 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-60">
+                    {busy === `cancel-${row.id}` ? "Cancelling…" : "Cancel"}
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -221,7 +268,7 @@ export function AdminCommission() {
                     {change.reason ? ` · ${change.reason}` : ""}
                   </p>
                 </div>
-                <span className="text-[10px] text-[#94969F]">{formatDate(change.createdAt)}</span>
+                <span className="text-[10px] text-[#94969F]">{dhakaTime(change.createdAt)}</span>
               </li>
             ))}
           </ul>

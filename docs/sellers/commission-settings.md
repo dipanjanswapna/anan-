@@ -64,6 +64,16 @@ environment values: `RESEND_API_KEY` and `EMAIL_FROM` (for example
 in-app notice still works. A refused or failed email never fails the rate
 change; it is logged. The email goes only to the store owner's account email.
 
+### Cancel and test
+
+- `DELETE /api/v1/admin/commission/schedules/:id` cancels a schedule that has
+  not started. An applied row stays as history and answers `404`.
+- `POST /api/v1/admin/commission/test-email` sends a sample notice to the Admin
+  account email, or to a `{ to }` address. Without email settings it answers
+  `200` with `sent: false` and a clear message, so it never looks like a failure.
+- The Admin page has a **Send test email** button and a **Cancel** button on each
+  scheduled row.
+
 ### Future-dated rates
 
 Both PATCH routes accept `effectiveAt` (ISO date-time). A value more than one
@@ -75,6 +85,16 @@ seller notice and the email (store scope), or only the policy change for the
 platform default. Checkout keeps using the store's current rate, so an order
 placed before the effective date is never repriced. The Admin page lists
 scheduled changes with their date.
+
+One day before a store schedule starts, the worker sends one reminder email and
+sets `CommissionSchedule.reminderSentAt`, so a poll never repeats it. Reminders
+need the same email settings as the change notice.
+
+### Dhaka time
+
+Every date on the Admin page is shown in Dhaka time (Asia/Dhaka, UTC+6, no
+daylight saving). The `datetime-local` input is read as Dhaka wall time and
+saved with a `+06:00` offset; the database keeps UTC.
 
 ## Where it appears
 
@@ -113,4 +133,12 @@ scheduled changes with their date.
   added and the flow then worked. Screenshot recorded.
 - Email delivery itself was not sent: no Resend key is configured here. The
   sender was covered by unit tests with a mocked HTTP endpoint.
+- Live polish check, 10/10: a future store rate stayed scheduled and did not
+  change the store; the schedule appeared in the overview; cancel removed it and
+  a second cancel got `404`; the test-email route reported the unconfigured
+  state; the money split loaded with one delivered row and its notes; no session
+  got `401`.
+- Browser check: Admin page shows "From 15 Dec 2026, 02:04 Dhaka", the cancel
+  button and the test-email message; the money split page shows totals and one
+  delivered row with the seller/ANAN/courier split. No page errors.
 - Not checked: production migration and real email delivery.

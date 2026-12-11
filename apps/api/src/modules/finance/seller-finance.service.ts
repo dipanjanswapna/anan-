@@ -464,6 +464,127 @@ export class AdminFinanceService {
     };
   }
 
+  /**
+   * Who gets what on each delivered order: the customer paid, the seller's
+   * share, ANAN commission, the delivery fee, the courier's own cost and the
+   * platform-funded discount. Courier cost is null until a booking stores it.
+   */
+  async moneySplit(authorization: string | undefined, limitInput?: number) {
+    await this.auth.admin(authorization);
+    const limit = Math.min(100, Math.max(1, Number(limitInput) || 40));
+    const orders = await this.prisma.sellerOrder.findMany({
+      where: { status: "DELIVERED" },
+      orderBy: { updatedAt: "desc" },
+      take: limit,
+      select: {
+        id: true,
+        sellerId: true,
+        subtotalPaisa: true,
+        platformFundedDiscountPaisa: true,
+        deliveryFeePaisa: true,
+        commissionRateBps: true,
+        updatedAt: true,
+        seller: { select: { storeName: true } },
+        order: {
+          select: {
+            id: true,
+            totalPaisa: true,
+            deliveryFeePaisa: true,
+            loyaltyPointsSpent: true,
+            loyaltyDiscountPaisa: true,
+            paymentMethod: true,
+            paymentStatus: true,
+            createdAt: true,
+          },
+        },
+        shipment: { select: { provider: true, courierName: true, actualCourierChargePaisa: true, customerDeliveryChargePaisa: true } },
+        deliverySubsidies: { select: { platformSharePaisa: true, sellerSharePaisa: true } },
+      },
+    });
+
+    let sellerPayoutPaisa = 0n;
+    let commissionPaisa = 0n;
+    let courierCostPaisa = 0n;
+    let platformDiscountPaisa = 0n;
+    let deliveryFeePaisa = 0n;
+    let platformNetPaisa = 0n;
+    let platformSubsidyPaisa = 0n;
+    let unknownCourierCosts = 0;
+    const orderIds = new Set<string>();
+    let customerPaidPaisa = 0n;
+    const seenOrders = new Set<string>();
+
+    const rows = orders.map((row) => {
+      const base = row.subtotalPaisa + row.platformFundedDiscountPaisa;
+      const commission = row.commissionRateBps > 0 ? (base * BigInt(row.commissionRateBps) + 5000n) / 10000n : 0n;
+      const sellerPayout = base - commission;
+      const customerDelivery = row.shipment?.customerDeliveryChargePaisa ?? row.deliveryFeePaisa;
+      const courierCost = row.shipment?.actualCourierChargePaisa ?? null;
+      const platformSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.platformSharePaisa, 0n);
+      const sellerSubsidy = row.deliverySubsidies.reduce((sum, item) => sum + item.sellerSharePaisa, 0n);
+      const platformNet = commission + customerDelivery - (courierCost ?? 0n) - row.platformFundedDiscountPaisa - platformSubsidy;
+
+      sellerPayoutPaisa += sellerPayout;
+      commissionPaisa += commission;
+      platformDiscountPaisa += row.platformFundedDiscountPaisa;
+      deliveryFeePaisa += customerDelivery;
+      platformSubsidyPaisa += platformSubsidy;
+      platformNetPaisa += platformNet;
+      if (courierCost === null) unknownCourierCosts += 1; else courierCostPaisa += courierCost;
+      orderIds.add(row.order.id);
+      if (!seenOrders.has(row.order.id)) {
+        seenOrders.add(row.order.id);
+        customerPaidPaisa += row.order.totalPaisa;
+      }
+
+      return {
+        sellerOrderId: row.id,
+        orderId: row.order.id,
+        storeName: row.seller.storeName,
+        deliveredAt: row.updatedAt,
+        paymentMethod: row.order.paymentMethod,
+        paymentStatus: row.order.paymentStatus,
+        customerPaidPaisa: row.order.totalPaisa.toString(),
+        sellerBasePaisa: base.toString(),
+        commissionPaisa: commission.toString(),
+        commissionRateBps: row.commissionRateBps,
+        sellerPayoutPaisa: sellerPayout.toString(),
+        deliveryFeePaisa: customerDelivery.toString(),
+        platformDiscountPaisa: row.platformFundedDiscountPaisa.toString(),
+        platformSubsidyPaisa: platformSubsidy.toString(),
+        sellerDeliverySharePaisa: sellerSubsidy.toString(),
+        loyaltyPointsSpent: row.order.loyaltyPointsSpent,
+        loyaltyDiscountPaisa: row.order.loyaltyDiscountPaisa.toString(),
+        courierName: row.shipment?.courierName ?? null,
+        courierProvider: row.shipment?.provider ?? null,
+        courierCostPaisa: courierCost === null ? null : courierCost.toString(),
+        platformNetPaisa: platformNet.toString(),
+      };
+    });
+
+    return {
+      rows,
+      totals: {
+        orders: orderIds.size,
+        sellerOrders: rows.length,
+        customerPaidPaisa: customerPaidPaisa.toString(),
+        sellerPayoutPaisa: sellerPayoutPaisa.toString(),
+        commissionPaisa: commissionPaisa.toString(),
+        courierCostPaisa: courierCostPaisa.toString(),
+        unknownCourierCosts,
+        deliveryFeePaisa: deliveryFeePaisa.toString(),
+        platformDiscountPaisa: platformDiscountPaisa.toString(),
+        platformSubsidyPaisa: platformSubsidyPaisa.toString(),
+        platformNetPaisa: platformNetPaisa.toString(),
+      },
+      notes: [
+        "Customer paid is the order total, counted once per order; other columns are per seller order.",
+        "Courier cost is the courier's own charge from the booking. It is null for a hand-entered shipment.",
+        "Platform net = commission + delivery fee the customer paid − courier cost − platform-funded discount − platform delivery subsidy.",
+      ],
+    };
+  }
+
   async review(
     authorization: string | undefined,
     id: string,

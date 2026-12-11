@@ -560,6 +560,8 @@ model CommissionSchedule {
   reason          String?
   createdByUserId String?
   appliedAt       DateTime?
+  /// Set when the one-day-before email was sent, so a poll never repeats it.
+  reminderSentAt  DateTime?
   createdAt       DateTime        @default(now())
 
   @@index([appliedAt, effectiveAt])

@@ -1,0 +1,50 @@
+# Order money split (who gets what)
+
+Status: local increment, uncommitted. A read-only Admin report for delivered
+seller orders. It does not move money and does not open a new payment path.
+
+## Where
+
+Admin → People & partners → **Money split** (`/admin/money-split`), API
+`GET /api/v1/admin/settlements/money-split?limit=`.
+
+## What each row shows
+
+Per delivered seller order:
+
+| Column | Meaning |
+|---|---|
+| Customer paid | `Order.totalPaisa`, counted once per order even when several sellers share it |
+| Seller gets | Commission base − commission (the SALE ledger amount minus COMMISSION) |
+| ANAN commission | `round(base × rate)`, where base = subtotal + platform-funded discount |
+| Delivery fee | `CourierShipment.customerDeliveryChargePaisa`, falling back to the seller order delivery fee |
+| Courier gets | `CourierShipment.actualCourierChargePaisa` from the booking; empty for a hand-entered shipment |
+| ANAN funded | Platform-funded discount (campaigns + loyalty) and platform delivery subsidy |
+| ANAN net | commission + customer delivery fee − courier cost − platform-funded discount − platform subsidy |
+
+`SellerDeliverySharePaisa` and loyalty points are shown as notes on the row.
+
+Totals repeat the same sums; customer paid is de-duplicated by order so a
+multi-seller basket is not counted twice.
+
+## Boundaries
+
+- This is reporting, not settlement. Seller money still moves through the
+  existing ledger and manual payout flow; the courier is paid by its own
+  contract.
+- Courier cost is unknown until a real booking stores it. The page shows
+  "Not recorded" and counts those rows.
+- Online payment capture is still SSLCommerz sandbox only. Mobile-money paths
+  store attempts; no live gateway refund exists.
+- Currency is paisa in the API and taka in the UI.
+
+## Checks recorded
+
+- API `tsc --noEmit` and Jest 258/258 pass; web `tsc`, ESLint and `next build`
+  pass.
+- Live check: the endpoint returned one delivered row and its totals, with the
+  explanatory notes; an anonymous request got `401`.
+- Browser check of the page: customer paid ৳74,900, sellers get ৳68,908, ANAN
+  commission ৳5,992, courier cost 0 (1 unknown), ANAN net ৳5,922. No page errors.
+- Not checked: a real courier booking with a stored charge, a multi-seller order,
+  production data.

@@ -381,9 +381,43 @@ export class CommissionService {
     return { sellerProfileId: store.id, oldRateBps: store.commissionRateBps, newRateBps: schedule.rateBps, reason: schedule.reason };
   }
 
+  /** Cancel a schedule that has not started yet. Applied rows stay as history. */
+  async cancelSchedule(authorization: string | undefined, id: string) {
+    await this.auth.admin(authorization);
+    const removed = await this.prisma.commissionSchedule.deleteMany({ where: { id, appliedAt: null } });
+    if (!removed.count) throw new NotFoundException("This scheduled change is already applied or does not exist.");
+    return { cancelled: true, message: "Scheduled commission change cancelled. The current rate stays in place." };
+  }
+
+  /** Admin-only check that the email path works. Never fails the request. */
+  async testEmail(authorization: string | undefined, to?: string) {
+    const actor = await this.auth.admin(authorization);
+    const admin = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { email: true } });
+    const address = to?.trim() || admin?.email || "";
+    if (!address) throw new BadRequestException("Your admin account has no email. Enter an address to test.");
+    if (!this.email.enabled()) {
+      return { sent: false, to: address, message: "Email is not configured. Set RESEND_API_KEY and EMAIL_FROM, then try again." };
+    }
+    const result = await this.email.send({
+      email: address,
+      storeName: "ANAN test store",
+      oldRateBps: 1000,
+      newRateBps: 1200,
+      reason: "Test email from Commission settings",
+    });
+    return {
+      sent: result.sent,
+      to: address,
+      message: result.sent
+        ? `Test email sent to ${address}.`
+        : `The email provider refused the test (${result.reason}). Check the key and sender domain.`,
+    };
+  }
+
   /** Worker entry point. Safe across replicas: one advisory lock per sweep. */
   async runDueSchedules(limit = 25) {
     const pending: PendingEmail[] = [];
+    const reminders: Array<{ sellerProfileId: string; rateBps: number; effectiveAt: Date; reason: string | null }> = [];
     const applied = await this.prisma.$transaction(async (tx) => {
       const locks = await tx.$queryRaw<Array<{ locked: boolean }>>`
         SELECT pg_try_advisory_xact_lock(${SCHEDULE_LOCK_ID}) AS locked
@@ -404,6 +438,25 @@ export class CommissionService {
           if (typeof outcome === "object") pending.push(outcome);
         }
       }
+
+      // Remind the seller one day before a store schedule starts.
+      const soon = await tx.commissionSchedule.findMany({
+        where: {
+          scope: "STORE",
+          appliedAt: null,
+          reminderSentAt: null,
+          sellerProfileId: { not: null },
+          effectiveAt: { gt: new Date(), lte: new Date(Date.now() + 24 * 60 * 60 * 1000) },
+        },
+        take: limit,
+        select: { id: true, sellerProfileId: true, rateBps: true, effectiveAt: true, reason: true },
+      });
+      for (const row of soon) {
+        const claimed = await tx.commissionSchedule.updateMany({ where: { id: row.id, reminderSentAt: null }, data: { reminderSentAt: new Date() } });
+        if (claimed.count && row.sellerProfileId) {
+          reminders.push({ sellerProfileId: row.sellerProfileId, rateBps: row.rateBps, effectiveAt: row.effectiveAt, reason: row.reason });
+        }
+      }
       return count;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5_000, timeout: 30_000 });
 
@@ -411,6 +464,11 @@ export class CommissionService {
       this.logger.log(`Applied ${applied} scheduled commission rate change(s).`);
       await this.sendEmails(pending);
     }
-    return { applied };
+    for (const reminder of reminders) {
+      const store = await this.prisma.sellerProfile.findUnique({ where: { id: reminder.sellerProfileId }, select: { storeName: true, user: { select: { email: true } } } });
+      if (!store?.user.email) continue;
+      await this.email.sendReminder({ email: store.user.email, storeName: store.storeName, rateBps: reminder.rateBps, effectiveAt: reminder.effectiveAt, reason: reminder.reason });
+    }
+    return { applied, reminders: reminders.length };
   }
 }

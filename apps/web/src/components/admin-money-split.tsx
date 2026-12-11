@@ -1,0 +1,168 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BadgePercent, Banknote, CircleAlert, LoaderCircle, Store, Truck, Users } from "lucide-react";
+import { formatTaka, prettyStatus } from "@/lib/format";
+
+type Row = {
+  sellerOrderId: string; orderId: string; storeName: string; deliveredAt: string;
+  paymentMethod: string; paymentStatus: string;
+  customerPaidPaisa: string; sellerBasePaisa: string; commissionPaisa: string; commissionRateBps: number;
+  sellerPayoutPaisa: string; deliveryFeePaisa: string; platformDiscountPaisa: string;
+  platformSubsidyPaisa: string; sellerDeliverySharePaisa: string;
+  loyaltyPointsSpent: number; loyaltyDiscountPaisa: string;
+  courierName: string | null; courierProvider: string | null; courierCostPaisa: string | null;
+  platformNetPaisa: string;
+};
+type Payload = {
+  rows: Row[];
+  totals: {
+    orders: number; sellerOrders: number; customerPaidPaisa: string; sellerPayoutPaisa: string;
+    commissionPaisa: string; courierCostPaisa: string; unknownCourierCosts: number;
+    deliveryFeePaisa: string; platformDiscountPaisa: string; platformSubsidyPaisa: string; platformNetPaisa: string;
+  };
+  notes: string[];
+};
+
+const dhakaTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" });
+
+export function AdminMoneySplit() {
+  const [data, setData] = useState<Payload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch("/api/admin/money-split", { cache: "no-store" });
+      if (response.status === 401) { window.location.assign("/admin/login"); return; }
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to load the money split.");
+      setData(payload as Payload);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load the money split.");
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  if (loading && !data) {
+    return <div className="flex items-center gap-2 p-10 text-sm text-[#8d809d]"><LoaderCircle size={18} className="animate-spin" /> Loading money split…</div>;
+  }
+
+  const totals = data?.totals;
+
+  return (
+    <div className="space-y-5">
+      <section>
+        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Finance operations</p>
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#282C3F]">Money split</h1>
+        <p className="mt-1 text-xs text-[#94969F]">
+          Who gets what on each delivered order: the seller, ANAN and the delivery partner. All times are Dhaka.
+        </p>
+      </section>
+
+      {error ? <div className="flex items-start gap-2 rounded-[4px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ["Customer paid", totals?.customerPaidPaisa ?? "0", `${totals?.orders ?? 0} orders`, Users],
+          ["Sellers get", totals?.sellerPayoutPaisa ?? "0", "After commission", Store],
+          ["ANAN commission", totals?.commissionPaisa ?? "0", "Before costs", BadgePercent],
+          ["Courier cost", totals?.courierCostPaisa ?? "0", totals?.unknownCourierCosts ? `${totals.unknownCourierCosts} unknown` : "Recorded bookings", Truck],
+        ].map(([label, value, help, Icon]) => (
+          <div key={String(label)} className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#94969F]">{String(label)}</p>
+              <Icon size={15} className="text-[#D4D5D9]" />
+            </div>
+            <p className="mt-1.5 text-xl font-extrabold text-[#282C3F]">{formatTaka(String(value))}</p>
+            <p className="mt-0.5 text-[10px] text-[#94969F]">{String(help)}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          ["Delivery fees paid", totals?.deliveryFeePaisa ?? "0", "By customers"],
+          ["Platform-funded discount", totals?.platformDiscountPaisa ?? "0", "Campaigns and points"],
+          ["Platform delivery subsidy", totals?.platformSubsidyPaisa ?? "0", "Free-delivery rules"],
+          ["ANAN net", totals?.platformNetPaisa ?? "0", "Commission + fee − costs"],
+        ].map(([label, value, help]) => (
+          <div key={label} className="rounded-[10px] border border-[#e9e2f3] bg-white p-3">
+            <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#8d809d]">{label}</p>
+            <p className="mt-1 text-base font-extrabold text-[#271b3b]">{formatTaka(value)}</p>
+            <p className="text-[10px] text-[#a294b4]">{help}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
+        <div className="border-b border-[#EAEAEC] p-4">
+          <h2 className="text-sm font-extrabold text-[#282C3F]">Delivered seller orders</h2>
+          <p className="mt-0.5 text-[11px] text-[#94969F]">Newest first. One row per seller; an order with two sellers has two rows.</p>
+        </div>
+        {!data?.rows.length ? (
+          <p className="p-6 text-xs text-[#94969F]">No delivered seller order yet.</p>
+        ) : (
+          <div className="overflow-x-auto soft-scrollbar">
+            <table className="w-full min-w-[1080px] text-left text-xs">
+              <thead className="bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#94969F]">
+                <tr>
+                  <th className="px-4 py-2 font-bold">Order / store</th>
+                  <th className="px-4 py-2 font-bold">Customer paid</th>
+                  <th className="px-4 py-2 font-bold">Seller gets</th>
+                  <th className="px-4 py-2 font-bold">ANAN commission</th>
+                  <th className="px-4 py-2 font-bold">Delivery fee</th>
+                  <th className="px-4 py-2 font-bold">Courier gets</th>
+                  <th className="px-4 py-2 font-bold">ANAN funded</th>
+                  <th className="px-4 py-2 font-bold">ANAN net</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((row) => (
+                  <tr key={row.sellerOrderId} className="border-t border-[#F4F2F6] align-top">
+                    <td className="px-4 py-2.5">
+                      <p className="font-bold text-[#282C3F]">{row.storeName}</p>
+                      <p className="text-[10px] text-[#94969F]">#{row.orderId.slice(-8)} · {dhakaTime(row.deliveredAt)}</p>
+                      <p className="mt-0.5 text-[10px] text-[#94969F]">{prettyStatus(row.paymentMethod)} · {prettyStatus(row.paymentStatus)}</p>
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold text-[#282C3F]">{formatTaka(row.customerPaidPaisa)}</td>
+                    <td className="px-4 py-2.5">
+                      <p className="font-semibold text-[#282C3F]">{formatTaka(row.sellerPayoutPaisa)}</p>
+                      {row.sellerDeliverySharePaisa !== "0" ? <p className="text-[10px] text-[#94969F]">+ delivery share {formatTaka(row.sellerDeliverySharePaisa)}</p> : null}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <p className="font-semibold text-[#282C3F]">{formatTaka(row.commissionPaisa)}</p>
+                      <p className="text-[10px] text-[#94969F]">{(row.commissionRateBps / 100).toFixed(2)}%</p>
+                    </td>
+                    <td className="px-4 py-2.5 text-[#535766]">{formatTaka(row.deliveryFeePaisa)}</td>
+                    <td className="px-4 py-2.5">
+                      <p className="text-[#535766]">{row.courierCostPaisa === null ? "Not recorded" : formatTaka(row.courierCostPaisa)}</p>
+                      <p className="text-[10px] text-[#94969F]">{row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}</p>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <p className="text-[#535766]">{formatTaka(row.platformDiscountPaisa)}</p>
+                      <p className="text-[10px] text-[#94969F]">{row.loyaltyPointsSpent ? `${row.loyaltyPointsSpent} points` : "No points"}</p>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <p className={`font-bold ${BigInt(row.platformNetPaisa) < 0n ? "text-rose-700" : "text-[#03A685]"}`}>{formatTaka(row.platformNetPaisa)}</p>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4 text-[11px] leading-5 text-[#535766]">
+        <p className="flex items-center gap-1.5 font-bold text-[#282C3F]"><Banknote size={14} /> How to read this</p>
+        <ul className="mt-1.5 list-disc space-y-1 pl-4">
+          {(data?.notes ?? []).map((note) => <li key={note}>{note}</li>)}
+          <li>A courier cost shows after a real booking stores the courier charge. A hand-entered shipment leaves it empty.</li>
+        </ul>
+      </section>
+    </div>
+  );
+}

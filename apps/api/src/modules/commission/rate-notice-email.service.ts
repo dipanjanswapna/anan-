@@ -25,31 +25,51 @@ export class RateNoticeEmailService {
     return Boolean(this.config.get<string>("RESEND_API_KEY")?.trim() && this.config.get<string>("EMAIL_FROM")?.trim());
   }
 
+  /** One day before a scheduled rate starts. */
+  async sendReminder(input: { email: string; storeName: string; rateBps: number; effectiveAt: Date; reason?: string | null }) {
+    if (!this.enabled() || !input.email) return { sent: false as const, reason: "not-configured" };
+    const when = input.effectiveAt.toLocaleString("en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" });
+    return this.post(input.email, `Scheduled commission rate for ${input.storeName}`, [
+      `Hello ${input.storeName},`,
+      "",
+      `This is a reminder: ANAN commission changes to ${(input.rateBps / 100).toFixed(2)}% on ${when} (Dhaka time).`,
+      input.reason ? `Reason: ${input.reason}` : "",
+      "",
+      "You can see your rate in Seller finance.",
+      "",
+      "ANAN",
+    ].filter(Boolean).join("\n"));
+  }
+
   async send(notice: RateNotice) {
     if (!this.enabled() || !notice.email) return { sent: false as const, reason: "not-configured" };
-    const key = this.config.get<string>("RESEND_API_KEY")!.trim();
-    const from = this.config.get<string>("EMAIL_FROM")!.trim();
     const oldPercent = (notice.oldRateBps / 100).toFixed(2);
     const newPercent = (notice.newRateBps / 100).toFixed(2);
+    return this.post(notice.email, `Commission rate update for ${notice.storeName}`, [
+      `Hello ${notice.storeName},`,
+      "",
+      `ANAN commission changed from ${oldPercent}% to ${newPercent}%.`,
+      "Orders delivered before this change keep the old rate.",
+      notice.reason ? `Reason: ${notice.reason}` : "",
+      "",
+      "You can see the updated rate and your earnings in Seller finance.",
+      "",
+      "ANAN",
+    ].filter(Boolean).join("\n"));
+  }
+
+  private async post(to: string, subject: string, text: string) {
+    const key = this.config.get<string>("RESEND_API_KEY")!.trim();
+    const from = this.config.get<string>("EMAIL_FROM")!.trim();
     try {
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
         body: JSON.stringify({
           from,
-          to: [notice.email],
-          subject: `Commission rate update for ${notice.storeName}`,
-          text: [
-            `Hello ${notice.storeName},`,
-            "",
-            `ANAN commission changed from ${oldPercent}% to ${newPercent}%.`,
-            "Orders delivered before this change keep the old rate.",
-            notice.reason ? `Reason: ${notice.reason}` : "",
-            "",
-            "You can see the updated rate and your earnings in Seller finance.",
-            "",
-            "ANAN",
-          ].filter(Boolean).join("\n"),
+          to: [to],
+          subject,
+          text,
         }),
       });
       if (!response.ok) {

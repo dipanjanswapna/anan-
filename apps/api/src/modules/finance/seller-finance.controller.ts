@@ -49,6 +49,11 @@ export class AdminFinanceController {
     return this.finance.revenue(authorization);
   }
 
+  @Get("money-split")
+  moneySplit(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
+    return this.finance.moneySplit(authorization, limit ? Number(limit) : undefined);
+  }
+
   @Patch(":id")
   review(
     @Headers("authorization") authorization: string | undefined,

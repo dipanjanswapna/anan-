@@ -42,6 +42,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/seller-applications", label: "Seller applications", icon: Store },
         { href: "/admin/stores", label: "Store management", icon: Store },
         { href: "/admin/settlements", label: "Seller settlements", icon: Wallet },
+        { href: "/admin/money-split", label: "Money split", icon: BadgePercent },
         { href: "/admin/commission", label: "Commission", icon: BadgePercent },
         { href: "/admin/membership", label: "Membership", icon: Crown },
         { href: "/admin/notifications", label: "Notifications", icon: Bell },

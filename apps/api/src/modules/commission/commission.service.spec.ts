@@ -14,7 +14,7 @@ describe("CommissionService", () => {
     $queryRaw: Mock;
     $transaction: Mock;
   };
-  let email: { send: Mock };
+  let email: { send: Mock; sendReminder: Mock };
   let service: CommissionService;
 
   beforeEach(() => {
@@ -28,7 +28,10 @@ describe("CommissionService", () => {
       $queryRaw: jest.fn(async () => [{ locked: true }]),
       $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     };
-    email = { send: jest.fn(async () => ({ sent: false, reason: "not-configured" })) };
+    email = {
+      send: jest.fn(async () => ({ sent: false, reason: "not-configured" })),
+      sendReminder: jest.fn(async () => ({ sent: false, reason: "not-configured" })),
+    };
     const auth = { admin: jest.fn(async () => ({ userId: "admin-1", role: "ADMIN" })) };
     service = new CommissionService(prisma as never, auth as never, email as never);
   });
@@ -120,9 +123,11 @@ describe("CommissionService", () => {
   });
 
   it("applies a due store schedule and notifies the seller", async () => {
-    prisma.commissionSchedule.findMany.mockResolvedValue([{
-      id: "sched-3", scope: "STORE", sellerProfileId: "store-a", rateBps: 700, reason: "Annual review", effectiveAt: new Date(Date.now() - 1000),
-    }]);
+    prisma.commissionSchedule.findMany
+      .mockResolvedValueOnce([{
+        id: "sched-3", scope: "STORE", sellerProfileId: "store-a", rateBps: 700, reason: "Annual review", effectiveAt: new Date(Date.now() - 1000),
+      }])
+      .mockResolvedValueOnce([]);
     prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
     prisma.sellerProfile.findUnique
       .mockResolvedValueOnce({ id: "store-a", storeName: "A", commissionRateBps: 1200 })
@@ -137,9 +142,11 @@ describe("CommissionService", () => {
   });
 
   it("applies a due default schedule without touching stores", async () => {
-    prisma.commissionSchedule.findMany.mockResolvedValue([{
-      id: "sched-4", scope: "DEFAULT", sellerProfileId: null, rateBps: 1100, reason: null, effectiveAt: new Date(Date.now() - 1000),
-    }]);
+    prisma.commissionSchedule.findMany
+      .mockResolvedValueOnce([{
+        id: "sched-4", scope: "DEFAULT", sellerProfileId: null, rateBps: 1100, reason: null, effectiveAt: new Date(Date.now() - 1000),
+      }])
+      .mockResolvedValueOnce([]);
     prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
     prisma.commissionPolicy.upsert.mockResolvedValue({ defaultRateBps: 1300 });
 
@@ -148,6 +155,20 @@ describe("CommissionService", () => {
     expect(result.applied).toBe(1);
     expect(prisma.commissionPolicy.update).toHaveBeenCalledWith({ where: { id: "platform" }, data: { defaultRateBps: 1100 } });
     expect(prisma.sellerProfile.update).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalled();
+  });
+
+  it("sends one reminder a day before a store schedule starts", async () => {
+    prisma.commissionSchedule.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "sched-5", sellerProfileId: "store-a", rateBps: 800, effectiveAt: new Date(Date.now() + 3_600_000), reason: null }]);
+    prisma.commissionSchedule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.sellerProfile.findUnique.mockResolvedValue({ storeName: "A", user: { email: "a@example.com" } });
+
+    const result = await service.runDueSchedules();
+
+    expect(result).toEqual({ applied: 0, reminders: 1 });
+    expect(email.sendReminder).toHaveBeenCalledTimes(1);
     expect(email.send).not.toHaveBeenCalled();
   });
 
