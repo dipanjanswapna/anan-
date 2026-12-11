@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import {
   AlertTriangle,
   ArrowRight,
@@ -103,8 +104,7 @@ export function AdminChatModeration() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [decision, setDecision] = useState<ReportStatus>("UNDER_REVIEW");
+    const [decision, setDecision] = useState<ReportStatus>("UNDER_REVIEW");
   const [action, setAction] = useState<ModerationAction>("NONE");
   const [notes, setNotes] = useState("");
 
@@ -173,14 +173,13 @@ export function AdminChatModeration() {
     if (!selected || saving) return;
     setSaving(true);
     setError("");
-    setNotice("");
     try {
       await request(`/api/admin/chat/reports/${encodeURIComponent(selected)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ status: decision, action, ...(notes.trim() ? { notes: notes.trim() } : {}) }),
       });
-      setNotice("Moderation decision saved and written to the chat audit log.");
+      toast("Moderation decision saved and written to the chat audit log.");
       await load(true);
       await loadDetail(selected);
     } catch (cause) {
@@ -225,7 +224,7 @@ export function AdminChatModeration() {
       </div>
 
       {error ? <p role="alert" className="mt-3 rounded-[4px] border border-[#FFD6DE] bg-[#FFF7F9] px-3 py-2 text-[11px] font-semibold text-[#B4233C]">{error}</p> : null}
-      {notice ? <p role="status" className="mt-3 rounded-[4px] border border-[#C8EBDD] bg-[#F2FBF7] px-3 py-2 text-[11px] font-semibold text-[#087A65]">{notice}</p> : null}
+      
 
       <div className="mt-4 grid min-h-[560px] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         <aside className="flex min-h-0 flex-col overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white shadow-[0_4px_12px_rgba(40,44,63,.04)]">

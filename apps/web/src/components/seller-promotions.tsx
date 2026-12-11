@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatTaka } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
+import { toast } from "@/components/toast";
 import { CouponCategoryPicker, CouponProductPicker } from "@/components/coupon-pickers";
 import { CalendarClock, Coins, Layers, Mail, Percent, SlidersHorizontal, Target, Ticket, Truck, Users } from "lucide-react";
 import {
@@ -137,7 +138,6 @@ export function SellerPromotions() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -180,8 +180,7 @@ export function SellerPromotions() {
     resetForm();
     setFormOpen(true);
     setError("");
-    setNotice("");
-  }
+}
 
   function edit(coupon: Coupon) {
     setEditingId(coupon.id);
@@ -221,8 +220,7 @@ export function SellerPromotions() {
     });
     setSelectedProducts(coupon.eligibility.filter((row) => row.kind === "PRODUCT").map((row) => row.targetId));
     setSelectedCategories(coupon.eligibility.filter((row) => row.kind === "CATEGORY").map((row) => row.targetId));
-    setNotice("");
-    setError("");
+setError("");
     setFormOpen(true);
   }
 
@@ -230,8 +228,7 @@ export function SellerPromotions() {
     event.preventDefault();
     setBusy(true);
     setError("");
-    setNotice("");
-    try {
+try {
       const body = {
         name: form.name,
         description: form.description || undefined,
@@ -266,7 +263,7 @@ export function SellerPromotions() {
       };
       if (editingId) await api(`/api/seller/promotions/${editingId}`, { method: "PATCH", body: JSON.stringify(body) });
       else await api("/api/seller/promotions", { method: "POST", body: JSON.stringify(body) });
-      setNotice(editingId ? "Coupon updated." : "Coupon created. Your customers can use it now.");
+      toast(editingId ? "Coupon updated" : "Coupon created — your customers can use it now");
       resetForm();
       await load();
     } catch (cause) {
@@ -293,11 +290,10 @@ export function SellerPromotions() {
     const hint = coupon.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its code. You cannot undo this.";
     if (!(await confirmAction({ title: `Delete coupon “${coupon.name}”?`, message: `${coupon.codes[0]?.code ?? "No code"} — ${hint}`, confirmLabel: "Delete coupon", danger: true }))) return;
     setError("");
-    setNotice("");
-    try {
+try {
       await api(`/api/seller/promotions/${coupon.id}`, { method: "DELETE" });
       if (editingId === coupon.id) resetForm();
-      setNotice("Coupon deleted.");
+      toast("Coupon deleted");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to delete the coupon.");
@@ -322,7 +318,6 @@ export function SellerPromotions() {
       </div>
 
       {error && <p className="rounded-[4px] bg-[#FFF0F4] px-3.5 py-2.5 text-[12px] font-bold text-[#d92c52]">{error}</p>}
-      {notice && <p className="rounded-[4px] bg-[#E9F8F3] px-3.5 py-2.5 text-[12px] font-bold text-[#0b6b56]">{notice}</p>}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">

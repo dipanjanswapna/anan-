@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { AlertTriangle, Bike, LoaderCircle, Package, RefreshCw, Truck, Wallet } from "lucide-react";
 import { formatTaka } from "@/lib/format";
 
@@ -39,8 +40,7 @@ export function AdminDeliveryOps() {
   const [detailId, setDetailId] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [riderName, setRiderName] = useState("");
+    const [riderName, setRiderName] = useState("");
   const [riderPhone, setRiderPhone] = useState("");
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderVehicleNo, setRiderVehicleNo] = useState("");
@@ -86,23 +86,21 @@ export function AdminDeliveryOps() {
   }, [loadReport, loadRiders, loadSellerCouriers, loadCod, loadExceptions]);
 
   async function reconcileCod(id: string, action: string) {
-    setCodBusy(id); setError(""); setNotice("");
-    try {
+    setCodBusy(id); setError(""); try {
       const body: Record<string, string> = { action };
       const remit = remitAmounts[id]?.trim();
       if (action === "MARK_REMITTED" && remit) body.remittedAmountPaisa = remit;
       const res = await fetch(`/api/admin/delivery/cod-settlements/${id}/reconcile`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "COD update failed.");
-      setNotice(payload.message || "COD updated.");
+      toast(payload.message || "COD updated.");
       await loadCod();
     } catch (e) { setError(e instanceof Error ? e.message : "COD update failed."); }
     finally { setCodBusy(""); }
   }
 
   async function act(key: string, fn: () => Promise<void>) {
-    setBusy(key); setError(""); setNotice("");
-    try { await fn(); }
+    setBusy(key); setError(""); try { await fn(); }
     catch (e) { setError(e instanceof Error ? e.message : "Action failed."); }
     finally { setBusy(""); }
   }
@@ -112,7 +110,7 @@ export function AdminDeliveryOps() {
       const res = await fetch("/api/admin/delivery/riders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: riderName, phone: riderPhone, vehicleType: riderVehicle || undefined, vehicleNumber: riderVehicleNo || undefined }) });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Rider was not created.");
-      setNotice(payload.message || "Rider added.");
+      toast(payload.message || "Rider added.");
       setRiderName(""); setRiderPhone(""); setRiderVehicle(""); setRiderVehicleNo("");
       await loadRiders();
     });
@@ -123,7 +121,7 @@ export function AdminDeliveryOps() {
       const res = await fetch(`/api/admin/delivery/riders/${rider.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Rider was not updated.");
-      setNotice("Rider updated.");
+      toast("Rider updated.");
       await loadRiders();
     });
   }
@@ -147,7 +145,7 @@ export function AdminDeliveryOps() {
       const res = await fetch("/api/admin/delivery/shipments/assign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sellerOrderId: shipment.sellerOrderId, riderId: assignRiderId }) });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Rider was not assigned.");
-      setNotice(payload.message || "Rider assigned.");
+      toast(payload.message || "Rider assigned.");
       await loadDetail(shipment.sellerOrderId ?? "");
       await loadRiders();
     });
@@ -167,12 +165,12 @@ export function AdminDeliveryOps() {
           {([["finance", "Finance report"], ["cod", "COD settlement"], ["exceptions", "Exceptions"], ["riders", "Riders"], ["sellerCouriers", "Seller couriers"]] as const).map(([key, text]) => (
             <button key={key} type="button" onClick={() => setTab(key)} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold ${tab === key ? "bg-brand-600 text-white" : "bg-[#f6f0fb] text-[#5e526d]"}`}>{text}</button>
           ))}
-          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers(), loadCod(), loadExceptions()]); setNotice("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
+          <button type="button" onClick={() => void act("refresh", async () => { await Promise.all([loadReport(), loadRiders(), loadSellerCouriers(), loadCod(), loadExceptions()]); toast("Refreshed."); })} disabled={!!busy} className="inline-flex h-8 items-center gap-1 rounded-full border border-[#e8e1f0] px-3 text-[12px] font-semibold text-[#5e526d] disabled:opacity-50"><RefreshCw size={13} /> Refresh</button>
         </div>
       </div>
 
       {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
+      
 
       {tab === "finance" && (
         <div className="mt-5 space-y-5">

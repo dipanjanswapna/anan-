@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, LoaderCircle, PackageCheck, RotateCcw } from "lucide-react";
 import { formatTaka, formatDateTime } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 const inputClass = "mt-1 h-10 w-full rounded-lg border border-[#D4D5D9] px-2.5 text-[12.5px] outline-none focus:border-brand-500";
@@ -28,7 +29,6 @@ export function SellerPreOrderPanel({ productId }: { productId: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
   const [stockQty, setStockQty] = useState("");
 
@@ -45,8 +45,8 @@ export function SellerPreOrderPanel({ productId }: { productId: string }) {
   }, [load]);
 
   async function act(key: string, fn: () => Promise<void>) {
-    setBusy(key); setError(""); setNotice("");
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(""); }
+    setBusy(key); setError("");
+try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(""); }
   }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -78,7 +78,7 @@ export function SellerPreOrderPanel({ productId }: { productId: string }) {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Pre-order settings were not saved.");
-      setNotice(payload.message || "Saved.");
+      toast(payload.message || "Saved");
       await load();
     });
   }
@@ -90,7 +90,7 @@ export function SellerPreOrderPanel({ productId }: { productId: string }) {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Action failed.");
-      setNotice(payload.message || "Updated.");
+      toast(payload.message || "Updated");
       await load();
     });
   }
@@ -113,7 +113,6 @@ export function SellerPreOrderPanel({ productId }: { productId: string }) {
       </div>
 
       {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[12px] text-rose-700">{error}</p>}
-      {notice && <p role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[12px] text-emerald-800">{notice}</p>}
 
       {campaign && (
         <div className="mt-3 grid gap-2 rounded-xl bg-[#FAFAFB] p-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">

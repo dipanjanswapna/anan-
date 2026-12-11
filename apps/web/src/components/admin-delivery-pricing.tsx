@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { LoaderCircle, Plus, Truck } from "lucide-react";
 import { formatTaka } from "@/lib/format";
 
@@ -52,8 +53,7 @@ export function AdminDeliveryPricing() {
   const [tab, setTab] = useState<"rates" | "min" | "product" | "shipments">("rates");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [shipments, setShipments] = useState<Record<string, unknown>[]>([]);
+    const [shipments, setShipments] = useState<Record<string, unknown>[]>([]);
 
   // Zone rate drafts.
   const [rateDrafts, setRateDrafts] = useState<Record<string, { fee: string; freeAbove: string; weight: string; minDays: string; maxDays: string; active: boolean }>>({});
@@ -103,8 +103,7 @@ export function AdminDeliveryPricing() {
     const draft = rateDrafts[division];
     if (!draft) return;
     setBusy(`rate-${division}`);
-    setError(""); setNotice("");
-    try {
+    setError(""); try {
       const body: Record<string, unknown> = {
         feePaisa: takaToPaisa(draft.fee),
         weightFeePerStepPaisa: takaToPaisa(draft.weight) ?? "0",
@@ -120,7 +119,7 @@ export function AdminDeliveryPricing() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The zone rate was not saved.");
-      setNotice(`Zone ${division} updated.`);
+      toast(`Zone ${division} updated.`);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The zone rate was not saved.");
@@ -129,8 +128,7 @@ export function AdminDeliveryPricing() {
 
   async function createRule(kind: "MIN_ORDER" | "PRODUCT") {
     setBusy("rule");
-    setError(""); setNotice("");
-    try {
+    setError(""); try {
       const targets: RuleTarget[] = [];
       for (const id of productIds.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)) targets.push({ kind: "PRODUCT", targetId: id, mode: "INCLUDE" });
       for (const id of categoryIds.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)) targets.push({ kind: "CATEGORY", targetId: id, mode: "INCLUDE" });
@@ -153,7 +151,7 @@ export function AdminDeliveryPricing() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The free-delivery rule was not created.");
-      setNotice("Free-delivery rule created.");
+      toast("Free-delivery rule created.");
       setName(""); setThreshold(""); setMaxSubsidy(""); setProductIds(""); setCategoryIds(""); setDivisions("");
       await load();
     } catch (cause) {
@@ -163,8 +161,7 @@ export function AdminDeliveryPricing() {
 
   async function setRuleStatus(rule: Rule, status: string) {
     setBusy(rule.id);
-    setError(""); setNotice("");
-    try {
+    setError(""); try {
       const response = await fetch(`/api/admin/delivery/promotions/${rule.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -172,7 +169,7 @@ export function AdminDeliveryPricing() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The rule was not updated.");
-      setNotice(status === "ACTIVE" ? "Seller offer approved. It now prices at checkout." : status === "REJECTED" ? "Seller offer rejected." : "Rule updated.");
+      toast(status === "ACTIVE" ? "Seller offer approved. It now prices at checkout." : status === "REJECTED" ? "Seller offer rejected." : "Rule updated.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The rule was not updated.");
@@ -181,8 +178,7 @@ export function AdminDeliveryPricing() {
 
   async function toggleRule(rule: Rule) {
     setBusy(rule.id);
-    setError(""); setNotice("");
-    try {
+    setError(""); try {
       const response = await fetch(`/api/admin/delivery/promotions/${rule.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -190,7 +186,7 @@ export function AdminDeliveryPricing() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The rule was not updated.");
-      setNotice(rule.isActive ? "Rule paused." : "Rule activated.");
+      toast(rule.isActive ? "Rule paused." : "Rule activated.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The rule was not updated.");
@@ -231,7 +227,7 @@ export function AdminDeliveryPricing() {
       </div>
 
       {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
+      
 
       {tab === "rates" && (
         <div className="mt-5 space-y-3">

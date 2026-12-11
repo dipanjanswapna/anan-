@@ -27,6 +27,7 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
+import { toast } from "@/components/toast";
 
 type Profile = {
   id: string;
@@ -990,7 +991,7 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
     invoiceWindow.document.close();
     invoiceWindow.focus();
     invoiceWindow.print();
-    setNotice("Invoice opened in a new tab, ready to print or save as PDF.");
+    toast("Invoice opened — ready to print or save as PDF");
   }
 
   if (loading) {
@@ -1142,6 +1143,7 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
   async function copy(code: string) {
     try {
       await navigator.clipboard.writeText(code);
+      toast("Coupon code copied");
       setCopied(code);
       window.setTimeout(() => setCopied((value) => (value === code ? null : value)), 1600);
     } catch {
@@ -1161,11 +1163,11 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Could not collect this coupon.");
       setCollected((current) => ({ ...current, [coupon.code]: true }));
-      setNotice(payload.message || "Added to your coupon wallet.");
+      toast(payload.message || "Coupon added to your wallet");
       const refreshed = await fetch("/api/promotions/wallet", { cache: "no-store" });
       if (refreshed.ok) setWallet((await refreshed.json()) as CouponWallet);
     } catch (cause) {
-      setNotice(cause instanceof Error ? cause.message : "Could not collect this coupon.");
+      toast(cause instanceof Error ? cause.message : "Could not collect this coupon.", "error");
     } finally {
       setBusyCode(null);
     }
@@ -1478,7 +1480,7 @@ function ProfileSection({
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Unable to update your profile.");
       setProfile({ ...profile, ...data.user });
-      setNotice(data.message || "Your profile has been updated.");
+      toast(data.message || "Profile saved");
       setEditing(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to update your profile.");
@@ -1679,7 +1681,7 @@ function AddressesSection({
         setAddresses([saved, ...addresses.map((address) => (saved.isDefault ? { ...address, isDefault: false } : address))]);
       }
       setOpen(false);
-      setNotice(data.message || "Delivery address saved.");
+      toast(data.message || "Address saved");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to save this address.");
     } finally {
@@ -1695,7 +1697,7 @@ function AddressesSection({
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Unable to delete this address.");
       setAddresses(addresses.filter((address) => address.id !== id));
-      setNotice(data.message || "Delivery address deleted.");
+      toast(data.message || "Address deleted");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to delete this address.");
     }

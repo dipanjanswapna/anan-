@@ -5,6 +5,7 @@ import {
   ArrowUpRight, BadgeCheck, Banknote, CircleAlert, Clock3, LoaderCircle, Wallet,
 } from "lucide-react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 type Entry = {
   id: string; kind: string; amountPaisa: string; description: string; availableAt: string;
@@ -48,7 +49,6 @@ export function SellerFinance() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [method, setMethod] = useState("BKASH");
   const [accountReference, setAccountReference] = useState("");
   const [note, setNote] = useState("");
@@ -69,8 +69,8 @@ export function SellerFinance() {
   useEffect(() => { void load(); }, []);
 
   async function requestPayout() {
-    setBusy("request"); setError(""); setNotice("");
-    try {
+    setBusy("request"); setError("");
+try {
       const response = await fetch("/api/seller/finance/payouts", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -79,7 +79,7 @@ export function SellerFinance() {
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to request a payout.");
-      setNotice(payload.message || "Payout requested.");
+      toast(payload.message || "Payout requested");
       setNote("");
       await load();
     } catch (reason) {
@@ -111,7 +111,6 @@ export function SellerFinance() {
       </section>
 
       {error ? <div className="flex items-start gap-2 rounded-[10px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
-      {notice ? <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</div> : null}
 
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[

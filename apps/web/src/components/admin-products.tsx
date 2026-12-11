@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import Link from "next/link";
-import { AlertCircle, Check, CheckCircle2, ImageOff, LoaderCircle, Plus, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, Check, ImageOff, LoaderCircle, Plus, RefreshCw, Search, X } from "lucide-react";
 import { formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "SUSPENDED" | "ARCHIVED";
@@ -52,8 +53,7 @@ export function AdminProducts() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [notes, setNotes] = useState<Record<string, string>>({});
+    const [notes, setNotes] = useState<Record<string, string>>({});
   const [openReject, setOpenReject] = useState("");
 
   const load = useCallback(async (nextStatus: ProductStatus, term: string) => {
@@ -83,14 +83,13 @@ export function AdminProducts() {
     }
     setBusy(product.id);
     setError("");
-    setMessage("");
     try {
       const data = await api(`/api/admin/products/${product.id}/review`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action, notes: note || undefined }),
       });
-      setMessage(data.message || "Product reviewed.");
+      toast(data.message || "Product reviewed.");
       setOpenReject("");
       setNotes((current) => ({ ...current, [product.id]: "" }));
       await load(status, search);
@@ -141,7 +140,7 @@ export function AdminProducts() {
         </div>
 
         {error && <p role="alert" className="mt-5 flex items-center gap-2 rounded-[4px] bg-red-50 p-3 text-xs text-red-700"><AlertCircle size={14} aria-hidden />{error}</p>}
-        {message && <p role="status" className="mt-5 flex items-center gap-2 rounded-[4px] bg-emerald-50 p-3 text-xs text-emerald-700"><CheckCircle2 size={14} aria-hidden />{message}</p>}
+        
 
         {loading ? (
           <p className="py-20 text-center text-sm text-[#535766]">Loading products…</p>

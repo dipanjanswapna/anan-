@@ -8,6 +8,7 @@ import { formatDateTime, prettyStatus } from "@/lib/format";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
 import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
 import { SellerProductImages } from "@/components/seller-product-images";
+import { toast } from "@/components/toast";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
 type ChangeLog = { id: string; actorRole: string; action: string; summary: string; createdAt: string };
@@ -78,6 +79,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
       }
       // Stay on this page so the seller can add pictures straight away.
       setCreatedId(data.product.id as string);
+      toast("Product saved as draft");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the product.");
@@ -140,7 +142,6 @@ export function SellerProductEditor({ productId, categories, created = false }: 
     if (!product) return;
     setBusy(true);
     setError("");
-    setMessage("");
     try {
       const data = await api(`/api/seller/products/${product.id}`, {
         method: "PATCH",
@@ -148,7 +149,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
         body: JSON.stringify(payload),
       });
       setProduct(data.product as SellerProduct);
-      setMessage(data.message || "Product saved.");
+      toast(data.message || "Product saved");
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
@@ -162,11 +163,10 @@ export function SellerProductEditor({ productId, categories, created = false }: 
     if (!product) return;
     setLifecycleBusy(action);
     setError("");
-    setMessage("");
     try {
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
       setProduct(data.product as SellerProduct);
-      setMessage(data.message || "Product updated.");
+      toast(data.message || "Product updated");
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {

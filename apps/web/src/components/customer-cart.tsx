@@ -15,6 +15,7 @@ import {
   Truck,
 } from "lucide-react";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
+import { toast } from "@/components/toast";
 import { formatTaka } from "@/lib/format";
 
 type CartItem = {
@@ -44,7 +45,6 @@ export function CustomerCart() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -71,7 +71,6 @@ export function CustomerCart() {
   async function updateQuantity(productId: string, variantId: string | null, quantity: number) {
     setBusy(productId);
     setError("");
-    setNotice("");
     try {
       const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, {
         method: "PATCH",
@@ -92,14 +91,13 @@ export function CustomerCart() {
   async function removeItem(productId: string, variantId: string | null, name: string) {
     setBusy(productId);
     setError("");
-    setNotice("");
     try {
       const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : "";
       const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}${query}`, { method: "DELETE" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Unable to remove this item.");
       await load();
-      setNotice(`${name} removed from your cart.`);
+      toast("Removed from cart");
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to remove this item.");
@@ -111,7 +109,6 @@ export function CustomerCart() {
   async function moveToWishlist(productId: string, variantId: string | null, name: string) {
     setBusy(productId);
     setError("");
-    setNotice("");
     try {
       const saved = await fetch(`/api/account/me/wishlist/${encodeURIComponent(productId)}`, { method: "POST" });
       const savedData = await saved.json().catch(() => ({}));
@@ -120,7 +117,7 @@ export function CustomerCart() {
       const removed = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}${query}`, { method: "DELETE" });
       if (!removed.ok) throw new Error("Saved to your wishlist, but we could not remove it from the cart.");
       await load();
-      setNotice(`${name} moved to your wishlist.`);
+      toast("Moved to wishlist");
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to move this product.");
@@ -168,7 +165,6 @@ export function CustomerCart() {
       </header>
 
       {error ? <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
-      {notice ? <p role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
 
       {!items.length ? (
         <div className="mt-7 rounded-[24px] border border-[#eeeaf3] bg-white px-6 py-14 text-center sm:py-20">

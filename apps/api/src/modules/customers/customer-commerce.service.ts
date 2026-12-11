@@ -911,9 +911,18 @@ export class CustomerCommerceService {
       if (order.paymentStatus === "PAID") {
         throw new BadRequestException("This order is already paid online. Please contact support to cancel and refund it.");
       }
+      // The shopper may cancel only while every seller order still waits for
+      // the seller. Once a seller accepts, cancelling belongs to that seller,
+      // so the customer cannot take stock back after packing has started.
       const cancellableStatuses = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
       const cancellableSellerStatuses = ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"];
-      if (!cancellableStatuses.includes(order.status) || order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status))) {
+      const sellerAccepted = order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status));
+      if (sellerAccepted) {
+        throw new BadRequestException(
+          "The seller has accepted this order, so you cannot cancel it. Ask the seller to cancel it for you.",
+        );
+      }
+      if (!cancellableStatuses.includes(order.status)) {
         throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
       }
 

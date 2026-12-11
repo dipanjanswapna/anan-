@@ -565,6 +565,13 @@ body.social-dark-body { background-color: #0f1014; }
 .cta-outline:hover { border-color: var(--color-text-main); }
 .cta-outline:disabled { opacity: .45; cursor: not-allowed; }
 
+/* Toast: a short, self-dismissing status message */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .animate-\[toast-in_\.18s_ease-out\] { animation: none !important; } }
+
 /* Missing-size nudge on the product page */
 @keyframes size-shake {
   0%, 100% { transform: translateX(0); }

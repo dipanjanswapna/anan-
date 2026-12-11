@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, LoaderCircle, Package, RefreshCw, RotateCcw, Wallet } from "lucide-react";
 import { formatTaka } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 const label = (s: string) => s.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c: string) => c.toUpperCase());
 const money = (v: string | null | undefined) => (v ? formatTaka(v) : "—");
@@ -41,7 +42,6 @@ export function SellerDeliveryOps() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [failReason, setFailReason] = useState<Record<string, string>>({});
   const [historyId, setHistoryId] = useState("");
   const [history, setHistory] = useState<BookingHistory | null>(null);
@@ -68,8 +68,8 @@ export function SellerDeliveryOps() {
   }, [load]);
 
   async function act(key: string, fn: () => Promise<void>) {
-    setBusy(key); setError(""); setNotice("");
-    try { await fn(); }
+    setBusy(key); setError("");
+try { await fn(); }
     catch (e) { setError(e instanceof Error ? e.message : "Action failed."); }
     finally { setBusy(""); }
   }
@@ -79,7 +79,7 @@ export function SellerDeliveryOps() {
       const res = await fetch(`/api/seller/delivery/orders/${sellerOrderId}/retry-delivery`, { method: "POST" });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Delivery retry was not requested.");
-      setNotice(payload.message || "Delivery reattempt requested.");
+      toast(payload.message || "Delivery reattempt requested");
       await load();
     });
   }
@@ -92,7 +92,7 @@ export function SellerDeliveryOps() {
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Failure was not recorded.");
-      setNotice(payload.message || "Failure recorded.");
+      toast(payload.message || "Failure recorded");
       await load();
     });
   }
@@ -105,7 +105,7 @@ export function SellerDeliveryOps() {
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "Return shipment was not updated.");
-      setNotice("Return shipment updated.");
+      toast("Return shipment updated");
       await load();
     });
   }
@@ -133,7 +133,6 @@ export function SellerDeliveryOps() {
       </div>
 
       {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p>}
-      {notice && <p role="status" className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p>}
 
       {loading && tab !== "history" && <p className="mt-3 flex items-center gap-2 text-sm text-[#7b6d8c]"><LoaderCircle size={15} className="animate-spin" /> Loading…</p>}
 

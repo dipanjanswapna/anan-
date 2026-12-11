@@ -3,10 +3,11 @@
 /* intentionally: next/image rule suppressed */
 
 import { useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import Link from "next/link";
 import {
   BadgeCheck, Ban, Check, CircleAlert, ExternalLink, LoaderCircle, RotateCcw, Search,
-  ShieldCheck, Star, Store, Users, X,
+  ShieldCheck, Star, Store, X,
 } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
 
@@ -45,8 +46,7 @@ export function AdminStores() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [note, setNote] = useState("");
+    const [note, setNote] = useState("");
   const [commission, setCommission] = useState("");
 
   async function load() {
@@ -68,7 +68,7 @@ export function AdminStores() {
   }
 
   async function openStore(id: string) {
-    setSelected(id); setBusy("detail"); setError(""); setNotice(""); setNote("");
+    setSelected(id); setBusy("detail"); setError(""); setNote("");
     try {
       const response = await fetch(`/api/admin/stores/${id}`, { cache: "no-store" });
       const payload = await response.json();
@@ -83,8 +83,7 @@ export function AdminStores() {
   useEffect(() => { void load(); }, []);
 
   async function act(path: string, method: "POST" | "PATCH", body: unknown, label: string) {
-    setBusy(label); setError(""); setNotice("");
-    try {
+    setBusy(label); setError(""); try {
       const response = await fetch(path, {
         method,
         headers: { "content-type": "application/json" },
@@ -93,7 +92,7 @@ export function AdminStores() {
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Action failed.");
-      setNotice(payload.message || "Store updated.");
+      toast(payload.message || "Store updated.");
       await load();
       if (selected) await openStore(selected);
     } catch (reason) {
@@ -147,7 +146,7 @@ export function AdminStores() {
       </section>
 
       {error ? <div className="flex items-center gap-2 rounded-xl border border-[#f3d2dc] bg-[#fff7f9] px-4 py-3 text-xs text-[#a32849]"><CircleAlert size={14} /> {error}</div> : null}
-      {notice ? <div className="rounded-xl border border-[#ccefe2] bg-[#f1fbf7] px-4 py-3 text-xs font-semibold text-[#08765a]">{notice}</div> : null}
+      
 
       <div className="grid gap-4 xl:grid-cols-[1.05fr_.95fr]">
         <section className="space-y-2">

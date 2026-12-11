@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { formatDateTime, formatTaka } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
 
@@ -88,8 +89,7 @@ export function AdminDigital() {
   const [codesFor, setCodesFor] = useState<string | null>(null);
   const [codeText, setCodeText] = useState("");
   const [codeCounts, setCodeCounts] = useState<Record<string, number>>({});
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+    const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [productForm, setProductForm] = useState({
@@ -128,10 +128,9 @@ export function AdminDigital() {
   useEffect(() => { void load(); }, [load]);
 
   async function run(action: () => Promise<unknown>, success: string) {
-    setBusy(true); setError(""); setMessage("");
-    try {
+    setBusy(true); setError(""); try {
       await action();
-      setMessage(success);
+      toast(success);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Action failed.");
@@ -244,7 +243,7 @@ export function AdminDigital() {
         </div>
       )}
 
-      {message && <p className="rounded-[4px] border border-[#B8E6D9] bg-[#F2FBF8] px-4 py-2.5 text-xs font-bold text-[#0b6b56]">{message}</p>}
+      
       {error && <p className="rounded-[4px] border border-[#F5C2CF] bg-[#FFF0F4] px-4 py-2.5 text-xs font-bold text-[#d92c52]">{error}</p>}
 
       <div className="flex gap-1 border-b border-[#EAEAEC]">

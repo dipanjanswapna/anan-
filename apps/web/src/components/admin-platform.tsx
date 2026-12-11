@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import Link from "next/link";
 import {
-  AlertCircle, Bell, CheckCircle2, Clock3, LoaderCircle, PackageCheck,
+  AlertCircle, Bell, Clock3, LoaderCircle, PackageCheck,
   RotateCcw, Save, ShoppingBag, Store,
 } from "lucide-react";
 
@@ -48,8 +49,7 @@ export function AdminPlatform() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [drafts, setDrafts] = useState<Record<string, { status: CapabilityStatus; summary: string }>>({});
+    const [drafts, setDrafts] = useState<Record<string, { status: CapabilityStatus; summary: string }>>({});
 
   const load = useCallback(async () => {
     setError("");
@@ -75,8 +75,7 @@ export function AdminPlatform() {
 
   async function save(capability: Capability) {
     const draft = draftFor(capability);
-    setBusy(capability.key); setError(""); setMessage("");
-    try {
+    setBusy(capability.key); setError(""); try {
       const response = await fetch(`/api/admin/platform/capabilities/${encodeURIComponent(capability.key)}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -84,7 +83,7 @@ export function AdminPlatform() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Unable to save this policy.");
-      setMessage(payload.message || "Platform policy updated.");
+      toast(payload.message || "Platform policy updated.");
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to save this policy.");
@@ -114,7 +113,6 @@ export function AdminPlatform() {
       </header>
 
       {error ? <p role="alert" className="flex items-center gap-2 rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] p-3 text-[11.5px] text-[#B23A18]"><AlertCircle size={14} aria-hidden />{error}</p> : null}
-      {message ? <p role="status" className="flex items-center gap-2 rounded-[4px] border border-[#CBEBDD] bg-[#F0FAF6] p-3 text-[11.5px] text-[#037A62]"><CheckCircle2 size={14} aria-hidden />{message}</p> : null}
 
       <section aria-label="Live operational queues">
         <h2 className="text-[16px] font-extrabold text-[#282C3F]">Live operational queues</h2>

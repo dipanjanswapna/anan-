@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { formatDateTime, formatTaka } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
 import { CouponCategoryPicker, CouponProductPicker } from "@/components/coupon-pickers";
@@ -210,9 +211,7 @@ export function AdminPromotions() {
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const load = useCallback(async () => {
+    const load = useCallback(async () => {
     try {
       const [summaryData, campaignData, planData, pickerData] = await Promise.all([
         api("summary"),
@@ -282,14 +281,12 @@ export function AdminPromotions() {
     resetForm();
     setFormOpen(true);
     setError("");
-    setNotice("");
-  }
+    }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       const body = {
         name: form.name,
@@ -342,7 +339,7 @@ export function AdminPromotions() {
         method: editingId ? "PATCH" : "POST",
         body: JSON.stringify(body),
       });
-      setNotice(editingId ? "Campaign updated." : "Campaign created.");
+      toast(editingId ? "Campaign updated." : "Campaign created.");
       resetForm();
       await load();
     } catch (cause) {
@@ -397,7 +394,6 @@ export function AdminPromotions() {
     });
     setEligibility(campaign.eligibility.map((row) => ({ kind: row.kind, targetId: row.targetId, mode: row.mode as "INCLUDE" | "EXCLUDE" })));
     setRules(campaign.rules.map((rule) => ({ type: rule.type, threshold: rule.threshold, targets: rule.targets.join(",") })));
-    setNotice("");
     setError("");
     setFormOpen(true);
   }
@@ -425,7 +421,7 @@ export function AdminPromotions() {
         }),
       });
       setCodeDraft({ code: "", prefix: "ANAN_", count: "5", totalUsageLimit: "", perCustomerLimit: "" });
-      setNotice("Promo codes generated.");
+      toast("Promo codes generated.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to generate codes.");
@@ -436,11 +432,10 @@ export function AdminPromotions() {
     const hint = campaign.redemptionCount > 0 ? "This coupon was used on a real order. The server will refuse the delete; pause it instead." : "This coupon has never been used on an order. It will be removed permanently, including its codes. You cannot undo this.";
     if (!(await confirmAction({ title: `Delete coupon “${campaign.name}”?`, message: hint, confirmLabel: "Delete coupon", danger: true }))) return;
     setError("");
-    setNotice("");
     try {
       await api(`campaigns/${campaign.id}`, { method: "DELETE" });
       if (editingId === campaign.id) resetForm();
-      setNotice("Coupon deleted.");
+      toast("Coupon deleted.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to delete the coupon.");
@@ -471,7 +466,7 @@ export function AdminPromotions() {
       </div>
 
       {error && <p className="rounded-[4px] bg-[#FFF0F4] px-3.5 py-2.5 text-[12px] font-bold text-[#d92c52]">{error}</p>}
-      {notice && <p className="rounded-[4px] bg-[#E9F8F3] px-3.5 py-2.5 text-[12px] font-bold text-[#0b6b56]">{notice}</p>}
+      
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[

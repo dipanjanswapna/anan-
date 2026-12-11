@@ -72,6 +72,136 @@ export class SellerOrdersService {
     };
   }
 
+  /**
+   * Order queue for the seller. Status filters and a search over the seller
+   * order id, the parent order id and the product names keep one page usable
+   * for a busy store.
+   */
+  async listOrders(authorization: string | undefined, query: { status?: string; search?: string; page?: string }) {
+    const { seller } = await this.sellerContext(authorization);
+    const statuses = ["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING", "SHIPPED", "DELIVERED", "REJECTED", "CANCELLED"] as const;
+    const status = (query.status ?? "ALL").toUpperCase();
+    const page = Math.max(1, Number.parseInt(query.page ?? "1", 10) || 1);
+    const limit = 20;
+    const search = query.search?.trim();
+    const where = {
+      sellerId: seller.id,
+      ...(statuses.includes(status as (typeof statuses)[number]) ? { status: status as (typeof statuses)[number] } : {}),
+      ...(search
+        ? {
+            OR: [
+              { id: { contains: search } },
+              { order: { id: { contains: search } } },
+              { items: { some: { productNameEn: { contains: search, mode: "insensitive" as const } } } },
+              { items: { some: { variantSku: { contains: search, mode: "insensitive" as const } } } },
+            ],
+          }
+        : {}),
+    };
+    const [items, total, grouped] = await Promise.all([
+      this.prisma.sellerOrder.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          items: { orderBy: { id: "asc" } },
+          shipment: { select: { id: true, courierName: true, trackingNumber: true, trackingUrl: true, status: true, providerStatus: true } },
+          order: { select: { id: true, createdAt: true, status: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
+        },
+      }),
+      this.prisma.sellerOrder.count({ where }),
+      this.prisma.sellerOrder.groupBy({ by: ["status"], where: { sellerId: seller.id }, _count: { _all: true } }),
+    ]);
+    const counts: Record<string, number> = { ALL: 0 };
+    for (const row of grouped) {
+      counts[row.status] = row._count._all;
+      counts.ALL += row._count._all;
+    }
+    return {
+      seller,
+      orders: items.map((item) => ({
+        id: item.id,
+        status: item.status,
+        subtotalPaisa: item.subtotalPaisa.toString(),
+        createdAt: item.createdAt.toISOString(),
+        acceptanceDeadlineAt: item.acceptanceDeadlineAt?.toISOString() ?? null,
+        parcelReadyAt: item.parcelReadyAt?.toISOString() ?? null,
+        rejectionReason: item.rejectionReason ?? null,
+        order: {
+          id: item.order.id,
+          createdAt: item.order.createdAt.toISOString(),
+          status: item.order.status,
+          addressSnapshot: item.order.addressSnapshot,
+          customerPhone: item.order.user.phone ?? null,
+        },
+        shipment: item.shipment,
+        items: item.items.map((line) => ({
+          id: line.id,
+          productNameEn: line.productNameEn,
+          productNameBn: line.productNameBn,
+          quantity: line.quantity,
+          unitPricePaisa: line.unitPricePaisa.toString(),
+          lineTotalPaisa: line.lineTotalPaisa.toString(),
+          variantId: line.variantId,
+          variantColorName: line.variantColorName,
+          variantSize: line.variantSize,
+          variantSku: line.variantSku,
+        })),
+      })),
+      counts,
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  }
+
+  /**
+   * Seller-initiated cancellation. Allowed until the parcel is shipped, and
+   * always restores the reserved stock so a cancelled line can be sold again.
+   */
+  async cancelOrder(authorization: string | undefined, sellerOrderId: string, reasonInput?: string) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    const reason = (reasonInput ?? "").trim().slice(0, 500);
+    if (!reason) throw new ConflictException("Write a reason for cancelling this order.");
+    const result = await withSerializableRetry(this.prisma, async (tx) => {
+      const item = await tx.sellerOrder.findFirst({
+        where: { id: sellerOrderId, sellerId: seller.id },
+        include: { items: true, order: { select: { id: true } }, shipment: { select: { id: true } } },
+      });
+      if (!item) throw new NotFoundException("Seller order not found.");
+      if (!["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING"].includes(item.status)) {
+        throw new ConflictException("This order can no longer be cancelled. It is already shipped or closed.");
+      }
+      if (item.shipment) {
+        throw new ConflictException("Cancel the courier booking before you cancel this order.");
+      }
+      for (const line of item.items) await restoreOrderItemStock(tx, line);
+      await tx.sellerOrder.update({
+        where: { id: item.id },
+        data: { status: "CANCELLED", rejectionReason: reason },
+      });
+      await tx.orderEvent.create({
+        data: {
+          orderId: item.order.id,
+          actorUserId: userId,
+          actorRole: "SELLER",
+          eventType: "SELLER_ORDER_CANCELLED",
+          note: `Seller cancelled the order: ${reason}`,
+          metadata: { sellerOrderId: item.id, sellerId: seller.id, reason },
+        },
+      });
+      const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
+      if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
+        const allClosed = siblings.every((row) => ["REJECTED", "CANCELLED"].includes(row.status));
+        await tx.order.update({
+          where: { id: item.order.id },
+          data: { status: allClosed ? "CANCELLED" : "PROCESSING" },
+        });
+      }
+      return { id: item.id, status: "CANCELLED" as const };
+    });
+    return { sellerOrder: result, message: "Order cancelled and stock restored." };
+  }
+
   async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject", rejectReasonInput?: string) {
     const { seller, userId } = await this.sellerContext(authorization);
     const rejectReason = action === "reject" ? (rejectReasonInput ?? "").trim().slice(0, 500) : "";

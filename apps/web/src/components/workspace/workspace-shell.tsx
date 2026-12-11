@@ -61,6 +61,13 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
   seller: [
     { label: "Workspace", items: [{ href: "/seller/dashboard", label: "Overview", icon: LayoutDashboard, exact: true }] },
     {
+      label: "Orders",
+      items: [
+        { href: "/seller/orders", label: "Orders", icon: ShoppingBag, exact: true },
+        { href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true },
+      ],
+    },
+    {
       label: "Catalogue",
       items: [
         { href: "/seller/products", label: "Products", icon: Package, exact: true },
@@ -75,7 +82,6 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     },
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
-    { label: "After-sales", items: [{ href: "/seller/returns", label: "Return requests", icon: RotateCcw, exact: true }] },
     { label: "Delivery", items: [{ href: "/seller/delivery", label: "Delivery details", icon: Truck, exact: true }] },
   ],
 };
@@ -98,7 +104,7 @@ const apps: Record<
     eyebrow: "Your seller workspace",
     home: "/seller/dashboard",
     login: "/seller/login",
-    mark: "bg-[#282C3F]",
+    mark: "bg-[linear-gradient(135deg,#2F8A5B_0%,#3FA0C9_100%)]",
   },
 };
 
@@ -163,7 +169,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
 
   if (!authChecked) {
     return (
-      <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-white"}`}>
+      <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)]"}`}>
         <p className="text-[12px] text-[#94969F]">Checking your session…</p>
       </div>
     );
@@ -173,11 +179,11 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   }
 
   return (
-    <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-white"}`}>
+    <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)] bg-fixed"}`}>
       <div className="lg:flex">
         <aside
           className={`sticky top-0 hidden h-screen w-[252px] shrink-0 flex-col lg:flex ${
-            admin ? "bg-[#282C3F] text-white" : "border-r border-[#EAEAEC] bg-white"
+            admin ? "bg-[#282C3F] text-white" : "border-r border-[#E1EFE6] bg-[linear-gradient(180deg,#F2FBF5_0%,#F1F9FF_55%,#F7F4FF_100%)]"
           }`}
         >
           <Link href={config.home} className="flex items-center gap-2.5 px-6 pb-5 pt-6" aria-label={`${config.name} ${config.suffix} home`}>
@@ -186,7 +192,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
               <span className={`block text-[15px] font-extrabold uppercase leading-none tracking-[.02em] ${admin ? "text-white" : "text-[#282C3F]"}`}>
                 {config.name}
               </span>
-              <span className={`mt-1 block text-[9px] font-bold uppercase leading-none tracking-[.18em] ${admin ? "text-white/45" : "text-[#FF3F6C]"}`}>
+              <span className={`mt-1 block text-[9px] font-bold uppercase leading-none tracking-[.18em] ${admin ? "text-white/45" : "text-[#2F8A5B]"}`}>
                 {config.suffix}
               </span>
             </span>
@@ -212,13 +218,13 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
                                 ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]"
                                 : "text-white/65 hover:bg-white/5 hover:text-white"
                               : active
-                                ? "bg-[#FFF0F4] text-[#282C3F] shadow-[inset_3px_0_0_#FF3F6C]"
-                                : "text-[#535766] hover:bg-[#F5F5F6] hover:text-[#282C3F]"
+                                ? "bg-white text-[#1F6B4A] shadow-[inset_3px_0_0_#2F8A5B]"
+                                : "text-[#535766] hover:bg-white/70 hover:text-[#22303F]"
                           }`}
                         >
-                          <item.icon size={15} aria-hidden className={active ? "text-[#FF3F6C]" : undefined} />
+                          <item.icon size={15} aria-hidden className={active ? (admin ? "text-[#FF3F6C]" : "text-[#2F8A5B]") : undefined} />
                           <span className="truncate">{item.label}</span>
-                          {active ? <ChevronRight size={13} className="ml-auto text-[#FF3F6C]" aria-hidden /> : null}
+                          {active ? <ChevronRight size={13} className={`ml-auto ${admin ? "text-[#FF3F6C]" : "text-[#2F8A5B]"}`} aria-hidden /> : null}
                         </Link>
                       </li>
                     );
@@ -228,17 +234,17 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
             ))}
           </nav>
 
-          <div className={`m-3 rounded-[4px] p-4 ${admin ? "border border-white/10 bg-white/5" : "border border-[#EAEAEC] bg-[#F5F5F6]"}`}>
-            <span className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-white text-[#FF3F6C]"}`}>
+          <div className={`m-3 rounded-xl p-4 ${admin ? "rounded-[4px] border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
+            <span className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-[#E8F8EE] text-[#2F8A5B]"}`}>
               <ShieldCheck size={15} aria-hidden />
             </span>
-            <p className={`mt-2.5 text-[11.5px] font-bold ${admin ? "text-white" : "text-[#282C3F]"}`}>
-              {admin ? "Trust & safety" : "Approval workflow"}
+            <p className={`mt-2.5 text-[11.5px] font-bold ${admin ? "text-white" : "text-[#22303F]"}`}>
+              {admin ? "Trust & safety" : "You run your store"}
             </p>
-            <p className={`mt-1 text-[10.5px] leading-[1.15rem] ${admin ? "text-white/55" : "text-[#535766]"}`}>
+            <p className={`mt-1 text-[10.5px] leading-[1.15rem] ${admin ? "text-white/55" : "text-[#5C6875]"}`}>
               {admin
-                ? "Every listing and image is reviewed before it reaches shoppers."
-                : "New products go live only after ANAN Admin review."}
+                ? "Every listing is reviewed before it reaches shoppers."
+                : "You accept and cancel your own orders. Admin reviews each listing once before it goes live."}
             </p>
           </div>
         </aside>
@@ -278,7 +284,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
               <button
                 type="button"
                 onClick={() => void signOut()}
-                className="hidden h-9 items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#3A3F55] sm:inline-flex"
+                className={`hidden h-9 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold uppercase tracking-[.06em] text-white transition sm:inline-flex ${admin ? "bg-[#282C3F] hover:bg-[#3A3F55]" : "bg-[#2F8A5B] hover:bg-[#277A50]"}`}
               >
                 <LogOut size={13} aria-hidden /> Sign out
               </button>
@@ -292,7 +298,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
               ) : null}
               <span
                 className={`grid h-9 w-9 place-items-center rounded-[4px] text-[11px] font-extrabold ${
-                  admin ? "bg-[#FF3F6C] text-white" : "bg-[#FFF0F4] text-[#FF3F6C]"
+                  admin ? "bg-[#FF3F6C] text-white" : "bg-[#E8F8EE] text-[#1F7A46]"
                 }`}
                 aria-hidden
               >
@@ -326,7 +332,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
             role="dialog"
             aria-modal="true"
             aria-label={`${config.suffix} menu`}
-            className={`absolute inset-y-0 left-0 flex w-[86%] max-w-[320px] flex-col shadow-2xl ${admin ? "bg-[#282C3F] text-white" : "bg-white"}`}
+            className={`absolute inset-y-0 left-0 flex w-[86%] max-w-[320px] flex-col shadow-2xl ${admin ? "bg-[#282C3F] text-white" : "bg-[linear-gradient(180deg,#F2FBF5_0%,#F1F9FF_60%,#F7F4FF_100%)]"}`}
           >
             <div className={`flex items-center justify-between border-b px-4 py-4 ${admin ? "border-white/10" : "border-[#EAEAEC]"}`}>
               <Link href={config.home} className="flex items-center gap-2">
@@ -352,10 +358,10 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
                             className={`flex min-h-[42px] items-center gap-2.5 rounded-[4px] px-3 text-[13px] font-semibold ${
                               admin
                                 ? active ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]" : "text-white/70"
-                                : active ? "bg-[#FFF0F4] text-[#282C3F] shadow-[inset_3px_0_0_#FF3F6C]" : "text-[#535766]"
+                                : active ? "bg-white text-[#1F6B4A] shadow-[inset_3px_0_0_#2F8A5B]" : "text-[#535766]"
                             }`}
                           >
-                            <item.icon size={16} aria-hidden className={active ? "text-[#FF3F6C]" : undefined} />
+                            <item.icon size={16} aria-hidden className={active ? (admin ? "text-[#FF3F6C]" : "text-[#2F8A5B]") : undefined} />
                             {item.label}
                           </Link>
                         </li>

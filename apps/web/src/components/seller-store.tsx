@@ -10,6 +10,7 @@ import {
   Store, Trash2, Users,
 } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { toast } from "@/components/toast";
 import { confirmAction } from "@/components/confirm-dialog";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
@@ -107,7 +108,6 @@ export function SellerStore() {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>("profile");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState("");
   const [form, setForm] = useState({
     storeName: "", storeSlug: "", tagline: "", description: "", logoUrl: "", bannerUrl: "",
@@ -190,8 +190,7 @@ export function SellerStore() {
 
   useEffect(() => {
     if (!data) return;
-    setNotice("");
-    const base = "/api/seller/store";
+const base = "/api/seller/store";
     void (async () => {
       try {
         if (tab === "collections") {
@@ -241,8 +240,8 @@ export function SellerStore() {
   }
 
   async function saveProfile() {
-    setSaving("profile"); setError(""); setNotice("");
-    try {
+    setSaving("profile"); setError("");
+try {
       const payload = await request("/api/seller/store", "PATCH", {
         ...form,
         tagline: form.tagline || null,
@@ -265,7 +264,7 @@ export function SellerStore() {
         socialLinks: Object.fromEntries(Object.entries(form.socialLinks).filter(([, value]) => value.trim())),
       });
       apply(payload as Payload);
-      setNotice("Store profile saved. Your public page is updated.");
+      toast("Store profile saved");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the store.");
     } finally { setSaving(""); }
@@ -283,36 +282,36 @@ export function SellerStore() {
       });
       const payload = await request("/api/seller/store/media", "POST", { kind, contentType: file.type, dataBase64 });
       setForm((current) => ({ ...current, [kind === "logo" ? "logoUrl" : "bannerUrl"]: payload.url }));
-      setNotice(`${kind === "logo" ? "Logo" : "Banner"} uploaded. Save the profile to publish it.`);
+      toast(`${kind === "logo" ? "Logo" : "Banner"} uploaded — save the profile to publish it`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Upload failed. Use an https image URL instead.");
     } finally { setSaving(""); }
   }
 
   async function savePolicies() {
-    setSaving("policies"); setError(""); setNotice("");
-    try {
+    setSaving("policies"); setError("");
+try {
       const entries = Object.entries(policies).filter(([, value]) => value.content.trim());
       if (!entries.length) throw new Error("Write at least one policy before saving.");
       const response = await request("/api/seller/store/policies", "PUT", {
         policies: entries.map(([type, value]) => ({ type, content: value.content, isActive: value.isActive })),
       });
       setPolicies(emptyPolicies(Array.isArray(response) ? response : []));
-      setNotice("Store policies saved.");
+      toast("Store policies saved");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save policies.");
     } finally { setSaving(""); }
   }
 
   async function submitVerification() {
-    setSaving("verification"); setError(""); setNotice("");
-    try {
+    setSaving("verification"); setError("");
+try {
       const payload = await request("/api/seller/store/verification", "POST", {
         ...verificationForm,
         documentUrl: verificationForm.documentUrl || null,
         note: verificationForm.note || null,
       });
-      setNotice(payload.message);
+      toast(payload.message);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not submit verification.");
@@ -320,8 +319,8 @@ export function SellerStore() {
   }
 
   async function createCollection() {
-    setSaving("collection"); setError(""); setNotice("");
-    try {
+    setSaving("collection"); setError("");
+try {
       const payload = await request("/api/seller/store/collections", "POST", {
         title: collectionForm.title,
         description: collectionForm.description || null,
@@ -329,7 +328,7 @@ export function SellerStore() {
       });
       setCollections(Array.isArray(payload) ? payload : []);
       setCollectionForm({ title: "", description: "", productIds: [] });
-      setNotice("Collection created.");
+      toast("Collection created");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the collection.");
     } finally { setSaving(""); }
@@ -340,7 +339,7 @@ export function SellerStore() {
     try {
       await request(`/api/seller/store/collections/${id}`, "DELETE");
       setCollections((current) => current.filter((collection) => collection.id !== id));
-      setNotice("Collection deleted.");
+      toast("Collection deleted");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not delete the collection.");
     }
@@ -361,8 +360,8 @@ export function SellerStore() {
   }
 
   async function saveAnnouncement() {
-    setSaving("announcement"); setError(""); setNotice("");
-    try {
+    setSaving("announcement"); setError("");
+try {
       const body = {
         title: announcementForm.title,
         body: announcementForm.body,
@@ -377,7 +376,7 @@ export function SellerStore() {
       const response = await request("/api/seller/store/announcements", "GET");
       setAnnouncements(Array.isArray(response) ? response : []);
       setAnnouncementForm({ id: "", title: "", body: "", status: "PUBLISHED", expiresAt: "" });
-      setNotice(announcementForm.id ? "Announcement updated." : "Announcement published.");
+      toast(announcementForm.id ? "Announcement updated" : "Announcement published");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the announcement.");
     } finally { setSaving(""); }
@@ -402,7 +401,7 @@ export function SellerStore() {
       const response = await request("/api/seller/store/reviews", "GET");
       setReviews(response.reviews ?? []);
       setReplies((current) => ({ ...current, [reviewId]: "" }));
-      setNotice("Reply published.");
+      toast("Reply published");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not publish the reply.");
     } finally { setSaving(""); }
@@ -477,7 +476,6 @@ export function SellerStore() {
       </section>
 
       {error ? <div className="flex items-start gap-2 rounded-xl border border-[#f3d2dc] bg-[#fff7f9] px-4 py-3 text-xs text-[#a32849]"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
-      {notice ? <div className="rounded-xl border border-[#ccefe2] bg-[#f1fbf7] px-4 py-3 text-xs font-semibold text-[#08765a]">{notice}</div> : null}
 
       <div className="flex gap-1 overflow-x-auto rounded-2xl border border-[#eeeaf3] bg-white p-1.5">
         {TABS.map(([key, label, Icon]) => (

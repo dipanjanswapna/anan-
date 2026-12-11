@@ -55,6 +55,7 @@ Per product (server-generated, never trusted from the client):
 | `POST` | `/sellers/me/products/:productId/submit` | Submit a draft, changes-requested or rejected product for review |
 | `POST` | `/sellers/me/products/:productId/archive` | Archive a product (delists it) |
 | `POST` | `/sellers/me/products/:productId/restore` | Restore an archived product as a draft |
+| `DELETE` | `/sellers/me/products/:productId` | Delete a listing, its colours, sizes and pictures. Refused when the product has customer orders or is waiting for review; archive it instead |
 | `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (colour-bound, live at once) |
 | `GET` | `/sellers/me/products/:productId/images` | Own image library, grouped by colour |
 | `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue with per-status counts; defaults to `PENDING_APPROVAL` |
@@ -78,7 +79,7 @@ Per product (server-generated, never trusted from the client):
 - **B. Media** — picture upload sits inside the same form: match each photo to a colour/SKU. The first photo is the default. Product video URL lives here too.
 - **C. Pricing** — regular price, sale price, cost price, live discount readout (all integer paisa).
 - **D. Inventory** — SKU base, barcode, stock, low-stock alert, tracking toggle, warehouse.
-- **E. Variants** — colour list (`Name:#hex`) × size list generator, per-variant SKU/price/stock, size chart editor.
+- **E. Variants** — colour picker: tap a palette colour, or add a custom name and shade, then a size list builds the grid. Per-variant SKU/price/stock and the size chart editor sit here too.
 - **F. Shipping & specifications** — weight, dimensions, shipping class, manufacturer, country of origin, warranty, return window + eligibility, attribute rows.
 - **G. SEO & publishing** — SEO title, meta description, slug preview, visibility, product type.
 
@@ -99,12 +100,11 @@ Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`.
 
 ## Web surface
 
-- `/seller/products` — status counts, filters, search, submit/archive/restore, Admin change-request and rejection notes.
-- `/seller/products/new` — full Product Studio, saves a private draft.
+- `/seller/products` — status counts, filters, search, submit, archive, restore, delete, Admin change-request and rejection notes.
+- `/seller/products/new` — full Product Studio, saves a private draft, then opens the colour picture uploader inline.
 - `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, inline picture uploader by colour, public link.
 - `/admin/products` — review queue with tabs (awaiting/changes requested/live/suspended/rejected/drafts/archived), approve, request-changes-with-note, reject-with-reason, suspend, restore, publish draft.
 - `/admin/products/new` — Admin authoring: seller picker, full studio, image upload by colour (live at once), approve & publish after reading the listing summary.
-- `/admin/product-images` — image moderation.
 
 ## Database
 
@@ -131,7 +131,7 @@ The migration is append-only and was applied locally (`prisma migrate deploy`, 2
 
 ## Known limitations
 
-- No hard delete; archiving is the only removal path.
+- Hard delete is available only for listings with no customer orders and no review in progress; everything else is archived.
 - No bulk upload/CSV import.
 - Cart still keys on product, not variant; variant-level checkout is outstanding.
 - Bundle/grouped product pricing/fulfilment logic and scheduled publication are not implemented.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { AlertCircle, LogOut, MonitorSmartphone, RefreshCw } from "lucide-react";
 import { confirmAction } from "@/components/confirm-dialog";
 
@@ -31,9 +32,7 @@ export function AdminSessions() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const load = useCallback(async () => {
+    const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
       const response = await fetch("/api/admin/sessions", { cache: "no-store" });
@@ -51,12 +50,11 @@ export function AdminSessions() {
   async function revoke(session: Session) {
     const label = session.user.name || session.user.email || session.user.phone || "this account";
     if (!(await confirmAction({ title: `Sign ${label} out of this device?`, message: "They must sign in again.", confirmLabel: "Sign out device" }))) return;
-    setBusy(session.id); setError(""); setNotice("");
-    try {
+    setBusy(session.id); setError(""); try {
       const response = await fetch(`/api/admin/sessions/${encodeURIComponent(session.id)}/revoke`, { method: "POST" });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Could not sign out that session.");
-      setNotice(`Signed out ${label}.`);
+      toast(`Signed out ${label}.`);
       await load();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not sign out that session.");
@@ -77,7 +75,7 @@ export function AdminSessions() {
       </header>
 
       {error && <p role="alert" className="mt-5 flex items-center gap-2 rounded-[4px] bg-red-50 p-3 text-sm text-red-700"><AlertCircle size={16}/>{error}</p>}
-      {notice && <p role="status" className="mt-5 rounded-[4px] bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      
 
       {loading ? <p className="py-20 text-center text-sm text-[#535766]">Loading sessions…</p> : !sessions.length ? (
         <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-12 text-center text-sm text-[#535766]">No active sessions.</div>

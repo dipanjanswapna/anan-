@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, LoaderCircle, MessageCircle, Package, PackageCheck, Truck } from "lucide-react";
 import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
+import { toast } from "@/components/toast";
 
 type Order = {
   id: string;
@@ -44,7 +45,6 @@ export function CustomerOrders() {
   const [loading, setLoading] = useState(true);
   const [busyOrder, setBusyOrder] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     void (async () => {
@@ -69,7 +69,6 @@ export function CustomerOrders() {
     if (!(await confirmAction({ title: "Cancel this order?", message: "Reserved stock will be released.", confirmLabel: "Cancel order", danger: true }))) return;
     setBusyOrder(orderId);
     setError("");
-    setNotice("");
     try {
       const response = await fetch(`/api/account/me/orders/${encodeURIComponent(orderId)}`, { method: "POST" });
       const data = await response.json();
@@ -81,7 +80,7 @@ export function CustomerOrders() {
             : order,
         ),
       );
-      setNotice("Order cancelled and reserved stock released.");
+      toast("Order cancelled");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to cancel this order.");
     } finally {
@@ -108,7 +107,6 @@ export function CustomerOrders() {
       <p className="mt-1 text-[12.5px] text-[#8b7f9b]">Track deliveries, cancel before acceptance and request returns after delivery.</p>
 
       {error ? <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[11.5px] text-rose-700">{error}</p> : null}
-      {notice ? <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[11.5px] text-emerald-800">{notice}</p> : null}
 
       {!orders.length ? (
         <div className="mt-6 rounded-2xl border border-[#eeeaf3] bg-white px-6 py-14 text-center">
@@ -191,6 +189,11 @@ export function CustomerOrders() {
                       {busyOrder === order.id ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : null}
                       {busyOrder === order.id ? "Cancelling…" : "Cancel order"}
                     </button>
+                  ) : null}
+                  {!canCancel && ["PENDING_SELLER_ACCEPTANCE", "PROCESSING"].includes(order.status) ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#f6f2fa] px-3 py-2 text-[10.5px] font-semibold text-[#655873]">
+                      The seller accepted this order. Only the seller can cancel it now.
+                    </span>
                   ) : null}
                   <Link href="/help#returns" className="ml-auto text-[10.5px] font-bold text-[#8b7f9b] hover:text-brand-700">
                     Return policy

@@ -5,8 +5,10 @@
 - The API scopes the order lookup to the authenticated customer; another customer's order ID cannot be used to cancel an order.
 - Cancellation, seller-order status changes, stock restoration, and the audit event are committed in one PostgreSQL SERIALIZABLE transaction.
 - Repeated cancellation requests are idempotent: an already-cancelled order returns a replay response and does not restore inventory again.
-- Orders already accepted or otherwise progressed require customer support; no self-service cancellation is allowed after seller acceptance.
-- Customer UI only shows the cancellation action while the order is pending seller acceptance.
+- After a seller accepts, the shopper cannot cancel from the account. The API answers 400: "The seller has accepted this order, so you cannot cancel it. Ask the seller to cancel it for you."
+- From that point only the seller can cancel, with a written reason, until the parcel ships (`POST /api/v1/sellers/me/orders/:id/cancel`). Cancelling restores stock and writes `SELLER_ORDER_CANCELLED`.
+- Admin has no order cancel or decline action.
+- Customer UI only shows the cancellation action while the order is pending seller acceptance. A note explains when the seller has taken over.
 
 ## API
 - `POST /api/v1/customers/me/orders/:id/cancel`
@@ -18,4 +20,4 @@
 ## Operational notes
 - The migration `20261128010000_order_cancellation_audit` creates the audit table and foreign key/indexes.
 - Apply reviewed versioned migrations in production; do not use Prisma `db push` against production.
-- This feature does not implement post-acceptance returns/refunds, seller-initiated rejection, or admin overrides.
+- This feature does not implement post-acceptance returns/refunds or admin overrides. Post-acceptance cancellation belongs to the seller, as described in `docs/sellers/seller-order-management.md`.

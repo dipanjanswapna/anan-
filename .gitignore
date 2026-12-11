@@ -35,3 +35,7 @@ apps/api/.media/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# Local-only artefacts (never commit)
+/.media/
+/shots/

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
@@ -75,8 +76,7 @@ export function AdminCategories() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [busyId, setBusyId] = useState("");
+    const [busyId, setBusyId] = useState("");
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState("");
@@ -103,13 +103,12 @@ export function AdminCategories() {
   async function run(id: string, path: string, init: RequestInit, message: string) {
     setBusyId(id);
     setError("");
-    setNotice("");
     try {
       const result = await api(path, init);
       await load();
       // The storefront reads the same tree; refresh so the change shows at once.
       router.refresh();
-      setNotice(typeof result.message === "string" ? result.message : message);
+      toast(typeof result.message === "string" ? result.message : message);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The change did not save.");
     } finally {
@@ -124,7 +123,6 @@ export function AdminCategories() {
     }
     setCreating(true);
     setError("");
-    setNotice("");
     try {
       const result = await api("/api/admin/categories", {
         method: "POST",
@@ -141,7 +139,7 @@ export function AdminCategories() {
       setDraft(emptyDraft);
       await load();
       router.refresh();
-      setNotice(typeof result.message === "string" ? result.message : "Category created.");
+      toast(typeof result.message === "string" ? result.message : "Category created.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "The category did not save.");
     } finally {
@@ -191,9 +189,7 @@ export function AdminCategories() {
         {error ? (
           <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[12.5px] text-red-700">{error}</p>
         ) : null}
-        {notice ? (
-          <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-[12.5px] text-emerald-800">{notice}</p>
-        ) : null}
+        
 
         <section className="mt-5 rounded-lg border border-[#EAEAEC] p-4">
           <h2 className="text-[13px] font-bold uppercase tracking-[.06em] text-[#535766]">Add a category</h2>

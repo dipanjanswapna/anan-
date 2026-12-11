@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, RefreshCw, X } from "lucide-react";
+import { toast } from "@/components/toast";
 
 type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number; variantColorName?: string | null; variantSize?: string | null };
 type ReturnRequest = {
@@ -16,7 +17,6 @@ export function SellerReturns() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const load = async () => {
     const response = await fetch("/api/seller/returns", { cache: "no-store" });
     if (response.status === 401) { window.location.assign("/seller/login"); return; }
@@ -26,15 +26,15 @@ export function SellerReturns() {
   };
   useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : "Unable to load returns.")); }, []);
   async function review(id: string, decision: "APPROVED" | "REJECTED") {
-    setBusy(id); setError(""); setMessage("");
-    try {
+    setBusy(id); setError("");
+try {
       const response = await fetch(`/api/seller/returns/${encodeURIComponent(id)}`, {
         method: "PATCH", headers: { "content-type": "application/json" },
         body: JSON.stringify({ decision, notes: notes[id] || "" }),
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to review this request.");
-      setMessage(payload.message || "Return request updated.");
+      toast(payload.message || "Return updated");
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to review this request."); }
     finally { setBusy(""); }
@@ -45,7 +45,6 @@ export function SellerReturns() {
       <button onClick={() => void load().catch((e) => setError(e instanceof Error ? e.message : "Refresh failed."))} className="inline-flex items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#535766]"><RefreshCw size={14}/> Refresh</button>
     </header>
     {error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-    {message && <p role="status" className="mt-4 rounded-[4px] bg-[#F5F5F6] p-3 text-xs text-[#282C3F]">{message}</p>}
     {!requests.length ? <div className="mt-5 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-8 text-center text-sm text-[#535766]">No return requests yet.</div> :
       <div className="mt-5 grid gap-4 lg:grid-cols-2">{requests.map((item) => <article key={item.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-[11px] text-[#94969F]">Return · {item.id}</p><p className="mt-1 text-sm font-bold text-[#282C3F]">Order {item.sellerOrder.orderId}</p></div><span className="rounded-full bg-[#F5F5F6] px-3 py-1 text-xs font-bold text-brand-700">{label(item.status)}</span></div>

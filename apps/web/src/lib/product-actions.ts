@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "@/components/toast";
 
 type Busy = "cart" | "wishlist" | null;
 
@@ -25,8 +26,11 @@ export function useProductActions(productId: string, nextPath: string, variantId
     };
   }, []);
 
-  const announce = useCallback((message: string) => {
+  const announce = useCallback((message: string, tone: "success" | "error" = "success") => {
     setStatus(message);
+    // The short toast is the main feedback; the inline line keeps the context
+    // (colour/size or out-of-stock hint) without moving the page.
+    toast(message, tone);
     if (timer.current) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setStatus(""), 3200);
   }, []);
@@ -48,11 +52,11 @@ export function useProductActions(productId: string, nextPath: string, variantId
         }
         if (!response.ok) throw new Error(data.message || "Could not add this product to your cart.");
         setAdded(true);
-        announce(data.message || "Added to your cart.");
+        announce("Added to cart");
         window.dispatchEvent(new Event(CART_UPDATED_EVENT));
         return true;
       } catch (error) {
-        announce(error instanceof Error ? error.message : "Could not add this product to your cart.");
+        announce(error instanceof Error ? error.message : "Could not add this product to your cart.", "error");
         return false;
       } finally {
         setBusy(null);
@@ -75,9 +79,9 @@ export function useProductActions(productId: string, nextPath: string, variantId
       }
       if (!response.ok) throw new Error(data.message || "Could not update your wishlist.");
       setSaved(!saved);
-      announce(saved ? "Removed from your wishlist." : "Saved to your wishlist.");
+      announce(saved ? "Removed from wishlist" : "Added to wishlist");
     } catch (error) {
-      announce(error instanceof Error ? error.message : "Could not update your wishlist.");
+      announce(error instanceof Error ? error.message : "Could not update your wishlist.", "error");
     } finally {
       setBusy(null);
     }

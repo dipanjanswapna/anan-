@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { Check, CreditCard, LoaderCircle, RefreshCw, ShieldAlert, Smartphone, X } from "lucide-react";
 import { formatTaka } from "@/lib/format";
 
@@ -36,8 +37,7 @@ export function AdminPayments() {
   const [drafts, setDrafts] = useState<Record<string, Setting>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [rejectNote, setRejectNote] = useState<Record<string, string>>({});
+    const [rejectNote, setRejectNote] = useState<Record<string, string>>({});
   const [webhookUrl, setWebhookUrl] = useState("");
 
   async function load() {
@@ -65,7 +65,6 @@ export function AdminPayments() {
     setDrafts((current) => ({ ...current, [platform]: next }));
     setBusy(platform);
     setError("");
-    setNotice("");
     try {
       const response = await fetch(`/api/admin/mfs/settings/${platform}`, {
         method: "PATCH",
@@ -79,7 +78,7 @@ export function AdminPayments() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The setting was not saved.");
-      setNotice(payload.message ?? "Saved.");
+      toast(payload.message ?? "Saved.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The setting was not saved.");
@@ -91,7 +90,6 @@ export function AdminPayments() {
   async function decide(id: string, action: "approve" | "reject") {
     setBusy(id);
     setError("");
-    setNotice("");
     try {
       const response = await fetch(`/api/admin/mfs/payments/${encodeURIComponent(id)}/${action}`, {
         method: "POST",
@@ -100,7 +98,7 @@ export function AdminPayments() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The payment was not updated.");
-      setNotice(payload.message ?? "Updated.");
+      toast(payload.message ?? "Updated.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The payment was not updated.");
@@ -142,7 +140,7 @@ export function AdminPayments() {
       </header>
 
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
-      {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
+      
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {data.settings.map((setting) => {

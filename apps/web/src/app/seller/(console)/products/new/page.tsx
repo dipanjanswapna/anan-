@@ -29,22 +29,22 @@ export default async function NewSellerProductPage() {
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[9.5px] font-bold uppercase tracking-[.16em] text-[#B4678A]"><Sparkles size={11} aria-hidden /> New listing</p>
             <h1 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-.02em] text-[#2F3346] sm:text-[28px]">Add a product</h1>
-            <p className="mt-2 max-w-2xl text-[12px] leading-5 text-[#6E7484] sm:text-[12.5px]">Fill the details once. You get media, price, stock, colour × size variants with SKU, size chart, specifications and SEO. It saves as a private draft, so customers see nothing until Admin approves it.</p>
+            <p className="mt-2 max-w-2xl text-[12px] leading-5 text-[#6E7484] sm:text-[12.5px]">Fill the details once. Pick colours from a palette or add your own, set each colour × size stock and SKU, then add one picture for every colour. It saves as a private draft, so customers see nothing until Admin approves the listing.</p>
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {[
             ["1", "Add details"],
-            ["2", "Upload images"],
-            ["3", "Admin review"],
+            ["2", "Add pictures by colour"],
+            ["3", "Save draft"],
           ].map(([step, text]) => (
             <span key={step} className="inline-flex items-center gap-1.5 rounded-full border border-[#F0E6F6] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]">
               <span className="grid h-4 w-4 place-items-center rounded-full bg-[#FFEFF4] text-[9px] font-extrabold text-[#C2456B]">{step}</span>
               {text}
             </span>
           ))}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF1F9] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ImageIcon size={11} className="text-[#7E97B8]" aria-hidden /> 8 images max</span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF4F0] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ShieldCheck size={11} className="text-[#5FA287]" aria-hidden /> Admin approval</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF1F9] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ImageIcon size={11} className="text-[#7E97B8]" aria-hidden /> 8 pictures per colour</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAF4F0] bg-white/80 px-2.5 py-1 text-[10.5px] font-semibold text-[#5F6472]"><ShieldCheck size={11} className="text-[#5FA287]" aria-hidden /> Saved as a private draft</span>
         </div>
       </header>
       {!categories.length && (

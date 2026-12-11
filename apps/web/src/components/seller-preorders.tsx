@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarClock, LoaderCircle, PackageCheck } from "lucide-react";
 import { formatTaka, formatDateTime } from "@/lib/format";
 import { ContactActions } from "@/components/contact-actions";
+import { toast } from "@/components/toast";
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -30,7 +31,6 @@ export function SellerPreOrders() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [stockQty, setStockQty] = useState<Record<string, string>>({});
   const [dateOpen, setDateOpen] = useState("");
@@ -49,8 +49,8 @@ export function SellerPreOrders() {
   }, [load]);
 
   async function act(key: string, fn: () => Promise<void>) {
-    setBusy(key); setError(""); setNotice("");
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(""); }
+    setBusy(key); setError("");
+try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Action failed."); } finally { setBusy(""); }
   }
 
   async function campaignAction(id: string, action: string, extra?: Record<string, unknown>) {
@@ -60,7 +60,7 @@ export function SellerPreOrders() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Action failed.");
-      setNotice(payload.message || "Updated.");
+      toast(payload.message || "Updated");
       await load();
     });
   }
@@ -75,7 +75,7 @@ export function SellerPreOrders() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Payment was not recorded.");
-      setNotice(payload.message || "Advance recorded.");
+      toast(payload.message || "Advance recorded");
       setAmounts((current) => ({ ...current, [reservationId]: "" }));
       await load();
       void campaignId;
@@ -87,7 +87,7 @@ export function SellerPreOrders() {
       const response = await fetch(`/api/seller/preorders/reservations/${reservationId}/fulfil`, { method: "POST" });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Reservation was not updated.");
-      setNotice(payload.message || "Reservation fulfilled.");
+      toast(payload.message || "Reservation fulfilled");
       await load();
     });
   }
@@ -105,7 +105,7 @@ export function SellerPreOrders() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The date change was not sent.");
-      setNotice(payload.message || "Date change sent to Admin.");
+      toast(payload.message || "Date change sent to Admin");
       setDateOpen("");
       setDateForm({ startAt: "", endAt: "", reason: "" });
       await load();
@@ -119,7 +119,7 @@ export function SellerPreOrders() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Reservation was not cancelled.");
-      setNotice(payload.message || "Reservation cancelled.");
+      toast(payload.message || "Reservation cancelled");
       await load();
     });
   }
@@ -140,7 +140,6 @@ export function SellerPreOrders() {
         </p>
       )}
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p>}
       {loading && <p className="flex items-center gap-2 text-[12px] text-[#535766]"><LoaderCircle size={14} className="animate-spin" /> Loading campaigns…</p>}
       {!loading && !campaigns.length && (
         <div className="rounded-2xl border border-dashed border-[#D4D5D9] bg-white p-8 text-center">

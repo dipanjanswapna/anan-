@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Archive, CheckCircle2, ImageIcon, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, Send } from "lucide-react";
+import { Archive, CheckCircle2, ImageIcon, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Trash2 } from "lucide-react";
+import { confirmAction } from "@/components/confirm-dialog";
 import { formatTaka, prettyStatus } from "@/lib/format";
+import { toast } from "@/components/toast";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "ARCHIVED";
 type SellerProduct = {
@@ -63,7 +65,6 @@ export function SellerProducts() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
 
   const load = useCallback(async (status: string, term: string) => {
     setLoading(true);
@@ -89,14 +90,35 @@ export function SellerProducts() {
   async function act(product: SellerProduct, action: "submit" | "archive" | "restore") {
     setBusy(product.id);
     setError("");
-    setMessage("");
     try {
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
-      setMessage(data.message || "Product updated.");
+      toast(data.message || "Product updated");
       await load(filter, search);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Action failed.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function remove(product: SellerProduct) {
+    const agreed = await confirmAction({
+      title: `Delete “${product.nameEn}”?`,
+      message: "The listing, its colours, sizes and pictures are removed for good. A product with customer orders can only be archived.",
+      confirmLabel: "Delete product",
+      danger: true,
+    });
+    if (!agreed) return;
+    setBusy(product.id);
+    setError("");
+    try {
+      const data = await api(`/api/seller/products/${product.id}`, { method: "DELETE" });
+      toast(data.message || "Product deleted");
+      await load(filter, search);
+      router.refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete the product.");
     } finally {
       setBusy("");
     }
@@ -107,28 +129,28 @@ export function SellerProducts() {
 
   return (
     <div className="min-w-0">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Seller Centre</p>
-          <h1 className="mt-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] tracking-[-1px] text-[#282C3F]">Your products</h1>
-          <p className="mt-1 text-sm text-[#535766]">Create drafts, manage images and submit products for Admin review.</p>
+          <p className="text-[9.5px] font-bold uppercase tracking-[.2em] text-[#2F8A5B]">Catalogue</p>
+          <h1 className="mt-2 text-[25px] font-extrabold leading-tight tracking-[-.02em] text-[#22303F] sm:text-[29px]">Your products</h1>
+          <p className="mt-1.5 max-w-xl text-[12px] leading-5 text-[#5C6875]">Add, edit, delete or archive your listings. Save a draft at any time and submit it for one Admin review.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => void load(filter, search)} className="inline-flex items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300"><RefreshCw size={14} aria-hidden /> Refresh</button>
-          <Link href="/seller/products/new" className="inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-brand-700"><Plus size={15} aria-hidden /> Add product</Link>
+          <button onClick={() => void load(filter, search)} className="inline-flex items-center gap-2 rounded-xl border border-[#CFE9DA] bg-white/80 px-4 py-2.5 text-[11.5px] font-bold text-[#2F7A56] hover:border-[#9FD6B8]"><RefreshCw size={14} aria-hidden /> Refresh</button>
+          <Link href="/seller/products/new" className="inline-flex items-center gap-2 rounded-xl bg-[#2F8A5B] px-4 py-2.5 text-[11.5px] font-bold text-white shadow-[0_6px_18px_rgba(47,138,91,.22)] hover:bg-[#277A50]"><Plus size={15} aria-hidden /> Add product</Link>
         </div>
       </header>
 
       <section aria-label="Product totals" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
-          { label: "Live", value: counts.APPROVED ?? 0 },
-          { label: "In review", value: counts.PENDING_APPROVAL ?? 0 },
-          { label: "Drafts", value: counts.DRAFT ?? 0 },
-          { label: "Needs work", value: counts.REJECTED ?? 0 },
+          { label: "Live", value: counts.APPROVED ?? 0, tone: "from-[#E8F8EE] to-[#F7FCF9] text-[#1F7A46]" },
+          { label: "In review", value: counts.PENDING_APPROVAL ?? 0, tone: "from-[#FFF6E5] to-[#FFFCF5] text-[#A4680A]" },
+          { label: "Drafts", value: counts.DRAFT ?? 0, tone: "from-[#EAF4FF] to-[#F7FBFF] text-[#1C64A8]" },
+          { label: "Needs work", value: counts.REJECTED ?? 0, tone: "from-[#FFEDEF] to-[#FFF7F8] text-[#B0243F]" },
         ].map((item) => (
-          <div key={item.label} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#94969F]">{item.label}</p>
-            <p className="mt-1.5 text-2xl font-extrabold text-[#282C3F]">{item.value}</p>
+          <div key={item.label} className={`rounded-2xl border border-[#E7EDF3] bg-gradient-to-br ${item.tone} p-4`}>
+            <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#7C8794]">{item.label}</p>
+            <p className="mt-1.5 text-2xl font-extrabold">{item.value}</p>
           </div>
         ))}
       </section>
@@ -140,7 +162,7 @@ export function SellerProducts() {
               key={option.value}
               onClick={() => setFilter(option.value)}
               aria-pressed={filter === option.value}
-              className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold ${filter === option.value ? "bg-brand-600 text-white" : "border border-[#EAEAEC] bg-white text-[#535766] hover:border-brand-300"}`}
+              className={`shrink-0 rounded-full px-3.5 py-2 text-xs font-bold transition ${filter === option.value ? "bg-[#2F8A5B] text-white shadow-[0_4px_14px_rgba(47,138,91,.22)]" : "border border-[#E4EAF0] bg-white text-[#55606D] hover:border-[#B9DEC9]"}`}
             >
               {option.label}
             </button>
@@ -156,7 +178,6 @@ export function SellerProducts() {
       </div>
 
       {error && <p role="alert" className="mt-5 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-      {message && <p role="status" className="mt-5 flex items-center gap-2 rounded-[4px] bg-emerald-50 p-3 text-xs text-emerald-700"><CheckCircle2 size={14} aria-hidden />{message}</p>}
 
       {loading ? (
         <p className="py-20 text-center text-sm text-[#535766]">Loading your products…</p>
@@ -164,7 +185,7 @@ export function SellerProducts() {
         <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-12 text-center">
           <p className="font-bold text-[#282C3F]">{filter === "ALL" ? "No products yet" : "Nothing in this view"}</p>
           <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-[#535766]">A product needs a name, category, price, stock and at least one image before it can be reviewed.</p>
-          <Link href="/seller/products/new" className="mt-5 inline-flex items-center gap-2 rounded-[4px] bg-brand-600 px-5 py-2.5 text-xs font-bold text-white"><Plus size={14} aria-hidden /> Add your first product</Link>
+          <Link href="/seller/products/new" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#2F8A5B] px-5 py-2.5 text-xs font-bold text-white"><Plus size={14} aria-hidden /> Add your first product</Link>
         </div>
       ) : (
         <div className="mt-5 space-y-3">
@@ -200,9 +221,8 @@ export function SellerProducts() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     <Link href={`/seller/products/${product.id}`} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"><Pencil size={13} aria-hidden /> Edit</Link>
-                    <Link href={`/seller/products/${product.id}/images`} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"><ImageIcon size={13} aria-hidden /> Images</Link>
-                    {(product.status === "DRAFT" || product.status === "REJECTED") && (
-                      <button disabled={busy === product.id || product._count.images < 1} onClick={() => void act(product, "submit")} title={product._count.images < 1 ? "Add at least one image first" : undefined} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+                                          {(product.status === "DRAFT" || product.status === "REJECTED") && (
+                      <button disabled={busy === product.id || product._count.images < 1} onClick={() => void act(product, "submit")} title={product._count.images < 1 ? "Add at least one image first" : undefined} className="inline-flex items-center gap-1.5 rounded-lg bg-[#2F8A5B] px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
                         {busy === product.id ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Send size={13} aria-hidden />} Submit
                       </button>
                     )}
@@ -212,6 +232,15 @@ export function SellerProducts() {
                     {product.status === "ARCHIVED" && (
                       <button disabled={busy === product.id} onClick={() => void act(product, "restore")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300 disabled:opacity-50"><RotateCcw size={13} aria-hidden /> Restore</button>
                     )}
+                    <button
+                      type="button"
+                      disabled={busy === product.id}
+                      onClick={() => void remove(product)}
+                      title={product.status === "PENDING_APPROVAL" ? "Wait for the Admin review, or archive it first" : "Delete for good"}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#F0D5D9] px-3 py-2 text-xs font-bold text-[#B0243F] hover:border-[#E0A7B1] disabled:opacity-50"
+                    >
+                      {busy === product.id ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Trash2 size={13} aria-hidden />} Delete
+                    </button>
                   </div>
                 </div>
                 {product.status === "PENDING_APPROVAL" && <p className="mt-3 border-t border-[#EAEAEC] pt-3 text-[11px] text-[#535766]">Waiting for Admin review. You can keep editing images, but the listing is not public until it is approved.</p>}
@@ -222,9 +251,9 @@ export function SellerProducts() {
         </div>
       )}
 
-      <p className="mt-8 flex items-start gap-2 text-[11px] leading-5 text-[#535766]">
-        <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-brand-500" aria-hidden />
-        Product publishing requires Admin approval. Images are reviewed separately, so a live product may still be waiting for its first approved photo.
+      <p className="mt-8 flex items-start gap-2 text-[11px] leading-5 text-[#5C6875]">
+        <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[#2F8A5B]" aria-hidden />
+        Add pictures by colour inside the product page. Admin reviews the whole listing once — pictures are not reviewed one by one. A product with customer orders can be archived, not deleted.
       </p>
     </div>
   );

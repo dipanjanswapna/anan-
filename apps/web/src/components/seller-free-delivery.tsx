@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LoaderCircle, Plus } from "lucide-react";
+import { toast } from "@/components/toast";
 
 type Rule = {
   id: string;
@@ -30,7 +31,6 @@ export function SellerFreeDelivery() {
   const [rules, setRules] = useState<Rule[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [name, setName] = useState("");
   const [productIds, setProductIds] = useState("");
   const [scope, setScope] = useState<"WHOLE_SHIPMENT" | "ELIGIBLE_SHARE">("ELIGIBLE_SHARE");
@@ -51,8 +51,8 @@ export function SellerFreeDelivery() {
   }, [load]);
 
   async function create() {
-    setBusy("create"); setError(""); setNotice("");
-    try {
+    setBusy("create"); setError("");
+try {
       const targets = productIds.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean)
         .map((targetId) => ({ kind: "PRODUCT", targetId, mode: "INCLUDE" }));
       const response = await fetch("/api/seller/delivery/free-rules", {
@@ -71,7 +71,7 @@ export function SellerFreeDelivery() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The offer was not created.");
-      setNotice("Free-delivery offer created. The waived fee is recorded against your store.");
+      toast("Free-delivery offer created");
       setName(""); setProductIds(""); setMaxSubsidy("");
       await load();
     } catch (cause) {
@@ -80,8 +80,8 @@ export function SellerFreeDelivery() {
   }
 
   async function toggle(rule: Rule) {
-    setBusy(rule.id); setError(""); setNotice("");
-    try {
+    setBusy(rule.id); setError("");
+try {
       const response = await fetch(`/api/seller/delivery/free-rules/${rule.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -89,7 +89,7 @@ export function SellerFreeDelivery() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The offer was not updated.");
-      setNotice(rule.isActive ? "Offer paused." : "Offer activated.");
+      toast(rule.isActive ? "Offer paused" : "Offer activated");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The offer was not updated.");
@@ -104,7 +104,6 @@ export function SellerFreeDelivery() {
         choose whole-shipment only if you want the whole fee covered. The subsidy is recorded against your store.
       </p>
       {error && <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
-      {notice && <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{notice}</p>}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className={labelClass}>Offer name<input value={name} onChange={(e) => setName(e.target.value)} className={field} placeholder="Free delivery on shoes" /></label>

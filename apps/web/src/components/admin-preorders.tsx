@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { CalendarClock, LoaderCircle, RefreshCcw, ShieldCheck } from "lucide-react";
 import { formatTaka, formatDateTime } from "@/lib/format";
 
@@ -41,8 +42,7 @@ export function AdminPreOrders() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+    const [statusFilter, setStatusFilter] = useState("ALL");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [references, setReferences] = useState<Record<string, string>>({});
 
@@ -72,12 +72,11 @@ export function AdminPreOrders() {
   }, [load]);
 
   async function send(path: string, method: "PATCH" | "POST", body: unknown, key: string, success: string) {
-    setBusy(key); setError(""); setNotice("");
-    try {
+    setBusy(key); setError(""); try {
       const response = await fetch(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The action failed.");
-      setNotice(payload.message || success);
+      toast(payload.message || success);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "The action failed.");
@@ -101,7 +100,7 @@ export function AdminPreOrders() {
       </div>
 
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p>}
-      {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p>}
+      
 
       {totals && (
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">

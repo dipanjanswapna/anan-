@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import Link from "next/link";
-import { Check, RefreshCw, ShieldAlert, Wallet } from "lucide-react";
+import { RefreshCw, ShieldAlert, Wallet } from "lucide-react";
 
 type ReturnItem = { id: string; productNameEn: string; productNameBn: string | null; quantity: number; lineTotalPaisa: string; variantColorName?: string | null; variantSize?: string | null };
 type ReturnRequest = {
@@ -24,8 +25,7 @@ export function AdminReturns() {
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  async function load(next = filter) {
+    async function load(next = filter) {
     const query = next === "ALL" ? "" : `?status=${next}`;
     const response = await fetch(`/api/admin/returns${query}`, { cache: "no-store" });
     if (response.status === 401) { window.location.assign("/login?next=/admin/returns"); return; }
@@ -37,15 +37,14 @@ export function AdminReturns() {
   async function act(item: ReturnRequest, action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED") {
     const payment = refund[item.id] || { reference: "", method: "BKASH", amount: "", confirmed: false };
     if (action === "REFUNDED" && !payment.confirmed) { setError("Confirm the external refund was completed before recording it."); return; }
-    setBusy(item.id); setError(""); setMessage("");
-    try {
+    setBusy(item.id); setError(""); try {
       const body = action === "REFUNDED"
         ? { action, notes: notes[item.id] || "", refundReference: payment.reference, refundMethod: payment.method, refundAmountPaisa: payment.amount, confirmManualRefund: payment.confirmed }
         : { action, notes: notes[item.id] || "" };
       const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to update return request.");
-      setMessage(payload.message || "Return request updated.");
+      toast(payload.message || "Return request updated.");
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to update return request."); }
     finally { setBusy(""); }
@@ -56,7 +55,7 @@ export function AdminReturns() {
   return <div><div className="min-w-0">
     <header className="flex flex-wrap items-center justify-between gap-4"><div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">ANAN Admin Console</p><h1 className="mt-1.5 flex items-center gap-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] text-[#282C3F]"><ShieldAlert size={22}/> Return & dispute review</h1><p className="mt-1 text-sm text-[#535766]">Review seller decisions, confirm returned items and record manually completed refunds.</p></div><div className="flex gap-3"><button onClick={() => { setLoading(true); void load().catch((e) => setError(e instanceof Error ? e.message : "Refresh failed.")).finally(() => setLoading(false)); }} className="inline-flex items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-xs font-bold text-[#535766]"><RefreshCw size={14}/> Refresh</button></div></header>
     <div className="mt-6 flex flex-wrap gap-2">{filters.map((f) => <button key={f} onClick={() => { setFilter(f); setLoading(true); void load(f).catch((e) => setError(e instanceof Error ? e.message : "Filter failed.")).finally(() => setLoading(false)); }} className={`rounded-full px-3 py-2 text-xs font-bold ${filter === f ? "bg-brand-600 text-white" : "border border-[#EAEAEC] bg-white text-[#535766]"}`}>{label(f)}</button>)}</div>
-    {error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-sm text-red-700">{error}</p>}{message && <p role="status" className="mt-4 rounded-[4px] bg-[#F5F5F6] p-3 text-sm text-[#282C3F]">{message}</p>}
+    {error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     {loading ? <p className="py-20 text-center text-sm text-[#535766]">Loading return requests…</p> : !items.length ? <div className="mt-7 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-12 text-center text-sm text-[#535766]">No return requests in this view.</div> :
       <div className="mt-6 grid gap-4 lg:grid-cols-2">{items.map((item) => {
         const pay = refund[item.id] || { reference: "", method: "BKASH", amount: "", confirmed: false };

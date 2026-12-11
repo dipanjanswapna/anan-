@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, Heart, ImageOff, LoaderCircle, ShoppingBag, Trash2 } from "lucide-react";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
+import { toast } from "@/components/toast";
 import { formatTaka } from "@/lib/format";
 
 type Item = {
@@ -25,7 +26,6 @@ export function CustomerWishlist() {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -52,12 +52,11 @@ export function CustomerWishlist() {
   async function remove(productId: string, name: string) {
     setBusy(productId);
     setError("");
-    setMessage("");
     try {
       const response = await fetch(`/api/account/me/wishlist/${encodeURIComponent(productId)}`, { method: "DELETE" });
       if (!response.ok) throw new Error("Could not remove this product.");
       await load();
-      setMessage(`${name} removed from your wishlist.`);
+      toast("Removed from wishlist");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not remove this product.");
     } finally {
@@ -68,7 +67,6 @@ export function CustomerWishlist() {
   async function addCart(productId: string, name: string) {
     setBusy(productId);
     setError("");
-    setMessage("");
     try {
       const response = await fetch(`/api/account/me/cart/items/${encodeURIComponent(productId)}`, {
         method: "POST",
@@ -77,7 +75,7 @@ export function CustomerWishlist() {
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Could not add this product to your cart.");
-      setMessage(`${name} added to your cart.`);
+      toast("Added to cart");
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add this product to your cart.");
@@ -112,7 +110,6 @@ export function CustomerWishlist() {
       </div>
 
       {error ? <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-[11.5px] text-rose-700">{error}</p> : null}
-      {message ? <p role="status" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[11.5px] text-emerald-800">{message}</p> : null}
 
       {!items.length ? (
         <div className="mt-6 rounded-[24px] border border-[#eeeaf3] bg-white px-6 py-14 text-center sm:py-20">

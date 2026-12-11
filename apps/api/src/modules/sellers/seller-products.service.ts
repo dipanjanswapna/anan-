@@ -717,6 +717,44 @@ export class SellerProductsService {
     return { product: this.serialize(updated), message: "Product restored as a draft. Submit it for review when ready." };
   }
 
+  /**
+   * Delete a listing for good. A product that a customer already bought keeps
+   * its order history, so it can only be archived. Everything else the seller
+   * owns on the listing is removed with it.
+   */
+  async remove(authorization: string | undefined, productId: string) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({
+      where: { id: productId, sellerId: seller.id },
+      select: { id: true, nameEn: true, status: true, _count: { select: { orderItems: true } } },
+    });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    if (product._count.orderItems > 0) {
+      throw new ConflictException("This product has customer orders, so it cannot be deleted. Archive it to hide it from the catalogue.");
+    }
+    if (product.status === "PENDING_APPROVAL") {
+      throw new ConflictException("This listing is waiting for Admin review. Archive it, or wait for the review before you delete it.");
+    }
+    try {
+      await this.prisma.$transaction([
+        this.prisma.cartItem.deleteMany({ where: { productId } }),
+        this.prisma.wishlistItem.deleteMany({ where: { productId } }),
+        this.prisma.productReview.deleteMany({ where: { productId } }),
+        this.prisma.productAttributeValue.deleteMany({ where: { productId } }),
+        this.prisma.productImage.deleteMany({ where: { productId } }),
+        this.prisma.productVariant.deleteMany({ where: { productId } }),
+        this.prisma.productChangeLog.deleteMany({ where: { productId } }),
+        this.prisma.product.delete({ where: { id: productId } }),
+      ]);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+        throw new ConflictException("This listing is linked to other records and cannot be deleted. Archive it instead.");
+      }
+      throw error;
+    }
+    return { id: productId, actorUserId: userId, message: `“${product.nameEn}” was deleted from your store.` };
+  }
+
   async changeLog(authorization: string | undefined, productId: string) {
     const { seller } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });

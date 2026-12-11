@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import { ReviewSellerReturnDto } from "./dto/return-review.dto";
 import { ShipmentStatusDto, UpsertShipmentDto } from "./dto/shipment.dto";
 import { SellerOrdersService } from "./seller-orders.service";
@@ -16,6 +16,25 @@ export class SellerOrdersController {
   @Get("dashboard")
   dashboard(@Headers("authorization") authorization?: string) {
     return this.orders.dashboard(authorization);
+  }
+
+  @Get("orders")
+  listOrders(
+    @Headers("authorization") authorization?: string,
+    @Query("status") status?: string,
+    @Query("search") search?: string,
+    @Query("page") page?: string,
+  ) {
+    return this.orders.listOrders(authorization, { status, search, page });
+  }
+
+  @Post("orders/:id/cancel")
+  cancel(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: { reason?: string },
+  ) {
+    return this.orders.cancelOrder(authorization, id, input?.reason);
   }
 
   @Get("orders/:id/invoice")

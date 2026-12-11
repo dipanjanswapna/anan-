@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import { Check, KeyRound, LoaderCircle, Package, RefreshCw, Truck } from "lucide-react";
 import { AdminDeliveryPricing } from "./admin-delivery-pricing";
 import { AdminDeliveryOps } from "./admin-delivery-ops";
@@ -28,9 +29,7 @@ export function AdminDelivery() {
   const [drafts, setDrafts] = useState<Record<string, CourierSetting>>({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const load = useCallback(async () => {
+    const load = useCallback(async () => {
     const response = await fetch("/api/admin/delivery/overview", { cache: "no-store" });
     if (response.status === 401) {
       window.location.assign("/admin/login");
@@ -54,7 +53,6 @@ export function AdminDelivery() {
     setDrafts((current) => ({ ...current, [provider]: next }));
     setBusy(provider);
     setError("");
-    setNotice("");
     try {
       const response = await fetch(`/api/admin/delivery/settings/${provider}`, {
         method: "PATCH",
@@ -68,7 +66,7 @@ export function AdminDelivery() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "The delivery setting was not saved.");
-      setNotice(payload.message ?? "Saved.");
+      toast(payload.message ?? "Saved.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The delivery setting was not saved.");
@@ -111,7 +109,7 @@ export function AdminDelivery() {
       </header>
 
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
-      {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
+      
 
       <AdminDeliveryPricing />
     <AdminDeliveryOps />

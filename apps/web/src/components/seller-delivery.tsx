@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, LoaderCircle, Truck } from "lucide-react";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
+import { toast } from "@/components/toast";
 import { SellerFreeDelivery } from "@/components/seller-free-delivery";
 import { SellerCouriers } from "@/components/seller-couriers";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
@@ -48,7 +49,6 @@ export function SellerDelivery() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     const response = await fetch("/api/seller/delivery/identifiers", { cache: "no-store" });
@@ -70,8 +70,7 @@ export function SellerDelivery() {
   async function save() {
     setSaving(true);
     setError("");
-    setNotice("");
-    try {
+try {
       const response = await fetch("/api/seller/delivery/identifiers", {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -79,7 +78,7 @@ export function SellerDelivery() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Delivery details were not saved.");
-      setNotice(payload.message ?? "Saved.");
+      toast(payload.message ?? "Saved");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Delivery details were not saved.");
@@ -111,7 +110,6 @@ export function SellerDelivery() {
       </header>
 
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
-      {notice ? <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-[12px] text-emerald-800">{notice}</p> : null}
 
       <SellerCouriers />
       <SellerFreeDelivery />

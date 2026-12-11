@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, LoaderCircle, MapPin, PlugZap, ShieldCheck, Star, Trash2 } from "lucide-react";
+import { toast } from "@/components/toast";
 
 type Courier = {
   provider: string;
@@ -52,7 +53,6 @@ export function SellerCouriers() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [credInputs, setCredInputs] = useState<Record<string, Record<string, string>>>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [pickupForm, setPickupForm] = useState({ label: "", contactName: "", phone: "", addressLine: "", area: "", upazila: "", district: "", division: "", postalCode: "" });
@@ -78,12 +78,12 @@ export function SellerCouriers() {
   }, [load]);
 
   async function act(key: string, run: () => Promise<Response>, okMessage: string) {
-    setBusy(key); setError(""); setNotice("");
+    setBusy(key); setError("");
     try {
       const res = await run();
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.message || "That did not work.");
-      setNotice(payload.message ?? okMessage);
+      toast(payload.message ?? okMessage);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "That did not work.");
@@ -120,7 +120,6 @@ export function SellerCouriers() {
   return (
     <div className="space-y-6">
       {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">{error}</p>}
-      {notice && <p className="flex items-center gap-1.5 rounded-lg bg-emerald-50 px-3 py-2 text-[12px] font-semibold text-emerald-700"><Check size={13} /> {notice}</p>}
 
       <section className="rounded-2xl border border-[#ece4f5] bg-white p-4 sm:p-5">
         <h2 className="flex items-center gap-2 text-[15px] font-extrabold text-[#302344]"><PlugZap size={17} className="text-brand-600" /> My Courier Partners</h2>

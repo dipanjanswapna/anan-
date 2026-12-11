@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, LoaderCircle, Palette, Plus, Ruler, Save, Trash2 } from "lucide-react";
+import { AlertCircle, LoaderCircle, Palette, Plus, Ruler, Save, Trash2, X } from "lucide-react";
 import { formatTaka, paisaToTakaInput, takaToPaisa } from "@/lib/format";
 
 export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; level?: number };
@@ -88,6 +88,29 @@ const PRODUCT_TYPES = [
 
 let rowSeed = 0;
 const nextKey = () => `row-${(rowSeed += 1)}`;
+
+/** Common garment colours, ready to pick. Any other colour can be added by
+ * name and a swatch, so a seller never has to type hex codes by hand. */
+const COLOUR_LIBRARY: Array<{ name: string; hex: string }> = [
+  { name: "Black", hex: "#111111" },
+  { name: "White", hex: "#FFFFFF" },
+  { name: "Off white", hex: "#F3EFE6" },
+  { name: "Grey", hex: "#8A8F98" },
+  { name: "Navy", hex: "#1F3A5F" },
+  { name: "Blue", hex: "#2F6FED" },
+  { name: "Sky blue", hex: "#9CC8EA" },
+  { name: "Teal", hex: "#17827B" },
+  { name: "Green", hex: "#2E7D4F" },
+  { name: "Olive", hex: "#6B7A3A" },
+  { name: "Red", hex: "#C62828" },
+  { name: "Maroon", hex: "#7B1E30" },
+  { name: "Pink", hex: "#E88AA6" },
+  { name: "Purple", hex: "#6B4CA8" },
+  { name: "Brown", hex: "#7B5232" },
+  { name: "Beige", hex: "#D9C7A7" },
+  { name: "Mustard", hex: "#D4A017" },
+  { name: "Gold", hex: "#C9A227" },
+];
 
 /** Root-to-node chain for a flat catalogue list, used to seed the cascade. */
 function categoryChain(categories: BuilderCategory[], id: string | undefined) {
@@ -213,9 +236,30 @@ export function ProductBuilder({
       stock: String(variant.stockOnHand),
     })),
   );
-  const [colourDraft, setColourDraft] = useState("");
+  const [colourList, setColourList] = useState<Array<{ name: string; hex: string }>>(() => {
+    const seen = new Map<string, { name: string; hex: string }>();
+    for (const variant of product?.variants ?? []) {
+      if (!variant.colorName.trim()) continue;
+      const key = variant.colorName.trim().toLowerCase();
+      if (!seen.has(key)) seen.set(key, { name: variant.colorName.trim(), hex: variant.colorHex });
+    }
+    return [...seen.values()];
+  });
+  const [customColour, setCustomColour] = useState({ name: "", hex: "#2F8A5B" });
   const [sizeDraft, setSizeDraft] = useState("");
   const [localError, setLocalError] = useState("");
+
+  function addColour(name: string, hex: string) {
+    setColourList((current) =>
+      current.some((entry) => entry.name.toLowerCase() === name.toLowerCase())
+        ? current
+        : [...current, { name, hex: /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toUpperCase() : "#282C3F" }],
+    );
+  }
+
+  function removeColour(name: string) {
+    setColourList((current) => current.filter((entry) => entry.name.toLowerCase() !== name.toLowerCase()));
+  }
 
   useEffect(() => {
     if (!categoryId) {
@@ -263,20 +307,13 @@ export function ProductBuilder({
   }
 
   function buildGrid() {
-    const colours = colourDraft
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean)
-      .map((entry) => {
-        const [name, hex] = entry.split(":").map((part) => part.trim());
-        return { name, hex: /^#[0-9a-fA-F]{6}$/.test(hex ?? "") ? hex!.toUpperCase() : "#282C3F" };
-      });
+    const colours = colourList;
     const sizes = sizeDraft
       .split(",")
       .map((entry) => entry.trim())
       .filter(Boolean);
     if (!colours.length || !sizes.length) {
-      setLocalError("Enter at least one colour and one size, for example Black:#000000, White:#FFFFFF and S, M, L.");
+      setLocalError("Pick at least one colour and type at least one size, for example S, M, L.");
       return;
     }
     setLocalError("");
@@ -508,7 +545,7 @@ export function ProductBuilder({
         </div>
       </Section>
 
-      <Section step="A · 01b" title="Category fields" description="Fields defined by ANAN Admin for the selected category appear here automatically. Required fields must be completed before saving.">
+      <Section step="A · 01b" title="Category fields" description="These fields come from the category that ANAN Admin set up. They load automatically after you choose a category, and they appear on the product page as specifications and filters. A field marked * is required, so the product cannot be saved until you fill it in.">
         {!categoryId ? (
           <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">Choose a category above to load its product fields.</p>
         ) : attributeState === "loading" ? (
@@ -647,19 +684,91 @@ export function ProductBuilder({
         </label>
       </Section>
 
-      <Section step="A · 04" title="Variants — colour and size" description="Each colour × size combination gets its own stock, price, SKU and barcode. Leave SKU blank and ANAN generates it from the product code.">
-        <div className="grid gap-3 rounded-[4px] bg-[#fcfbfe] p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <label className="field-label">
-            Colours (Name:#hex, comma separated)
-            <input value={colourDraft} onChange={(event) => setColourDraft(event.target.value)} placeholder="Black:#111111, White:#FFFFFF, Navy:#1F3A5F" className="field-input" />
-          </label>
-          <label className="field-label">
-            Sizes
-            <input value={sizeDraft} onChange={(event) => setSizeDraft(event.target.value)} placeholder="S, M, L, XL" className="field-input" />
-          </label>
-          <button type="button" onClick={buildGrid} className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-3 text-xs font-bold text-[#535766] hover:border-brand-300">
-            <Palette size={14} aria-hidden /> Build grid
-          </button>
+      <Section step="A · 04" title="Variants — colour and size" description="Pick a colour from the palette or add your own custom shade. Each colour × size combination gets its own stock, price, SKU and barcode. Leave SKU blank and ANAN generates it from the product code.">
+        <div className="grid gap-4 rounded-xl border border-[#E9F0EA] bg-[linear-gradient(120deg,#F7FCF8_0%,#F6FBFF_100%)] p-4">
+          <div>
+            <p className="text-[11.5px] font-bold text-[#42505F]">1. Pick the colours</p>
+            <p className="mt-0.5 text-[10.5px] text-[#7C8794]">Tap a colour to add it. Tap again to remove it.</p>
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              {COLOUR_LIBRARY.map((colour) => {
+                const selected = colourList.some((entry) => entry.name.toLowerCase() === colour.name.toLowerCase());
+                return (
+                  <button
+                    key={colour.name}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => (selected ? removeColour(colour.name) : addColour(colour.name, colour.hex))}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                      selected ? "border-[#2F8A5B] bg-white text-[#1F6B4A] shadow-[0_0_0_2px_rgba(47,138,91,.14)]" : "border-[#DCE5EC] bg-white/80 text-[#55606D] hover:border-[#B9DEC9]"
+                    }`}
+                  >
+                    <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
+                    {colour.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="field-label max-w-44">
+              Custom colour name
+              <input value={customColour.name} onChange={(event) => setCustomColour((current) => ({ ...current, name: event.target.value }))} maxLength={40} placeholder="Bottle green" className="field-input" />
+            </label>
+            <label className="field-label">
+              Shade
+              <span className="flex items-center gap-1.5">
+                <input type="color" value={customColour.hex} onChange={(event) => setCustomColour((current) => ({ ...current, hex: event.target.value.toUpperCase() }))} aria-label="Custom colour shade" className="h-9 w-12 rounded-[4px] border border-[#D4D5D9] bg-white p-1" />
+                <span className="font-mono text-[11px] text-[#55606D]">{customColour.hex}</span>
+              </span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const name = customColour.name.trim();
+                if (!name) return setLocalError("Write a name for the custom colour.");
+                addColour(name, customColour.hex);
+                setCustomColour({ name: "", hex: "#2F8A5B" });
+                setLocalError("");
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CBE7D5] bg-white px-3 text-[11px] font-bold text-[#2F7A56] hover:border-[#9FD6B8]"
+            >
+              <Palette size={13} aria-hidden /> Add custom colour
+            </button>
+          </div>
+          {colourList.length ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#E9F0EA] pt-2.5">
+              <p className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#7C8794]">Chosen</p>
+              {colourList.map((colour) => (
+                <span key={colour.name.toLowerCase()} className="inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#22303F] shadow-[0_1px_2px_rgba(34,48,63,.06)]">
+                  <span className="h-2.5 w-2.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
+                  {colour.name}
+                  <button type="button" onClick={() => removeColour(colour.name)} aria-label={`Remove ${colour.name}`} className="grid h-4 w-4 place-items-center rounded-full text-[#9AA3AF] hover:bg-[#FFEDEF] hover:text-[#B0243F]">
+                    <X size={10} aria-hidden />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <div className="grid gap-3 border-t border-[#E9F0EA] pt-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <label className="field-label">
+              2. Sizes
+              <input value={sizeDraft} onChange={(event) => setSizeDraft(event.target.value)} placeholder="S, M, L, XL" className="field-input" />
+              <span className="field-hint">Comma separated. Every chosen colour gets each size.</span>
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setColourList([])}
+                disabled={!colourList.length}
+                className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-3 text-xs font-bold text-[#535766] disabled:opacity-40"
+              >
+                Clear colours
+              </button>
+              <button type="button" onClick={buildGrid} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2F8A5B] px-4 py-3 text-xs font-bold text-white hover:bg-[#277A50]">
+                <Palette size={14} aria-hidden /> Build grid
+              </button>
+            </div>
+          </div>
         </div>
 
         {variantRows.length ? (
@@ -859,11 +968,11 @@ export function ProductBuilder({
       )}
 
       <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-[#F2F4F8] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:gap-3 sm:px-6 lg:px-8">
-        <button disabled={busy || !categories.length} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF5C86] px-5 py-3 text-xs font-bold text-white transition hover:bg-[#F0476F] disabled:opacity-50 sm:w-auto">
+        <button disabled={busy || !categories.length} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(120deg,#2F8A5B_0%,#3FA0C9_100%)] px-5 py-3 text-xs font-bold text-white transition hover:brightness-105 disabled:opacity-50 sm:w-auto">
           {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Save size={14} aria-hidden />}
           {submitLabel}
         </button>
-        <p className="text-[10.5px] leading-4 text-[#8C92A0] sm:text-[11px]">Nothing is public until at least one image is approved and Admin approves the listing.</p>
+        <p className="text-[10.5px] leading-4 text-[#8C92A0] sm:text-[11px]">Nothing is public until the listing has a picture and Admin approves it. You can save a draft at any time.</p>
       </div>
       {afterForm}
     </form>

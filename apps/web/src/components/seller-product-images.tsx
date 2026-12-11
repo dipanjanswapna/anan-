@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ImagePlus, RefreshCw, Upload } from "lucide-react";
 import { fileToDataUrl, prepareImage } from "@/lib/prepare-image";
+import { toast } from "@/components/toast";
 
 type ImageRecord = {
   id: string;
@@ -29,7 +30,6 @@ export function SellerProductImages({ productId, embedded = false }: { productId
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
 
   const colours = Array.from(new Map(variants.map((variant) => [variant.colorName, variant])).values());
 
@@ -58,7 +58,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
     if (!altText.trim()) { setError("Add short alt text (what the picture shows)."); return; }
     if (colours.length > 0 && !colorName) { setError("Pick the colour this picture shows."); return; }
     if (file.size > 10 * 1024 * 1024) { setError("Use an image up to 10 MB."); return; }
-    setUploading(true); setError(""); setMessage("");
+    setUploading(true); setError("");
     try {
       const prepared = file.type === "image/jpeg" && file.size <= MAX_UPLOAD_BYTES
         ? { dataUrl: await fileToDataUrl(file), contentType: file.type, sizeBytes: file.size }
@@ -83,7 +83,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
         });
         const result = await direct.json();
         if (!direct.ok) throw new Error(result.message || "Unable to store the image.");
-        setMessage(result.message ?? "Image added.");
+        toast(result.message ?? "Picture added");
       } else {
         const uploaded = await fetch(session.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.contentType }, body: file });
         if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the S3 CORS configuration.");
@@ -93,7 +93,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
         });
         const result = await complete.json();
         if (!complete.ok) throw new Error(result.message || "Unable to store the image.");
-        setMessage(result.message ?? "Image added.");
+        toast(result.message ?? "Picture added");
       }
 
       setFile(null); setAltText("");
@@ -145,7 +145,6 @@ export function SellerProductImages({ productId, embedded = false }: { productId
       </div>
 
       {error ? <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[11.5px] text-rose-700">{error}</p> : null}
-      {message ? <p role="status" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-[11.5px] text-emerald-800">{message}</p> : null}
 
       {loading ? <p className="py-8 text-center text-[12px] text-[#7C8291]">Loading pictures…</p> : images.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-[#E5E8EF] p-6 text-center text-[11.5px] text-[#7C8291]">No picture yet. Add one for each colour.</p>

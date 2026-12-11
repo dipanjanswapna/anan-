@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { toast } from "@/components/toast";
 import {
   BadgeCheck, Ban, Banknote, Check, CircleAlert, LoaderCircle, Search, Wallet,
 } from "lucide-react";
@@ -28,8 +29,7 @@ export function AdminSettlements() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [note, setNote] = useState("");
+    const [note, setNote] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [payoutReference, setPayoutReference] = useState("");
 
@@ -57,8 +57,7 @@ export function AdminSettlements() {
 
   async function act(action: "APPROVE" | "REJECT" | "PAID") {
     if (!selected) return;
-    setBusy(action); setError(""); setNotice("");
-    try {
+    setBusy(action); setError(""); try {
       const response = await fetch(`/api/admin/settlements/${selected.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -67,7 +66,7 @@ export function AdminSettlements() {
       });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to update the payout.");
-      setNotice(payload.message || "Payout updated.");
+      toast(payload.message || "Payout updated.");
       setRejectionReason(""); setPayoutReference("");
       await load();
     } catch (reason) {
@@ -84,7 +83,7 @@ export function AdminSettlements() {
       </section>
 
       {error ? <div className="flex items-start gap-2 rounded-[4px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
-      {notice ? <div className="rounded-[4px] border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{notice}</div> : null}
+      
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(["REQUESTED", "APPROVED", "PAID", "REJECTED"] as const).map((key) => (
@@ -112,7 +111,7 @@ export function AdminSettlements() {
           {!loading && !data?.payouts.length ? <p className="p-8 text-xs text-[#94969F]">No payout requests match this filter.</p> : null}
           <div className="divide-y divide-[#EAEAEC]">
             {data?.payouts.map((row) => (
-              <button key={row.id} type="button" onClick={() => { setSelectedId(row.id); setNotice(""); setError(""); }} className={`block w-full p-3 text-left transition ${selectedId === row.id ? "bg-[#FFF5F7]" : "hover:bg-[#FAFAFB]"}`}>
+              <button key={row.id} type="button" onClick={() => { setSelectedId(row.id); setError(""); }} className={`block w-full p-3 text-left transition ${selectedId === row.id ? "bg-[#FFF5F7]" : "hover:bg-[#FAFAFB]"}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold text-[#282C3F]">{row.seller.storeName}</p>

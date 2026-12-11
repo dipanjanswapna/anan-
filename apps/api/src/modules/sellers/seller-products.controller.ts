@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
 import { CreateProductDto, SellerProductQueryDto, UpdateProductDto } from "./dto/product.dto";
 import { SellerProductsService } from "./seller-products.service";
 
@@ -48,5 +48,10 @@ export class SellerProductsController {
   @Post(":productId/restore")
   restore(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
     return this.products.restore(authorization, productId);
+  }
+
+  @Delete(":productId")
+  remove(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.remove(authorization, productId);
   }
 }

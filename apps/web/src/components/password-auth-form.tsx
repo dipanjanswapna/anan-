@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, LoaderCircle, LockKeyhole, Mail, Smartphone } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { toast } from "@/components/toast";
 
 type Mode = "signin" | "signup" | "reset";
 type Identity = "email" | "phone";
@@ -159,6 +160,7 @@ export function PasswordAuthForm({
       setNewPassword("");
       setCode("");
       setNotice("Your password is changed. Sign in with the new password.");
+      toast("Password updated");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Try again.");
     } finally {

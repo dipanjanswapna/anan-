@@ -10,6 +10,19 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   let search = "";
 
   if (path.length === 1 && path[0] === "dashboard" && method === "GET") upstreamPath = "/sellers/me/dashboard";
+  if (path.length === 1 && path[0] === "orders" && method === "GET") {
+    upstreamPath = "/sellers/me/orders";
+    const allowed = new URLSearchParams();
+    for (const key of ["status", "search", "page"]) {
+      const value = request.nextUrl.searchParams.get(key);
+      if (value) allowed.set(key, value);
+    }
+    const query = allowed.toString();
+    search = query ? `?${query}` : "";
+  }
+  if (path.length === 3 && path[0] === "orders" && idPattern.test(path[1]) && path[2] === "cancel" && method === "POST") {
+    upstreamPath = `/sellers/me/orders/${path[1]}/cancel`;
+  }
   if (path.length === 1 && path[0] === "returns" && method === "GET") upstreamPath = "/sellers/me/returns";
   if (path.length === 1 && path[0] === "finance" && method === "GET") upstreamPath = "/sellers/me/finance";
   if (path.length === 2 && path[0] === "finance" && path[1] === "payouts" && method === "POST") upstreamPath = "/sellers/me/finance/payouts";
@@ -76,7 +89,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       search = query ? `?${query}` : "";
     }
   }
-  if (path.length === 2 && path[0] === "products" && idPattern.test(path[1]) && (method === "GET" || method === "PATCH")) {
+  if (path.length === 2 && path[0] === "products" && idPattern.test(path[1]) && (method === "GET" || method === "PATCH" || method === "DELETE")) {
     upstreamPath = `/sellers/me/products/${path[1]}`;
   }
   if (path.length === 3 && path[0] === "products" && idPattern.test(path[1]) && ["submit", "archive", "restore"].includes(path[2]) && method === "POST") {

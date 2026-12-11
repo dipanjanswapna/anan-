@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Noto_Sans_Bengali } from "next/font/google";
 import { CmsAnnouncementBar } from "@/components/cms/cms-announcement-bar";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
+import { ToastHost } from "@/components/toast";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
@@ -52,6 +53,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <CmsAnnouncementBar />
         <div id="content">{children}</div>
         <ConfirmDialogHost />
+        <ToastHost />
       </body>
     </html>
   );
