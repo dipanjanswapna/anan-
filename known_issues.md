@@ -228,7 +228,7 @@
 
 ### P1 — Seller settlement records external transfers but does not move money
 - **Area:** Seller finance and payouts.
-- **Evidence:** Delivered-order ledger, hold, payout request and Admin approve/reject/mark-paid are implemented and exercised locally. `SellerPayout.payoutReference` is entered by Admin after an external transfer; there is no bKash disbursement, bank API, signed provider callback or reconciliation. Commission base and platform-funded-discount reimbursement are not final policy. Commission is snapshotted on `SellerOrder`; refunds reverse the seller net share including proportional commission.
+- **Evidence:** Delivered-order ledger, hold, payout request and Admin approve/reject/mark-paid are implemented and exercised locally. `SellerPayout.payoutReference` is entered by Admin after an external transfer; there is no bKash disbursement, bank API, signed provider callback or reconciliation. Commission policy is now explicit: seller-funded discounts lower the base, platform-funded discounts are added back, and Admin sets a platform default plus per-store rates with a change trail (`/admin/commission`). Commission is snapshotted on `SellerOrder`; refunds reverse the seller net share including proportional commission.
 - **Impact:** A Seller can see and request a balance, but ANAN cannot pay it automatically. Do not describe payouts as automated or production-ready.
 - **Action:** Decide commission/reimbursement policy, integrate a disbursement provider with signed callbacks, add negative-balance and dispute-hold handling, then add duplicate-delivery/refund and concurrent-payout tests plus browser UAT.
 - **State:** Open; implementation present, providers and browser verification absent.

@@ -31,7 +31,7 @@ Status: local increment, uncommitted. Delivered-order earnings, commission snaps
     one order all post instead of being silently skipped.
   - `availableAt` carries the settlement hold; `payoutId` reserves an entry for a request.
 - `SellerPayout` — `REQUESTED → APPROVED → PAID`, or `REJECTED`. Rejection releases ledger entries back to available. `payoutReference` is the external transfer reference recorded by Admin.
-- `SellerOrder.commissionRateBps` — percentage basis points copied from the store at checkout, so later commission changes do not rewrite historical earnings.
+- `SellerOrder.commissionRateBps` — percentage basis points copied from the store at checkout, so later commission changes do not rewrite historical earnings. Admin sets the platform default and store rates at `/admin/commission`; see `commission-settings.md`.
 - `SellerOrder.platformFundedDiscountPaisa` — the part of the order discount funded by platform campaigns (seller profile null) or loyalty points, snapshotted at checkout. A seller-funded coupon reduces the subtotal already, so the two never overlap.
 - `SellerProfile.ledgerEntries` / `payouts` — owner relations.
 - Admin actions write `AdminAuditLog` entries `SELLER_PAYOUT_APPROVE`, `SELLER_PAYOUT_REJECT` and `SELLER_PAYOUT_PAID`.

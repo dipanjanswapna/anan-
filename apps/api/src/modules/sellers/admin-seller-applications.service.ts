@@ -91,8 +91,20 @@ export class AdminSellerApplicationsService {
               select: { id: true },
             });
         provisionedUserId = sellerUser.id;
+        // A new store starts on ANAN's platform default commission.
+        const policy = await tx.commissionPolicy.upsert({
+          where: { id: "platform" },
+          create: { id: "platform" },
+          update: {},
+        });
         await tx.sellerProfile.create({
-          data: { userId: sellerUser.id, storeName: application.storeName, storeSlug: application.storeSlug, status: "APPROVED" },
+          data: {
+            userId: sellerUser.id,
+            storeName: application.storeName,
+            storeSlug: application.storeSlug,
+            status: "APPROVED",
+            commissionRateBps: policy.defaultRateBps,
+          },
         });
       }
       const updated = await tx.sellerApplication.update({

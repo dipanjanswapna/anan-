@@ -21,6 +21,7 @@ type Payload = {
   seller: { storeName: string; storeSlug: string };
   settlementHoldDays: number;
   summary: {
+    commissionRateBps: number;
     grossSalesPaisa: string; commissionPaisa: string; refundsPaisa: string; adjustmentsPaisa: string;
     netEarningsPaisa: string; pendingPaisa: string; availablePaisa: string; inReviewPaisa: string;
     paidPaisa: string; deliveredOrders: number;
@@ -115,7 +116,7 @@ try {
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ["Gross sales", summary?.grossSalesPaisa ?? "0", "Delivered order value", Wallet],
-          ["Platform commission", summary?.commissionPaisa ?? "0", "Deducted at delivery", Banknote],
+          ["Platform commission", summary?.commissionPaisa ?? "0", `${((summary?.commissionRateBps ?? 0) / 100).toFixed(2)}% rate, deducted at delivery`, Banknote],
           ["Net earnings", summary?.netEarningsPaisa ?? "0", "After commission & refunds", ArrowUpRight],
           ["Available to request", summary?.availablePaisa ?? "0", "Past the hold period", Clock3],
         ].map(([label, value, help, Icon]) => (

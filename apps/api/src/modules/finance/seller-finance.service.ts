@@ -247,11 +247,16 @@ export class SellerFinanceService {
     const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
     const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
     const netEarningsPaisa = grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa;
+    const store = await this.prisma.sellerProfile.findUnique({
+      where: { id: seller.id },
+      select: { commissionRateBps: true },
+    });
 
     return {
       seller,
       settlementHoldDays: HOLD_DAYS,
       summary: {
+        commissionRateBps: store?.commissionRateBps ?? 0,
         grossSalesPaisa: grossSalesPaisa.toString(),
         commissionPaisa: commissionPaisa.toString(),
         refundsPaisa: refundsPaisa.toString(),

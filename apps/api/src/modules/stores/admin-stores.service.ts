@@ -198,10 +198,26 @@ export class AdminStoresService {
 
   async setCommission(authorization: string | undefined, id: string, input: AdminStoreCommissionDto) {
     const actor = await this.auth.admin(authorization);
+    const before = await this.prisma.sellerProfile.findUnique({
+      where: { id },
+      select: { commissionRateBps: true },
+    });
+    if (!before) throw new NotFoundException("Store not found.");
     const store = await this.prisma.sellerProfile.update({
       where: { id },
       data: { commissionRateBps: input.commissionRateBps },
       select: { id: true, storeName: true, commissionRateBps: true },
+    });
+    await this.prisma.storeCommissionChange.create({
+      data: {
+        scope: "STORE",
+        sellerProfileId: id,
+        storeName: store.storeName,
+        oldRateBps: before.commissionRateBps,
+        newRateBps: input.commissionRateBps,
+        reason: "Changed from store management",
+        actorUserId: actor.userId,
+      },
     });
     await this.prisma.adminAuditLog.create({
       data: {

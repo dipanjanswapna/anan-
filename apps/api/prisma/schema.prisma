@@ -517,6 +517,40 @@ model DeliverySubsidyReversal {
   @@index([createdAt])
 }
 
+enum CommissionScope {
+  DEFAULT
+  STORE
+}
+
+/// ANAN's platform-wide commission. One row (`platform`) holds the rate that
+/// new sellers get; each store keeps its own `SellerProfile.commissionRateBps`.
+/// Rates are basis points: 1000 = 10.00%, 250 = 2.50%.
+model CommissionPolicy {
+  id              String   @id @default("platform")
+  defaultRateBps  Int      @default(1000)
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+/// Append-only trail of commission rate changes, for both the platform default
+/// and single stores. A delivered order keeps its own snapshot, so changing a
+/// rate never rewrites past earnings.
+model StoreCommissionChange {
+  id              String          @id @default(cuid())
+  scope           CommissionScope
+  sellerProfileId String?
+  storeName       String
+  oldRateBps      Int
+  newRateBps      Int
+  reason          String?
+  actorUserId     String?
+  createdAt       DateTime        @default(now())
+
+  @@index([sellerProfileId, createdAt])
+  @@index([createdAt])
+}
+
 model SellerProfile {
   id                 String                    @id @default(cuid())
   userId             String                    @unique

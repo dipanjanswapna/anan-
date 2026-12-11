@@ -1,0 +1,196 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BadgePercent, CircleAlert, LoaderCircle, Save } from "lucide-react";
+import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
+import { toast } from "@/components/toast";
+
+type StoreRow = {
+  id: string; storeName: string; storeSlug: string; status: string; commissionRateBps: number;
+  products: number; earnedCommissionPaisa: string;
+};
+type Change = {
+  id: string; scope: "DEFAULT" | "STORE"; storeName: string; oldRateBps: number; newRateBps: number;
+  reason: string | null; sellerProfileId: string | null; createdAt: string;
+};
+type Payload = {
+  policy: { defaultRateBps: number; updatedAt: string; minRateBps: number; maxRateBps: number };
+  stores: StoreRow[];
+  changes: Change[];
+  totalCommissionPaisa: string;
+};
+
+const percent = (bps: number) => `${(bps / 100).toFixed(2)}%`;
+
+export function AdminCommission() {
+  const [data, setData] = useState<Payload | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [defaultRate, setDefaultRate] = useState("");
+  const [reason, setReason] = useState("");
+  const [applyToStores, setApplyToStores] = useState(false);
+  const [storeRates, setStoreRates] = useState<Record<string, string>>({});
+
+  async function load() {
+    setLoading(true); setError("");
+    try {
+      const response = await fetch("/api/admin/commission", { cache: "no-store" });
+      if (response.status === 401) { window.location.assign("/admin/login"); return; }
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to load commission settings.");
+      setData(payload as Payload);
+      setDefaultRate((payload.policy.defaultRateBps / 100).toFixed(2));
+      setStoreRates(Object.fromEntries((payload.stores as StoreRow[]).map((store) => [store.id, (store.commissionRateBps / 100).toFixed(2)])));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load commission settings.");
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  async function save(path: string, rate: string, label: string, extra: Record<string, unknown> = {}) {
+    const value = Number(rate);
+    if (!Number.isFinite(value) || value < 0 || value > 50) { setError("Enter a rate between 0% and 50%."); return; }
+    setBusy(label); setError("");
+    try {
+      const response = await fetch(path, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rateBps: Math.round(value * 100), ...(reason.trim() ? { reason: reason.trim() } : {}), ...extra }),
+        cache: "no-store",
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Unable to save the commission rate.");
+      toast(payload.message || "Commission saved");
+      setReason("");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save the commission rate.");
+    } finally { setBusy(""); }
+  }
+
+  if (loading && !data) {
+    return <div className="flex items-center gap-2 p-10 text-sm text-[#8d809d]"><LoaderCircle size={18} className="animate-spin" /> Loading commission settings…</div>;
+  }
+
+  return (
+    <div className="space-y-5">
+      <section>
+        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Finance operations</p>
+        <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#282C3F]">Commission</h1>
+        <p className="mt-1 text-xs text-[#94969F]">
+          ANAN&apos;s share of each delivered sale. Seller-funded coupons lower the base; platform-funded discounts do not.
+        </p>
+      </section>
+
+      {error ? <div className="flex items-start gap-2 rounded-[4px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
+
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        {[
+          ["Default rate", percent(data?.policy.defaultRateBps ?? 0), "New approved sellers"],
+          ["Commission earned", formatTaka(data?.totalCommissionPaisa ?? "0"), "Delivered orders, all time"],
+          ["Stores", String(data?.stores.length ?? 0), "With their own saved rate"],
+        ].map(([label, value, help]) => (
+          <div key={label} className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
+            <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#94969F]">{label}</p>
+            <p className="mt-1.5 text-xl font-extrabold text-[#282C3F]">{value}</p>
+            <p className="mt-0.5 text-[10px] text-[#94969F]">{help}</p>
+          </div>
+        ))}
+      </section>
+
+      <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#282C3F]">Default commission</h2>
+            <p className="mt-0.5 text-[11px] text-[#94969F]">
+              Used when a seller application is approved. Last changed {data ? formatDate(data.policy.updatedAt) : "—"}.
+            </p>
+          </div>
+          <BadgePercent size={18} className="text-[#FF3F6C]" />
+        </div>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="text-[10px] font-bold text-[#535766]">Rate %
+            <input value={defaultRate} onChange={(event) => setDefaultRate(event.target.value)} type="number" min={data?.policy.minRateBps ? data.policy.minRateBps / 100 : 0} max={50} step={0.1} className="mt-1 block w-24 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs font-normal" />
+          </label>
+          <label className="min-w-[220px] flex-1 text-[10px] font-bold text-[#535766]">Reason (optional)
+            <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={300} placeholder="Why this change?" className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs font-normal" />
+          </label>
+          <label className="flex items-center gap-2 pb-2 text-[11px] font-semibold text-[#535766]">
+            <input type="checkbox" checked={applyToStores} onChange={(event) => setApplyToStores(event.target.checked)} />
+            Also move stores still on the old default
+          </label>
+          <button type="button" onClick={() => void save("/api/admin/commission/default", defaultRate, "default", { applyToStores })} disabled={busy === "default"} className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">
+            {busy === "default" ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />} Save default
+          </button>
+        </div>
+        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings.</p>
+      </section>
+
+      <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
+        <div className="border-b border-[#EAEAEC] p-4">
+          <h2 className="text-sm font-extrabold text-[#282C3F]">Store rates</h2>
+          <p className="mt-0.5 text-[11px] text-[#94969F]">Each store can differ. Save sets the rate for future checkouts only.</p>
+        </div>
+        <div className="max-h-[420px] overflow-auto soft-scrollbar">
+          <table className="w-full min-w-[720px] text-left text-xs">
+            <thead className="sticky top-0 bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#94969F]">
+              <tr>
+                <th className="px-4 py-2 font-bold">Store</th>
+                <th className="px-4 py-2 font-bold">Status</th>
+                <th className="px-4 py-2 font-bold">Products</th>
+                <th className="px-4 py-2 font-bold">Commission earned</th>
+                <th className="px-4 py-2 font-bold">Rate %</th>
+                <th className="px-4 py-2 font-bold"><span className="sr-only">Save</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(data?.stores ?? []).map((store) => (
+                <tr key={store.id} className="border-t border-[#F4F2F6]">
+                  <td className="px-4 py-2">
+                    <p className="font-bold text-[#282C3F]">{store.storeName}</p>
+                    <p className="text-[10px] text-[#94969F]">{store.storeSlug}</p>
+                  </td>
+                  <td className="px-4 py-2 text-[#535766]">{prettyStatus(store.status)}</td>
+                  <td className="px-4 py-2 text-[#535766]">{store.products}</td>
+                  <td className="px-4 py-2 font-semibold text-[#282C3F]">{formatTaka(store.earnedCommissionPaisa)}</td>
+                  <td className="px-4 py-2">
+                    <input value={storeRates[store.id] ?? ""} onChange={(event) => setStoreRates((rows) => ({ ...rows, [store.id]: event.target.value }))} type="number" min={0} max={50} step={0.1} className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs" />
+                  </td>
+                  <td className="px-4 py-2">
+                    <button type="button" onClick={() => void save(`/api/admin/commission/stores/${store.id}`, storeRates[store.id] ?? "", store.id)} disabled={busy === store.id} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
+                      {busy === store.id ? "Saving…" : "Save"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
+        <h2 className="text-sm font-extrabold text-[#282C3F]">Recent changes</h2>
+        {!data?.changes.length ? (
+          <p className="mt-2 text-[11px] text-[#94969F]">No commission change has been recorded yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-[#F4F2F6] text-xs">
+            {data.changes.map((change) => (
+              <li key={change.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <div>
+                  <p className="font-bold text-[#282C3F]">{change.storeName}</p>
+                  <p className="text-[10px] text-[#94969F]">
+                    {change.scope === "DEFAULT" ? "Platform default" : "Store rate"} · {percent(change.oldRateBps)} → {percent(change.newRateBps)}
+                    {change.reason ? ` · ${change.reason}` : ""}
+                  </p>
+                </div>
+                <span className="text-[10px] text-[#94969F]">{formatDate(change.createdAt)}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

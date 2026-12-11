@@ -21,6 +21,7 @@ import { CmsModule } from "./modules/cms/cms.module";
 import { PaymentsModule } from "./modules/payments/payments.module";
 import { PreOrderModule } from "./modules/preorder/preorder.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
+import { CommissionModule } from "./modules/commission/commission.module";
 
 @Module({
   imports: [
@@ -182,6 +183,7 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
     PaymentsModule,
     DeliveryModule,
     PreOrderModule,
+    CommissionModule,
   ],
 })
 export class AppModule {}
