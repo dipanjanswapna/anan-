@@ -1,6 +1,6 @@
 import { IsBoolean, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from "class-validator";
 
-export const MANUAL_REFUND_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER", "CASH"] as const;
+export const MANUAL_REFUND_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER", "CASH", "WALLET"] as const;
 
 export class ReviewSellerReturnDto {
   @IsIn(["APPROVED", "REJECTED"])

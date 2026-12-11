@@ -5,6 +5,7 @@ import {
   Headers,
   HttpCode,
   Param,
+  Patch,
   Post,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
@@ -58,5 +59,25 @@ export class PaymentsController {
   @Get("orders/:orderId")
   status(@Headers("authorization") authorization: string | undefined, @Param("orderId") orderId: string) {
     return this.payments.statusForOrder(authorization, orderId);
+  }
+}
+
+/** Admin review queue for payments the provider flagged (REVIEW_REQUIRED). */
+@Controller("admin/payments")
+export class AdminPaymentsReviewController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @Get("review")
+  listReview(@Headers("authorization") authorization?: string) {
+    return this.payments.listReviewQueue(authorization);
+  }
+
+  @Patch("review/:attemptId")
+  resolveReview(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("attemptId") attemptId: string,
+    @Body() input: { action: "APPROVE_PAID" | "REJECT_RELEASE"; note?: string },
+  ) {
+    return this.payments.resolveReview(authorization, attemptId, input);
   }
 }

@@ -39,12 +39,12 @@
 - **Action:** Select provider; implement network/security, compute, managed DB, secrets, monitoring, backups, restore/DR and controlled migration release.
 - **State:** Open; production not verified.
 
-### P2 — Coupons and wallet are display-only
+### P2 — Wallet has a refund credit writer; top-up/payment still absent
 - **Area:** Customer account portal/commerce.
-- **Evidence:** `Coupon` rows are listed by `GET /customers/me/coupons` but `Order` has no discount column and checkout accepts no code. `WalletTransaction` is an append-only ledger with no top-up or payment path.
-- **Impact:** Shoppers see codes and a balance that cannot yet change a price; the portal states this in both sections.
-- **Action:** Add coupon validation and a discount/total adjustment inside the checkout transaction, and a refund/credit writer that creates `WalletTransaction` rows.
-- **State:** Open; documented limitation.
+- **Evidence:** Coupons redeem at checkout through the central pricing engine. `WalletTransaction` gained a writer: an Admin return refund with method `WALLET` credits the buyer's wallet (unique `refund:<returnId>` reference, idempotent). There is still no top-up or pay-from-wallet path.
+- **Impact:** Wallet balance can rise from refunds but cannot be topped up or spent yet.
+- **Action:** Add a top-up/payment path only with a payment-gateway decision.
+- **State:** Partially closed; refund credit writer implemented and smoke-verified.
 
 ### P3 — Account portal not click-through tested
 - **Area:** Web/account UI.
@@ -79,7 +79,7 @@
 - **Evidence:** SSLCommerz hosted checkout now exists (`PaymentAttempt`, `PaymentNotification` IPN inbox, `/payments/sslcommerz/initiate|ipn|orders/:id`, checkout method selection, result pages). It is covered by 29 mocked tests and the migration replays cleanly, but no real sandbox transaction, IPN delivery or validation response has been observed in this environment.
 - **Impact:** The code path is exercised only with mocked provider responses, so gateway-side contract drift (field names, response shape, TLS/IP allowlist) would only appear during a real sandbox run.
 - **Action:** Run one sandbox payment end to end with merchant credentials and a publicly reachable `ANAN_PUBLIC_API_URL`, then verify PAID order state, duplicate IPN no-op, failure/cancel cancellation and stock restoration.
-- **State:** Open; sandbox run BLOCKED on credentials and public callback URL. Provider refunds, reconciliation and an Admin review screen for `REVIEW_REQUIRED` are still absent.
+- **State:** Open; sandbox run BLOCKED on credentials and public callback URL. The Admin review screen for `REVIEW_REQUIRED` now exists (`/admin/payments-review`, approve-as-paid / reject-and-release with audit and stock/coupon/loyalty release); provider refunds and reconciliation are still absent.
 
 ### P1 — Admin privileged account lifecycle and MFA incomplete
 - **Area:** Identity/Admin.
@@ -120,12 +120,12 @@
 - **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
 - **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
 
-### P1 — Loyalty refund/return clawback and redemption rules incomplete
+### P1 — Loyalty earn is shared-service; expiry policy still absent
 - **Area:** Customer retention/finance.
-- **Evidence:** Points are credited on delivered orders; redemption, expiry and reversal for refunds/returns are not implemented.
-- **Impact:** Do not enable point redemption until reversal and ledger reconciliation are complete.
-- **Action:** Define policy and add idempotent compensating ledger entries tied to return/refund transitions.
-- **State:** Open; points earn foundation merged.
+- **Evidence:** Earn, redemption spend, cancel refund and refund clawback now run through one `LoyaltyService` (100 points = ৳1, capped at the goods total after promo; balance floored at 0; lifetime spend reduced on clawback). Verified by live HTTP smoke: earn once under double-deliver, spend→cancel refund, refund clawback. Expiry rules are still not implemented.
+- **Impact:** Points never expire today; decide an expiry window before marketing a points balance.
+- **Action:** Add an expiry policy (window + sweep) per product decision.
+- **State:** Redemption and clawback implemented and smoke-verified; expiry open.
 
 ### P2 — Outbox coverage and PostgreSQL integration tests incomplete
 - **Area:** Background processing.

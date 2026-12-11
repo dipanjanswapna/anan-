@@ -17,6 +17,9 @@ enum LoyaltyTier {
 enum LoyaltyLedgerType {
   ORDER_EARN
   ADMIN_ADJUSTMENT
+  ORDER_REDEEM
+  ORDER_REDEEM_REFUND
+  REFUND_CLAWBACK
 }
 
 enum UserRole {
@@ -944,6 +947,10 @@ model Order {
   paymentStatus        PaymentStatus        @default(UNPAID)
   subtotalPaisa        BigInt
   discountPaisa        BigInt               @default(0)
+  /// Loyalty points spent on this order and their paisa value, written at
+  /// checkout inside the order transaction. Null/0 means no points spent.
+  loyaltyPointsSpent   Int                  @default(0)
+  loyaltyDiscountPaisa BigInt               @default(0)
   promoCode            String?
   deliveryFeePaisa     BigInt               @default(0)
   totalPaisa           BigInt
@@ -2184,7 +2191,10 @@ model LoyaltyLedger {
   id            String            @id @default(cuid())
   accountId     String
   userId        String
-  sellerOrderId String?           @unique
+  /// One row per (seller order, movement type): the ORDER_EARN row and the
+  /// REFUND_CLAWBACK row for the same seller order must coexist, so the
+  /// unique key is compound rather than sellerOrderId alone.
+  sellerOrderId String?
   type          LoyaltyLedgerType
   points        Int
   amountPaisa   BigInt            @default(0)
@@ -2193,6 +2203,7 @@ model LoyaltyLedger {
   account       LoyaltyAccount    @relation(fields: [accountId], references: [id], onDelete: Restrict)
   user          User              @relation(fields: [userId], references: [id], onDelete: Restrict)
 
+  @@unique([sellerOrderId, type])
   @@index([userId, createdAt])
   @@index([accountId, createdAt])
 }

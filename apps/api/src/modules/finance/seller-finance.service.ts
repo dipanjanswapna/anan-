@@ -356,6 +356,21 @@ export class AdminFinanceService {
         status = "REJECTED";
       } else {
         if (payout.status !== "APPROVED") throw new ConflictException("Approve the payout before recording it as paid.");
+        // Negative-balance guard: a refund recorded after approval may have
+        // driven this seller's still-unassigned (payoutId=null) available
+        // entries below the payout amount. Settling now would pay out money
+        // the ledger no longer backs, so the admin must first resolve the
+        // shortfall (the payout stays APPROVED and auditable).
+        const held = await tx.sellerLedgerEntry.aggregate({
+          where: { sellerId: payout.sellerId, payoutId: id },
+          _sum: { amountPaisa: true },
+        });
+        const heldPaisa = held._sum.amountPaisa ?? 0n;
+        if (heldPaisa < payout.amountPaisa) {
+          throw new ConflictException(
+            "This payout can no longer be settled: refunds have reduced the held balance below the payout amount. Reject the payout or resolve the refunds first.",
+          );
+        }
         status = "PAID";
       }
       const updated = await tx.sellerPayout.update({

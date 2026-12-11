@@ -59,9 +59,8 @@ Tickets with the discount on the left (`#03A685` bold), terms and expiry on the
 right, a dashed `#D4D5D9` divider, and the code with `COPY CODE`. Data comes from
 `GET /api/v1/customers/me/coupons`, which lists active, unexpired `Coupon` rows.
 
-Checkout has no discount column, so the API returns
-`checkoutRedemptionEnabled: false` and the UI states plainly that codes cannot be
-applied at checkout yet.
+Checkout redeems codes through the central pricing engine inside the order
+transaction; the server prices the cart and never trusts a browser amount.
 
 ### App Wallet
 Balance rendered large, then credited and debited totals and a transaction table
@@ -73,7 +72,10 @@ says so.
 
 ### Loyalty Points
 The existing membership API: tier badge, points balance, lifetime spend, distance
-to the next tier, points ledger and tier benefits.
+to the next tier, points ledger and tier benefits. Points redeem at checkout
+(100 points = ৳1 off, capped at the goods total after promo discounts); spent
+points are returned when the shopper cancels before seller acceptance, and a
+refunded return claws back the points that amount earned.
 
 ### Profile
 Key/value table (name, email, mobile, member since) with a green ✓ on verified
@@ -135,10 +137,11 @@ Migration `prisma/migrations/20261129220000_customer_coupons_wallet` adds:
 
 ## Limitations
 
-- Coupon codes are informational: checkout has no discount column and no
-  redemption endpoint, so no price is ever reduced.
-- Wallet top-ups and paying from the wallet are not implemented; the balance only
-  moves when refunds or credits are written to the ledger.
+- Coupon codes redeem at checkout via the central pricing engine; the
+  personal `Coupon` collect/used list remains informational.
+- Wallet top-ups and paying from the wallet are not implemented; the balance
+  moves when a refund is credited (Admin return refund with method `WALLET`)
+  or another credit is written to the ledger.
 - No order rating or review widget. ANAN has no verified-purchase review system,
   so the portal does not show invented ratings or ask for a review it cannot
   store.

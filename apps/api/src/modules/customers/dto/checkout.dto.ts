@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 
 export class CheckoutDto {
   @IsString()
@@ -17,6 +17,18 @@ export class CheckoutDto {
   @Length(2, 40)
   @Matches(/^[A-Za-z0-9_-]+$/, { message: "A promo code may contain letters, numbers, hyphen and underscore." })
   promoCode?: string;
+
+  /**
+   * Loyalty points to spend on this order. Optional; the server checks the
+   * balance and caps the value at the merchandise subtotal after promo
+   * discounts, and never trusts a browser-calculated amount. Value:
+   * 100 points = ৳1 (see LoyaltyService).
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  loyaltyPoints?: number;
 
   /**
    * COD (default), SSLCommerz hosted checkout, or a personal mobile money
@@ -44,4 +56,11 @@ export class CheckoutQuoteDto {
   @Length(2, 40)
   @Matches(/^[A-Za-z0-9_-]+$/, { message: "A promo code may contain letters, numbers, hyphen and underscore." })
   promoCode?: string;
+
+  /** Loyalty points to preview spending; server caps at the payable goods total. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  loyaltyPoints?: number;
 }

@@ -19,6 +19,7 @@ import {
   type ShipmentLineForDelivery,
 } from "./free-delivery-engine";
 import { serializePrice } from "../promotions/pricing-engine";
+import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -26,6 +27,7 @@ export class CustomerCommerceService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly promotions: PromotionsService,
+    private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
   private imageUrl(storageKey: string) {
@@ -342,7 +344,7 @@ export class CustomerCommerceService {
   private async pricedCheckout(
     tx: Prisma.TransactionClient,
     userId: string,
-    input: { addressId: string; promoCode?: string; paymentMethod?: string | null },
+    input: { addressId: string; promoCode?: string; paymentMethod?: string | null; loyaltyPoints?: number },
   ) {
     const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, userId } });
     if (!address) throw new NotFoundException("Please select one of your saved delivery addresses.");
@@ -617,6 +619,26 @@ export class CustomerCommerceService {
       pricedGroups.push(group);
     }
 
+    // Loyalty points: the shopper chooses how many to spend, the server
+    // checks the balance and caps the value at the goods total after promo
+    // discounts so points can never make the merchandise negative. The
+    // actual debit happens in checkout() with the order transaction; here
+    // we only price it so quote and order agree.
+    const loyaltyRequested = Number.isInteger(input.loyaltyPoints) && (input.loyaltyPoints ?? 0) > 0 ? (input.loyaltyPoints as number) : 0;
+    let loyaltyPointsApplied = 0;
+    let loyaltyDiscountPaisa = 0n;
+    let loyaltyBalancePaisa = 0n;
+    if (loyaltyRequested > 0) {
+      const account = await tx.loyaltyAccount.findUnique({ where: { userId }, select: { pointsBalance: true } });
+      loyaltyBalancePaisa = BigInt(account?.pointsBalance ?? 0) * PAISA_PER_POINT_VALUE;
+      const goodsAfterPromo = quote.price.totalPaisa;
+      const maxPointsByGoods = Number(goodsAfterPromo / PAISA_PER_POINT_VALUE);
+      loyaltyPointsApplied = Math.min(loyaltyRequested, account?.pointsBalance ?? 0, maxPointsByGoods);
+      loyaltyDiscountPaisa = goodsAfterPromo > 0n ? BigInt(loyaltyPointsApplied) * PAISA_PER_POINT_VALUE : 0n;
+      if (loyaltyDiscountPaisa > goodsAfterPromo) loyaltyDiscountPaisa = goodsAfterPromo;
+      if (loyaltyPointsApplied > 0 && loyaltyDiscountPaisa === 0n) loyaltyPointsApplied = 0;
+    }
+
     return {
       address,
       cart,
@@ -624,7 +646,10 @@ export class CustomerCommerceService {
       quote,
       subtotalPaisa,
       deliveryFeePaisa,
-      totalPaisa: quote.price.totalPaisa + deliveryFeePaisa,
+      totalPaisa: quote.price.totalPaisa + deliveryFeePaisa - loyaltyDiscountPaisa,
+      loyaltyPointsApplied,
+      loyaltyDiscountPaisa,
+      loyaltyBalancePaisa,
       itemCount: cart.reduce((sum, item) => sum + item.quantity, 0),
     };
   }
@@ -645,6 +670,9 @@ export class CustomerCommerceService {
           subtotalPaisa: priced.subtotalPaisa.toString(),
           promoCode: priced.quote.promoCode,
           shippingDiscountPercent: priced.quote.shippingDiscountPercent ?? 0,
+          loyaltyPointsApplied: priced.loyaltyPointsApplied,
+          loyaltyDiscountPaisa: priced.loyaltyDiscountPaisa.toString(),
+          loyaltyBalancePaisa: priced.loyaltyBalancePaisa.toString(),
         },
         delivery: {
           totalPaisa: priced.deliveryFeePaisa.toString(),
@@ -730,6 +758,8 @@ export class CustomerCommerceService {
             paymentStatus: "UNPAID",
             subtotalPaisa,
             discountPaisa: quote.price.discountPaisa,
+            loyaltyPointsSpent: priced.loyaltyPointsApplied,
+            loyaltyDiscountPaisa: priced.loyaltyDiscountPaisa,
             promoCode: quote.promoCode,
             deliveryFeePaisa,
             totalPaisa,
@@ -746,6 +776,13 @@ export class CustomerCommerceService {
             },
           },
         });
+
+        // Loyalty debit: inside the order transaction so an order rollback
+        // returns the points. spendForOrder re-checks the balance with a
+        // conditional update, so a concurrent spend cannot overdraw.
+        if (priced.loyaltyPointsApplied > 0) {
+          await this.loyalty.spendForOrder(tx, userId, created.id, priced.loyaltyPointsApplied);
+        }
 
         for (const group of groups) {
           const sellerOrder = await tx.sellerOrder.create({
@@ -940,6 +977,9 @@ export class CustomerCommerceService {
         data: { status: "CANCELLED" },
       });
       await this.promotions.release(tx, `PHYSICAL:${order.id}`, { reason: "ORDER_CANCELLED" });
+      if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
+        await this.loyalty.refundSpend(tx, userId, order.id, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);
+      }
       await tx.orderEvent.create({
         data: {
           orderId: order.id,

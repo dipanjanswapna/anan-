@@ -58,6 +58,9 @@ type PromoQuote = {
   /** Goods after discounts plus delivery. */
   totalPaisa: string;
   promoCode: string | null;
+  loyaltyPointsApplied?: number;
+  loyaltyDiscountPaisa?: string;
+  loyaltyBalancePaisa?: string;
   discounts: { campaignId: string; code: string | null; label: string; amountPaisa: string; phase: string }[];
 };
 type DeliveryQuote = {
@@ -135,6 +138,7 @@ export function CustomerCheckout() {
   // with the same idempotency key.
   const [verifyPhone, setVerifyPhone] = useState<string | null | undefined>(undefined);
   const [promoInput, setPromoInput] = useState("");
+  const [loyaltyInput, setLoyaltyInput] = useState("");
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
   const [promoError, setPromoError] = useState("");
@@ -178,6 +182,8 @@ export function CustomerCheckout() {
     })();
   }, []);
 
+  const loyaltyPointsFromInput = Math.floor(Number(loyaltyInput) || 0);
+
   /**
    * Price the cart, delivery and promo on the server. The checkout never adds
    * up money itself: whatever this quote returns is what the order will charge.
@@ -196,7 +202,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout/quote", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId: targetAddressId, ...(code.trim() ? { promoCode: code.trim().toUpperCase() } : {}) }),
+        body: JSON.stringify({ addressId: targetAddressId, ...(code.trim() ? { promoCode: code.trim().toUpperCase() } : {}), ...(loyaltyPointsFromInput > 0 ? { loyaltyPoints: loyaltyPointsFromInput } : {}) }),
       });
       if (response.status === 401) {
         window.location.assign("/login?next=/checkout");
@@ -305,7 +311,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId, idempotencyKey, paymentMethod: method, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}) }),
+        body: JSON.stringify({ addressId, idempotencyKey, paymentMethod: method, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}), ...(quote?.loyaltyPointsApplied ? { loyaltyPoints: quote.loyaltyPointsApplied } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
@@ -866,6 +872,39 @@ export function CustomerCheckout() {
                     </p>
                   ) : null}
                 </div>
+                <div className="mt-4 border-t border-[#EAEAEC] pt-3">
+                  <p className="text-[11px] font-extrabold text-[#282C3F]">Loyalty points</p>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      inputMode="numeric"
+                      min={0}
+                      value={loyaltyInput}
+                      onChange={(e) => setLoyaltyInput(e.target.value.replace(/[^0-9]/g, ""))}
+                      placeholder={quote?.loyaltyBalancePaisa ? `Balance: ${Math.floor(Number(quote.loyaltyBalancePaisa) / 100)} pts` : "Points to spend (100 pts = ৳1)"}
+                      className="h-9 min-w-0 flex-1 rounded-[4px] border border-[#EAEAEC] px-2.5 text-[12px] font-semibold text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void refreshQuote(quote?.promoCode ?? "")}
+                      className="h-9 shrink-0 rounded-[4px] bg-[#282C3F] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#141824] disabled:opacity-50"
+                    >
+                      Apply points
+                    </button>
+                  </div>
+                  {quote?.loyaltyPointsApplied ? (
+                    <p className="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] font-bold text-[#0b6b56]">
+                      <span className="inline-flex items-center gap-1"><Check size={11} aria-hidden /> {quote.loyaltyPointsApplied.toLocaleString()} pts = −{formatTaka(quote.loyaltyDiscountPaisa ?? "0")}</span>
+                      <button
+                        type="button"
+                        onClick={() => { setLoyaltyInput(""); setTimeout(() => setLoyaltyInput(""), 0); void refreshQuote(quote?.promoCode ?? ""); }}
+                        className="font-bold text-[#535766] underline"
+                      >
+                        Remove
+                      </button>
+                    </p>
+                  ) : null}
+                  <p className="mt-1 text-[9.5px] leading-4 text-[#94969F]">100 points = ৳1 off. Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
+                </div>
                 <dl className="mt-3 space-y-2 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>
                   <div className="flex justify-between gap-2">
@@ -900,6 +939,12 @@ export function CustomerCheckout() {
                     <dt className="text-[#535766]">Discount</dt>
                     {discount !== "0" ? <dd className="font-bold text-[#0b6b56]">−{formatTaka(discount)}</dd> : <dd className="font-semibold text-[#535766]">None applied</dd>}
                   </div>
+                  {quote?.loyaltyDiscountPaisa && quote.loyaltyDiscountPaisa !== "0" ? (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[#535766]">Loyalty points ({quote.loyaltyPointsApplied ?? 0} pts)</dt>
+                      <dd className="font-bold text-[#0b6b56]">−{formatTaka(quote.loyaltyDiscountPaisa)}</dd>
+                    </div>
+                  ) : null}
                   {(quote?.discounts ?? []).map((row) => (
                     <div key={`${row.campaignId}-${row.label}`} className="flex justify-between gap-2 pl-2 text-[10px]">
                       <dt className="text-[#94969F]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>

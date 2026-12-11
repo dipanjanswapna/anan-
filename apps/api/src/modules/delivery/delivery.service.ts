@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -12,7 +13,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
-import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
+import { LoyaltyService } from "../customers/loyalty.service";
 import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
@@ -86,6 +87,7 @@ export class DeliveryService {
     private readonly client: CourierClient,
     private readonly finance: SellerFinanceService,
     private readonly sellerCouriers: SellerCouriersService,
+    @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
   // ------------------------------------------------------------- sessions
@@ -2230,36 +2232,6 @@ export class DeliveryService {
       where: { id: sellerOrderId },
       select: { order: { select: { userId: true } } },
     });
-    const spend = subtotalPaisa;
-    const points = pointsForDeliveredSpend(spend);
-    const account = await tx.loyaltyAccount.upsert({
-      where: { userId: row.order.userId },
-      create: { userId: row.order.userId, lifetimeSpendPaisa: spend, pointsBalance: points, tier: loyaltyTierForSpend(spend) },
-      update: { lifetimeSpendPaisa: { increment: spend }, pointsBalance: { increment: points } },
-    });
-    const tier = loyaltyTierForSpend(account.lifetimeSpendPaisa);
-    if (tier !== account.tier) {
-      await tx.loyaltyAccount.update({
-        where: { userId: row.order.userId },
-        data: { tier },
-      });
-    }
-    if (points > 0) {
-      await tx.loyaltyLedger.create({
-        data: {
-          sellerOrderId,
-          accountId: account.id,
-          userId: row.order.userId,
-          type: "ORDER_EARN",
-          points,
-          amountPaisa: spend,
-          description: `Earned ${points} points for delivered order.`,
-        },
-      });
-    }
-    await tx.sellerOrder.updateMany({
-      where: { id: sellerOrderId, loyaltyCreditedAt: null },
-      data: { loyaltyCreditedAt: new Date() },
-    });
+    await this.loyalty.creditDelivered(tx, sellerOrderId, row.order.userId, subtotalPaisa);
   }
 }

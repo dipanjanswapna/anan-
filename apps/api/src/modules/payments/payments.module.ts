@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { PromotionsModule } from "../promotions/promotions.module";
-import { PaymentsController } from "./payments.controller";
+import { CustomersModule } from "../customers/customers.module";
+import { AdminPaymentsReviewController, PaymentsController } from "./payments.controller";
 import { PaymentsService } from "./payments.service";
 import { SslCommerzClient } from "./sslcommerz.client";
 import { MfsAdminController, MfsPaymentsController } from "./mfs/mfs.controller";
@@ -12,8 +13,8 @@ import { MfsOrderExpiryWorker } from "./mfs-order-expiry.worker";
  * (bKash, Nagad, Rocket, uPay) with Admin switches and an SMS-forwarder webhook.
  */
 @Module({
-  imports: [PromotionsModule],
-  controllers: [PaymentsController, MfsPaymentsController, MfsAdminController],
+  imports: [PromotionsModule, CustomersModule],
+  controllers: [PaymentsController, MfsPaymentsController, MfsAdminController, AdminPaymentsReviewController],
   providers: [PaymentsService, SslCommerzClient, MfsPaymentsService, MfsOrderExpiryWorker],
   exports: [PaymentsService, MfsPaymentsService],
 })

@@ -1,9 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -14,6 +18,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { PromotionsService } from "../promotions/promotions.service";
 import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
 import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
+import { LoyaltyService } from "../customers/loyalty.service";
 
 /**
  * Online payment lifecycle for hosted checkout.
@@ -88,6 +93,7 @@ export class PaymentsService {
     private readonly outbox: OutboxService,
     private readonly promotions: PromotionsService,
     private readonly client: SslCommerzClient,
+    @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
   private newTranId(): string {
@@ -660,6 +666,185 @@ export class PaymentsService {
       .catch(() => undefined);
   }
 
+  private async paymentAdminContext(authorization?: string) {
+    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
+    if (!match) throw new UnauthorizedException("An administrator session is required.");
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
+      select: { id: true, userId: true, user: { select: { role: true } } },
+    });
+    if (!session) throw new UnauthorizedException("An active administrator session is required.");
+    if (session.user.role !== "ADMIN") {
+      const granted = await this.prisma.adminPermission.findUnique({
+        where: { userId_permission: { userId: session.userId, permission: "PAYMENTS_REVIEW" } },
+        select: { id: true },
+      });
+      if (!granted) throw new ForbiddenException("You do not have permission to review payments.");
+    }
+    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+    return { userId: session.userId };
+  }
+
+  /** Payments flagged for review, with the order and buyer context an admin needs. */
+  async listReviewQueue(authorization?: string) {
+    await this.paymentAdminContext(authorization);
+    const attempts = await this.prisma.paymentAttempt.findMany({
+      where: { status: "REVIEW_REQUIRED" },
+      orderBy: { createdAt: "asc" },
+      take: 100,
+      include: {
+        order: { select: { id: true, status: true, paymentStatus: true, paymentMethod: true, totalPaisa: true, loyaltyPointsSpent: true } },
+        user: { select: { id: true, name: true, phone: true, email: true } },
+      },
+    });
+    return {
+      attempts: attempts.map((a) => ({
+        id: a.id,
+        orderId: a.orderId,
+        tranId: a.tranId,
+        amountPaisa: a.amountPaisa.toString(),
+        currency: a.currency,
+        provider: a.provider,
+        riskLevel: a.riskLevel,
+        failureReason: a.failureReason,
+        cardBrand: a.cardBrand,
+        preOrderAdvance: a.preOrderAdvance,
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.updatedAt.toISOString(),
+        order: { ...a.order, totalPaisa: a.order.totalPaisa.toString() },
+        customer: a.user,
+      })),
+    };
+  }
+
+  /**
+   * Resolve one REVIEW_REQUIRED attempt.
+   * APPROVE_PAID: the admin verified the money arrived (against the provider
+   *   dashboard / bank tran id) and the order moves to PAID in the same
+   *   transaction as the promo commit, loyalty spend and the audit row.
+   * REJECT_RELEASE: the payment is refused, so the unpaid order is cancelled
+   *   and its reserved stock and coupon are released exactly once.
+   * A second call on the same attempt is a conflict, not a silent replay.
+   */
+  async resolveReview(
+    authorization: string | undefined,
+    attemptId: string,
+    input: { action: "APPROVE_PAID" | "REJECT_RELEASE"; note?: string },
+  ) {
+    const actor = await this.paymentAdminContext(authorization);
+    const action = input.action;
+    if (action !== "APPROVE_PAID" && action !== "REJECT_RELEASE") {
+      throw new BadRequestException("Choose APPROVE_PAID or REJECT_RELEASE.");
+    }
+    const note = String(input.note ?? "").trim();
+    if (note.length > 500) throw new BadRequestException("Review note must be 500 characters or fewer.");
+
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const attempt = await tx.paymentAttempt.findUnique({
+        where: { id: attemptId },
+        include: { order: { select: { id: true, userId: true, status: true, paymentStatus: true, totalPaisa: true, loyaltyPointsSpent: true } } },
+      });
+      if (!attempt) throw new NotFoundException("Payment attempt not found.");
+      if (attempt.status !== "REVIEW_REQUIRED") {
+        throw new ConflictException("This payment is no longer awaiting review.");
+      }
+
+      if (action === "APPROVE_PAID") {
+        const marked = await tx.paymentAttempt.updateMany({
+          where: { id: attemptId, status: "REVIEW_REQUIRED" },
+          data: { status: "PAID", paidAt: new Date(), validatedAt: new Date(), failureReason: note ? `Approved by admin: ${note}`.slice(0, 300) : null },
+        });
+        if (marked.count !== 1) throw new ConflictException("This payment is no longer awaiting review.");
+        if (!attempt.preOrderAdvance) {
+          await tx.order.updateMany({
+            where: { id: attempt.orderId, paymentStatus: { not: "PAID" } },
+            data: { paymentStatus: "PAID" },
+          });
+          await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
+          await tx.orderEvent.create({
+            data: {
+              orderId: attempt.orderId, actorUserId: actor.userId, actorRole: "ADMIN",
+              eventType: "PAYMENT_REVIEW_APPROVED",
+              note: note || "Admin verified the payment and marked the order paid.",
+              metadata: { attemptId, tranId: attempt.tranId, amountPaisa: attempt.amountPaisa.toString() },
+            },
+          });
+          await this.outbox.enqueue(
+            {
+              eventType: "PAYMENT_CONFIRMED", aggregateType: "ORDER", aggregateId: attempt.orderId,
+              dedupeKey: `payment-confirmed:${attempt.orderId}`,
+              payload: { orderId: attempt.orderId, attemptId, tranId: attempt.tranId, amountPaisa: attempt.amountPaisa.toString(), currency: "BDT", viaReview: true },
+            },
+            tx,
+          );
+        }
+        await tx.adminAuditLog.create({
+          data: {
+            actorUserId: actor.userId, action: "PAYMENT_REVIEW_APPROVE_PAID", targetType: "PAYMENT_ATTEMPT", targetId: attemptId,
+            metadata: { orderId: attempt.orderId, tranId: attempt.tranId, amountPaisa: attempt.amountPaisa.toString(), noteProvided: Boolean(note) },
+          },
+        });
+        return { attemptId, status: "PAID", message: "Payment approved and the order is marked paid." };
+      }
+
+      // REJECT_RELEASE
+      const marked = await tx.paymentAttempt.updateMany({
+        where: { id: attemptId, status: "REVIEW_REQUIRED" },
+        data: { status: "CANCELLED", failureReason: note ? `Rejected by admin: ${note}`.slice(0, 300) : "Rejected by admin review." },
+      });
+      if (marked.count !== 1) throw new ConflictException("This payment is no longer awaiting review.");
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId, action: "PAYMENT_REVIEW_REJECT_RELEASE", targetType: "PAYMENT_ATTEMPT", targetId: attemptId,
+          metadata: { orderId: attempt.orderId, tranId: attempt.tranId, noteProvided: Boolean(note) },
+        },
+      });
+      if (!attempt.preOrderAdvance) {
+        // Release the unpaid order (stock + coupon + loyalty spend) exactly once.
+        await this.releaseUnpaidOrderTx(tx, attempt.orderId, "PAYMENT_REVIEW_REJECTED", actor.userId, note);
+      }
+      return { attemptId, status: "CANCELLED", message: "Payment rejected. The unpaid order was cancelled and its stock released." };
+    });
+  }
+
+  /** Transaction-scoped twin of releaseUnpaidOrder for admin review resolution. */
+  private async releaseUnpaidOrderTx(
+    tx: Parameters<typeof withSerializableRetry>[1] extends (t: infer T) => unknown ? T : never,
+    orderId: string,
+    reason: string,
+    actorUserId: string,
+    note: string,
+  ): Promise<boolean> {
+    const order = await (tx as never as { order: { findUnique: (a: unknown) => Promise<unknown> } }).order.findUnique({
+      where: { id: orderId },
+      include: { sellerOrders: { include: { items: true } } },
+    }) as { id: string; userId: string; paymentStatus: string; status: string; loyaltyPointsSpent: number; sellerOrders: Array<{ id: string; items: Array<Parameters<typeof restoreOrderItemStock>[1]> }> } | null;
+    if (!order || order.paymentStatus === "PAID" || order.status !== "PENDING_SELLER_ACCEPTANCE") return false;
+    const client = tx as never as {
+      order: { update: (a: unknown) => Promise<unknown> };
+      sellerOrder: { updateMany: (a: unknown) => Promise<unknown> };
+      orderEvent: { create: (a: unknown) => Promise<unknown> };
+    };
+    for (const sellerOrder of order.sellerOrders) {
+      for (const item of sellerOrder.items) await restoreOrderItemStock(tx as never, item as never);
+    }
+    await client.sellerOrder.updateMany({ where: { orderId, status: "PENDING_ACCEPTANCE" }, data: { status: "CANCELLED" } });
+    await client.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+    await this.promotions.release(tx as never, `PHYSICAL:${orderId}`, { reason });
+    if (order.loyaltyPointsSpent > 0) {
+      await this.loyalty.refundSpend(tx as never, order.userId, orderId, order.loyaltyPointsSpent);
+    }
+    await client.orderEvent.create({
+      data: {
+        orderId, actorUserId, actorRole: "ADMIN", eventType: "ORDER_CANCELLED_UNPAID",
+        note: note ? `Payment rejected in review. ${note}` : "The payment did not complete review, so the order was cancelled and its stock released.",
+        metadata: { reason },
+      },
+    });
+    return true;
+  }
+
   /**
    * Cancel an unpaid online order and put its reserved stock back exactly once.
    * A paid order is never touched, and an order a seller already accepted is
@@ -682,6 +867,9 @@ export class PaymentsService {
         });
         await tx.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
         await this.promotions.release(tx, `PHYSICAL:${orderId}`, { reason });
+        if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
+          await this.loyalty.refundSpend(tx, order.userId, orderId, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);
+        }
         await tx.orderEvent.create({
           data: {
             orderId,

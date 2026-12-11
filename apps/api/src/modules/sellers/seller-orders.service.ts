@@ -1,9 +1,9 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { restoreOrderItemStock } from "../../database/stock-restore";
-import { loyaltyTierForSpend, pointsForDeliveredSpend } from "../customers/loyalty-policy";
+import { LoyaltyService } from "../customers/loyalty.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { DeliveryService } from "../delivery/delivery.service";
 
@@ -13,6 +13,7 @@ export class SellerOrdersService {
     private readonly prisma: PrismaService,
     private readonly finance: SellerFinanceService,
     private readonly delivery: DeliveryService,
+    @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
   private async sellerContext(authorization?: string) {
@@ -314,47 +315,12 @@ export class SellerOrdersService {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "SHIPPED" } });
       } else if (input.status === "DELIVERED") {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
-        const credit = await tx.sellerOrder.updateMany({
-          where: { id: sellerOrderId, loyaltyCreditedAt: null },
-          data: { loyaltyCreditedAt: now },
+        await this.finance.recordDelivered(tx, sellerOrderId);
+        const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
+          where: { id: sellerOrderId },
+          select: { subtotalPaisa: true, order: { select: { userId: true } } },
         });
-        if (credit.count === 1) {
-          await this.finance.recordDelivered(tx, sellerOrderId);
-          const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
-            where: { id: sellerOrderId },
-            select: { subtotalPaisa: true, order: { select: { userId: true } } },
-          });
-          const spend = deliveredOrder.subtotalPaisa;
-          const points = pointsForDeliveredSpend(spend);
-          const account = await tx.loyaltyAccount.upsert({
-            where: { userId: deliveredOrder.order.userId },
-            create: {
-              userId: deliveredOrder.order.userId,
-              lifetimeSpendPaisa: spend,
-              pointsBalance: points,
-              tier: loyaltyTierForSpend(spend),
-            },
-            update: { lifetimeSpendPaisa: { increment: spend }, pointsBalance: { increment: points } },
-          });
-          const lifetimeSpend = account.lifetimeSpendPaisa;
-          const tier = loyaltyTierForSpend(lifetimeSpend);
-          if (tier !== account.tier) {
-            await tx.loyaltyAccount.update({ where: { id: account.id }, data: { tier } });
-          }
-          if (points > 0) {
-            await tx.loyaltyLedger.create({
-              data: {
-                accountId: account.id,
-                userId: deliveredOrder.order.userId,
-                sellerOrderId,
-                type: "ORDER_EARN",
-                points,
-                amountPaisa: spend,
-                description: `Earned ${points} points for delivered order.`,
-              },
-            });
-          }
-        }
+        await this.loyalty.creditDelivered(tx, sellerOrderId, deliveredOrder.order.userId, deliveredOrder.subtotalPaisa);
       }
       await tx.orderEvent.create({
         data: { orderId: order.orderId, actorUserId: userId, actorRole: "SELLER", eventType: "COURIER_SHIPMENT_STATUS_UPDATED",

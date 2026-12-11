@@ -1,8 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { PromotionsService } from "../promotions/promotions.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
+import { LoyaltyService } from "../customers/loyalty.service";
 
 @Injectable()
 export class AdminNotificationsService {
@@ -10,6 +11,7 @@ export class AdminNotificationsService {
     private readonly prisma: PrismaService,
     private readonly promotions: PromotionsService,
     private readonly finance: SellerFinanceService,
+    @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
   private async authorize(authorization?: string) {
@@ -127,13 +129,13 @@ export class AdminNotificationsService {
     if (action === "REFUNDED") {
       if (input.confirmManualRefund !== true) throw new ConflictException("Confirm that the refund was completed outside ANAN before recording it.");
       if (!input.refundReference || input.refundReference.trim().length < 4 || input.refundReference.trim().length > 100) throw new ConflictException("A valid external refund reference is required.");
-      if (!["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER", "CASH"].includes(input.refundMethod || "")) throw new ConflictException("Choose a supported manual refund method.");
+      if (!["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER", "CASH", "WALLET"].includes(input.refundMethod || "")) throw new ConflictException("Choose a supported refund method.");
       if (!input.refundAmountPaisa || !/^\d+$/.test(input.refundAmountPaisa) || BigInt(input.refundAmountPaisa) <= 0n) throw new ConflictException("Refund amount must be a positive paisa value.");
     }
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.returnRequest.findUnique({
         where: { id },
-        include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, seller: { select: { storeName: true } } } } },
+        include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true } } } } },
       });
       if (!request) throw new NotFoundException("Return request not found.");
       let status: "APPROVED" | "REJECTED" | "ITEM_RECEIVED" | "REFUNDED";
@@ -149,6 +151,38 @@ export class AdminNotificationsService {
         if (amount > request.sellerOrder.subtotalPaisa) throw new ConflictException("Refund amount cannot exceed the seller order item subtotal.");
         status = "REFUNDED";
         await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
+        // Loyalty clawback: refunded spend stops earning points. Floored at
+        // the current balance so a customer who already spent points never
+        // goes negative; the ledger row is keyed to this return request.
+        await this.loyalty.clawBackForRefund(tx, request.sellerOrder.id, amount, id);
+        // Wallet credit: an external-method refund ALSO credits the buyer's
+        // wallet ledger so the portal reflects it. NOTE for operations: the
+        // chosen method (bKash/bank/cash/...) is the admin's completed
+        // external transfer — the wallet row records that same refund
+        // in the ledger. If the method is CASH, the wallet is the record the
+        // customer spends from; do not pay twice. The unique reference
+        // (`refund:<returnId>`) makes a retried transaction a no-op.
+        const buyerId = request.sellerOrder.order?.userId;
+        // Wallet credit only when the admin chose WALLET as the refund
+        // destination. For an external method (bKash/bank/cash/...) the
+        // admin has already paid outside ANAN and confirmed it — crediting
+        // the wallet as well would pay the customer twice.
+        if (buyerId && amount > 0n && input.refundMethod === "WALLET") {
+          await tx.walletTransaction.create({
+            data: {
+              userId: buyerId,
+              type: "CREDIT",
+              amountPaisa: amount,
+              description: `Refund for return ${id} (${input.refundMethod})`,
+              reference: `refund:${id}`,
+            },
+          }).catch((e: unknown) => {
+            // P2002 on a retried transaction: already credited. Any other
+            // error must surface so the refund does not commit silently.
+            if (typeof e === "object" && e !== null && "code" in e && (e as { code?: string }).code === "P2002") return null;
+            throw e;
+          });
+        }
         // Subsidy reversal: the waived delivery fee is clawed back in
         // proportion to the refunded share of this seller order's subtotal.
         // Seller and platform shares follow the original funding split.
