@@ -94,6 +94,17 @@ export function spendCapWarnDue(spendPaisa: bigint | null | undefined, capPaisa:
   return spendPaisa >= threshold && spendPaisa < capPaisa;
 }
 
+// Sync failures that should trigger one alert for the owner.
+export const SYNC_FAIL_ALERT_THRESHOLD = 3;
+
+// Alert exactly once when the consecutive failure count crosses the line.
+// A crossing test (not "count equals") keeps the alert alive if a race or a
+// missed write pushes the count past the threshold without firing it.
+export function syncFailAlertDue(prevCount: number | null | undefined, nextCount: number): boolean {
+  const prev = prevCount ?? 0;
+  return prev < SYNC_FAIL_ALERT_THRESHOLD && nextCount >= SYNC_FAIL_ALERT_THRESHOLD;
+}
+
 function clampAge(value?: number | null): number | null {
   if (value == null) return null;
   const n = Math.trunc(value);
@@ -850,10 +861,12 @@ export class MetaAdsService {
       data: data as never,
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
-    // Keep Meta's own lifetime budget in step with the cap (best effort).
+    // Keep Meta's own total spend cap in step with the cap (best effort).
+    // Removing the cap (0) removes it on Meta too. The edit path above resets
+    // a creative edit to DRAFT/PENDING, so the campaign is not live here.
     if (input.spendCapPaisa !== undefined && updated.metaCampaignId) {
-      const capNow = updated.spendCapPaisa ?? 0n;
-      if (capNow > 0n) await this.applyMetaLifetimeCap(updated.id, updated.metaCampaignId, updated.accountId, capNow);
+      const capNow = updated.spendCapPaisa ?? null;
+      await this.applyMetaLifetimeCap(updated.id, updated.metaCampaignId, updated.accountId, capNow);
     }
     return { campaign: campaignView(updated) };
   }
@@ -1102,9 +1115,9 @@ export class MetaAdsService {
     }
   }
 
-  /** Apply the cap on Meta itself (lifetime_budget). Best effort, logs only. */
-  private async applyMetaLifetimeCap(campaignId: string, metaCampaignId: string | null, accountId: string, capPaisa: bigint) {
-    if (!metaCampaignId || !capPaisa || capPaisa <= 0n) return;
+  /** Apply (or remove) the total spend cap on Meta itself. Best effort, logs only. */
+  private async applyMetaLifetimeCap(campaignId: string, metaCampaignId: string | null, accountId: string, capPaisa: bigint | null) {
+    if (!metaCampaignId) return;
     const account = await this.prisma.metaAdAccount.findUnique({ where: { id: accountId } }).catch(() => null);
     if (!account) return;
     const { accessToken } = this.tokensFor(account);
@@ -1227,8 +1240,8 @@ export class MetaAdsService {
       const prev = await this.prisma.metaAdCampaign.findUnique({ where: { id: campaignId }, select: { syncFailCount: true, ownerType: true, sellerId: true, name: true } }).catch(() => null);
       const failCount = (prev?.syncFailCount ?? 0) + 1;
       await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: message, lastSyncAt: now, syncFailCount: failCount } });
-      if (failCount >= 3 && prev && failCount === 3) {
-        await this.notifySyncFailures({ id: campaignId, name: prev.name, ownerType: prev.ownerType, sellerId: prev.sellerId }, failCount, message);
+      if (syncFailAlertDue(prev?.syncFailCount, failCount)) {
+        await this.notifySyncFailures({ id: campaignId, name: prev?.name ?? "", ownerType: prev?.ownerType ?? "SELLER", sellerId: prev?.sellerId ?? null }, failCount, message);
       }
       throw new ServiceUnavailableException(`Insights sync failed: ${message}`);
     }

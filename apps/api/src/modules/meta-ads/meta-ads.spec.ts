@@ -17,7 +17,7 @@ import {
   normalizeAdAccountRef,
   sha256Hex,
 } from "./meta-client";
-import { MetaAdsService, roasOf, spendCapPercent, spendCapWarnDue, tokenStatusFor } from "./meta-ads.service";
+import { MetaAdsService, roasOf, spendCapPercent, spendCapWarnDue, syncFailAlertDue, tokenStatusFor } from "./meta-ads.service";
 import { MetaConversionsService } from "./meta-conversions.service";
 
 process.env.OTP_HASH_SECRET = process.env.OTP_HASH_SECRET || "test-secret-for-meta-ads-unit-tests-32chars";
@@ -229,6 +229,21 @@ describe("ROAS", () => {
     expect(roasOf(0n, 1000n)).toBeNull();
     expect(roasOf(1000n, 0n)).toBeNull();
     expect(roasOf(null, 1000n)).toBeNull();
+  });
+});
+
+describe("sync failure alert crossing", () => {
+  it("fires once when the count crosses 3 and never again after", () => {
+    expect(syncFailAlertDue(0, 1)).toBe(false);
+    expect(syncFailAlertDue(1, 2)).toBe(false);
+    expect(syncFailAlertDue(2, 3)).toBe(true);
+    expect(syncFailAlertDue(3, 4)).toBe(false);
+    expect(syncFailAlertDue(4, 5)).toBe(false);
+  });
+  it("still fires if a race jumps the count past 3", () => {
+    expect(syncFailAlertDue(2, 4)).toBe(true);
+    expect(syncFailAlertDue(undefined, 3)).toBe(true);
+    expect(syncFailAlertDue(null, 3)).toBe(true);
   });
 });
 

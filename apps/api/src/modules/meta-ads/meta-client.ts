@@ -261,11 +261,19 @@ export async function metaCreateCampaignTree(
     objective: input.objective || "OUTCOME_SALES",
     special_ad_category: "NONE",
   };
-  // Meta-side lifetime cap: Meta itself stops delivery at this total spend.
-  // Anan's own spendCapPaisa guard stays as the second line of defence.
+  // Meta-side total spend cap. The campaign-level `spend_cap` field is a cap,
+  // not a budget, so it can sit next to an ad-set daily budget. Meta rejects a
+  // budget at campaign level and ad-set level at the same time, so the cap is
+  // never sent as `lifetime_budget` beside an ad-set budget. The sentinel
+  // value removes the cap (Meta docs: campaign spend_cap). Meta minimum is
+  // about $100 USD equivalent; smaller caps are skipped here and the Anan
+  // spend-cap guard still pauses the campaign at Meta. Anan's guard stays as
+  // the second line of defence.
   if (input.spendCapPaisa && Number(input.spendCapPaisa) > 0) {
-    campaignParams.lifetime_budget = Number(input.spendCapPaisa);
+    campaignParams.spend_cap = Number(input.spendCapPaisa);
   } else if (input.lifetimeBudgetPaisa && Number(input.lifetimeBudgetPaisa) > 0) {
+    // No cap set: an explicit lifetime budget is the only campaign budget.
+    // The ad set below then gets no budget of its own.
     campaignParams.lifetime_budget = Number(input.lifetimeBudgetPaisa);
   }
   const campaign = (await account.createCampaign([], campaignParams)) as { id?: string };
@@ -274,6 +282,10 @@ export async function metaCreateCampaignTree(
 
   const dailyBudget = input.dailyBudgetPaisa ? Number(input.dailyBudgetPaisa) : 0;
   const lifetimeBudget = input.lifetimeBudgetPaisa ? Number(input.lifetimeBudgetPaisa) : 0;
+  // Budgets live at ONE level only (Meta rule). With a campaign-level lifetime
+  // budget the ad set carries no budget; otherwise it carries the daily budget
+  // (or the ৳500 default so Meta accepts the ad set).
+  const campaignLevelBudget = "lifetime_budget" in campaignParams;
   const adSetParams: Record<string, unknown> = {
     name: `${input.name.slice(0, 180)} — Ad Set`,
     campaign_id: metaCampaignId,
@@ -285,8 +297,9 @@ export async function metaCreateCampaignTree(
       ...(input.ageMin ? { age_min: Math.min(65, Math.max(13, input.ageMin)) } : {}),
     },
   };
-  if (dailyBudget > 0) adSetParams.daily_budget = dailyBudget;
-  else if (lifetimeBudget > 0) adSetParams.lifetime_budget = lifetimeBudget;
+  if (campaignLevelBudget) {
+    // No ad-set budget: the campaign lifetime budget governs spend.
+  } else if (dailyBudget > 0) adSetParams.daily_budget = dailyBudget;
   else adSetParams.daily_budget = 50000; // ৳500 default so Meta accepts the ad set; the UI shows the real budget.
   const adSet = (await account.createAdSet([], adSetParams)) as { id?: string };
   const metaAdSetId = String(adSet?.id ?? "");
@@ -330,10 +343,18 @@ export async function metaSetCampaignStatus(token: string, metaCampaignId: strin
   await campaign.update({ [bizSdk.Campaign.Fields.status]: status });
 }
 
-/** Set (or raise) the campaign lifetime budget on Meta. Amount is paisa. */
-export async function metaSetCampaignLifetimeCap(token: string, metaCampaignId: string, amountPaisa: bigint): Promise<void> {
+/** Remove the Meta campaign spend cap (docs sentinel value). */
+export const META_SPEND_CAP_REMOVED = 922337203685478;
+
+/**
+ * Set the campaign total-spend cap on Meta (`spend_cap`, a cap beside the
+ * ad-set budget), or remove it when amountPaisa is null/0. Best done while
+ * the campaign is paused. Amount is paisa, which is Meta's smallest unit.
+ */
+export async function metaSetCampaignLifetimeCap(token: string, metaCampaignId: string, amountPaisa: bigint | null): Promise<void> {
   const campaign = new bizSdk.Campaign(metaCampaignId, {}, null, apiFor(token));
-  await campaign.update({ [bizSdk.Campaign.Fields.lifetime_budget]: Number(amountPaisa) });
+  const value = amountPaisa && amountPaisa > 0n ? Number(amountPaisa) : META_SPEND_CAP_REMOVED;
+  await campaign.update({ [bizSdk.Campaign.Fields.spend_cap]: value });
 }
 
 export async function metaDeleteCampaign(token: string, metaCampaignId: string): Promise<void> {
