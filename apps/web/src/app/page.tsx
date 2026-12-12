@@ -31,30 +31,8 @@ export const dynamic = "force-dynamic";
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
-// Banner art carries its own copy, so each slide is only a link plus a 16:5 image.
-const heroSlides: HeroSlide[] = [
-  {
-    id: "edit",
-    href: "/products",
-    label: "The ANAN edit — shop the collection",
-    image: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1920&h=600&q=80",
-    imageAlt: "Curated clothing in soft natural light",
-  },
-  {
-    id: "deals",
-    href: "/deals",
-    label: "Deals worth catching — shop today’s deals",
-    image: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1920&h=600&q=80",
-    imageAlt: "Wireless headphones on a warm background",
-  },
-  {
-    id: "sellers",
-    href: "/sell",
-    label: "Sell on ANAN — open your storefront",
-    image: "https://images.unsplash.com/photo-1494438639946-1ebd1d20bf85?auto=format&fit=crop&w=1920&h=600&q=80",
-    imageAlt: "Warm, thoughtfully styled home interior",
-  },
-];
+// No hardcoded hero slides: the homepage hero comes only from CMS.
+// If CMS has no published slide, the hero section stays empty (no fake banners).
 
 const trust: { icon: LucideIcon; title: string; detail: string }[] = [
   { icon: Truck, title: "Nationwide delivery", detail: "Delivery confirmed at checkout" },
@@ -136,7 +114,7 @@ export default async function HomePage() {
       imageAlt: slide.title || "Promotion",
       label: slide.ctaText ?? slide.title ?? "View offer",
     }));
-  const displaySlides = cmsSlides.length ? cmsSlides : heroSlides;
+  const displaySlides = cmsSlides;
 
   return (
     <main className="min-h-screen overflow-x-clip bg-white">

@@ -934,7 +934,7 @@ export function CustomerCheckout() {
                       min={0}
                       value={loyaltyInput}
                       onChange={(e) => setLoyaltyInput(e.target.value.replace(/[^0-9]/g, ""))}
-                      placeholder={quote?.loyaltyBalancePaisa ? `Balance: ${Math.floor(Number(quote.loyaltyBalancePaisa) / 100)} pts` : "Points to spend (100 pts = ৳1)"}
+                      placeholder={quote?.loyaltyBalancePaisa ? `Balance: ${Math.floor(Number(quote.loyaltyBalancePaisa) / 100)} pts` : "Points to spend"}
                       className="h-9 min-w-0 flex-1 rounded-[4px] border border-[#EAEAEC] px-2.5 text-[12px] font-semibold text-[#282C3F] outline-none focus:border-[#FF3F6C]"
                     />
                     <button
@@ -957,7 +957,7 @@ export function CustomerCheckout() {
                       </button>
                     </p>
                   ) : null}
-                  <p className="mt-1 text-[9.5px] leading-4 text-[#94969F]">100 points = ৳1 off. Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
+                  <p className="mt-1 text-[9.5px] leading-4 text-[#94969F]">Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
                 </div>
                 <dl className="mt-3 space-y-2 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>

@@ -82,7 +82,7 @@ const FIELD_HINTS: Record<string, string> = {
 const PROVIDER_NOTES: Record<string, string> = {
   STEADFAST: "Steadfast (Packzy) collects from your pickup address and delivers nationwide. Each key belongs to one business profile. Test connection checks your balance — it never books a parcel. A rider-noted delivery waits for Steadfast confirmation before ANAN counts it delivered.",
   REDX: "REDX (OpenAPI) collects from your pickup store and delivers nationwide. Each token belongs to one merchant account. Test connection reads your REDX area list — it never books a parcel. In Seller delivery details you can load your own REDX areas and pickup stores.",
-  PAPERFLY: "Paperfly collects from your pickup address anywhere in Bangladesh and delivers nationwide. Charge: same district ৳70, periphery ৳100, other district ৳130 (first 1kg) + COD 0%/1%. Exchange parcels add 50% — supported at booking.",
+  PAPERFLY: "Paperfly collects from your pickup address anywhere in Bangladesh and delivers nationwide. Delivery charge depends on your Paperfly merchant rate and the parcel zone. The charge for your exact parcel is calculated at booking.",
 };
 
 function fieldLabel(fieldName: string): string {
