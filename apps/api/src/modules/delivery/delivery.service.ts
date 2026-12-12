@@ -184,7 +184,13 @@ export class DeliveryService {
     const siblings = await tx.sellerOrder.findMany({ where: { orderId }, select: { status: true } });
     if (!siblings.length) return;
     if (siblings.every((s) => s.status === "DELIVERED")) {
-      await tx.order.update({ where: { id: orderId }, data: { status: "DELIVERED" } });
+      // Cash on delivery is collected at the door. With every parcel
+      // delivered the buyer has paid, so the order must not stay "unpaid".
+      const order = await tx.order.findUnique({ where: { id: orderId }, select: { paymentMethod: true } });
+      await tx.order.update({
+        where: { id: orderId },
+        data: { status: "DELIVERED", ...(order?.paymentMethod === "CASH_ON_DELIVERY" ? { paymentStatus: "PAID" as const } : {}) },
+      });
     } else if (siblings.some((s) => ["SHIPPED", "DELIVERED"].includes(s.status))) {
       await tx.order.update({ where: { id: orderId }, data: { status: "SHIPPED" } });
     }

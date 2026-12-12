@@ -7,6 +7,7 @@ import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
 import { toast } from "@/components/toast";
 import { methodLabel } from "@/lib/commerce-policy";
+import { paymentLabel } from "@/lib/payment-label";
 
 type Order = {
   id: string;
@@ -136,7 +137,7 @@ export function CustomerOrders() {
                   <div className="flex flex-col items-end gap-1.5">
                     <span className={`rounded-full px-2.5 py-1 text-[9.5px] font-extrabold ${tone(order.status)}`}>{prettyStatus(order.status)}</span>
                     <span className="text-[15px] font-extrabold text-[#282C3F]">{formatTaka(order.totalPaisa)}</span>
-                    <span className="text-[9.5px] text-[#94969F]">{methodLabel(order.paymentMethod)} · {prettyStatus(order.paymentStatus)}</span>
+                    <span className="text-[9.5px] text-[#94969F]">{methodLabel(order.paymentMethod)} · {paymentLabel(order.paymentMethod, order.paymentStatus)}</span>
                   </div>
                 </div>
 

@@ -295,7 +295,7 @@ export class SellerOrdersService {
 
   async updateShipmentStatus(authorization: string | undefined, sellerOrderId: string, input: { status: "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"; description?: string }) {
     const { seller, userId } = await this.sellerContext(authorization);
-    const order = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true, orderId: true } });
+    const order = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true, orderId: true, order: { select: { paymentMethod: true } } } });
     if (!order) throw new NotFoundException("Seller order not found.");
     const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId } });
     if (!shipment) throw new NotFoundException("Create courier tracking details before updating shipment status.");
@@ -333,7 +333,13 @@ export class SellerOrdersService {
       });
       const siblingStatuses = await tx.sellerOrder.findMany({ where: { orderId: order.orderId }, select: { status: true } });
       if (siblingStatuses.length && siblingStatuses.every((item) => item.status === "DELIVERED")) {
-        await tx.order.update({ where: { id: order.orderId }, data: { status: "DELIVERED" } });
+        // Cash on delivery is collected at the door. Once every parcel of this
+        // order is delivered the buyer has paid in full, so the order must not
+        // stay "unpaid": refunds, receipts and the payment proof read this.
+        await tx.order.update({
+          where: { id: order.orderId },
+          data: { status: "DELIVERED", ...(order.order.paymentMethod === "CASH_ON_DELIVERY" ? { paymentStatus: "PAID" as const } : {}) },
+        });
       } else if (siblingStatuses.some((item) => item.status === "SHIPPED" || item.status === "DELIVERED")) {
         await tx.order.update({ where: { id: order.orderId }, data: { status: "SHIPPED" } });
       }
