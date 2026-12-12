@@ -197,7 +197,7 @@ export function SellerProducts() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                   <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-[#F5F5F6] text-brand-300">
                     {primary?.url ? (
-                      <img src={primary.url} alt={primary.altText} className="h-full w-full object-cover" />
+                      <img src={primary.url} alt={primary.altText} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                     ) : (
                       <ImageIcon size={22} strokeWidth={1.4} aria-hidden />
                     )}

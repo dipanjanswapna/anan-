@@ -17,7 +17,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pat
       status: 200,
       headers: {
         "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
-        "cache-control": upstream.headers.get("cache-control") ?? "public, max-age=86400",
+        "cache-control": upstream.headers.get("cache-control") ?? "public, max-age=31536000, immutable",
       },
     });
   } catch {

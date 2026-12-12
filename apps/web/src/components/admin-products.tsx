@@ -155,7 +155,7 @@ export function AdminProducts() {
                   <div className="flex flex-col gap-4 lg:flex-row">
                     <div className="flex h-32 w-full shrink-0 items-center justify-center overflow-hidden rounded-[4px] bg-[#F5F5F6] text-brand-300 lg:h-28 lg:w-28">
                       {pendingImage?.url ? (
-                        <img src={pendingImage.url} alt={pendingImage.altText} className="h-full w-full object-cover" />
+                        <img src={pendingImage.url} alt={pendingImage.altText} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       ) : (
                         <div className="p-2 text-center"><ImageOff size={22} className="mx-auto" aria-hidden /><span className="mt-1 block text-[9px] leading-4 text-[#94969F]">{pendingImage ? "Storage URL not configured" : "No image uploaded"}</span></div>
                       )}
@@ -206,7 +206,7 @@ export function AdminProducts() {
                             <div className="mt-2 grid grid-cols-4 gap-1.5">
                               {product.images.length === 0 ? <p className="col-span-4 text-[11px] text-[#94969F]">No picture yet.</p> : product.images.map((image) => (
                                 <figure key={image.id} className="overflow-hidden rounded-md border border-[#EFEFF2] bg-white">
-                                  {image.url ? <img src={image.url} alt={image.altText} className="aspect-square w-full object-cover" /> : <div className="aspect-square bg-[#F5F5F6]" />}
+                                  {image.url ? <img src={image.url} alt={image.altText} loading="lazy" decoding="async" className="aspect-square w-full object-cover" /> : <div className="aspect-square bg-[#F5F5F6]" />}
                                   <figcaption className="truncate px-1 py-0.5 text-[9px] text-[#94969F]">{image.colorName || "General"}{image.isPrimary ? " · default" : ""}</figcaption>
                                 </figure>
                               ))}

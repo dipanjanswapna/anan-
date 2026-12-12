@@ -81,7 +81,9 @@ export class ProductImagesController {
       return;
     }
     response.setHeader("Content-Type", CONTENT_TYPES[path.extname(target).toLowerCase()] ?? "application/octet-stream");
-    response.setHeader("Cache-Control", "public, max-age=86400");
+    // Object keys are random UUIDs: a key never changes its bytes, so the
+    // browser may keep a stored photo forever and skip the round trip.
+    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     response.sendFile(target);
   }
 }

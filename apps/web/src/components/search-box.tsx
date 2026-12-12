@@ -160,7 +160,7 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
                     className={`flex items-center gap-2.5 px-3 py-2 ${active === index ? "bg-[#F5F5F6]" : "hover:bg-[#FAFAFB]"}`}
                   >
                     <span className="h-9 w-9 shrink-0 overflow-hidden rounded bg-[#F5F5F6]">
-                      {item.imageUrl ? <img src={item.imageUrl} alt="" className="h-full w-full object-cover" /> : null}
+                      {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : null}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[12.5px] font-semibold text-[#282C3F]">{item.nameEn}</span>

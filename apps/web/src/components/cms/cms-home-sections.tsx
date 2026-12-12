@@ -89,7 +89,7 @@ export async function CmsHomeSections() {
                           <img
                             src={store.logoUrl ?? undefined}
                             alt={store.storeName}
-                            className="h-12 w-12 rounded-full object-cover bg-[#F5F5F6]"
+                            loading="lazy" decoding="async" className="h-12 w-12 rounded-full object-cover bg-[#F5F5F6]"
                           />
                           <div className="mt-2 text-[13px] font-semibold text-[#282C3F]">
                             {store.storeName}
@@ -121,7 +121,7 @@ export async function CmsHomeSections() {
                           <img
                             src={post.mediaUrl}
                             alt={post.caption ?? "Social post"}
-                            className="aspect-[9/16] h-48 w-full rounded-lg object-cover" />
+                            loading="lazy" decoding="async" className="aspect-[9/16] h-48 w-full rounded-lg object-cover" />
                           <div className="mt-2 space-y-1">
                             <div className="text-[13px] font-semibold text-[#282C3F]">
                               {post.creator.displayName}
