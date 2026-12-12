@@ -4431,8 +4431,12 @@ model MetaAdAccount {
   /// Pages discovered for this user token: [{ id, name }]. The chosen pageId
   /// above is the one campaigns publish from.
   discoveredPages      Json?
-  /// Long-lived token expiry when Meta reports one (OAuth flow only).
+  /// Token expiry when Meta reports one (OAuth expires_in or debug_token).
+  /// Null means Meta did not report an expiry for this token.
   tokenExpiresAt       DateTime?
+  /// Last time an expiry alert was sent for the current tokenExpiresAt, so
+  /// the hourly sweep alerts once per expiry instead of every hour.
+  tokenExpiryAlertedAt DateTime?
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
   seller               SellerProfile?       @relation(fields: [sellerId], references: [id], onDelete: Cascade)
@@ -4458,6 +4462,15 @@ model MetaAdCampaign {
   objective           String                  @default("OUTCOME_SALES")
   dailyBudgetPaisa    BigInt?
   lifetimeBudgetPaisa BigInt?
+  /// Total spend limit in paisa for this campaign (the spend cap). When the
+  /// spend Meta reports at sync reaches it, the campaign is auto-paused.
+  /// Null means no cap. This is an Anan-side guard, separate from Meta's
+  /// own daily/lifetime budgets, and it works for seller and company alike.
+  spendCapPaisa       BigInt?
+  /// Lifetime spend in paisa reported by Meta at the last insights sync.
+  lastSpendPaisa      BigInt                @default(0)
+  /// Set when the spend cap paused this campaign, cleared on manual reactivation.
+  capPausedAt         DateTime?
   currency            String                  @default("BDT")
   headline            String?
   primaryText         String                  @default("")

@@ -111,6 +111,34 @@ function apiFor(token: string) {
   return new bizSdk.FacebookAdsApi(token);
 }
 
+export type MetaTokenExpiry = {
+  // Epoch seconds from debug_token; 0 = never expires (system-user tokens).
+  expiresAt: number;
+  isValid: boolean;
+  type?: string;
+};
+
+/**
+ * Read a token's expiry through Meta's debug_token endpoint.
+ * With an app access token (appId|appSecret) Meta returns the expiry for
+ * any token. Without one, debug_token still works for the app's own tokens
+ * by passing the token itself as the app access token — then Meta reports
+ * expires_at for it too. Returns null when Meta gives no expiry.
+ */
+export async function metaTokenExpiry(token: string): Promise<MetaTokenExpiry | null> {
+  const cfg = metaAppConfig();
+  const appAccessToken = cfg.appId && cfg.appSecret ? `${cfg.appId}|${cfg.appSecret}` : token;
+  const body = await graphGet(appAccessToken, "debug_token", { input_token: token });
+  const data = body?.data as Record<string, unknown> | undefined;
+  if (!data) return null;
+  const expiresAt = typeof data.expires_at === "number" ? data.expires_at : Number(data.expires_at ?? 0) || 0;
+  return {
+    expiresAt,
+    isValid: data.is_valid === true,
+    type: typeof data.type === "string" ? data.type : undefined,
+  };
+}
+
 /** Probe a token: read /me and, when given, one ad account. */
 export async function metaProbe(token: string, adAccountRef?: string): Promise<{ me?: Record<string, unknown>; account?: MetaAdAccountInfo }> {
   const me = (await graphGet(token, "me", { fields: "id,name" })) as Record<string, unknown> | undefined;

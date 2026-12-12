@@ -20,6 +20,8 @@ type MetaAccount = {
   lastTestedAt: string | null;
   lastTestError: string | null;
   hasCredentials: boolean;
+  tokenExpiresAt: string | null;
+  tokenStatus: string;
   discoveredPages?: Array<{ id: string; name: string }>;
 };
 
@@ -32,6 +34,11 @@ type Campaign = {
   reviewNote: string | null;
   productName: string | null;
   dailyBudgetPaisa: string | null;
+  spendCapPaisa: string | null;
+  lastSpendPaisa: string;
+  spendCapPercent: number | null;
+  capPausedAt: string | null;
+  lastSyncAt: string | null;
   metaCampaignId: string | null;
   lastSyncError: string | null;
   createdAt: string;
@@ -72,6 +79,7 @@ export function SellerMetaAds() {
   const [headline, setHeadline] = useState("");
   const [primaryText, setPrimaryText] = useState("");
   const [dailyTaka, setDailyTaka] = useState("500");
+  const [capTaka, setCapTaka] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -184,6 +192,7 @@ export function SellerMetaAds() {
           headline: headline.trim() || undefined,
           primaryText: primaryText.trim(),
           dailyBudgetPaisa: daily,
+          ...(capTaka.trim() && Number(capTaka) >= 1 ? { spendCapPaisa: Math.round(Number(capTaka) * 100) } : {}),
           currency: "BDT",
           imageUrl: chosenProduct?.imageUrl ?? undefined,
         }),
@@ -319,6 +328,7 @@ export function SellerMetaAds() {
                   <p className="truncate text-sm font-bold text-[#282C3F]">{a.displayName || a.label || a.adAccountRef}{a.isDefault ? " · default" : ""}</p>
                   <p className="text-[11.5px] text-[#94969F]">
                     {a.adAccountRef}{a.pageName ? ` · Page: ${a.pageName}` : ""} · {a.connectionStatus}
+                    {a.tokenStatus === "EXPIRING_SOON" || a.tokenStatus === "EXPIRED" ? ` · ⚠ Token ${a.tokenStatus === "EXPIRED" ? "expired" : "expires"} ${a.tokenExpiresAt ? a.tokenExpiresAt.slice(0, 10) : ""} — reconnect soon` : a.tokenExpiresAt ? ` · Token ends ${a.tokenExpiresAt.slice(0, 10)}` : ""}
                     {a.lastTestError ? ` · ${a.lastTestError}` : ""}
                   </p>
                 </div>
@@ -349,6 +359,10 @@ export function SellerMetaAds() {
           <label className={labelClass}>
             Daily budget (৳)
             <input type="number" min={1} value={dailyTaka} onChange={(e) => setDailyTaka(e.target.value)} className={inputClass} />
+          </label>
+          <label className={labelClass}>
+            Total spend cap (৳, optional)
+            <input type="number" min={1} value={capTaka} onChange={(e) => setCapTaka(e.target.value)} placeholder="No limit" className={inputClass} />
           </label>
           <label className={labelClass}>
             Campaign name
@@ -382,9 +396,17 @@ export function SellerMetaAds() {
                   <p className="truncate text-sm font-bold text-[#282C3F]">{c.name}</p>
                   <p className="text-[11.5px] text-[#94969F]">
                     {c.productName ? `${c.productName} · ` : ""}{takaFromPaisa(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status}
+                    {c.spendCapPaisa ? ` · spent ${takaFromPaisa(c.lastSpendPaisa)} of ${takaFromPaisa(c.spendCapPaisa)} cap` : ` · spent ${takaFromPaisa(c.lastSpendPaisa)}`}
+                    {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : ""}
+                    {c.lastSyncAt ? ` · synced ${c.lastSyncAt.slice(0, 16).replace("T", " ")}` : ""}
                     {c.reviewNote ? ` · ${c.reviewNote}` : ""}
                     {c.lastSyncError ? ` · ${c.lastSyncError}` : ""}
                   </p>
+                  {c.spendCapPercent != null ? (
+                    <div className="mt-1.5 h-1.5 w-48 max-w-full rounded-full bg-[#EAEAEC]" role="progressbar" aria-valuenow={Math.min(100, c.spendCapPercent)} aria-valuemin={0} aria-valuemax={100}>
+                      <div className={`h-full rounded-full ${c.spendCapPercent >= 100 ? "bg-rose-600" : c.spendCapPercent >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, c.spendCapPercent)}%` }} />
+                    </div>
+                  ) : null}
                 </div>
                 {c.approvalStatus === "APPROVED" && c.status !== "ACTIVE" ? (
                   <button type="button" onClick={() => void campaignAction(c.id, "activate")} disabled={busy} className={`${btnClass} bg-emerald-600 text-white`}>Activate</button>

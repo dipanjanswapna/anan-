@@ -26,6 +26,7 @@ import {
   metaOAuthAuthorizeUrl,
   metaProbe,
   metaSetCampaignStatus,
+  metaTokenExpiry,
   metaUpsertCatalogItem,
   normalizeAdAccountRef,
   type MetaInsightRow,
@@ -48,6 +49,32 @@ import {
  */
 
 type SellerRow = { id: string; userId: string; storeName: string };
+
+// Token expiry alert window: warn once when a token ends within 7 days.
+export const TOKEN_EXPIRY_WARN_DAYS = 7;
+
+export type MetaTokenStatus = "OK" | "EXPIRING_SOON" | "EXPIRED" | "UNKNOWN";
+
+/** Derived token health from a stored expiry. UNKNOWN = Meta reports none. */
+export function tokenStatusFor(tokenExpiresAt: Date | null | undefined, now: Date = new Date()): MetaTokenStatus {
+  if (!tokenExpiresAt) return "UNKNOWN";
+  const ms = tokenExpiresAt.getTime() - now.getTime();
+  if (ms <= 0) return "EXPIRED";
+  if (ms <= TOKEN_EXPIRY_WARN_DAYS * 24 * 3600 * 1000) return "EXPIRING_SOON";
+  return "OK";
+}
+
+function takaLabel(paisa: bigint | null | undefined): string {
+  if (paisa == null) return "—";
+  return `৳${(Number(paisa) / 100).toLocaleString("en-BD")}`;
+}
+
+// Spend-cap percent used for the UI progress bar; null when no cap.
+export function spendCapPercent(spendPaisa: bigint, capPaisa: bigint | null | undefined): number | null {
+  if (!capPaisa || capPaisa <= 0n) return null;
+  const pct = Number((spendPaisa * 10000n) / capPaisa) / 100;
+  return Number.isFinite(pct) ? Math.min(999, Math.round(pct * 10) / 10) : null;
+}
 
 function clampAge(value?: number | null): number | null {
   if (value == null) return null;
@@ -97,6 +124,8 @@ function accountView(row: {
     hasCredentials: fields.length > 0,
     configuredFields: fields,
     tokenExpiresAt: row.tokenExpiresAt?.toISOString() ?? null,
+    tokenStatus: tokenStatusFor(row.tokenExpiresAt),
+    tokenExpiryAlertedAt: (row as { tokenExpiryAlertedAt?: Date | null }).tokenExpiryAlertedAt?.toISOString() ?? null,
     discoveredPages: Array.isArray(row.discoveredPages) ? row.discoveredPages : [],
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -114,6 +143,9 @@ function campaignView(row: {
   objective: string;
   dailyBudgetPaisa: bigint | null;
   lifetimeBudgetPaisa: bigint | null;
+  spendCapPaisa?: bigint | null;
+  lastSpendPaisa?: bigint;
+  capPausedAt?: Date | null;
   currency: string;
   headline: string | null;
   primaryText: string;
@@ -151,6 +183,10 @@ function campaignView(row: {
     objective: row.objective,
     dailyBudgetPaisa: row.dailyBudgetPaisa?.toString() ?? null,
     lifetimeBudgetPaisa: row.lifetimeBudgetPaisa?.toString() ?? null,
+    spendCapPaisa: row.spendCapPaisa?.toString() ?? null,
+    lastSpendPaisa: (row.lastSpendPaisa ?? 0n).toString(),
+    spendCapPercent: spendCapPercent(row.lastSpendPaisa ?? 0n, row.spendCapPaisa ?? null),
+    capPausedAt: row.capPausedAt?.toISOString() ?? null,
     currency: row.currency,
     headline: row.headline,
     primaryText: row.primaryText,
@@ -339,6 +375,8 @@ export class MetaAdsService {
       : await this.prisma.metaAdAccount.create({
           data: { ownerType: "SELLER", sellerId: seller.id, adAccountRef: resolved.ref, isDefault: false, ...data },
         });
+    // Learn when this token ends so the expiry alert can warn in time.
+    await this.refreshTokenExpiry(row.id);
     // First connected account becomes the seller's default.
     const count = await this.prisma.metaAdAccount.count({ where: { sellerId: seller.id, isActive: true, id: { not: row.id } } });
     if (count === 0 && !row.isDefault) {
@@ -397,7 +435,9 @@ export class MetaAdsService {
           pageName: row.pageName,
         },
       });
-      return { account: accountView(updated), message: "Meta connection works." };
+      await this.refreshTokenExpiry(row.id);
+      const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
+      return { account: accountView(fresh), message: "Meta connection works." };
     } catch (error) {
       const message = metaErrorMessage(error, token);
       await this.prisma.metaAdAccount.update({
@@ -534,7 +574,9 @@ export class MetaAdsService {
     const row = existing
       ? await this.prisma.metaAdAccount.update({ where: { id: existing.id }, data })
       : await this.prisma.metaAdAccount.create({ data: { ownerType: "COMPANY", sellerId: null, adAccountRef: ref, ...data } });
-    return { account: accountView(row), message: "ANAN company Meta account saved. Company campaigns will charge this account." };
+    await this.refreshTokenExpiry(row.id);
+    const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
+    return { account: accountView(fresh), message: "ANAN company Meta account saved. Company campaigns will charge this account." };
   }
 
   async testCompanyAccount(authorization?: string) {
@@ -548,7 +590,9 @@ export class MetaAdsService {
     try {
       await metaProbe(token, row.adAccountRef);
       const updated = await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "CONNECTED", lastTestedAt: now, lastTestError: null } });
-      return { account: accountView(updated), message: "Company Meta connection works." };
+      await this.refreshTokenExpiry(row.id);
+      const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
+      return { account: accountView(fresh), message: "Company Meta connection works." };
     } catch (error) {
       const message = metaErrorMessage(error, token);
       await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message } });
@@ -624,6 +668,7 @@ export class MetaAdsService {
         objective: input.objective || "OUTCOME_SALES",
         dailyBudgetPaisa: input.dailyBudgetPaisa != null ? BigInt(input.dailyBudgetPaisa) : null,
         lifetimeBudgetPaisa: input.lifetimeBudgetPaisa != null ? BigInt(input.lifetimeBudgetPaisa) : null,
+        spendCapPaisa: input.spendCapPaisa != null && input.spendCapPaisa! > 0 ? BigInt(input.spendCapPaisa!) : null,
         currency: (input.currency ?? "BDT").toUpperCase().slice(0, 10),
         headline: (input.headline ?? "").trim().slice(0, 255) || null,
         primaryText: input.primaryText.trim().slice(0, 5000),
@@ -756,6 +801,11 @@ export class MetaAdsService {
     if (input.objective !== undefined) data.objective = input.objective;
     if (input.dailyBudgetPaisa !== undefined) data.dailyBudgetPaisa = BigInt(input.dailyBudgetPaisa);
     if (input.lifetimeBudgetPaisa !== undefined) data.lifetimeBudgetPaisa = BigInt(input.lifetimeBudgetPaisa);
+    if (input.spendCapPaisa !== undefined) {
+      const cap = input.spendCapPaisa!;
+      data.spendCapPaisa = cap > 0 ? BigInt(cap) : null;
+      if (cap > 0) data.capPausedAt = null;
+    }
     if (input.headline !== undefined) data.headline = input.headline.trim().slice(0, 255) || null;
     if (input.primaryText !== undefined) data.primaryText = input.primaryText.trim().slice(0, 5000);
     if (input.description !== undefined) data.description = input.description.trim().slice(0, 1000) || null;
@@ -780,6 +830,13 @@ export class MetaAdsService {
   async activateSellerCampaign(authorization: string | undefined, campaignId: string) {
     const row = await this.sellerCampaign(authorization, campaignId);
     if (row.approvalStatus !== "APPROVED") throw new BadRequestException("An Admin must approve this campaign before it can go live.");
+    // Spend cap guard: a campaign already at or over its cap must not restart.
+    // Raise the cap (or clear capPausedAt by editing) before activating again.
+    const capNow = (row as { spendCapPaisa?: bigint | null; lastSpendPaisa?: bigint }).spendCapPaisa ?? null;
+    const spentNow = (row as { lastSpendPaisa?: bigint }).lastSpendPaisa ?? 0n;
+    if (capNow && spentNow >= capNow) {
+      throw new BadRequestException(`Spend is ${takaLabel(spentNow)}, at or over the ${takaLabel(capNow)} spend cap. Raise or remove the cap before activating again.`);
+    }
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.accountId } });
     const { accessToken } = this.tokensFor(account);
     if (!accessToken) throw new BadRequestException("No Meta token saved for this account. Connect the account first.");
@@ -802,7 +859,7 @@ export class MetaAdsService {
     }
     const updated = await this.prisma.metaAdCampaign.update({
       where: { id: row.id },
-      data: { status: "ACTIVE", lastSyncAt: new Date(), lastSyncError: null },
+      data: { status: "ACTIVE", lastSyncAt: new Date(), lastSyncError: null, capPausedAt: null },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
     return { campaign: campaignView(updated), message: "Campaign is ACTIVE at Meta. Spend charges your own ad account." };
@@ -912,6 +969,12 @@ export class MetaAdsService {
     if (!row) throw new NotFoundException("Campaign not found.");
     if (!row.metaCampaignId) throw new BadRequestException("This campaign was never pushed to Meta.");
     if (status === "ACTIVE" && row.approvalStatus !== "APPROVED") throw new BadRequestException("Approve the campaign before activating it.");
+    if (status === "ACTIVE") {
+      const cc = row as { spendCapPaisa?: bigint | null; lastSpendPaisa?: bigint };
+      if (cc.spendCapPaisa && (cc.lastSpendPaisa ?? 0n) >= cc.spendCapPaisa) {
+        throw new BadRequestException(`Spend is ${takaLabel(cc.lastSpendPaisa ?? 0n)}, at or over the ${takaLabel(cc.spendCapPaisa)} spend cap. Raise or remove the cap before activating again.`);
+      }
+    }
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.accountId } });
     const { accessToken } = this.tokensFor(account);
     try {
@@ -921,7 +984,7 @@ export class MetaAdsService {
     }
     const updated = await this.prisma.metaAdCampaign.update({
       where: { id: row.id },
-      data: { status, lastSyncAt: new Date(), lastSyncError: null },
+      data: { status, lastSyncAt: new Date(), lastSyncError: null, ...(status === "ACTIVE" ? { capPausedAt: null } : {}) },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
     return { campaign: campaignView(updated) };
@@ -962,6 +1025,116 @@ export class MetaAdsService {
     };
   }
 
+  /** Seller notice + admin alert when a spend cap pauses a campaign. */
+  private async notifySpendCap(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint) {
+    const message = `Campaign "${row.name}" reached its ${takaLabel(capPaisa)} spend cap (spend ${takaLabel(spendPaisa)}). It was auto-paused at Meta. Raise or remove the cap to run it again.`;
+    if (row.ownerType === "SELLER" && row.sellerId) {
+      await this.prisma.sellerNotification.create({
+        data: { sellerProfileId: row.sellerId, type: "META_SPEND_CAP", title: "Meta spend cap reached", message },
+      }).catch(() => undefined);
+    } else {
+      await this.prisma.adminNotification.createMany({
+        data: [{ type: "META_SPEND_CAP", title: "Meta spend cap reached", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-spend-cap:${row.id}:${capPaisa.toString()}` }],
+        skipDuplicates: true,
+      }).catch(() => undefined);
+    }
+  }
+
+  /** Read token expiry from Meta and save it. Best effort: never throws. */
+  async refreshTokenExpiry(accountId: string): Promise<boolean> {
+    const account = await this.prisma.metaAdAccount.findUnique({ where: { id: accountId } });
+    if (!account) return false;
+    const { accessToken } = this.tokensFor(account);
+    if (!accessToken) return false;
+    try {
+      const info = await metaTokenExpiry(accessToken);
+      if (!info) return false;
+      const expiresAt = info.expiresAt > 0 ? new Date(info.expiresAt * 1000) : null;
+      await this.prisma.metaAdAccount.update({ where: { id: accountId }, data: { tokenExpiresAt: expiresAt, tokenExpiryAlertedAt: null } });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Send one expiry warning per token: seller notice, or admin alert for COMPANY. */
+  async alertExpiringTokens(now: Date = new Date()): Promise<{ checked: number; alerted: number }> {
+    const horizon = new Date(now.getTime() + TOKEN_EXPIRY_WARN_DAYS * 24 * 3600 * 1000);
+    const rows = await this.prisma.metaAdAccount.findMany({
+      where: { isActive: true, tokenExpiresAt: { not: null, lte: horizon }, tokenExpiryAlertedAt: null, credentialsEncrypted: { not: "" } },
+      take: 100,
+    });
+    let alerted = 0;
+    for (const row of rows) {
+      const status = tokenStatusFor(row.tokenExpiresAt, now);
+      if (status !== "EXPIRING_SOON" && status !== "EXPIRED") continue;
+      const when = row.tokenExpiresAt ? row.tokenExpiresAt.toISOString().slice(0, 10) : "?";
+      const label = row.displayName || row.label || row.adAccountRef;
+      if (row.ownerType === "SELLER" && row.sellerId) {
+        await this.prisma.sellerNotification.create({
+          data: {
+            sellerProfileId: row.sellerId,
+            type: "META_TOKEN_EXPIRY",
+            title: status === "EXPIRED" ? "Meta token expired" : "Meta token expiring soon",
+            message: `Your Meta token for ${label} ${status === "EXPIRED" ? "expired" : "ends"} on ${when}. Reconnect the account in Meta Ads Center before campaigns stop syncing.`,
+          },
+        }).catch(() => undefined);
+      } else {
+        await this.prisma.adminNotification.createMany({
+          data: [{
+            type: "META_TOKEN_EXPIRY",
+            title: status === "EXPIRED" ? "Company Meta token expired" : "Company Meta token expiring soon",
+            message: `The ANAN company Meta token ${status === "EXPIRED" ? "expired" : "ends"} on ${when}. Update META_COMPANY_ACCESS_TOKEN or reconnect the company account in Meta Ads Center.`,
+            targetType: "META_AD_ACCOUNT",
+            targetId: row.id,
+            dedupeKey: `meta-token-expiry:${row.id}:${when}`,
+          }],
+          skipDuplicates: true,
+        }).catch(() => undefined);
+      }
+      await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { tokenExpiryAlertedAt: now } }).catch(() => undefined);
+      alerted += 1;
+    }
+    return { checked: rows.length, alerted };
+  }
+
+  /**
+   * Hourly sweep used by the auto-sync worker: refresh token expiry for
+   * accounts that have no expiry yet, sync every pushed campaign whose last
+   * sync is older than the interval, then send token expiry alerts.
+   * Per-campaign failures are recorded (lastSyncError) and never stop the sweep.
+   */
+  async autoSyncInsights(opts: { staleMinutes?: number; limit?: number } = {}) {
+    const staleMinutes = opts.staleMinutes ?? 55;
+    const limit = Math.min(200, Math.max(1, opts.limit ?? 50));
+    const cutoff = new Date(Date.now() - staleMinutes * 60 * 1000);
+    const campaigns = await this.prisma.metaAdCampaign.findMany({
+      where: { deletedAt: null, metaCampaignId: { not: null }, OR: [{ status: "ACTIVE" }, { status: "PAUSED" }], AND: [{ OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: cutoff } }] }] },
+      orderBy: { lastSyncAt: { sort: "asc", nulls: "first" } },
+      take: limit,
+      select: { id: true, metaCampaignId: true, accountId: true },
+    });
+    // Refresh expiry for accounts Meta has not dated yet (best effort, cheap).
+    const accountIds = [...new Set(campaigns.map((c) => c.accountId))];
+    const undated = await this.prisma.metaAdAccount.findMany({
+      where: { id: { in: accountIds }, tokenExpiresAt: null, credentialsEncrypted: { not: "" } },
+      select: { id: true },
+    });
+    for (const u of undated) await this.refreshTokenExpiry(u.id);
+    let synced = 0;
+    let failed = 0;
+    for (const c of campaigns) {
+      try {
+        await this.syncInsights(c.id, c.metaCampaignId, c.accountId);
+        synced += 1;
+      } catch {
+        failed += 1; // syncInsights already recorded lastSyncError
+      }
+    }
+    const alerts = await this.alertExpiringTokens().catch(() => ({ checked: 0, alerted: 0 }));
+    return { synced, failed, tokenAlerts: alerts.alerted };
+  }
+
   private async syncInsights(campaignId: string, metaCampaignId: string | null, accountId: string) {
     if (!metaCampaignId) throw new BadRequestException("This campaign was never pushed to Meta, so there is nothing to sync.");
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: accountId } });
@@ -990,7 +1163,7 @@ export class MetaAdsService {
     for (const a of rowMeta?.actionValues ?? []) {
       if (a.action_type === "purchase" || a.action_type === "offsite_conversion.fb_pixel_purchase") purchaseValue += BigInt(Math.round(Number(a.value ?? 0) * 100));
     }
-    const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: campaignId }, select: { currency: true } });
+    const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: campaignId }, select: { id: true, currency: true, spendCapPaisa: true, status: true, ownerType: true, sellerId: true, name: true, metaCampaignId: true } });
     const snapshot = await this.prisma.metaAdInsightSnapshot.upsert({
       where: {
         campaignId_periodStart_periodEnd: { campaignId, periodStart: since, periodEnd: now },
@@ -1017,7 +1190,24 @@ export class MetaAdsService {
         syncedAt: now,
       },
     });
-    await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null } });
+    await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null, lastSpendPaisa: spendPaisa } });
+    // Spend cap guard (runs after every sync, manual or auto): when the
+    // reported spend reaches the cap, pause the campaign at Meta once,
+    // mark capPausedAt, and tell the owner (seller notice / admin alert).
+    // A failed Meta pause is recorded as lastSyncError and retried next sync.
+    const cap = campaign.spendCapPaisa;
+    let capPaused = false;
+    if (cap && cap > 0n && spendPaisa >= cap && campaign.status === "ACTIVE") {
+      try {
+        await metaSetCampaignStatus(accessToken, metaCampaignId, "PAUSED");
+        await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { status: "PAUSED", capPausedAt: now } });
+        capPaused = true;
+        await this.notifySpendCap(campaign, spendPaisa, cap);
+      } catch (error) {
+        const message = metaErrorMessage(error, accessToken);
+        await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: `Spend cap reached but Meta pause failed: ${message}` } });
+      }
+    }
     return {
       snapshot: {
         impressions: snapshot.impressions.toString(),
@@ -1029,7 +1219,7 @@ export class MetaAdsService {
         periodStart: snapshot.periodStart.toISOString(),
         periodEnd: snapshot.periodEnd.toISOString(),
       },
-      message: "Insights synced from Meta.",
+      message: capPaused ? `Insights synced. Spend cap reached — campaign auto-paused at ${takaLabel(cap ?? 0n)}.` : "Insights synced from Meta.",
     };
   }
 

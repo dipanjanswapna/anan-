@@ -17,7 +17,7 @@ import {
   normalizeAdAccountRef,
   sha256Hex,
 } from "./meta-client";
-import { MetaAdsService } from "./meta-ads.service";
+import { MetaAdsService, spendCapPercent, tokenStatusFor } from "./meta-ads.service";
 import { MetaConversionsService } from "./meta-conversions.service";
 
 process.env.OTP_HASH_SECRET = process.env.OTP_HASH_SECRET || "test-secret-for-meta-ads-unit-tests-32chars";
@@ -148,5 +148,59 @@ describe("MetaConversionsService queue idempotency", () => {
     expect(result.sent).toBe(0);
     if (savedToken) process.env.META_COMPANY_ACCESS_TOKEN = savedToken;
     if (savedPixel) process.env.META_PIXEL_ID = savedPixel;
+  });
+});
+
+describe("spend cap percent", () => {
+  it("is null with no cap", () => {
+    expect(spendCapPercent(1000n, null)).toBeNull();
+    expect(spendCapPercent(1000n, 0n)).toBeNull();
+  });
+  it("computes progress and caps display at 999", () => {
+    expect(spendCapPercent(50000n, 100000n)).toBe(50);
+    expect(spendCapPercent(100000n, 100000n)).toBe(100);
+    expect(spendCapPercent(2000000n, 100000n)).toBe(999);
+  });
+});
+
+describe("token status", () => {
+  const now = new Date("2026-12-12T00:00:00Z");
+  it("unknown without an expiry", () => {
+    expect(tokenStatusFor(null, now)).toBe("UNKNOWN");
+  });
+  it("ok when more than 7 days remain", () => {
+    expect(tokenStatusFor(new Date("2026-12-25T00:00:00Z"), now)).toBe("OK");
+  });
+  it("expiring soon within 7 days", () => {
+    expect(tokenStatusFor(new Date("2026-12-15T00:00:00Z"), now)).toBe("EXPIRING_SOON");
+  });
+  it("expired in the past", () => {
+    expect(tokenStatusFor(new Date("2026-12-01T00:00:00Z"), now)).toBe("EXPIRED");
+  });
+});
+
+describe("token expiry alerts", () => {
+  it("alerts a company token once and stamps it", async () => {
+    const updates: unknown[] = [];
+    const prisma = {
+      metaAdAccount: {
+        findMany: jest.fn(async () => [{
+          id: "acc-1", ownerType: "COMPANY", sellerId: null, label: "ANAN Company",
+          displayName: null, adAccountRef: "act_123456789",
+          tokenExpiresAt: new Date("2026-12-15T00:00:00Z"), tokenExpiryAlertedAt: null, credentialsEncrypted: "x",
+        }]),
+        update: jest.fn(async (args: unknown) => { updates.push(args); return args; }),
+      },
+      adminNotification: { createMany: jest.fn(async () => ({ count: 1 })) },
+      sellerNotification: { create: jest.fn(async () => ({})) },
+    };
+    const service = new MetaAdsService(prisma as never);
+    const result = await service.alertExpiringTokens(new Date("2026-12-12T00:00:00Z"));
+    expect(result).toEqual({ checked: 1, alerted: 1 });
+    expect(updates).toHaveLength(1);
+    const call = ((prisma.adminNotification.createMany.mock.calls as unknown[])[0] as [{ data: Array<Record<string, string>> }])[0].data[0];
+    expect(call.type).toBe("META_TOKEN_EXPIRY");
+    expect(call.dedupeKey).toBe("meta-token-expiry:acc-1:2026-12-15");
+    expect(prisma.sellerNotification.create).not.toHaveBeenCalled();
   });
 });

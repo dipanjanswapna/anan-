@@ -15,6 +15,11 @@ type Campaign = {
   approvalStatus: string;
   reviewNote: string | null;
   dailyBudgetPaisa: string | null;
+  spendCapPaisa: string | null;
+  lastSpendPaisa: string;
+  spendCapPercent: number | null;
+  capPausedAt: string | null;
+  lastSyncAt: string | null;
   metaCampaignId: string | null;
   adAccountRef: string;
   lastSyncError: string | null;
@@ -69,6 +74,7 @@ export function AdminMetaAds() {
   const [cHeadline, setCHeadline] = useState("");
   const [cText, setCText] = useState("");
   const [cDaily, setCDaily] = useState("1000");
+  const [cCap, setCCap] = useState("");
   const [cUrl, setCUrl] = useState("");
 
   const load = useCallback(async () => {
@@ -146,6 +152,7 @@ export function AdminMetaAds() {
           headline: cHeadline.trim() || undefined,
           primaryText: cText.trim(),
           dailyBudgetPaisa: daily,
+          ...(cCap.trim() && Number(cCap) >= 1 ? { spendCapPaisa: Math.round(Number(cCap) * 100) } : {}),
           destinationUrl: cUrl.trim() || undefined,
           currency: "BDT",
         }),
@@ -207,6 +214,7 @@ export function AdminMetaAds() {
         <p className="mt-1 text-[12.5px] leading-5 text-[#94969F]">
           {companyAccount
             ? `Connected: ${String(companyAccount.displayName ?? companyAccount.adAccountRef ?? "ANAN Company")} · ${String(companyAccount.connectionStatus ?? "")}`
+            + (companyAccount.tokenStatus === "EXPIRING_SOON" || companyAccount.tokenStatus === "EXPIRED" ? ` · ⚠ Token ${companyAccount.tokenStatus === "EXPIRED" ? "expired" : "expires"} ${String(companyAccount.tokenExpiresAt ?? "").slice(0, 10)} — reconnect soon` : companyAccount.tokenExpiresAt ? ` · Token ends ${String(companyAccount.tokenExpiresAt).slice(0, 10)}` : "")
             : "Not connected yet. Paste the company system-user token (ads_management, ads_read) for ANAN's own ad account, or set META_COMPANY_ACCESS_TOKEN on the server."}
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -251,6 +259,10 @@ export function AdminMetaAds() {
               <input type="number" min={1} value={cDaily} onChange={(e) => setCDaily(e.target.value)} className={inputClass} />
             </label>
             <label className={labelClass}>
+              Total spend cap (৳, optional)
+              <input type="number" min={1} value={cCap} onChange={(e) => setCCap(e.target.value)} placeholder="No limit" className={inputClass} />
+            </label>
+            <label className={labelClass}>
               Headline (optional)
               <input value={cHeadline} onChange={(e) => setCHeadline(e.target.value)} className={inputClass} />
             </label>
@@ -292,9 +304,17 @@ export function AdminMetaAds() {
                     <p className="text-[11.5px] text-[#94969F]">
                       {c.ownerType === "COMPANY" ? "ANAN Company" : `Seller · ${c.storeName ?? "—"}`}
                       {c.productName ? ` · ${c.productName}` : ""} · {taka(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status} · {c.adAccountRef}
+                      {c.spendCapPaisa ? ` · spent ${taka(c.lastSpendPaisa)} of ${taka(c.spendCapPaisa)} cap` : ` · spent ${taka(c.lastSpendPaisa)}`}
+                      {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : ""}
+                      {c.lastSyncAt ? ` · synced ${c.lastSyncAt.slice(0, 16).replace("T", " ")}` : ""}
                       {c.reviewNote ? ` · ${c.reviewNote}` : ""}
                       {c.lastSyncError ? ` · sync: ${c.lastSyncError}` : ""}
                     </p>
+                  {c.spendCapPercent != null ? (
+                    <div className="mt-1.5 h-1.5 w-48 max-w-full rounded-full bg-[#EAEAEC]" role="progressbar" aria-valuenow={Math.min(100, c.spendCapPercent)} aria-valuemin={0} aria-valuemax={100}>
+                      <div className={`h-full rounded-full ${c.spendCapPercent >= 100 ? "bg-rose-600" : c.spendCapPercent >= 80 ? "bg-amber-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, c.spendCapPercent)}%` }} />
+                    </div>
+                  ) : null}
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">

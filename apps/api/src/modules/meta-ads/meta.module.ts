@@ -3,6 +3,7 @@ import { AdminMetaAdsController, MetaOAuthController, SellerMetaAdsController } 
 import { MetaAdsService } from "./meta-ads.service";
 import { MetaConversionsService } from "./meta-conversions.service";
 import { MetaConversionsWorker } from "./workers/meta-conversions.worker";
+import { MetaInsightsWorker } from "./workers/meta-insights.worker";
 
 /**
  * Anan Meta Ads Center: seller-owned ad accounts, the ANAN company account,
@@ -12,7 +13,7 @@ import { MetaConversionsWorker } from "./workers/meta-conversions.worker";
  */
 @Module({
   controllers: [SellerMetaAdsController, AdminMetaAdsController, MetaOAuthController],
-  providers: [MetaAdsService, MetaConversionsService, MetaConversionsWorker],
+  providers: [MetaAdsService, MetaConversionsService, MetaConversionsWorker, MetaInsightsWorker],
   exports: [MetaAdsService, MetaConversionsService],
 })
 export class MetaAdsModule {}

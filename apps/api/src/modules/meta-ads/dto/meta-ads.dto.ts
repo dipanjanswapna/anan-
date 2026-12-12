@@ -97,6 +97,14 @@ export class CreateMetaCampaignDto {
   @Max(100000000000)
   lifetimeBudgetPaisa?: number;
 
+  // Total spend limit (paisa). Campaign auto-pauses when reported spend
+  // reaches it. Omitted = no cap.
+  @IsOptional()
+  @IsInt()
+  @Min(100)
+  @Max(1000000000000)
+  spendCapPaisa?: number;
+
   @IsOptional()
   @IsString()
   @Length(1, 10)
@@ -154,6 +162,13 @@ export class UpdateMetaCampaignDto {
   @Min(100)
   @Max(100000000000)
   lifetimeBudgetPaisa?: number;
+
+  // Total spend limit (paisa). Pass 0 to remove the cap.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1000000000000)
+  spendCapPaisa?: number;
 
   @IsOptional()
   @IsString()
