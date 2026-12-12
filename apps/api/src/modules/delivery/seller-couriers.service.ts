@@ -503,6 +503,11 @@ export class SellerCouriersService {
     return { store: created, message: `Pickup store "${created.name}" created on your REDX account.` };
   }
 
+  async redxPickupStoreInfo(seller: SellerRow, storeId: string) {
+    const store = await this.client.redxStoreInfo(storeId, await this.redxOverrides(seller));
+    return { store };
+  }
+
   /** Stable idempotency key for one seller-order booking. */
   bookingKey(sellerOrderId: string): string {
     return createHash("sha256").update(`seller-book:${sellerOrderId}`).digest("hex").slice(0, 48);

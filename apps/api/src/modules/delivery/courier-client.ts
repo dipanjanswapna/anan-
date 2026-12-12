@@ -324,23 +324,22 @@ export class CourierClient {
         // instead of a blank. Best effort only: a failed charge lookup
         // must never fail a booking that already landed.
         let redxChargePaisa: bigint | null = null;
+        let infoStatus = "";
         if (tracking) {
           try {
-            const info = this.unwrap(await client.getParcelInfoByTrackingCode(tracking), provider) as { parcel?: { charge?: unknown; status?: string } };
-            redxChargePaisa = takaToPaisa(info.parcel?.charge);
-            const infoStatus = String(info.parcel?.status ?? "");
-            if (infoStatus) {
-              return {
-                consignmentId: tracking,
-                trackingNumber: tracking,
-                trackingUrl: `https://redx.com.bd/track/${tracking}`,
-                codAmountPaisa: input.codAmountPaisa,
-                deliveryChargePaisa: redxChargePaisa,
-                providerStatus: infoStatus,
-                raw: result,
-              };
-            }
-          } catch { /* charge stays null; Admin can correct it later */ }
+            const info = this.unwrap(await client.getParcelInfoByTrackingCode(tracking), provider) as unknown;
+            redxChargePaisa = redxParcelChargePaisa(info);
+            infoStatus = redxParcelStatus(info);
+          } catch { /* charge stays null; quote fallback below */ }
+        }
+        // Charge fallback: parcel/info charge, then charge_calculator quote
+        // from store info. Best effort only; a failed lookup must never fail
+        // a booking that already landed.
+        if (redxChargePaisa === null && input.deliveryAreaId) {
+          redxChargePaisa = await this.redxQuoteFallback(client, {
+            deliveryAreaId: input.deliveryAreaId, storeId: input.storeId,
+            codAmountPaisa: input.codAmountPaisa, weightGrams,
+          });
         }
         return {
           consignmentId: tracking,
@@ -348,7 +347,7 @@ export class CourierClient {
           trackingUrl: tracking ? `https://redx.com.bd/track/${tracking}` : null,
           codAmountPaisa: input.codAmountPaisa,
           deliveryChargePaisa: redxChargePaisa,
-          providerStatus: null,
+          providerStatus: infoStatus || null,
           raw: result,
         };
       }
@@ -526,21 +525,18 @@ export class CourierClient {
         return mapProviderStatus(provider, status);
       }
       case "REDX": {
-        // parcel/info wraps the parcel: { parcel: { status, charge, ... } }.
-        // The RedX sandbox returns 503 "Service is currently unreachable" on
-        // parcel/info even for real parcels while parcel/track works, so an
-        // info failure falls back to the track history instead of failing
-        // the seller's refresh. The latest track message becomes the raw
-        // status; no word there ever maps to DELIVERED by accident.
+        // parcel/info shape comes as top-level { charge, status, pickup_location }
+        // or, in some responses, wrapped as { parcel: { charge, status, ... } }.
+        // Accept both. When parcel/info fails (sandbox 503), use track history
+        // sentences and map them dynamically.
         try {
           const result = this.unwrap(await client.getParcelInfoByTrackingCode(consignmentId), provider);
-          const wrapped = (result as { parcel?: { status?: string } }).parcel;
-          const statusText = wrapped?.status ?? (result as { status?: string }).status ?? "";
-          if (statusText) return mapProviderStatus(provider, String(statusText));
+          const statusText = redxParcelStatus(result);
+          if (statusText) return mapProviderStatus(provider, statusText);
         } catch { /* fall through to the track history below */ }
-        const track = this.unwrap(await client.trackParcelByTrackingCode(consignmentId), provider) as { tracking?: Array<{ message_en?: string }> };
+        const track = this.unwrap(await client.trackParcelByTrackingCode(consignmentId), provider) as { tracking?: Array<{ message_en?: string; message_bn?: string }> };
         const history = Array.isArray(track.tracking) ? track.tracking : [];
-        const latest = history.length ? String(history[history.length - 1]?.message_en ?? "") : "";
+        const latest = history.length ? String(history[history.length - 1]?.message_en ?? history[history.length - 1]?.message_bn ?? "") : "";
         return mapProviderStatus(provider, latest, latest || null);
       }
       case "CARRYBEE": {
@@ -617,6 +613,47 @@ export class CourierClient {
       tracking_code: String(row.tracking_code ?? row.consignment_id ?? ""),
       status: row.delivery_status ?? String(row.status ?? ""),
     };
+  }
+
+  /** One pickup store on the seller's own RedX account (area_id for quotes). */
+  async redxStoreInfo(storeId: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<{ id: number; name: string; address: string; areaName?: string; areaId?: number; phone?: string }> {
+    const client = await this.buildClient(["REDX"], credentialOverrides);
+    return this.parseRedxStoreInfo(this.unwrap(await client.getPickupStoreInfo(String(storeId)), "REDX"));
+  }
+
+  private parseRedxStoreInfo(result: unknown) {
+    if (!result || typeof result !== "object") throw new Error("REDX did not return the pickup store.");
+    const row = result as { id?: number | string; name?: string; address?: string; area_name?: string; area_id?: number | string; phone?: string; pickup_store?: { id?: number | string; name?: string; address?: string; area_name?: string; area_id?: number | string; phone?: string } };
+    const s = row.pickup_store ?? row;
+    const id = Number(s.id ?? 0);
+    if (!id) throw new Error("REDX did not return the pickup store ID.");
+    const areaId = Number(s.area_id);
+    return { id, name: String(s.name ?? ""), address: String(s.address ?? ""), ...(s.area_name ? { areaName: String(s.area_name) } : {}), ...(Number.isFinite(areaId) && areaId > 0 ? { areaId } : {}), ...(s.phone ? { phone: String(s.phone) } : {}) };
+  }
+
+  /** parcel/info charge fallback: quote charge via charge_calculator. */
+  async redxQuoteFallback(client: RouteXpressInstance, input: { deliveryAreaId: number; storeId?: string; codAmountPaisa: bigint; weightGrams?: number | null }): Promise<bigint | null> {
+    try {
+      const pickupAreaId = await this.redxPickupAreaId(client, input.storeId);
+      if (!pickupAreaId) return null;
+      const result = this.unwrap(await client.calculateRedXPrice({
+        delivery_area_id: input.deliveryAreaId,
+        pickup_area_id: pickupAreaId,
+        cash_collection_amount: Math.round(Number(input.codAmountPaisa) / 100),
+        weight: input.weightGrams && input.weightGrams > 0 ? Math.round(input.weightGrams) : 500,
+      }), "REDX") as { deliveryCharge?: unknown; codCharge?: unknown };
+      const delivery = takaToPaisa(result.deliveryCharge);
+      if (delivery === null) return null;
+      return delivery;
+    } catch { return null; }
+  }
+
+  private async redxPickupAreaId(client: RouteXpressInstance, storeId?: string): Promise<number | null> {
+    if (!storeId) return null;
+    try {
+      const info = this.parseRedxStoreInfo(this.unwrap(await client.getPickupStoreInfo(String(storeId)), "REDX"));
+      return info.areaId ?? null;
+    } catch { return null; }
   }
 
   /** RedX delivery areas for one seller token (option list in Seller settings). */
@@ -793,12 +830,61 @@ export const COURIER_WEBHOOK_SECRET_ENV: Record<CourierProvider, string> = {
   ECOURIER: "ECOURIER_WEBHOOK_SECRET",
 };
 
+export function redxParcelChargePaisa(info: unknown): bigint | null {
+  if (!info || typeof info !== "object") return null;
+  const row = info as { charge?: unknown; delivery_charge?: unknown; parcel?: { charge?: unknown; delivery_charge?: unknown } | null };
+  return takaToPaisa(row.parcel?.charge ?? row.parcel?.delivery_charge ?? row.charge ?? row.delivery_charge);
+}
+
+export function redxParcelStatus(info: unknown): string {
+  if (!info || typeof info !== "object") return "";
+  const row = info as { status?: unknown; parcel?: { status?: unknown } | null };
+  return String(row.parcel?.status ?? row.status ?? "");
+}
+
 /**
  * Map every courier's own status vocabulary onto the ANAN shipment statuses.
  * Unknown words stay UNKNOWN, so a new courier status never silently marks a
  * parcel delivered.
  */
 export function mapProviderStatus(provider: CourierProvider, rawStatus: string, description?: string | null): CourierStatusUpdate {
+  return provider === "REDX" ? mapRedxStatus(rawStatus, description) : mapGenericStatus(rawStatus, description);
+}
+
+function mapRedxStatus(rawStatus: string, description?: string | null): CourierStatusUpdate {
+  const raw = String(rawStatus ?? "").trim();
+  const text = raw.toLowerCase().replace(/[_\-\s]+/g, "-");
+  const sentence = raw.toLowerCase();
+  /** Match on whole hyphen tokens/words so "paid" inside another word can never look like delivery. */
+  const contains = (...words: string[]) => words.some((w) => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(sentence));
+  if (text === "ready-for-delivery" || text === "pickup-pending") return redxOut(raw, "PICKED_UP", description);
+  if (text === "delivery-in-progress") return redxOut(raw, "OUT_FOR_DELIVERY", description);
+  if (text === "agent-hold") return redxOut(raw, "LABEL_CREATED", description);
+  if (text === "agent-returning") return redxOut(raw, "RETURNED", description);
+  if (text === "agent-area-change") return redxOut(raw, "IN_TRANSIT", description);
+  if (text === "paid") return redxOut(raw, "UNKNOWN", description);
+  if (text === "delivered" || text === "partial-delivered" || text === "partially-delivered") return redxOut(raw, "DELIVERED", description);
+  if (text === "returned") return redxOut(raw, "RETURNED", description);
+  if (text === "cancelled" || text === "canceled") return redxOut(raw, "DELIVERY_FAILED", description);
+  // Track-history sentences from parcel/track (dynamic fallback when
+  // parcel/info is down). A sentence only proves a status when it says the
+  // event clearly, e.g. "Parcel has been delivered to Muhammad Sakib".
+  if (contains("undelivered", "failed")) return redxOut(raw, "DELIVERY_FAILED", description);
+  if (contains("cancelled", "canceled", "cancellation")) return redxOut(raw, "DELIVERY_FAILED", description);
+  if (contains("returned", "returning")) return redxOut(raw, "RETURNED", description);
+  if (contains("delivered")) return redxOut(raw, "DELIVERED", description);
+  if (contains("out for delivery", "for delivery")) return redxOut(raw, "OUT_FOR_DELIVERY", description);
+  if (contains("picked up", "pickup", "collected from", "received from the merchant")) return redxOut(raw, "PICKED_UP", description);
+  if (contains("in transit", "on the way", "sorting", "received at", "hub")) return redxOut(raw, "IN_TRANSIT", description);
+  if (contains("created", "pending", "booked", "label", "hold")) return redxOut(raw, "LABEL_CREATED", description);
+  return redxOut(raw, "UNKNOWN", description);
+}
+
+function redxOut(raw: string, mapping: CourierStatusUpdate["mapping"], description?: string | null): CourierStatusUpdate {
+  return { providerStatus: String(raw ?? ""), mapping, description: description ?? (String(raw ?? "").trim() || null) };
+}
+
+function mapGenericStatus(rawStatus: string, description?: string | null): CourierStatusUpdate {
   const text = String(rawStatus ?? "").trim().toLowerCase().replace(/[_\-\s]+/g, " ");
   const has = (...words: string[]) => words.some((w) => text.includes(w));
 
@@ -810,19 +896,7 @@ export function mapProviderStatus(provider: CourierProvider, rawStatus: string, 
   const approvalPending = has("approval pending", "awaiting confirmation");
 
   let mapping: CourierStatusUpdate["mapping"] = "UNKNOWN";
-  // RedX exact words (parcel/info status + webhook status). "paid" only
-  // means RedX settled the COD with the merchant; it never proves delivery,
-  // so it stays UNKNOWN until a real delivered word arrives.
-  const redxWord = text.replace(/ /g, "-");
-  if (provider === "REDX" && (redxWord === "ready-for-delivery" || redxWord === "pickup-pending")) mapping = "PICKED_UP";
-  else if (provider === "REDX" && redxWord === "delivery-in-progress") mapping = "OUT_FOR_DELIVERY";
-  else if (provider === "REDX" && redxWord === "agent-hold") mapping = "LABEL_CREATED";
-  else if (provider === "REDX" && redxWord === "agent-returning") mapping = "RETURNED";
-  else if (provider === "REDX" && redxWord === "agent-area-change") mapping = "IN_TRANSIT";
-  else if (provider === "REDX" && redxWord === "paid") mapping = "UNKNOWN";
-
-  if (mapping !== "UNKNOWN") { /* RedX exact word above wins over the generic words below */ }
-  else if (approvalPending) mapping = "IN_TRANSIT";
+  if (approvalPending) mapping = "IN_TRANSIT";
   else if (has("return received", "cancelled return received")) mapping = "RETURNED";
   else if (has("partial delivered", "partially delivered")) mapping = "DELIVERED";
   else if (has("delivered")) mapping = "DELIVERED";

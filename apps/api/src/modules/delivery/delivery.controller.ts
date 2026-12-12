@@ -241,6 +241,11 @@ export class SellerDeliveryController {
     return this.delivery.createSellerRedxPickupStore(authorization, input);
   }
 
+  @Get("courier-accounts/redx/pickup-stores/:id")
+  redxPickupStoreInfo(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.delivery.sellerRedxPickupStoreInfo(authorization, id);
+  }
+
   @Delete("courier-accounts/:provider")
   disconnectCourier(
     @Headers("authorization") authorization: string | undefined,

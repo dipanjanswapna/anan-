@@ -33,6 +33,12 @@ export class UpdateSellerIdentifiersDto {
   @IsInt()
   @Min(0)
   @Max(10000000)
+  redxPickupAreaId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10000000)
   redxDeliveryAreaId?: number;
 
   @IsOptional()

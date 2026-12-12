@@ -60,6 +60,7 @@ type StoredIdentifiers = {
   pathaoZoneId?: number;
   pathaoAreaId?: number;
   redxStoreId?: string;
+  redxPickupAreaId?: number;
   redxDeliveryAreaId?: number;
   carrybeeStoreId?: string;
   ecourierCity?: string;
@@ -1046,6 +1047,11 @@ export class DeliveryService {
     return this.sellerCouriers.createRedxPickupStore(seller, input);
   }
 
+  async sellerRedxPickupStoreInfo(authorization: string | undefined, storeId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.redxPickupStoreInfo(seller, storeId);
+  }
+
   async sellerCourierOptions(authorization: string | undefined, sellerOrderId: string) {
     const { seller } = await this.sellerContext(authorization);
     return this.sellerCouriers.courierOptions(seller, sellerOrderId);
@@ -1064,6 +1070,7 @@ export class DeliveryService {
       pathaoZoneId: num(value.pathaoZoneId),
       pathaoAreaId: num(value.pathaoAreaId),
       redxStoreId: str(value.redxStoreId),
+      redxPickupAreaId: num(value.redxPickupAreaId),
       redxDeliveryAreaId: num(value.redxDeliveryAreaId),
       carrybeeStoreId: str(value.carrybeeStoreId),
       ecourierCity: str(value.ecourierCity),
@@ -1101,6 +1108,7 @@ export class DeliveryService {
     apply("pathaoZoneId", input.pathaoZoneId);
     apply("pathaoAreaId", input.pathaoAreaId);
     apply("redxStoreId", input.redxStoreId);
+    apply("redxPickupAreaId", input.redxPickupAreaId);
     apply("redxDeliveryAreaId", input.redxDeliveryAreaId);
     apply("carrybeeStoreId", input.carrybeeStoreId);
     apply("ecourierCity", input.ecourierCity);

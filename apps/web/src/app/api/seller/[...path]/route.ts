@@ -45,6 +45,9 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       (path.length === 2 && path[1] === "courier-preferences" && ["GET", "PUT"].includes(method)) ||
       (path.length === 2 && path[1] === "pickup-addresses" && ["GET", "POST"].includes(method)) ||
       (path.length === 3 && path[1] === "courier-accounts" && idPattern.test(path[2]) && method === "DELETE") ||
+      (path.length >= 4 && path[1] === "courier-accounts" && path[2] === "redx" && method === "GET") ||
+      (path.length === 4 && path[1] === "courier-accounts" && path[2] === "redx" && path[3] === "charge-quote" && method === "POST") ||
+      (path.length === 4 && path[1] === "courier-accounts" && path[2] === "redx" && path[3] === "pickup-stores" && method === "POST") ||
       (path.length === 4 && path[1] === "courier-accounts" && idPattern.test(path[2]) && path[3] === "test" && method === "POST") ||
       (path.length === 2 && path[1] === "free-rules" && ["GET", "POST"].includes(method)) ||
       (path.length === 3 && path[1] === "free-rules" && idPattern.test(path[2]) && method === "PATCH") ||
@@ -64,6 +67,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     if (path.length === 2) upstreamPath = `/sellers/me/delivery/${path[1]}`;
     else if (path[1] === "free-rules") upstreamPath = `/sellers/me/delivery/free-rules/${path[2]}`;
     else if (path[1] === "pickup-addresses") upstreamPath = `/sellers/me/delivery/pickup-addresses/${path[2]}${path[3] === "default" ? "/default" : ""}`;
+    else if (path[1] === "courier-accounts" && path[2] === "redx") upstreamPath = `/sellers/me/delivery/courier-accounts/redx/${path.slice(3).join("/")}`;
     else if (path[1] === "courier-accounts") upstreamPath = `/sellers/me/delivery/courier-accounts/${path[2]}${path[3] === "test" ? "/test" : ""}`;
     else if (path[1] === "return-shipments") upstreamPath = `/sellers/me/delivery/return-shipments/${path[2]}`;
     else if (path.length === 3 && path[1] === "orders") upstreamPath = `/sellers/me/delivery/orders/${path[2]}/courier-options`;

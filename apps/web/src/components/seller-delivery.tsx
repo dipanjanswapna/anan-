@@ -14,6 +14,7 @@ type Identifiers = {
   pathaoZoneId?: number;
   pathaoAreaId?: number;
   redxStoreId?: string;
+  redxPickupAreaId?: number;
   redxDeliveryAreaId?: number;
   carrybeeStoreId?: string;
   ecourierCity?: string;
@@ -44,6 +45,12 @@ function parseNum(value: string): number | undefined {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+function takaText(paisaText: string | null | undefined) {
+  if (!paisaText) return null;
+  const paisa = Number(paisaText);
+  return Number.isFinite(paisa) ? `৳${(paisa / 100).toLocaleString("en-US")}` : null;
+}
+
 export function SellerDelivery() {
   const [values, setValues] = useState<Identifiers>({});
   const [loading, setLoading] = useState(true);
@@ -53,6 +60,9 @@ export function SellerDelivery() {
   const [redxStores, setRedxStores] = useState<Array<{ id: number; name: string; address: string }>>([]);
   const [redxBusy, setRedxBusy] = useState("");
   const [redxError, setRedxError] = useState("");
+  const [redxNewStore, setRedxNewStore] = useState({ name: "", phone: "", address: "", areaId: "" });
+  const [redxQuote, setRedxQuote] = useState<{ deliveryChargePaisa: string; codChargePaisa: string; totalPaisa: string } | null>(null);
+  const [redxQuoteCod, setRedxQuoteCod] = useState("");
 
   const load = useCallback(async () => {
     const response = await fetch("/api/seller/delivery/identifiers", { cache: "no-store" });
@@ -111,6 +121,63 @@ try {
       toast(`Loaded your REDX areas and pickup stores.`);
     } catch (cause) {
       setRedxError(cause instanceof Error ? cause.message : "REDX data could not be loaded.");
+    } finally {
+      setRedxBusy("");
+    }
+  }
+
+  async function createRedxStore() {
+    setRedxBusy("create-store");
+    setRedxError("");
+    const areaId = parseNum(redxNewStore.areaId);
+    if (!redxNewStore.name.trim() || redxNewStore.phone.trim().length < 6 || !redxNewStore.address.trim() || !areaId) {
+      setRedxError("Fill REDX pickup store name, phone, address and area.");
+      setRedxBusy("");
+      return;
+    }
+    try {
+      const response = await fetch("/api/seller/delivery/courier-accounts/redx/pickup-stores", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: redxNewStore.name.trim(), phone: redxNewStore.phone.trim(), address: redxNewStore.address.trim(), areaId }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "REDX pickup store could not be created.");
+      const storeId = String(payload.store?.id ?? "");
+      if (storeId) set({ redxStoreId: storeId, redxPickupAreaId: areaId });
+      setRedxQuote(null);
+      toast(payload.message ?? "REDX pickup store created.");
+      await loadRedxData();
+    } catch (cause) {
+      setRedxError(cause instanceof Error ? cause.message : "REDX pickup store could not be created.");
+    } finally {
+      setRedxBusy("");
+    }
+  }
+
+  async function quoteRedx() {
+    setRedxBusy("quote");
+    setRedxError("");
+    setRedxQuote(null);
+    const deliveryAreaId = values.redxDeliveryAreaId;
+    const pickupAreaId = values.redxPickupAreaId;
+    if (!deliveryAreaId || !pickupAreaId) {
+      setRedxError("Save a REDX delivery area and pickup area first, then quote.");
+      setRedxBusy("");
+      return;
+    }
+    const codTaka = Number(redxQuoteCod.replace(/[^0-9.]/g, "")) || 0;
+    try {
+      const response = await fetch("/api/seller/delivery/courier-accounts/redx/charge-quote", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ deliveryAreaId, pickupAreaId, codAmountPaisa: Math.round(codTaka * 100), weightGrams: 500 }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "REDX charge quote failed.");
+      setRedxQuote(payload);
+    } catch (cause) {
+      setRedxError(cause instanceof Error ? cause.message : "REDX charge quote failed.");
     } finally {
       setRedxBusy("");
     }
@@ -188,6 +255,28 @@ try {
           {redxAreas.map((area) => <option key={area.id} value={area.id}>{area.name}{area.postCode ? ` (${area.postCode})` : ""}</option>)}
         </datalist>
         {redxAreas.length ? <p className="mt-1.5 text-[10px] text-[#93879f]">{redxAreas.length} areas on your REDX account. Type to search, then pick one.</p> : null}
+
+        <div className="mt-4 rounded-lg border border-[#EAEAEC] bg-[#FAFAFB] p-3">
+          <p className="text-[11px] font-bold text-[#282C3F]">Create a REDX pickup store</p>
+          <p className="mt-0.5 text-[10.5px] leading-4 text-[#93879f]">If you have no REDX pickup store yet, create one here. It is saved on your REDX account and this page fills your store ID.</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className={labelClass}>Store name<input className={field} placeholder="ANAN Seller — Dhaka" value={redxNewStore.name} onChange={(e) => setRedxNewStore((s) => ({ ...s, name: e.target.value }))} /></label>
+            <label className={labelClass}>Phone<input className={field} inputMode="tel" placeholder="01712345678" value={redxNewStore.phone} onChange={(e) => setRedxNewStore((s) => ({ ...s, phone: e.target.value }))} /></label>
+            <label className={`${labelClass} sm:col-span-2`}>Address<input className={field} placeholder="House, road, area" value={redxNewStore.address} onChange={(e) => setRedxNewStore((s) => ({ ...s, address: e.target.value }))} /></label>
+            <label className={labelClass}>Pickup area<input className={field} inputMode="numeric" list="redx-areas" placeholder={redxAreas.length ? "Pick from your areas" : "1"} value={redxNewStore.areaId} onChange={(e) => setRedxNewStore((s) => ({ ...s, areaId: e.target.value }))} /></label>
+          </div>
+          <button type="button" disabled={redxBusy === "create-store"} onClick={() => void createRedxStore()} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#EAEAEC] bg-white px-3 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">{redxBusy === "create-store" ? <LoaderCircle size={13} className="animate-spin" /> : null} Create pickup store on REDX</button>
+        </div>
+
+        <div className="mt-3 rounded-lg border border-[#EAEAEC] bg-[#FAFAFB] p-3">
+          <p className="text-[11px] font-bold text-[#282C3F]">REDX charge check</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className={labelClass}>Pickup area ID<input className={field} inputMode="numeric" list="redx-areas" placeholder={redxAreas.length ? "Pick from your areas" : "1"} value={numInput(values.redxPickupAreaId)} onChange={(e) => set({ redxPickupAreaId: parseNum(e.target.value) })} /></label>
+            <label className={labelClass}>COD amount (৳, optional)<input className={field} inputMode="decimal" placeholder="0" value={redxQuoteCod} onChange={(e) => setRedxQuoteCod(e.target.value)} /></label>
+          </div>
+          <button type="button" disabled={redxBusy === "quote"} onClick={() => void quoteRedx()} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#EAEAEC] bg-white px-3 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">{redxBusy === "quote" ? <LoaderCircle size={13} className="animate-spin" /> : null} Check REDX charge</button>
+          {redxQuote ? <p className="mt-2 text-[11px] font-semibold text-[#535766]">Delivery {takaText(redxQuote.deliveryChargePaisa)} · COD {takaText(redxQuote.codChargePaisa)} · Total {takaText(redxQuote.totalPaisa)}</p> : null}
+        </div>
       </section>
 
       <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
