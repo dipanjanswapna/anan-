@@ -6,10 +6,14 @@ import * as bizSdk from "facebook-nodejs-business-sdk";
  *
  * Two ways to talk to Meta, on purpose:
  * - Operational calls (ad accounts, pages, insights, catalog) go through the
- *   official facebook-nodejs-business-sdk. The SDK keeps one global Api
- *   instance, so every call initialises it with the OWNER's token first;
- *   calls in this app are sequential per request, which matches how
- *   Anan's own courier client holds per-call credentials.
+ *   official facebook-nodejs-business-sdk. The SDK stores one global Api
+ *   as its default (FacebookAdsApi.init), so two parallel requests with
+ *   different tokens can mix up. Instead, every call creates its own Api
+ *   instance with new FacebookAdsApi(token) and passes it into each
+ *   object (AdAccount, Campaign). Each request then keeps its own token;
+ *   seller spend can never land on the company account or another seller.
+ *   Objects Meta returns from one of our calls are not reused for the next
+ *   call; a fresh object with the same Api instance is made instead.
  * - The Conversions API is one HTTPS POST to the pixel endpoint. Sending it
  *   with plain fetch keeps the event shape explicit (event_id for browser/
  *   server deduplication, hashed user_data) and lets a unit test stub the
@@ -97,13 +101,18 @@ export function metaErrorMessage(error: unknown, token?: string): string {
   return "Meta returned an error.";
 }
 
-function initApi(token: string) {
-  bizSdk.FacebookAdsApi.init(token);
+/**
+ * One Api instance per call, bound to the owner's token. Never call the
+ * global FacebookAdsApi.init here: the global default is shared by all
+ * requests in this process, so parallel seller/company requests could
+ * charge the wrong account.
+ */
+function apiFor(token: string) {
+  return new bizSdk.FacebookAdsApi(token);
 }
 
 /** Probe a token: read /me and, when given, one ad account. */
 export async function metaProbe(token: string, adAccountRef?: string): Promise<{ me?: Record<string, unknown>; account?: MetaAdAccountInfo }> {
-  initApi(token);
   const me = (await graphGet(token, "me", { fields: "id,name" })) as Record<string, unknown> | undefined;
   let account: MetaAdAccountInfo | undefined;
   if (adAccountRef) {
@@ -215,8 +224,8 @@ export async function metaCreateCampaignTree(
     catalogProductId?: string | null;
   },
 ): Promise<{ metaCampaignId: string; metaAdSetId: string; metaCreativeId: string; metaAdId: string }> {
-  initApi(token);
-  const account = new bizSdk.AdAccount(input.adAccountRef);
+  const api = apiFor(token);
+  const account = new bizSdk.AdAccount(input.adAccountRef, {}, null, api);
   const campaignParams: Record<string, unknown> = {
     name: input.name.slice(0, 200),
     status: "PAUSED",
@@ -281,14 +290,12 @@ export async function metaCreateCampaignTree(
 }
 
 export async function metaSetCampaignStatus(token: string, metaCampaignId: string, status: "ACTIVE" | "PAUSED"): Promise<void> {
-  initApi(token);
-  const campaign = new bizSdk.Campaign(metaCampaignId);
+  const campaign = new bizSdk.Campaign(metaCampaignId, {}, null, apiFor(token));
   await campaign.update({ [bizSdk.Campaign.Fields.status]: status });
 }
 
 export async function metaDeleteCampaign(token: string, metaCampaignId: string): Promise<void> {
-  initApi(token);
-  const campaign = new bizSdk.Campaign(metaCampaignId);
+  const campaign = new bizSdk.Campaign(metaCampaignId, {}, null, apiFor(token));
   await campaign.delete();
 }
 

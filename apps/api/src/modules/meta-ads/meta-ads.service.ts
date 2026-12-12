@@ -560,8 +560,11 @@ export class MetaAdsService {
 
   private async accountForCampaign(identity: { ownerType: "SELLER" | "COMPANY"; seller?: SellerRow | null; accountId?: string }) {
     if (identity.ownerType === "COMPANY") {
-      const row = identity.accountId
-        ? await this.prisma.metaAdAccount.findFirst({ where: { id: identity.accountId, ownerType: "COMPANY", isActive: true } })
+      // The admin UI sends the sentinel accountId "company" for the single
+      // COMPANY row; treat it like an omitted accountId instead of a DB id.
+      const wantedId = identity.accountId && identity.accountId !== "company" ? identity.accountId : undefined;
+      const row = wantedId
+        ? await this.prisma.metaAdAccount.findFirst({ where: { id: wantedId, ownerType: "COMPANY", isActive: true } })
         : await this.companyAccountRecord();
       if (!row) throw new NotFoundException("The ANAN company Meta account is not connected yet.");
       return row;

@@ -1,20 +1,21 @@
 declare module "facebook-nodejs-business-sdk" {
-  export const FacebookAdsApi: {
-    init(accessToken: string, apiVersion?: string): unknown;
+  export class FacebookAdsApi {
+    constructor(accessToken: string, apiVersion?: string);
+    static init(accessToken: string, apiVersion?: string): unknown;
     setDebug(flag: boolean): void;
-  };
+  }
   export class FacebookAdsApiBatch {
     constructor(api: unknown);
     add(id: string, method: string, path: string, params?: Record<string, unknown>): void;
     execute(): Promise<unknown>;
   }
   export class AbstractCrudObject {
-    constructor(id?: string, params?: Record<string, unknown>);
+    constructor(id?: string, params?: Record<string, unknown>, parentId?: string | null, api?: FacebookAdsApi);
     id?: string;
     [key: string]: unknown;
   }
   export class AdAccount extends AbstractCrudObject {
-    constructor(id?: string, params?: Record<string, unknown>);
+    constructor(id?: string, params?: Record<string, unknown>, parentId?: string | null, api?: FacebookAdsApi);
     read(fields?: string[], params?: Record<string, unknown>): Promise<unknown>;
     createCampaign(fields: string[], params: Record<string, unknown>): Promise<unknown>;
     createAdSet(fields: string[], params: Record<string, unknown>): Promise<unknown>;
@@ -29,7 +30,7 @@ declare module "facebook-nodejs-business-sdk" {
     static Fields: Record<string, string>;
     static Status: Record<string, string>;
     static Objective: Record<string, string>;
-    constructor(id?: string, params?: Record<string, unknown>);
+    constructor(id?: string, params?: Record<string, unknown>, parentId?: string | null, api?: FacebookAdsApi);
     read(fields?: string[]): Promise<unknown>;
     update(params?: Record<string, unknown>): Promise<unknown>;
     delete(): Promise<unknown>;
@@ -51,7 +52,7 @@ declare module "facebook-nodejs-business-sdk" {
   export class AdCreative extends AbstractCrudObject {
     static Fields: Record<string, string>;
     static Status: Record<string, string>;
-    constructor(id?: string, params?: Record<string, unknown>);
+    constructor(id?: string, params?: Record<string, unknown>, parentId?: string | null, api?: FacebookAdsApi);
   }
   export class UserData {
     setEmail(email: string): this;
