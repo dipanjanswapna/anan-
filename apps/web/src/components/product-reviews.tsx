@@ -147,7 +147,7 @@ export function ProductReviews({
             </form>
           ) : (
             <p className="mt-2 text-[11.5px] leading-5 text-[#535766]">
-              {eligibility.reason === "SIGN_IN" && <>Only customers whose order has been delivered can review this product. <Link href="/account/login" className="font-bold text-brand-700 underline">Sign in</Link> to check your order.</>}
+              {eligibility.reason === "SIGN_IN" && <>Only customers whose order has been delivered can review this product. <Link href="/login?next=/products" className="font-bold text-brand-700 underline">Sign in</Link> to check your order.</>}
               {eligibility.reason === "NOT_PURCHASED" && "Reviews are open only to customers with a delivered order of this product. ANAN never invents ratings."}
               {eligibility.reason === "ALREADY_REVIEWED" && "You have already reviewed this product — thank you. Each buyer can review a product once."}
             </p>

@@ -1,8 +1,13 @@
+import { redirect } from "next/navigation";
 import { AdminPasswordForm } from "@/components/admin-password-form";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { DemoSignIn } from "@/components/demo-signin";
 import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
 import { demoLoginEnabled } from "@/lib/demo";
+import { currentViewer } from "@/lib/session";
+
+// Reads the session cookie: signed-in staff skip this page.
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Admin sign-in — ANAN",
@@ -17,6 +22,9 @@ const safeNext = (value: string | string[] | undefined) => {
 
 export default async function AdminLoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  const viewer = await currentViewer();
+  if (viewer?.role === "ADMIN" || viewer?.role === "STAFF") redirect(safeNext(params.next));
+  if (viewer?.role === "SELLER") redirect("/seller/dashboard");
   return (
     <StaffAuthLayout
       app="admin"

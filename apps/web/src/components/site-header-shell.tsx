@@ -116,6 +116,9 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   const [query, setQuery] = useState("");
   const [cartCount, setCartCount] = useState<number | null>(null);
   const [chatUnread, setChatUnread] = useState(0);
+  // null = signed out. The header swaps its sign-in button for an account link
+  // as soon as /api/auth/session reports a live httpOnly session cookie.
+  const [viewer, setViewer] = useState<{ name: string; role: string } | null>(null);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
   const [categoryScroll, setCategoryScroll] = useState({ overflow: false, left: false, right: false });
   const tree = categories.length ? buildCategoryTree(categories) : fallbackTree;
@@ -192,6 +195,28 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   }, [refreshChatUnread]);
 
   useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const response = await fetch("/api/auth/session", { cache: "no-store" });
+        if (!response.ok) {
+          if (active) setViewer(null);
+          return;
+        }
+        const payload = (await response.json()) as { signedIn?: boolean; name?: string; role?: string };
+        if (active) {
+          setViewer(payload.signedIn ? { name: payload.name ?? "", role: payload.role ?? "CUSTOMER" } : null);
+        }
+      } catch {
+        if (active) setViewer(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
+
+  useEffect(() => {
     setMenuOpen(false);
     setSearchOpen(false);
   }, [pathname]);
@@ -209,6 +234,17 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
       document.body.style.overflow = previousOverflow;
     };
   }, [menuOpen]);
+
+  const firstName = viewer?.name ? viewer.name.split(" ")[0] : "";
+  // A seller or admin has its own home, so "account" must not send them to the
+  // customer portal.
+  const accountHref = viewer
+    ? viewer.role === "SELLER"
+      ? "/seller/dashboard"
+      : viewer.role === "ADMIN" || viewer.role === "STAFF"
+        ? "/admin"
+        : "/account"
+    : `/login?next=${encodeURIComponent(pathname || "/")}`;
 
   const isActive = (slug: string) => pathname === `/categories/${slug}` || pathname.startsWith(`/categories/${slug}/`);
 
@@ -289,12 +325,14 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                 <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Wishlist</span>
               </Link>
               <Link
-                href="/account"
-                aria-label="Your account"
-                className="hidden h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C] sm:flex"
+                href={accountHref}
+                aria-label={viewer ? "Your account" : "Sign in"}
+                className="flex h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C]"
               >
                 <UserRound size={19} />
-                <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Profile</span>
+                <span className="hidden max-w-[110px] truncate text-[11px] font-bold uppercase tracking-[.03em] xl:inline">
+                  {viewer ? firstName || "Profile" : "Sign in"}
+                </span>
               </Link>
               <Link
                 href="/chat"
@@ -454,11 +492,15 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
               className="absolute inset-y-0 left-0 flex w-[80%] max-w-[340px] flex-col overflow-y-auto bg-white"
             >
               <div className="bg-[linear-gradient(90deg,#FF3F6C_0%,#FF905A_100%)] px-4 py-5 text-white">
-                <p className="text-[10px] font-bold uppercase tracking-[.14em] text-white/90">Welcome to ANAN</p>
-                <Link href="/login" className="mt-2 inline-flex items-center gap-2 text-sm font-bold">
-                  <UserRound size={16} aria-hidden /> Login / Sign up
+                <p className="text-[10px] font-bold uppercase tracking-[.14em] text-white/90">
+                  {viewer ? `Hi, ${firstName || "there"}` : "Welcome to ANAN"}
+                </p>
+                <Link href={accountHref} className="mt-2 inline-flex items-center gap-2 text-sm font-bold">
+                  <UserRound size={16} aria-hidden /> {viewer ? "My account" : "Login / Sign up"}
                 </Link>
-                <p className="mt-1 text-[11px] text-white/90">Track orders, save wishlists and check out faster.</p>
+                <p className="mt-1 text-[11px] text-white/90">
+                  {viewer ? "Orders, wishlist and messages are all here." : "Track orders, save wishlists and check out faster."}
+                </p>
               </div>
 
               <nav aria-label="Mobile categories" className="flex-1 px-2 py-3">

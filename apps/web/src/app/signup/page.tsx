@@ -1,8 +1,13 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth-layout";
 import { deliverySummary, getCommercePolicy } from "@/lib/commerce-policy";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { PasswordAuthForm } from "@/components/password-auth-form";
+import { currentViewer, homeForRole } from "@/lib/session";
+
+// The page reads the session cookie, so it must never be cached as static.
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Create an account — ANAN",
@@ -17,6 +22,9 @@ const safeNext = (value: string | string[] | undefined) => {
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  // An existing account has nothing to sign up for: continue to that account.
+  const viewer = await currentViewer();
+  if (viewer) redirect(homeForRole(viewer.role, safeNext(params.next)));
   const commerce = await getCommercePolicy();
   const codeMode = one(params.code) === "1";
   return (
