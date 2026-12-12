@@ -4469,8 +4469,17 @@ model MetaAdCampaign {
   spendCapPaisa       BigInt?
   /// Lifetime spend in paisa reported by Meta at the last insights sync.
   lastSpendPaisa      BigInt                @default(0)
+  /// Purchase value in paisa reported by Meta at the last insights sync.
+  /// ROAS (return on ad spend) = this / lastSpendPaisa.
+  lastPurchaseValuePaisa BigInt             @default(0)
   /// Set when the spend cap paused this campaign, cleared on manual reactivation.
   capPausedAt         DateTime?
+  /// Set once per cap when spend crosses 80% of the cap, so the owner gets
+  /// one early warning. Cleared when the cap is raised/removed or spend resets.
+  capWarnedAt         DateTime?
+  /// Consecutive insights sync failures (reset on success). At 3 the owner
+  /// gets one alert; further failures stay silent until a sync succeeds.
+  syncFailCount       Int                   @default(0)
   currency            String                  @default("BDT")
   headline            String?
   primaryText         String                  @default("")

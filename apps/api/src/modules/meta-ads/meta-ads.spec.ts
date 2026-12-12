@@ -17,7 +17,7 @@ import {
   normalizeAdAccountRef,
   sha256Hex,
 } from "./meta-client";
-import { MetaAdsService, spendCapPercent, tokenStatusFor } from "./meta-ads.service";
+import { MetaAdsService, roasOf, spendCapPercent, spendCapWarnDue, tokenStatusFor } from "./meta-ads.service";
 import { MetaConversionsService } from "./meta-conversions.service";
 
 process.env.OTP_HASH_SECRET = process.env.OTP_HASH_SECRET || "test-secret-for-meta-ads-unit-tests-32chars";
@@ -202,5 +202,65 @@ describe("token expiry alerts", () => {
     expect(call.type).toBe("META_TOKEN_EXPIRY");
     expect(call.dedupeKey).toBe("meta-token-expiry:acc-1:2026-12-15");
     expect(prisma.sellerNotification.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("spend cap 80% warning", () => {
+  it("is due only between 80% and the cap", () => {
+    expect(spendCapWarnDue(79999n, 100000n)).toBe(false);
+    expect(spendCapWarnDue(80000n, 100000n)).toBe(true);
+    expect(spendCapWarnDue(99999n, 100000n)).toBe(true);
+    expect(spendCapWarnDue(100000n, 100000n)).toBe(false);
+  });
+  it("is never due without a cap", () => {
+    expect(spendCapWarnDue(1000n, null)).toBe(false);
+    expect(spendCapWarnDue(1000n, 0n)).toBe(false);
+    expect(spendCapWarnDue(null, 1000n)).toBe(false);
+  });
+});
+
+describe("ROAS", () => {
+  it("is purchase value divided by spend", () => {
+    expect(roasOf(50000n, 125000n)).toBe(2.5);
+    expect(roasOf(50000n, 50000n)).toBe(1);
+    expect(roasOf(30000n, 10000n)).toBe(0.33);
+  });
+  it("is null with no spend or no purchase value", () => {
+    expect(roasOf(0n, 1000n)).toBeNull();
+    expect(roasOf(1000n, 0n)).toBeNull();
+    expect(roasOf(null, 1000n)).toBeNull();
+  });
+});
+
+describe("sync failure alerts", () => {
+  it("alerts once at 3 failures in a row (seller notice)", async () => {
+    const notices: Array<Record<string, unknown>> = [];
+    const prisma = {
+      metaAdCampaign: {
+        findUnique: jest.fn(async () => ({ syncFailCount: 2, ownerType: "SELLER", sellerId: "seller-1", name: "Fest Sale" })),
+        update: jest.fn(async () => ({})),
+      },
+      sellerNotification: { create: jest.fn(async (a: { data: Record<string, unknown> }) => { notices.push(a.data); return {}; }) },
+      adminNotification: { createMany: jest.fn(async () => ({ count: 0 })) },
+    };
+    const service = new MetaAdsService(prisma as never);
+    const notify = (service as unknown as { notifySyncFailures: (r: unknown, n: number, e: string) => Promise<void> }).notifySyncFailures.bind(service);
+    await notify({ id: "c-1", name: "Fest Sale", ownerType: "SELLER", sellerId: "seller-1" }, 3, "Meta rejected the connection.");
+    expect(notices).toHaveLength(1);
+    expect(notices[0].type).toBe("META_SYNC_FAILURE");
+    expect(String(notices[0].message)).toContain("3 times in a row");
+  });
+
+  it("dedupes the company alert per failure count", async () => {
+    const calls: Array<{ data: Array<Record<string, string>> }> = [];
+    const prisma = {
+      adminNotification: { createMany: jest.fn(async (a: { data: Array<Record<string, string>> }) => { calls.push(a); return { count: 1 }; }) },
+      sellerNotification: { create: jest.fn(async () => ({})) },
+    };
+    const service = new MetaAdsService(prisma as never);
+    const notify = (service as unknown as { notifySyncFailures: (r: unknown, n: number, e: string) => Promise<void> }).notifySyncFailures.bind(service);
+    await notify({ id: "c-2", name: "ANAN Sale", ownerType: "COMPANY", sellerId: null }, 3, "network");
+    expect(calls[0].data[0].dedupeKey).toBe("meta-sync-fail:c-2:3");
+    expect(calls[0].data[0].type).toBe("META_SYNC_FAILURE");
   });
 });

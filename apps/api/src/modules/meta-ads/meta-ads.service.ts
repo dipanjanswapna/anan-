@@ -26,6 +26,7 @@ import {
   metaOAuthAuthorizeUrl,
   metaProbe,
   metaSetCampaignStatus,
+  metaSetCampaignLifetimeCap,
   metaTokenExpiry,
   metaUpsertCatalogItem,
   normalizeAdAccountRef,
@@ -74,6 +75,23 @@ export function spendCapPercent(spendPaisa: bigint, capPaisa: bigint | null | un
   if (!capPaisa || capPaisa <= 0n) return null;
   const pct = Number((spendPaisa * 10000n) / capPaisa) / 100;
   return Number.isFinite(pct) ? Math.min(999, Math.round(pct * 10) / 10) : null;
+}
+
+// Early-warning line: warn the owner once spend crosses 80% of the cap.
+export const SPEND_CAP_WARN_PERCENT = 80;
+
+// ROAS = purchase value / spend. null when either side has no data yet.
+export function roasOf(spendPaisa: bigint | null | undefined, purchaseValuePaisa: bigint | null | undefined): number | null {
+  if (!spendPaisa || spendPaisa <= 0n || !purchaseValuePaisa || purchaseValuePaisa <= 0n) return null;
+  const ratio = Number(purchaseValuePaisa) / Number(spendPaisa);
+  return Number.isFinite(ratio) ? Math.round(ratio * 100) / 100 : null;
+}
+
+// True when spend has crossed the warn line for this cap (and not yet at it).
+export function spendCapWarnDue(spendPaisa: bigint | null | undefined, capPaisa: bigint | null | undefined): boolean {
+  if (!capPaisa || capPaisa <= 0n || spendPaisa == null) return false;
+  const threshold = (capPaisa * BigInt(SPEND_CAP_WARN_PERCENT)) / 100n;
+  return spendPaisa >= threshold && spendPaisa < capPaisa;
 }
 
 function clampAge(value?: number | null): number | null {
@@ -146,6 +164,9 @@ function campaignView(row: {
   spendCapPaisa?: bigint | null;
   lastSpendPaisa?: bigint;
   capPausedAt?: Date | null;
+  capWarnedAt?: Date | null;
+  syncFailCount?: number;
+  lastPurchaseValuePaisa?: bigint;
   currency: string;
   headline: string | null;
   primaryText: string;
@@ -187,6 +208,10 @@ function campaignView(row: {
     lastSpendPaisa: (row.lastSpendPaisa ?? 0n).toString(),
     spendCapPercent: spendCapPercent(row.lastSpendPaisa ?? 0n, row.spendCapPaisa ?? null),
     capPausedAt: row.capPausedAt?.toISOString() ?? null,
+    capWarnedAt: row.capWarnedAt?.toISOString() ?? null,
+    syncFailCount: row.syncFailCount ?? 0,
+    lastPurchaseValuePaisa: (row.lastPurchaseValuePaisa ?? 0n).toString(),
+    roas: roasOf(row.lastSpendPaisa ?? 0n, row.lastPurchaseValuePaisa ?? 0n),
     currency: row.currency,
     headline: row.headline,
     primaryText: row.primaryText,
@@ -717,6 +742,7 @@ export class MetaAdsService {
       objective: campaign.objective,
       dailyBudgetPaisa: campaign.dailyBudgetPaisa,
       lifetimeBudgetPaisa: campaign.lifetimeBudgetPaisa,
+      spendCapPaisa: campaign.spendCapPaisa,
       currency: campaign.currency,
       headline: campaign.headline,
       primaryText: campaign.primaryText,
@@ -804,7 +830,7 @@ export class MetaAdsService {
     if (input.spendCapPaisa !== undefined) {
       const cap = input.spendCapPaisa!;
       data.spendCapPaisa = cap > 0 ? BigInt(cap) : null;
-      if (cap > 0) data.capPausedAt = null;
+      if (cap > 0) { data.capPausedAt = null; data.capWarnedAt = null; }
     }
     if (input.headline !== undefined) data.headline = input.headline.trim().slice(0, 255) || null;
     if (input.primaryText !== undefined) data.primaryText = input.primaryText.trim().slice(0, 5000);
@@ -824,6 +850,11 @@ export class MetaAdsService {
       data: data as never,
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
+    // Keep Meta's own lifetime budget in step with the cap (best effort).
+    if (input.spendCapPaisa !== undefined && updated.metaCampaignId) {
+      const capNow = updated.spendCapPaisa ?? 0n;
+      if (capNow > 0n) await this.applyMetaLifetimeCap(updated.id, updated.metaCampaignId, updated.accountId, capNow);
+    }
     return { campaign: campaignView(updated) };
   }
 
@@ -859,7 +890,7 @@ export class MetaAdsService {
     }
     const updated = await this.prisma.metaAdCampaign.update({
       where: { id: row.id },
-      data: { status: "ACTIVE", lastSyncAt: new Date(), lastSyncError: null, capPausedAt: null },
+      data: { status: "ACTIVE", lastSyncAt: new Date(), lastSyncError: null, capPausedAt: null, capWarnedAt: null },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
     return { campaign: campaignView(updated), message: "Campaign is ACTIVE at Meta. Spend charges your own ad account." };
@@ -984,7 +1015,7 @@ export class MetaAdsService {
     }
     const updated = await this.prisma.metaAdCampaign.update({
       where: { id: row.id },
-      data: { status, lastSyncAt: new Date(), lastSyncError: null, ...(status === "ACTIVE" ? { capPausedAt: null } : {}) },
+      data: { status, lastSyncAt: new Date(), lastSyncError: null, ...(status === "ACTIVE" ? { capPausedAt: null, capWarnedAt: null } : {}) },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
     return { campaign: campaignView(updated) };
@@ -1038,6 +1069,48 @@ export class MetaAdsService {
         skipDuplicates: true,
       }).catch(() => undefined);
     }
+  }
+
+  /** Early warning at 80% of the cap: seller notice, or deduped admin alert. */
+  private async notifySpendCapWarning(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint) {
+    const pct = spendCapPercent(spendPaisa, capPaisa);
+    const message = `Campaign "${row.name}" has spent ${takaLabel(spendPaisa)} of its ${takaLabel(capPaisa)} spend cap (${pct ?? "—"}%). It will auto-pause at the cap. Raise the cap now if you want it to keep running.`;
+    if (row.ownerType === "SELLER" && row.sellerId) {
+      await this.prisma.sellerNotification.create({
+        data: { sellerProfileId: row.sellerId, type: "META_SPEND_CAP_WARNING", title: "Meta spend cap 80% reached", message },
+      }).catch(() => undefined);
+    } else {
+      await this.prisma.adminNotification.createMany({
+        data: [{ type: "META_SPEND_CAP_WARNING", title: "Meta spend cap 80% reached", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-spend-cap-warn:${row.id}:${capPaisa.toString()}` }],
+        skipDuplicates: true,
+      }).catch(() => undefined);
+    }
+  }
+
+  /** Alert after 3 failed syncs in a row. Seller notice, or admin alert for COMPANY. */
+  private async notifySyncFailures(row: { id: string; name: string; ownerType: string; sellerId: string | null }, failCount: number, error: string) {
+    const message = `Campaign "${row.name}" sync from Meta failed ${failCount} times in a row. Last error: ${error}. Check the Meta token in Ads Center and press Sync insights.`;
+    if (row.ownerType === "SELLER" && row.sellerId) {
+      await this.prisma.sellerNotification.create({
+        data: { sellerProfileId: row.sellerId, type: "META_SYNC_FAILURE", title: "Meta sync is failing", message },
+      }).catch(() => undefined);
+    } else {
+      await this.prisma.adminNotification.createMany({
+        data: [{ type: "META_SYNC_FAILURE", title: "Meta sync is failing", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-sync-fail:${row.id}:${failCount}` }],
+        skipDuplicates: true,
+      }).catch(() => undefined);
+    }
+  }
+
+  /** Apply the cap on Meta itself (lifetime_budget). Best effort, logs only. */
+  private async applyMetaLifetimeCap(campaignId: string, metaCampaignId: string | null, accountId: string, capPaisa: bigint) {
+    if (!metaCampaignId || !capPaisa || capPaisa <= 0n) return;
+    const account = await this.prisma.metaAdAccount.findUnique({ where: { id: accountId } }).catch(() => null);
+    if (!account) return;
+    const { accessToken } = this.tokensFor(account);
+    if (!accessToken) return;
+    await metaSetCampaignLifetimeCap(accessToken, metaCampaignId, capPaisa)
+      .catch((error: unknown) => this.logger.warn(`Meta lifetime cap set failed for ${campaignId}: ${metaErrorMessage(error, accessToken)}`));
   }
 
   /** Read token expiry from Meta and save it. Best effort: never throws. */
@@ -1151,7 +1224,12 @@ export class MetaAdsService {
       })();
     } catch (error) {
       const message = metaErrorMessage(error, accessToken);
-      await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: message, lastSyncAt: now } });
+      const prev = await this.prisma.metaAdCampaign.findUnique({ where: { id: campaignId }, select: { syncFailCount: true, ownerType: true, sellerId: true, name: true } }).catch(() => null);
+      const failCount = (prev?.syncFailCount ?? 0) + 1;
+      await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: message, lastSyncAt: now, syncFailCount: failCount } });
+      if (failCount >= 3 && prev && failCount === 3) {
+        await this.notifySyncFailures({ id: campaignId, name: prev.name, ownerType: prev.ownerType, sellerId: prev.sellerId }, failCount, message);
+      }
       throw new ServiceUnavailableException(`Insights sync failed: ${message}`);
     }
     const spendPaisa = rowMeta?.spend ? BigInt(Math.round(Number(rowMeta.spend) * 100)) : 0n;
@@ -1163,7 +1241,7 @@ export class MetaAdsService {
     for (const a of rowMeta?.actionValues ?? []) {
       if (a.action_type === "purchase" || a.action_type === "offsite_conversion.fb_pixel_purchase") purchaseValue += BigInt(Math.round(Number(a.value ?? 0) * 100));
     }
-    const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: campaignId }, select: { id: true, currency: true, spendCapPaisa: true, status: true, ownerType: true, sellerId: true, name: true, metaCampaignId: true } });
+    const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: campaignId }, select: { id: true, currency: true, spendCapPaisa: true, status: true, ownerType: true, sellerId: true, name: true, metaCampaignId: true, capWarnedAt: true } });
     const snapshot = await this.prisma.metaAdInsightSnapshot.upsert({
       where: {
         campaignId_periodStart_periodEnd: { campaignId, periodStart: since, periodEnd: now },
@@ -1190,13 +1268,19 @@ export class MetaAdsService {
         syncedAt: now,
       },
     });
-    await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null, lastSpendPaisa: spendPaisa } });
+    await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null, syncFailCount: 0, lastSpendPaisa: spendPaisa, lastPurchaseValuePaisa: purchaseValue } });
     // Spend cap guard (runs after every sync, manual or auto): when the
     // reported spend reaches the cap, pause the campaign at Meta once,
     // mark capPausedAt, and tell the owner (seller notice / admin alert).
     // A failed Meta pause is recorded as lastSyncError and retried next sync.
     const cap = campaign.spendCapPaisa;
     let capPaused = false;
+    // Early warning at 80% of the cap: tell the owner once per cap value,
+    // before the auto-pause fires. Cleared when the cap is raised/removed.
+    if (cap && !campaign.capWarnedAt && spendCapWarnDue(spendPaisa, cap)) {
+      await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { capWarnedAt: now } });
+      await this.notifySpendCapWarning(campaign, spendPaisa, cap);
+    }
     if (cap && cap > 0n && spendPaisa >= cap && campaign.status === "ACTIVE") {
       try {
         await metaSetCampaignStatus(accessToken, metaCampaignId, "PAUSED");
@@ -1355,6 +1439,46 @@ export class MetaAdsService {
     return existing
       ? this.prisma.metaAdAccount.update({ where: { id: existing.id }, data })
       : this.prisma.metaAdAccount.create({ data: { ownerType: "COMPANY", sellerId: null, adAccountRef: ref, ...data } });
+  }
+
+  /** ROAS spend report for admin: per-campaign spend vs purchase value. */
+  async adminRoas(authorization?: string) {
+    await this.staffContext(authorization);
+    const rows = await this.prisma.metaAdCampaign.findMany({
+      where: { deletedAt: null, OR: [{ lastSpendPaisa: { gt: 0n } }, { lastPurchaseValuePaisa: { gt: 0n } }] },
+      orderBy: { lastSpendPaisa: "desc" },
+      take: 200,
+      select: {
+        id: true, name: true, ownerType: true, sellerId: true, currency: true, status: true,
+        lastSpendPaisa: true, lastPurchaseValuePaisa: true, spendCapPaisa: true, lastSyncAt: true,
+        seller: { select: { storeName: true } },
+      },
+    });
+    const campaigns = rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      ownerType: r.ownerType,
+      storeName: r.seller?.storeName ?? null,
+      currency: r.currency,
+      status: r.status,
+      spendPaisa: r.lastSpendPaisa.toString(),
+      purchaseValuePaisa: r.lastPurchaseValuePaisa.toString(),
+      roas: roasOf(r.lastSpendPaisa, r.lastPurchaseValuePaisa),
+      spendCapPaisa: r.spendCapPaisa?.toString() ?? null,
+      lastSyncAt: r.lastSyncAt?.toISOString() ?? null,
+    }));
+    const totals = rows.reduce(
+      (acc, r) => ({ spend: acc.spend + r.lastSpendPaisa, value: acc.value + r.lastPurchaseValuePaisa }),
+      { spend: 0n, value: 0n },
+    );
+    return {
+      campaigns,
+      totals: {
+        spendPaisa: totals.spend.toString(),
+        purchaseValuePaisa: totals.value.toString(),
+        roas: roasOf(totals.spend, totals.value),
+      },
+    };
   }
 
   // --------------------------------------------------------- catalog sync

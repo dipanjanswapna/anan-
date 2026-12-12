@@ -36,6 +36,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     if (campaignId && idPattern.test(campaignId)) search = `?campaignId=${campaignId}`;
   }
   if (path.length === 2 && path[0] === "catalog" && path[1] === "sync" && method === "POST") upstreamPath = "/admin/meta-ads/catalog/sync";
+  if (path.length === 1 && path[0] === "roas" && method === "GET") upstreamPath = "/admin/meta-ads/roas";
 
   if (!upstreamPath) return NextResponse.json({ message: "Not allowed." }, { status: 405 });
   const token = request.cookies.get("anan_session")?.value;

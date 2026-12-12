@@ -171,6 +171,11 @@ export class AdminMetaAdsController {
     return this.meta.adminInsights(authorization, campaignId);
   }
 
+  @Get("roas")
+  roas(@Headers("authorization") authorization?: string) {
+    return this.meta.adminRoas(authorization);
+  }
+
   @Post("catalog/sync")
   catalog(@Headers("authorization") authorization: string | undefined, @Body() input: { accountId?: string }) {
     return this.meta.syncCatalog(authorization, "COMPANY", input?.accountId);

@@ -240,6 +240,7 @@ export async function metaCreateCampaignTree(
     objective: string;
     dailyBudgetPaisa?: bigint | null;
     lifetimeBudgetPaisa?: bigint | null;
+    spendCapPaisa?: bigint | null;
     currency: string;
     headline?: string | null;
     primaryText: string;
@@ -260,6 +261,13 @@ export async function metaCreateCampaignTree(
     objective: input.objective || "OUTCOME_SALES",
     special_ad_category: "NONE",
   };
+  // Meta-side lifetime cap: Meta itself stops delivery at this total spend.
+  // Anan's own spendCapPaisa guard stays as the second line of defence.
+  if (input.spendCapPaisa && Number(input.spendCapPaisa) > 0) {
+    campaignParams.lifetime_budget = Number(input.spendCapPaisa);
+  } else if (input.lifetimeBudgetPaisa && Number(input.lifetimeBudgetPaisa) > 0) {
+    campaignParams.lifetime_budget = Number(input.lifetimeBudgetPaisa);
+  }
   const campaign = (await account.createCampaign([], campaignParams)) as { id?: string };
   const metaCampaignId = String(campaign?.id ?? "");
   if (!metaCampaignId) throw new Error("Meta did not return a campaign id.");
@@ -320,6 +328,12 @@ export async function metaCreateCampaignTree(
 export async function metaSetCampaignStatus(token: string, metaCampaignId: string, status: "ACTIVE" | "PAUSED"): Promise<void> {
   const campaign = new bizSdk.Campaign(metaCampaignId, {}, null, apiFor(token));
   await campaign.update({ [bizSdk.Campaign.Fields.status]: status });
+}
+
+/** Set (or raise) the campaign lifetime budget on Meta. Amount is paisa. */
+export async function metaSetCampaignLifetimeCap(token: string, metaCampaignId: string, amountPaisa: bigint): Promise<void> {
+  const campaign = new bizSdk.Campaign(metaCampaignId, {}, null, apiFor(token));
+  await campaign.update({ [bizSdk.Campaign.Fields.lifetime_budget]: Number(amountPaisa) });
 }
 
 export async function metaDeleteCampaign(token: string, metaCampaignId: string): Promise<void> {

@@ -38,6 +38,10 @@ type Campaign = {
   lastSpendPaisa: string;
   spendCapPercent: number | null;
   capPausedAt: string | null;
+  capWarnedAt: string | null;
+  syncFailCount: number;
+  lastPurchaseValuePaisa: string;
+  roas: number | null;
   lastSyncAt: string | null;
   metaCampaignId: string | null;
   lastSyncError: string | null;
@@ -397,7 +401,9 @@ export function SellerMetaAds() {
                   <p className="text-[11.5px] text-[#94969F]">
                     {c.productName ? `${c.productName} · ` : ""}{takaFromPaisa(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status}
                     {c.spendCapPaisa ? ` · spent ${takaFromPaisa(c.lastSpendPaisa)} of ${takaFromPaisa(c.spendCapPaisa)} cap` : ` · spent ${takaFromPaisa(c.lastSpendPaisa)}`}
-                    {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : ""}
+                    {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : c.capWarnedAt ? " · ⚠ 80% of spend cap reached" : ""}
+                    {c.roas != null ? ` · ROAS ${c.roas.toFixed(2)}x` : ""}
+                    {c.syncFailCount >= 3 ? ` · ⚠ sync failed ${c.syncFailCount}x in a row — check your Meta token` : ""}
                     {c.lastSyncAt ? ` · synced ${c.lastSyncAt.slice(0, 16).replace("T", " ")}` : ""}
                     {c.reviewNote ? ` · ${c.reviewNote}` : ""}
                     {c.lastSyncError ? ` · ${c.lastSyncError}` : ""}

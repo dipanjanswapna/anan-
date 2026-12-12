@@ -19,6 +19,10 @@ type Campaign = {
   lastSpendPaisa: string;
   spendCapPercent: number | null;
   capPausedAt: string | null;
+  capWarnedAt: string | null;
+  syncFailCount: number;
+  lastPurchaseValuePaisa: string;
+  roas: number | null;
   lastSyncAt: string | null;
   metaCampaignId: string | null;
   adAccountRef: string;
@@ -62,6 +66,7 @@ export function AdminMetaAds() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [roasReport, setRoasReport] = useState<{ campaigns: Array<{ id: string; name: string; ownerType: string; storeName: string | null; spendPaisa: string; purchaseValuePaisa: string; roas: number | null }>; totals: { spendPaisa: string; purchaseValuePaisa: string; roas: number | null } } | null>(null);
 
   // Company account form
   const [companyRef, setCompanyRef] = useState("");
@@ -80,11 +85,13 @@ export function AdminMetaAds() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [overview, comp, insights] = await Promise.all([
+      const [overview, comp, insights, roas] = await Promise.all([
         fetch("/api/admin/meta-ads/overview", { cache: "no-store" }).then(readPayload),
         fetch("/api/admin/meta-ads/company-account", { cache: "no-store" }).then(readPayload).catch(() => ({})),
         fetch("/api/admin/meta-ads/insights", { cache: "no-store" }).then(readPayload).catch(() => ({ snapshots: [] })),
+        fetch("/api/admin/meta-ads/roas", { cache: "no-store" }).then(readPayload).catch(() => null),
       ]);
+      setRoasReport(roas as never);
       setCampaigns((overview.campaigns as Campaign[]) ?? []);
       setStats((overview.stats as never) ?? null);
       setCompany(comp);
@@ -305,7 +312,9 @@ export function AdminMetaAds() {
                       {c.ownerType === "COMPANY" ? "ANAN Company" : `Seller · ${c.storeName ?? "—"}`}
                       {c.productName ? ` · ${c.productName}` : ""} · {taka(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status} · {c.adAccountRef}
                       {c.spendCapPaisa ? ` · spent ${taka(c.lastSpendPaisa)} of ${taka(c.spendCapPaisa)} cap` : ` · spent ${taka(c.lastSpendPaisa)}`}
-                      {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : ""}
+                      {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : c.capWarnedAt ? " · ⚠ 80% of spend cap reached" : ""}
+                      {c.roas != null ? ` · ROAS ${c.roas.toFixed(2)}x (value ${taka(c.lastPurchaseValuePaisa)})` : ""}
+                      {c.syncFailCount >= 3 ? ` · ⚠ sync failed ${c.syncFailCount}x in a row` : ""}
                       {c.lastSyncAt ? ` · synced ${c.lastSyncAt.slice(0, 16).replace("T", " ")}` : ""}
                       {c.reviewNote ? ` · ${c.reviewNote}` : ""}
                       {c.lastSyncError ? ` · sync: ${c.lastSyncError}` : ""}
@@ -344,6 +353,48 @@ export function AdminMetaAds() {
             ))
           )}
         </div>
+      </section>
+
+      <section className="rounded-2xl border border-[#EAEAEC] bg-white p-5">
+        <h2 className="text-base font-extrabold text-[#282C3F]">Spend report (ROAS)</h2>
+        <p className="mt-1 text-[12.5px] text-[#94969F]">ROAS = purchase value from Meta ÷ ad spend. 2.00x means ৳2 of purchases for every ৳1 spent.</p>
+        {roasReport ? (
+          <div className="mt-3">
+            <p className="text-[12px] font-bold text-[#282C3F]">
+              Total spend {taka(roasReport.totals.spendPaisa)} · Purchase value {taka(roasReport.totals.purchaseValuePaisa)} · Overall ROAS {roasReport.totals.roas != null ? `${roasReport.totals.roas.toFixed(2)}x` : "—"}
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-[12px]">
+                <thead>
+                  <tr className="border-b border-[#EAEAEC] text-[#94969F]">
+                    <th className="py-2 pr-3 font-bold">Campaign</th>
+                    <th className="py-2 pr-3 font-bold">Owner</th>
+                    <th className="py-2 pr-3 font-bold">Spend</th>
+                    <th className="py-2 pr-3 font-bold">Purchase value</th>
+                    <th className="py-2 font-bold">ROAS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roasReport.campaigns.length === 0 ? (
+                    <tr><td colSpan={5} className="py-4 text-[#94969F]">No spend synced yet. ROAS appears after the first insights sync with purchases.</td></tr>
+                  ) : (
+                    roasReport.campaigns.map((r) => (
+                      <tr key={r.id} className="border-b border-[#F0F0F1]">
+                        <td className="py-2 pr-3 font-semibold text-[#282C3F]">{r.name}</td>
+                        <td className="py-2 pr-3">{r.ownerType === "COMPANY" ? "ANAN Company" : r.storeName ?? "Seller"}</td>
+                        <td className="py-2 pr-3">{taka(r.spendPaisa)}</td>
+                        <td className="py-2 pr-3">{taka(r.purchaseValuePaisa)}</td>
+                        <td className="py-2 font-bold">{r.roas != null ? `${r.roas.toFixed(2)}x` : "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-3 text-[12.5px] text-[#94969F]">Spend report could not be loaded.</p>
+        )}
       </section>
 
       <section className="rounded-2xl border border-[#EAEAEC] bg-white p-5">
