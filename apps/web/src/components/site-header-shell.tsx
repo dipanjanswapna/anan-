@@ -107,7 +107,9 @@ function MegaPanel({ node }: { node: CategoryNode }) {
   );
 }
 
-export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] }) {
+export type HeaderNavLink = { id: string; labelEn: string; href: string; openInNewTab: boolean };
+
+export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: CatalogCategory[]; headerLinks?: HeaderNavLink[] }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -360,10 +362,14 @@ export function SiteHeaderShell({ categories }: { categories: CatalogCategory[] 
                       { label: "Deals", href: "/deals" },
                       { label: "Stores", href: "/stores" },
                       { label: "Social", href: "/social" },
+                      // CMS-published header links join the fixed set only
+                      // when an admin publishes them; no CMS rows = no change.
+                      ...headerLinks.map((link) => ({ label: link.labelEn, href: link.href, openInNewTab: link.openInNewTab })),
                     ].map((link) => (
                       <li key={link.href}>
                         <Link
                           href={link.href}
+                          {...("openInNewTab" in link && link.openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
                           className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#FF3F6C]"
                         >
                           {link.label}

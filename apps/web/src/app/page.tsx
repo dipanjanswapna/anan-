@@ -15,6 +15,8 @@ import { SiteFooter } from "@/components/site-footer";
 import { HeroCarousel, type HeroSlide } from "@/components/hero-carousel";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { CategoryShowcase } from "@/components/category-showcase";
+import { getCmsHome, trackLink } from "@/lib/cms";
+import { CmsHomeSectionsBlock } from "@/components/cms/cms-home-sections-block";
 import { ProductRail } from "@/components/product-rail";
 import type { CatalogCategory } from "@/lib/category-tree";
 
@@ -101,11 +103,12 @@ function SectionHeading({
 }
 
 export default async function HomePage() {
-  const [categories, newest, deals, stores] = await Promise.all([
+  const [categories, newest, deals, stores, cmsHome] = await Promise.all([
     getJson<Category[]>("/catalog/categories"),
     getJson<CatalogPage>("/catalog/products?limit=16&sort=newest"),
     getJson<CatalogPage>("/catalog/products?limit=10&onSale=true"),
     getJson<{ stores: Store[] }>("/catalog/stores"),
+    getCmsHome("en"),
   ]);
 
   // Only mother categories are rendered as tiles; their children power the mega
@@ -117,13 +120,23 @@ export default async function HomePage() {
   const dealItems = deals?.items ?? [];
   const storeItems = (stores?.stores ?? []).slice(0, 4);
   const catalogueReady = newestItems.length > 0;
+  const cmsSlides = (cmsHome?.heroSlides ?? [])
+    .filter((slide) => slide.desktopImageUrl)
+    .map((slide) => ({
+      id: slide.id,
+      href: trackLink("hero", slide.id, slide.ctaUrl ?? "/"),
+      image: slide.desktopImageUrl,
+      imageAlt: slide.title || "Promotion",
+      label: slide.ctaText ?? slide.title ?? "View offer",
+    }));
+  const displaySlides = cmsSlides.length ? cmsSlides : heroSlides;
 
   return (
     <main className="min-h-screen overflow-x-clip bg-white">
       <SiteHeader />
 
       <section className="mx-auto w-full max-w-[1440px] px-3 pt-3 sm:px-0 sm:pt-0">
-        <HeroCarousel slides={heroSlides} />
+        <HeroCarousel slides={displaySlides} />
       </section>
 
       <section className="container-shell pt-6 sm:pt-8">
@@ -141,6 +154,16 @@ export default async function HomePage() {
           ))}
         </div>
       </section>
+
+      {(cmsHome?.banners ?? []).filter((banner) => banner.imageUrl).slice(0, 2).map((banner) => (
+        <section key={banner.id} className="container-shell pt-6">
+          <a href={trackLink("banner", banner.id, banner.ctaUrl ?? "/")} aria-label={banner.title ?? banner.name} className="block overflow-hidden rounded-[4px] border border-[#EAEAEC]">
+            
+            <img src={banner.mobileImageUrl || banner.imageUrl} alt={banner.title ?? banner.name} className="h-36 w-full object-cover sm:h-52" />
+            {banner.title ? <span className="sr-only">{banner.title}</span> : null}
+          </a>
+        </section>
+      ))}
 
       <section className="container-shell py-10 sm:py-14">
         <SectionHeading
@@ -334,6 +357,8 @@ export default async function HomePage() {
           </Link>
         </div>
       </section>
+
+      <CmsHomeSectionsBlock sections={cmsHome?.sections ?? []} />
 
       <SiteFooter />
     </main>
