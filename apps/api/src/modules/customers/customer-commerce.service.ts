@@ -1164,6 +1164,12 @@ export class CustomerCommerceService {
     });
     if (!order) throw new NotFoundException("Order not found.");
     const serialized = this.serializeOrder(order);
+    // Customer-safe gateway refund step per return. Money status only;
+    // provider IDs and internal references never leave the server.
+    const returnIds = order.sellerOrders.map((row) => row.returnRequest?.id).filter(Boolean) as string[];
+    const gatewayRefunds = returnIds.length
+      ? await this.prisma.gatewayRefund.findMany({ where: { returnRequestId: { in: returnIds } }, orderBy: { createdAt: "desc" } })
+      : [];
     // The customer sees a receipt, not the platform's costs: what they paid for
     // each seller order, what came back, and whether the proof still balances.
     const proofs = await readProofs(this.prisma, order.sellerOrders.map((row) => row.id));
@@ -1181,8 +1187,8 @@ export class CustomerCommerceService {
             storeSlug: detail?.seller.storeSlug ?? null,
             deliveryMode: detail?.deliveryMode ?? null,
             rider: detail?.deliveryAssignments?.[0] ? { name: detail.deliveryAssignments[0].rider.name, status: detail.deliveryAssignments[0].status } : null,
-            returnRequest: source
-              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null }
+                        returnRequest: source
+              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null, gatewayRefund: (() => { const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === source.id); return row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null; })() }
               : null,
             paymentProof: (() => {
               const proof = proofs.get(detail.id);

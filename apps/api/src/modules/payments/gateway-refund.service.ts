@@ -91,6 +91,32 @@ export class GatewayRefundService {
     return (attempt as AttemptRow | null) ?? null;
   }
 
+  async customerRefundStatusForOrder(orderId: string, userId: string) {
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, userId }, select: { id: true } });
+    if (!order) return null;
+    const row = await this.prisma.gatewayRefund.findFirst({
+      where: { orderId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!row) return null;
+    return {
+      status: row.status,
+      provider: row.provider,
+      amountPaisa: row.amountPaisa.toString(),
+      createdAt: row.createdAt.toISOString(),
+      verifiedAt: row.verifiedAt?.toISOString() ?? null,
+      returnRequestId: row.returnRequestId,
+    };
+  }
+
+  async verifyStuckRefundForAdmin(refundId: string) {
+    return this.verifyStuckRefund(refundId);
+  }
+
+  async markVerifiedCompletedForAdmin(refundId: string, note: string) {
+    return this.markVerifiedCompleted(refundId, note);
+  }
+
   /** Money left to refund on one paid attempt (completed + accepted rows). */
   private async reservedPaisa(attemptId: string, excludeRefundId?: string): Promise<bigint> {
     const rows = await this.prisma.gatewayRefund.findMany({
@@ -481,10 +507,66 @@ export class GatewayRefundService {
     };
   }
 
+  /** Provider answer for one stuck refund. Never sends a second refund. */
+  async verifyStuckRefund(refundId: string) {
+    const refund = await this.prisma.gatewayRefund.findUnique({ where: { id: refundId } });
+    if (!refund) throw new BadRequestException("Gateway refund not found.");
+    if (refund.status !== "REVIEW_REQUIRED" && refund.status !== "VERIFY_FAILED" && refund.status !== "INITIATED") {
+      throw new BadRequestException("Only a refund waiting for review can be checked with the provider.");
+    }
+    const attempt = await this.prisma.paymentAttempt.findUnique({ where: { id: refund.attemptId } });
+    if (!attempt) throw new BadRequestException("The paid payment for this refund was not found.");
+    const row = attempt as unknown as AttemptRow;
+    const outcome = refund.provider === "BKASH"
+      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow)
+      : await this.verifySslRefund(refund as unknown as GatewayRefundRow);
+    if (outcome) return outcome;
+    await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "Provider has not confirmed this refund yet. Check again later." });
+    return { status: "REVIEW_REQUIRED" as const, refund: refund as unknown as GatewayRefundRow, message: "Provider has not confirmed this refund yet." };
+  }
+
+  /** Customer-safe refund status for one return (never sends money). */
+  async customerStatusForReturn(returnRequestId: string) {
+    const row = await this.prisma.gatewayRefund.findFirst({
+      where: { returnRequestId },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!row) return null;
+    return {
+      status: row.status,
+      provider: row.provider,
+      amountPaisa: row.amountPaisa.toString(),
+      createdAt: row.createdAt.toISOString(),
+      verifiedAt: row.verifiedAt?.toISOString() ?? null,
+    };
+  }
+
+  /** Mark a stuck refund completed only after provider proof confirms it. */
+  async markVerifiedCompleted(refundId: string, note: string) {
+    const refund = await this.prisma.gatewayRefund.findUnique({ where: { id: refundId } });
+    if (!refund) throw new BadRequestException("Gateway refund not found.");
+    if (refund.status === "COMPLETED") return refund;
+    if (refund.status !== "REVIEW_REQUIRED" && refund.status !== "VERIFY_FAILED" && refund.status !== "INITIATED") {
+      throw new BadRequestException("Only a refund waiting for review can be marked completed.");
+    }
+    const clean = (note ?? "").trim();
+    if (clean.length < 10) throw new BadRequestException("Write where you checked the provider proof (at least 10 characters).");
+    const attempt = await this.prisma.paymentAttempt.findUnique({ where: { id: refund.attemptId } });
+    if (!attempt) throw new BadRequestException("The paid payment for this refund was not found.");
+    const row = attempt as unknown as AttemptRow;
+    const verified = refund.provider === "BKASH"
+      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow)
+      : await this.verifySslRefund(refund as unknown as GatewayRefundRow);
+    if (!verified || verified.status !== "COMPLETED") {
+      throw new ConflictException("Provider has not confirmed this refund as completed.");
+    }
+    return verified.refund;
+  }
+
   /** Rows that timed out or failed verification, for the admin queue. */
   async listReviewQueue(take = 50) {
     const rows = await this.prisma.gatewayRefund.findMany({
-      where: { status: { in: ["REVIEW_REQUIRED", "VERIFY_FAILED", "INITIATED"] } },
+      where: { status: { in: ["REVIEW_REQUIRED", "VERIFY_FAILED", "INITIATED", "FAILED"] } },
       orderBy: { createdAt: "desc" },
       take,
     });

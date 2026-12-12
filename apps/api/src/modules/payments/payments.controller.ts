@@ -109,6 +109,12 @@ export class BkashPaymentsController {
   status(@Headers("authorization") authorization: string | undefined, @Param("orderId") orderId: string) {
     return this.payments.statusForOrder(authorization, orderId);
   }
+
+  /** Customer refund step for own order. */
+  @Get("orders/:orderId/refund-status")
+  refundStatus(@Headers("authorization") authorization: string | undefined, @Param("orderId") orderId: string) {
+    return this.payments.customerRefundStatus(authorization, orderId);
+  }
 }
 
 /** Admin review queue for payments the provider flagged (REVIEW_REQUIRED). */
@@ -143,6 +149,18 @@ export class AdminPaymentsReviewController {
   @Get("gateway-refunds/review")
   gatewayRefundReview(@Headers("authorization") authorization: string | undefined) {
     return this.payments.listGatewayRefundReview(authorization);
+  }
+
+  /** Ask provider about one stuck gateway refund. Sends no money. */
+  @Post("gateway-refunds/review/:refundId/verify")
+  verifyGatewayRefund(@Headers("authorization") authorization: string | undefined, @Param("refundId") refundId: string) {
+    return this.payments.verifyGatewayRefund(authorization, refundId);
+  }
+
+  /** Mark completed only after provider proof. */
+  @Post("gateway-refunds/review/:refundId/complete")
+  completeGatewayRefund(@Headers("authorization") authorization: string | undefined, @Param("refundId") refundId: string, @Body() input: { note?: string }) {
+    return this.payments.completeGatewayRefund(authorization, refundId, input ?? {});
   }
 
   /** Ask the provider about one gateway refund by its reference. */

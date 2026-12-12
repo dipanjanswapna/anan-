@@ -415,6 +415,36 @@ export class PaymentsService {
     return { refunds: await this.gatewayRefunds.listReviewQueue() };
   }
 
+  /** Customer refund step for one order. Only the buyer of that order. */
+  async customerRefundStatus(authorization: string | undefined, orderId: string) {
+    const userId = await resolveCustomerId(this.prisma, authorization);
+    if (!this.gatewayRefunds) return { refund: null };
+    const refund = await this.gatewayRefunds.customerRefundStatusForOrder(orderId, userId);
+    return { refund };
+  }
+
+  /** Ask provider about one stuck gateway refund; never sends money again. */
+  async verifyGatewayRefund(authorization: string | undefined, refundId: string) {
+    const ctx = await this.paymentAdminContext(authorization);
+    if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
+    const outcome = await this.gatewayRefunds.verifyStuckRefundForAdmin(refundId);
+    const status = outcome.status;
+    const refundRow = "refund" in outcome ? outcome.refund : null;
+    return { status, providerRefundId: refundRow?.providerRefundId ?? null, refund: refundRow, message: status === "COMPLETED" ? "Provider confirmed this refund is completed." : status === "ACCEPTED" ? "Provider accepted this refund." : status === "FAILED" ? "Provider says this refund failed." : "Provider has not confirmed this refund yet." };
+  }
+
+  /** Mark completed only after provider proof. Admin note is audited. */
+  async completeGatewayRefund(authorization: string | undefined, refundId: string, input: { note?: string }) {
+    const ctx = await this.paymentAdminContext(authorization);
+    if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
+    const note = String(input?.note ?? "").trim();
+    const refund = await this.gatewayRefunds.markVerifiedCompletedForAdmin(refundId, note);
+    await this.prisma.adminAuditLog.create({
+      data: { actorUserId: ctx.userId, action: "GATEWAY_REFUND_COMPLETED", targetType: "GatewayRefund", targetId: refundId, metadata: { note: note.slice(0, 500) } },
+    }).catch(() => undefined);
+    return { refund, message: "Refund marked completed after provider check." };
+  }
+
   /**
    * Handle an SSLCommerz IPN. Returns normally (HTTP 200) for anything the
    * provider must not retry — duplicates, ignored notifications and rejected

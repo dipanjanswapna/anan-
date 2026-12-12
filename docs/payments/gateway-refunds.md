@@ -69,3 +69,31 @@ table + columns verified.
 - bKash merchant credentials + a paid sandbox order (refund window/permission
   is merchant-side).
 - SSLCommerz store credentials + public IPN for a paid sandbox order.
+
+## Admin review queue screen
+
+`/admin/payments-review` now has a second section, **Refund review queue**,
+backed by `GET /admin/payments/gateway-refunds/review` (rows in
+`REVIEW_REQUIRED`, `VERIFY_FAILED`, `INITIATED` or `FAILED`).
+
+- **Verify with provider** — `POST /admin/payments/gateway-refunds/review/:refundId/verify`.
+  Asks bKash (`refundStatus`) or SSLCommerz (`refundQuery`) about that row.
+  It never sends a second refund.
+- **Mark completed after proof** — `POST .../complete` with a proof note.
+  Works only after the provider answer says completed; without proof the
+  call is refused.
+
+Customer side: order detail (`returnRequest.gatewayRefund`) and
+`GET /api/v1/payments/bkash/orders/:orderId/refund-status` show a safe
+status line only: status, provider, amount and confirmed time. Provider
+refund IDs stay on admin screens.
+
+## Follow-ups (dynamic backlog)
+
+- Auto-verify stuck refunds on a timer instead of only by admin button.
+- Provider webhook/IPN for refund completion, so customers see the final
+  status without an admin click.
+- Seller notice when a gateway refund completes or fails.
+- Refund ageing report: rows stuck longer than 24 hours escalate to admin.
+- Live sandbox test with real bKash merchant + SSLCommerz credentials,
+  then record the exact provider answers here.
