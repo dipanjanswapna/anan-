@@ -7,6 +7,47 @@ import {
   readSslCommerzConfig,
 } from "./sslcommerz.client";
 
+jest.mock("sslcommerz-lts", () => {
+  const calls: Array<{ method: string; data: unknown }> = [];
+  class FakeSdk {
+    static calls = calls;
+    constructor(
+      public storeId: string,
+      public storePassword: string,
+      public isLive: boolean,
+    ) {}
+    async init(data: unknown) {
+      calls.push({ method: "init", data });
+      return (globalThis as { __sslczInit?: unknown }).__sslczInit;
+    }
+    async validate(data: unknown) {
+      calls.push({ method: "validate", data });
+      return (globalThis as { __sslczValidate?: unknown }).__sslczValidate;
+    }
+    async initiateRefund(data: unknown) {
+      calls.push({ method: "initiateRefund", data });
+      return (globalThis as { __sslczRefund?: unknown }).__sslczRefund;
+    }
+    async refundQuery(data: unknown) {
+      calls.push({ method: "refundQuery", data });
+      return (globalThis as { __sslczRefundQuery?: unknown }).__sslczRefundQuery;
+    }
+    async transactionQueryByTransactionId(data: unknown) {
+      calls.push({ method: "transactionQueryByTransactionId", data });
+      return (globalThis as { __sslczTxQuery?: unknown }).__sslczTxQuery;
+    }
+    async transactionQueryBySessionId(data: unknown) {
+      calls.push({ method: "transactionQueryBySessionId", data });
+      return (globalThis as { __sslczTxQuery?: unknown }).__sslczTxQuery;
+    }
+  }
+  return { __esModule: true, default: FakeSdk };
+});
+
+import FakeSdk from "sslcommerz-lts";
+
+const sdkCalls = (FakeSdk as unknown as { calls: Array<{ method: string; data: unknown }> }).calls;
+
 const baseEnv = {
   NODE_ENV: "test",
   SSLCOMMERZ_STORE_ID: "testbox",
@@ -81,12 +122,18 @@ describe("configuration guard", () => {
   });
 });
 
-describe("SslCommerzClient", () => {
+describe("SslCommerzClient via sslcommerz-lts", () => {
   const client = new SslCommerzClient();
   const original = { ...process.env };
 
   beforeEach(() => {
     Object.assign(process.env, baseEnv);
+    sdkCalls.length = 0;
+    delete (globalThis as { __sslczInit?: unknown }).__sslczInit;
+    delete (globalThis as { __sslczValidate?: unknown }).__sslczValidate;
+    delete (globalThis as { __sslczRefund?: unknown }).__sslczRefund;
+    delete (globalThis as { __sslczRefundQuery?: unknown }).__sslczRefundQuery;
+    delete (globalThis as { __sslczTxQuery?: unknown }).__sslczTxQuery;
   });
 
   afterEach(() => {
@@ -114,17 +161,12 @@ describe("SslCommerzClient", () => {
     productCategory: "marketplace",
   };
 
-  it("creates a session and returns the validated gateway URL", async () => {
-    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "SUCCESS",
-          sessionkey: "SESSION123",
-          GatewayPageURL: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SESSION123",
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
-    );
+  it("creates a session through sdk.init and returns the validated gateway URL", async () => {
+    (globalThis as { __sslczInit?: unknown }).__sslczInit = {
+      status: "SUCCESS",
+      sessionkey: "SESSION123",
+      GatewayPageURL: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SESSION123",
+    };
 
     const session = await client.init(initInput);
 
@@ -132,51 +174,52 @@ describe("SslCommerzClient", () => {
       sessionKey: "SESSION123",
       gatewayUrl: "https://sandbox.sslcommerz.com/gwprocess/v4/gw.php?Q=PAY&SESSIONKEY=SESSION123",
     });
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(String(url)).toBe("https://sandbox.sslcommerz.com/gwprocess/v4/api.php");
-    const body = new URLSearchParams(String((init as RequestInit).body));
-    expect(body.get("store_id")).toBe("testbox");
-    expect(body.get("total_amount")).toBe("1234.56");
-    expect(body.get("currency")).toBe("BDT");
-    expect(body.get("tran_id")).toBe("ANAN123");
-    expect(body.get("ipn_url")).toBe(initInput.ipnUrl);
+    expect(sdkCalls).toHaveLength(1);
+    expect(sdkCalls[0].method).toBe("init");
+    const data = sdkCalls[0].data as Record<string, unknown>;
+    expect(data.total_amount).toBe("1234.56");
+    expect(data.currency).toBe("BDT");
+    expect(data.tran_id).toBe("ANAN123");
+    expect(data.ipn_url).toBe(initInput.ipnUrl);
+    // Credentials never ride in our data object: the library adds its own.
+    expect(data.store_id).toBeUndefined();
+    expect(data.store_passwd).toBeUndefined();
   });
 
   it("fails when the provider refuses the session", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ status: "FAILED", failedreason: "Invalid store" }), { status: 200 }),
-    );
+    (globalThis as { __sslczInit?: unknown }).__sslczInit = { status: "FAILED", failedreason: "Invalid store" };
     await expect(client.init(initInput)).rejects.toThrow(/Invalid store/);
   });
 
   it("does not follow a gateway URL outside the configured host", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue(
-      new Response(JSON.stringify({ status: "SUCCESS", sessionkey: "S", GatewayPageURL: "https://evil.example/pay" }), { status: 200 }),
-    );
+    (globalThis as { __sslczInit?: unknown }).__sslczInit = {
+      status: "SUCCESS",
+      sessionkey: "S",
+      GatewayPageURL: "https://evil.example/pay",
+    };
     await expect(client.init(initInput)).rejects.toThrow(/outside sandbox.sslcommerz.com/);
   });
 
-  it("treats a non-JSON provider response as a retryable failure", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue(new Response("<html>oops</html>", { status: 200 }));
+  it("treats a library network Error (resolved, not thrown) as retryable", async () => {
+    (globalThis as { __sslczInit?: unknown }).__sslczInit = new Error("socket hang up");
+    await expect(client.init(initInput)).rejects.toMatchObject({ retryable: true });
+  });
+
+  it("treats a missing library reply as retryable", async () => {
     await expect(client.init(initInput)).rejects.toMatchObject({ retryable: true });
   });
 
   it("parses a validation response into paisa and risk", async () => {
-    jest.spyOn(global, "fetch").mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          status: "VALID",
-          tran_id: "ANAN123",
-          val_id: "V1",
-          amount: "1234.56",
-          currency: "BDT",
-          bank_tran_id: "B1",
-          card_brand: "VISA",
-          risk_level: "0",
-        }),
-        { status: 200 },
-      ),
-    );
+    (globalThis as { __sslczValidate?: unknown }).__sslczValidate = {
+      status: "VALID",
+      tran_id: "ANAN123",
+      val_id: "V1",
+      amount: "1234.56",
+      currency: "BDT",
+      bank_tran_id: "B1",
+      card_brand: "VISA",
+      risk_level: "0",
+    };
     const validation = await client.validate("V1");
     expect(validation).toMatchObject({
       status: "VALID",
@@ -185,5 +228,63 @@ describe("SslCommerzClient", () => {
       currency: "BDT",
       riskLevel: 0,
     });
+    expect(sdkCalls[0].method).toBe("validate");
+    expect(sdkCalls[0].data).toEqual({ val_id: "V1" });
+  });
+
+  it("sends a refund with a stable reference and parses the reply", async () => {
+    (globalThis as { __sslczRefund?: unknown }).__sslczRefund = {
+      status: "SUCCESS",
+      refund_ref_id: "REF9",
+    };
+    const result = await client.refund({
+      bankTranId: "B1",
+      amountPaisa: 50000n,
+      remarks: "Pre-order PO-1",
+      reference: "RADVAN1234567890",
+    });
+    expect(result).toEqual({ ok: true, reference: "REF9", message: "The gateway accepted the refund." });
+    expect(sdkCalls[0].method).toBe("initiateRefund");
+    expect(sdkCalls[0].data).toMatchObject({
+      refund_amount: "500.00",
+      bank_tran_id: "B1",
+      refe_id: "RADVAN1234567890",
+    });
+  });
+
+  it("queries a refund by its provider reference", async () => {
+    (globalThis as { __sslczRefundQuery?: unknown }).__sslczRefundQuery = {
+      status: "SUCCESS",
+      refund_status: "SUCCESS",
+      refund_ref_id: "REF9",
+      refund_amount: "500.00",
+      bank_tran_id: "B1",
+    };
+    const queried = await client.refundQuery("REF9");
+    expect(queried).toMatchObject({ refundStatus: "SUCCESS", amountPaisa: 50000n, bankTranId: "B1" });
+    expect(sdkCalls[0].method).toBe("refundQuery");
+    expect(sdkCalls[0].data).toEqual({ refund_ref_id: "REF9" });
+  });
+
+  it("queries a transaction by tran_id and by session key", async () => {
+    (globalThis as { __sslczTxQuery?: unknown }).__sslczTxQuery = {
+      status: "VALID",
+      tran_id: "ANAN123",
+      val_id: "V1",
+      amount: "1234.56",
+      currency: "BDT",
+      bank_tran_id: "B1",
+      card_brand: "VISA",
+      risk_level: "0",
+      sessionkey: "S1",
+    };
+    const byTran = await client.transactionQueryByTransactionId("ANAN123");
+    expect(byTran).toMatchObject({ status: "VALID", tranId: "ANAN123", amountPaisa: 123456n, bankTranId: "B1" });
+    const bySession = await client.transactionQueryBySessionId("S1");
+    expect(bySession).toMatchObject({ tranId: "ANAN123", sessionKey: "S1" });
+    expect(sdkCalls.map((call) => call.method)).toEqual([
+      "transactionQueryByTransactionId",
+      "transactionQueryBySessionId",
+    ]);
   });
 });

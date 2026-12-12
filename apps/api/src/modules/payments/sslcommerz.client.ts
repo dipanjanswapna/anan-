@@ -1,20 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import SSLCommerzPayment from "sslcommerz-lts";
 
 /**
- * SSLCommerz Hosted Checkout client.
- *
- * The provider contract is only three calls for this release: create a session,
- * validate a transaction, and (later) refund. It is implemented directly against
- * the documented v4 HTTP API instead of pulling in `sslcommerz-lts`, because the
- * SDK is a thin untyped wrapper over these same endpoints: a direct client keeps
- * the exact wire contract visible, adds no dependency to the lockfile, and lets
- * every response be validated before it is trusted.
- *
- * Rules enforced here, not in the caller:
+ * SSLCommerz Hosted Checkout client, built on the official `sslcommerz-lts`
+ * package (init, validate, initiateRefund, refundQuery and both transaction
+ * queries). The library is only a thin transport wrapper, so every response
+ * still passes through the guards below before anybody trusts it:
  * - Credentials come from the environment only and are never logged.
  * - Live mode is impossible outside production.
  * - Only an HTTPS gateway URL on the configured SSLCommerz host is returned.
  * - Money is converted from integer paisa at this boundary and nowhere else.
+ * - The library swallows network errors and resolves with the Error object,
+ *   so a non-record reply is always treated as a retryable failure.
  */
 
 export const SSLCOMMERZ_SANDBOX_HOST = "sandbox.sslcommerz.com";
@@ -84,7 +82,39 @@ export type SslCommerzValidation = {
   tranDate: string | null;
 };
 
+export type SslCommerzRefundResult = {
+  ok: boolean;
+  reference: string | null;
+  message: string;
+};
+
+export type SslCommerzRefundQuery = {
+  status: string;
+  refundStatus: string;
+  refundRefId: string;
+  amountPaisa: bigint | null;
+  bankTranId: string | null;
+};
+
+export type SslCommerzTransactionQuery = {
+  status: string;
+  tranId: string;
+  valId: string | null;
+  amountPaisa: bigint | null;
+  currency: string;
+  bankTranId: string | null;
+  cardBrand: string | null;
+  riskLevel: number | null;
+  sessionKey: string | null;
+  tranDate: string | null;
+};
+
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
+
+/** Short unique reference for one refund attempt (`refe_id`, max ~20 chars). */
+function randomRefId(): string {
+  return `ANANR${Date.now().toString(36).toUpperCase()}${randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+}
 
 /** Integer paisa → the decimal string SSLCommerz expects. No floating point. */
 export function paisaToBdt(amountPaisa: bigint): string {
@@ -201,36 +231,38 @@ export class SslCommerzClient {
     return this.config().storeId;
   }
 
-  private baseUrl(isLive: boolean) {
-    return `https://${isLive ? SSLCOMMERZ_LIVE_HOST : SSLCOMMERZ_SANDBOX_HOST}`;
+  private sdk(config: SslCommerzConfig): InstanceType<typeof SSLCommerzPayment> {
+    return new SSLCommerzPayment(config.storeId, config.storePassword, config.isLive);
   }
 
-  private async request(url: string, init: RequestInit, timeoutMs: number): Promise<Record<string, unknown>> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+  /**
+   * Run one library call with our own timeout. The library has no timeout and
+   * catches its own network errors, resolving with the Error instead of
+   * throwing, so anything that is not a plain response object is retryable.
+   */
+  private async call(
+    config: SslCommerzConfig,
+    run: (sdk: InstanceType<typeof SSLCommerzPayment>) => Promise<unknown>,
+  ): Promise<Record<string, unknown>> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new SslCommerzError("The payment gateway timed out.", true)), config.timeoutMs);
+    });
     try {
-      const response = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
-      const text = await response.text();
-      if (text.length > 2_000_000) throw new SslCommerzError("The payment gateway returned an oversized response.", true);
-      let payload: unknown = {};
-      try {
-        payload = text ? JSON.parse(text) : {};
-      } catch {
-        throw new SslCommerzError(`The payment gateway returned a non-JSON response (HTTP ${response.status}).`, true);
+      const result = await Promise.race([run(this.sdk(config)), timeout]);
+      if (result instanceof Error) {
+        throw new SslCommerzError("The payment gateway could not be reached.", true);
       }
-      if (!response.ok) {
-        throw new SslCommerzError(`The payment gateway responded with HTTP ${response.status}.`, response.status >= 500);
+      const payload = asRecord(result);
+      if (Object.keys(payload).length === 0) {
+        throw new SslCommerzError("The payment gateway returned an incomplete response.", true);
       }
-      return asRecord(payload);
+      return payload;
     } catch (error) {
       if (error instanceof SslCommerzError) throw error;
-      const aborted = error instanceof Error && error.name === "AbortError";
-      throw new SslCommerzError(
-        aborted ? "The payment gateway timed out." : "The payment gateway could not be reached.",
-        true,
-      );
+      throw new SslCommerzError("The payment gateway could not be reached.", true);
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     }
   }
 
@@ -240,37 +272,37 @@ export class SslCommerzClient {
     if (input.amountPaisa < SSLCOMMERZ_MIN_PAISA || input.amountPaisa > SSLCOMMERZ_MAX_PAISA) {
       throw new SslCommerzError("This order total is outside the amount range the gateway accepts.", false);
     }
-    const body = new URLSearchParams({
-      store_id: config.storeId,
-      store_passwd: config.storePassword,
-      total_amount: paisaToBdt(input.amountPaisa),
-      currency: "BDT",
-      tran_id: input.tranId,
-      success_url: input.successUrl,
-      fail_url: input.failUrl,
-      cancel_url: input.cancelUrl,
-      ipn_url: input.ipnUrl,
-      product_name: input.productName,
-      product_category: input.productCategory,
-      product_profile: "physical-goods",
-      cus_name: input.customer.name,
-      cus_email: input.customer.email,
-      cus_add1: input.customer.address1,
-      cus_city: input.customer.city,
-      cus_postcode: input.customer.postcode,
-      cus_country: input.customer.country,
-      cus_phone: input.customer.phone,
-      shipping_method: "Courier",
-      ship_name: input.customer.name,
-      ship_add1: input.customer.address1,
-      ship_city: input.customer.city,
-      ship_postcode: input.customer.postcode,
-      ship_country: input.customer.country,
-    });
-    const payload = await this.request(
-      `${this.baseUrl(config.isLive)}/gwprocess/v4/api.php`,
-      { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString() },
-      config.timeoutMs,
+    const payload = await this.call(config, (sdk) =>
+      sdk.init({
+        total_amount: paisaToBdt(input.amountPaisa),
+        currency: "BDT",
+        tran_id: input.tranId,
+        success_url: input.successUrl,
+        fail_url: input.failUrl,
+        cancel_url: input.cancelUrl,
+        ipn_url: input.ipnUrl,
+        shipping_method: "Courier",
+        num_of_item: 1,
+        product_name: input.productName,
+        product_category: input.productCategory,
+        product_profile: "physical-goods",
+        cus_name: input.customer.name,
+        cus_email: input.customer.email,
+        cus_add1: input.customer.address1,
+        cus_city: input.customer.city,
+        cus_state: input.customer.city,
+        cus_postcode: input.customer.postcode,
+        cus_country: input.customer.country,
+        cus_phone: input.customer.phone,
+        cus_fax: input.customer.phone,
+        ship_name: input.customer.name,
+        ship_add1: input.customer.address1,
+        ship_city: input.customer.city,
+        ship_state: input.customer.city,
+        ship_postcode: input.customer.postcode,
+        ship_country: input.customer.country,
+        emi_option: 0,
+      }),
     );
     if (asText(payload.status).toUpperCase() !== "SUCCESS") {
       const reason = asText(payload.failedreason) || "The payment gateway refused to create a session.";
@@ -286,26 +318,74 @@ export class SslCommerzClient {
    * Ask the provider to return money for a settled transaction. The bank
    * transaction id comes from the validated payment, never from the browser.
    */
-  async refund(input: { bankTranId: string; amountPaisa: bigint; remarks: string }): Promise<{ ok: boolean; reference: string | null; message: string }> {
+  async refund(input: {
+    bankTranId: string;
+    amountPaisa: bigint;
+    remarks: string;
+    /** Our own idempotency reference (`refe_id`); retrying the same refund must reuse it. */
+    reference?: string;
+  }): Promise<SslCommerzRefundResult> {
     const config = this.config();
     if (input.amountPaisa <= 0n) throw new SslCommerzError("A refund needs a positive amount.", false);
-    const query = new URLSearchParams({
-      bank_tran_id: input.bankTranId,
-      refund_amount: paisaToBdt(input.amountPaisa),
-      refund_remarks: input.remarks.slice(0, 200),
-      store_id: config.storeId,
-      store_passwd: config.storePassword,
-      format: "json",
-    });
-    const payload = await this.request(
-      `${this.baseUrl(config.isLive)}/validator/api/merchantTransIDvalidationAPI.php?${query.toString()}`,
-      { method: "GET" },
-      config.timeoutMs,
+    const payload = await this.call(config, (sdk) =>
+      sdk.initiateRefund({
+        refund_amount: paisaToBdt(input.amountPaisa),
+        refund_remarks: input.remarks.slice(0, 200),
+        bank_tran_id: input.bankTranId,
+        refe_id: input.reference ?? randomRefId(),
+      }),
     );
     const status = asText(payload.status).toUpperCase();
     const reference = asText(payload.refund_ref_id) || asText(payload.refund_id) || null;
     if (status === "SUCCESS" || status === "SUCCESSFUL") return { ok: true, reference, message: "The gateway accepted the refund." };
     return { ok: false, reference, message: asText(payload.errorReason) || asText(payload.failedreason) || status || "The gateway refused the refund." };
+  }
+
+  /** Ask the provider what happened to one refund request. */
+  async refundQuery(refundRefId: string): Promise<SslCommerzRefundQuery> {
+    const config = this.config();
+    const payload = await this.call(config, (sdk) => sdk.refundQuery({ refund_ref_id: refundRefId }));
+    return {
+      status: asText(payload.status).toUpperCase(),
+      refundStatus: asText(payload.refund_status).toUpperCase() || asText(payload.status).toUpperCase(),
+      refundRefId: asText(payload.refund_ref_id) || refundRefId,
+      amountPaisa: bdtToPaisa(payload.refund_amount),
+      bankTranId: asText(payload.bank_tran_id) || null,
+    };
+  }
+
+  /** Ask the provider for one transaction by our `tran_id` (reconciliation). */
+  async transactionQueryByTransactionId(tranId: string): Promise<SslCommerzTransactionQuery> {
+    const config = this.config();
+    const payload = await this.call(config, (sdk) => sdk.transactionQueryByTransactionId({ tran_id: tranId }));
+    return this.parseTransactionQuery(payload, tranId);
+  }
+
+  /** Ask the provider for one transaction by the session key from initiation. */
+  async transactionQueryBySessionId(sessionKey: string): Promise<SslCommerzTransactionQuery> {
+    const config = this.config();
+    const payload = await this.call(config, (sdk) => sdk.transactionQueryBySessionId({ sessionkey: sessionKey }));
+    return this.parseTransactionQuery(payload, "", sessionKey);
+  }
+
+  private parseTransactionQuery(
+    payload: Record<string, unknown>,
+    fallbackTranId: string,
+    fallbackSessionKey?: string,
+  ): SslCommerzTransactionQuery {
+    const risk = Number.parseInt(asText(payload.risk_level), 10);
+    return {
+      status: asText(payload.status).toUpperCase(),
+      tranId: asText(payload.tran_id) || fallbackTranId,
+      valId: asText(payload.val_id) || null,
+      amountPaisa: bdtToPaisa(payload.amount),
+      currency: asText(payload.currency).toUpperCase(),
+      bankTranId: asText(payload.bank_tran_id) || null,
+      cardBrand: asText(payload.card_brand) || null,
+      riskLevel: Number.isFinite(risk) ? risk : null,
+      sessionKey: asText(payload.sessionkey) || fallbackSessionKey || null,
+      tranDate: asText(payload.tran_date) || null,
+    };
   }
 
   /**
@@ -314,17 +394,7 @@ export class SslCommerzClient {
    */
   async validate(valId: string): Promise<SslCommerzValidation> {
     const config = this.config();
-    const query = new URLSearchParams({
-      val_id: valId,
-      store_id: config.storeId,
-      store_passwd: config.storePassword,
-      format: "json",
-    });
-    const payload = await this.request(
-      `${this.baseUrl(config.isLive)}/validator/api/validationserverAPI.php?${query.toString()}`,
-      { method: "GET" },
-      config.timeoutMs,
-    );
+    const payload = await this.call(config, (sdk) => sdk.validate({ val_id: valId }));
     const status = asText(payload.status).toUpperCase();
     if (!status) {
       throw new SslCommerzError("The payment gateway validation response was incomplete.", true);

@@ -1,7 +1,19 @@
 # SSLCommerz hosted checkout (sandbox-first)
 
-Status: **implemented, mock-verified**. A real sandbox transaction is **BLOCKED**
-in this environment (no merchant credentials and no publicly reachable IPN URL).
+Status: **implemented on the official `sslcommerz-lts` package, mock-verified**.
+A real sandbox transaction is **BLOCKED** in this environment (no merchant
+credentials and no publicly reachable IPN URL).
+
+## Library
+
+All provider calls go through the official `sslcommerz-lts` package
+(`new SSLCommerzPayment(store_id, store_passwd, is_live)`): `init`, `validate`,
+`initiateRefund` (with a stable `refe_id` per refund row), `refundQuery`,
+`transactionQueryByTransactionId` and `transactionQueryBySessionId`.
+`SslCommerzClient` wraps the library and keeps the safety rules the library
+does not have: its own timeout (the library has none), a retryable failure
+when the library resolves with a network `Error`, an HTTPS gateway-URL host
+check, and exact paisa conversion at this boundary only.
 
 ## Flow
 
@@ -36,6 +48,8 @@ visit can never mark an order paid.
 | `POST /api/v1/payments/sslcommerz/initiate` | customer bearer | Create/reuse an attempt and return the hosted checkout URL |
 | `POST /api/v1/payments/sslcommerz/ipn` | public provider callback | Validate the notification and settle the order |
 | `GET /api/v1/payments/sslcommerz/orders/:orderId` | customer bearer | Authoritative payment state for the result pages |
+| `POST /api/v1/admin/payments/review/:attemptId/reconcile` | admin | Ask the provider about one attempt; report only, never marks paid |
+| `GET /api/v1/admin/payments/refund/:refundRefId` | admin | Ask the provider about one gateway refund |
 
 Web bridge: `GET/POST /api/payments/sslcommerz/*` forwards the cookie session to
 the API. The IPN is deliberately **not** proxied: it must reach the API directly

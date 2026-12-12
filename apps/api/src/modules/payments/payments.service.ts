@@ -337,6 +337,8 @@ export class PaymentsService {
       bankTranId: payment.gatewayBankTranId,
       amountPaisa: refund.amountPaisa,
       remarks: `Pre-order ${refund.reservation.reservationCode}`,
+      // Stable per refund row: retrying this refund reuses one provider reference.
+      reference: refund.gatewayRefundRef ?? `RADVAN${refund.id.slice(-10).toUpperCase()}`,
     });
     if (!result.ok) return { gateway: false, message: `The gateway did not accept the refund: ${result.message}` };
     await this.prisma.preOrderRefund.update({
@@ -605,6 +607,71 @@ export class PaymentsService {
     if (outcome.alreadyPaid) return { received: true, duplicate: true };
     this.logger.log(`Payment attempt ${attempt.id} validated and order ${attempt.orderId} marked PAID.`);
     return { received: true, paid: true };
+  }
+
+  /**
+   * Admin-only provider check for one attempt. The provider answer is the
+   * source of truth, but a mismatch still goes to REVIEW_REQUIRED: this only
+   * reports, it never marks an order paid behind the IPN's back.
+   */
+  async reconcileAttempt(authorization: string | undefined, attemptId: string) {
+    await this.paymentAdminContext(authorization);
+    const attempt = await this.prisma.paymentAttempt.findUnique({ where: { id: attemptId } });
+    if (!attempt) throw new NotFoundException("Payment attempt not found.");
+    let queried: Awaited<ReturnType<SslCommerzClient["transactionQueryByTransactionId"]>>;
+    try {
+      queried = attempt.sessionKey
+        ? await this.client.transactionQueryBySessionId(attempt.sessionKey)
+        : await this.client.transactionQueryByTransactionId(attempt.tranId);
+    } catch (error) {
+      this.unavailable(error);
+    }
+    const amountMatches = queried!.amountPaisa !== null && queried!.amountPaisa === attempt.amountPaisa;
+    const tranMatches = queried!.tranId === attempt.tranId;
+    const providerPaid = ["VALID", "VALIDATED"].includes(queried!.status);
+    const risk = queried!.riskLevel === 1;
+    const needsReview = providerPaid && (!amountMatches || !tranMatches || risk || queried!.currency !== "BDT");
+    if (needsReview && attempt.status !== "PAID") {
+      await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { notIn: ["PAID"] } },
+        data: {
+          status: "REVIEW_REQUIRED",
+          failureReason: "Provider reconciliation needs human review.".slice(0, 300),
+        },
+      });
+    }
+    return {
+      attemptId: attempt.id,
+      tranId: attempt.tranId,
+      localStatus: attempt.status,
+      providerStatus: queried!.status,
+      providerPaid,
+      amountMatches,
+      currencyMatches: queried!.currency === "BDT",
+      tranMatches,
+      bankTranId: queried!.bankTranId,
+      needsReview,
+    };
+  }
+
+  /** Admin-only check of one gateway refund by its provider reference. */
+  async refundStatus(authorization: string | undefined, refundRefId: string) {
+    await this.paymentAdminContext(authorization);
+    const reference = String(refundRefId ?? "").trim();
+    if (!reference || reference.length > 64) throw new BadRequestException("A refund reference is required.");
+    let queried: Awaited<ReturnType<SslCommerzClient["refundQuery"]>>;
+    try {
+      queried = await this.client.refundQuery(reference);
+    } catch (error) {
+      this.unavailable(error);
+    }
+    return {
+      refundRefId: queried!.refundRefId,
+      status: queried!.status,
+      refundStatus: queried!.refundStatus,
+      amountPaisa: queried!.amountPaisa?.toString() ?? null,
+      bankTranId: queried!.bankTranId,
+    };
   }
 
   /** Authoritative payment state for the checkout result pages. */

@@ -80,4 +80,22 @@ export class AdminPaymentsReviewController {
   ) {
     return this.payments.resolveReview(authorization, attemptId, input);
   }
+
+  /** Ask the provider about one attempt (report only; never marks paid). */
+  @Post("review/:attemptId/reconcile")
+  reconcile(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("attemptId") attemptId: string,
+  ) {
+    return this.payments.reconcileAttempt(authorization, attemptId);
+  }
+
+  /** Ask the provider about one gateway refund by its reference. */
+  @Get("refund/:refundRefId")
+  refundStatus(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("refundRefId") refundRefId: string,
+  ) {
+    return this.payments.refundStatus(authorization, refundRefId);
+  }
 }
