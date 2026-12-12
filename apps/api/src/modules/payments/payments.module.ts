@@ -4,6 +4,7 @@ import { CustomersModule } from "../customers/customers.module";
 import { BkashClient } from "./bkash.client";
 import { AdminPaymentsReviewController, BkashPaymentsController, PaymentsController } from "./payments.controller";
 import { PaymentsService } from "./payments.service";
+import { GatewayRefundService } from "./gateway-refund.service";
 import { SslCommerzClient } from "./sslcommerz.client";
 import { MfsAdminController, MfsPaymentsController } from "./mfs/mfs.controller";
 import { MfsPaymentsService } from "./mfs/mfs.service";
@@ -16,7 +17,7 @@ import { MfsOrderExpiryWorker } from "./mfs-order-expiry.worker";
 @Module({
   imports: [PromotionsModule, CustomersModule],
   controllers: [PaymentsController, BkashPaymentsController, MfsPaymentsController, MfsAdminController, AdminPaymentsReviewController],
-  providers: [PaymentsService, SslCommerzClient, BkashClient, MfsPaymentsService, MfsOrderExpiryWorker],
-  exports: [PaymentsService, MfsPaymentsService],
+  providers: [PaymentsService, GatewayRefundService, SslCommerzClient, BkashClient, MfsPaymentsService, MfsOrderExpiryWorker],
+  exports: [PaymentsService, MfsPaymentsService, GatewayRefundService],
 })
 export class PaymentsModule {}

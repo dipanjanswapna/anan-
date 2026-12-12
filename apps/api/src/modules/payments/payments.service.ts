@@ -19,6 +19,7 @@ import { PromotionsService } from "../promotions/promotions.service";
 import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
 import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
 import { BkashClient, BkashError, bkashGatewayUrl } from "./bkash.client";
+import { GatewayRefundService } from "./gateway-refund.service";
 import { LoyaltyService } from "../customers/loyalty.service";
 
 /**
@@ -95,6 +96,7 @@ export class PaymentsService {
     private readonly promotions: PromotionsService,
     private readonly client: SslCommerzClient,
     @Optional() private readonly bkash: BkashClient = new BkashClient(),
+    @Optional() private readonly gatewayRefunds?: GatewayRefundService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
@@ -324,10 +326,10 @@ export class PaymentsService {
    * `{ gateway: false }` when the money was not collected online, so the
    * Admin keeps the manual refund path.
    */
-  async refundPreOrderAdvance(refundId: string) {
+  async refundPreOrderAdvance(refundId: string, requestedByUserId?: string) {
     const refund = await this.prisma.preOrderRefund.findUnique({
       where: { id: refundId },
-      include: { reservation: { select: { id: true, reservationCode: true, payments: true } } },
+      include: { reservation: { select: { id: true, reservationCode: true, payments: true, orderId: true } } },
     });
     if (!refund) throw new NotFoundException("Refund not found.");
     if (refund.status === "PAID") return { gateway: true, message: "This refund is already paid." };
@@ -335,17 +337,48 @@ export class PaymentsService {
     if (!payment?.gatewayBankTranId) {
       return { gateway: false, message: "This advance was not paid online. Return the money by hand and mark the refund paid." };
     }
-    const result = await this.client.refund({
-      bankTranId: payment.gatewayBankTranId,
-      amountPaisa: refund.amountPaisa,
-      remarks: `Pre-order ${refund.reservation.reservationCode}`,
-      // Stable per refund row: retrying this refund reuses one provider reference.
-      reference: refund.gatewayRefundRef ?? `RADVAN${refund.id.slice(-10).toUpperCase()}`,
-    });
-    if (!result.ok) return { gateway: false, message: `The gateway did not accept the refund: ${result.message}` };
+    let gatewayRefundId: string | null = null;
+    let providerReference: string | null = (refund as { gatewayRefundRef?: string | null }).gatewayRefundRef ?? null;
+    if (this.gatewayRefunds) {
+      // The ledger owns the attempt row, the stable reference and the
+      // verify-after-send rule. bKash advances (if any) refund via bKash,
+      // SSLCommerz advances via SSLCommerz — never mixed.
+      const attempt = refund.reservation.orderId
+        ? await this.prisma.paymentAttempt.findFirst({
+            where: { orderId: refund.reservation.orderId, preOrderAdvance: true, status: "PAID" },
+            orderBy: { paidAt: "desc" },
+            select: { id: true },
+          })
+        : null;
+      const outcome = await this.gatewayRefunds.refundPreOrder({
+        refundId: refund.id,
+        reservationId: refund.reservationId,
+        reservationCode: refund.reservation.reservationCode,
+        amountPaisa: refund.amountPaisa,
+        bankTranId: payment.gatewayBankTranId,
+        attemptId: attempt?.id ?? null,
+        requestedByUserId: requestedByUserId ?? refund.reservationId,
+      });
+      if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED" || outcome.status === "NOT_ELIGIBLE") {
+        const message = outcome.status === "NOT_ELIGIBLE" ? outcome.reason : outcome.message;
+        return { gateway: false, message: `The gateway did not accept the refund: ${message}` };
+      }
+      gatewayRefundId = outcome.refund.id || null;
+      providerReference = outcome.providerRefundId ?? providerReference;
+    } else {
+      const result = await this.client.refund({
+        bankTranId: payment.gatewayBankTranId,
+        amountPaisa: refund.amountPaisa,
+        remarks: `Pre-order ${refund.reservation.reservationCode}`,
+        // Stable per refund row: retrying this refund reuses one provider reference.
+        reference: refund.gatewayRefundRef ?? `RADVAN${refund.id.slice(-10).toUpperCase()}`,
+      });
+      if (!result.ok) return { gateway: false, message: `The gateway did not accept the refund: ${result.message}` };
+      providerReference = result.reference;
+    }
     await this.prisma.preOrderRefund.update({
       where: { id: refund.id },
-      data: { status: "PAID", reference: result.reference, gatewayRefundRef: result.reference, processedAt: new Date() },
+      data: { status: "PAID", reference: providerReference, gatewayRefundRef: providerReference, processedAt: new Date() },
     });
     await this.prisma.preOrderPayment.updateMany({
       where: { reservationId: refund.reservationId, method: "GATEWAY" },
@@ -357,10 +390,29 @@ export class PaymentsService {
         reservationId: refund.reservationId,
         actorRole: "GATEWAY",
         action: "REFUND_PAID",
-        summary: `Advance refunded through the gateway (${result.reference ?? "no reference"}).`,
+        summary: `Advance refunded through the gateway (${providerReference ?? "no reference"}).`,
       },
     });
     return { gateway: true, message: "The gateway accepted the refund." };
+  }
+
+  /** Which refund path a normal order may use. Admin screens read this. */
+  async gatewayRefundEligibilityForOrder(orderId: string) {
+    if (!this.gatewayRefunds) return { eligible: false, reason: "NOT_PAID_ONLINE" as const, provider: null };
+    return this.gatewayRefunds.eligibilityForOrder(orderId);
+  }
+
+  /** Send one normal-order return refund through the order's own provider. */
+  async gatewayRefundForReturn(input: { orderId: string; returnRequestId: string; amountPaisa: bigint; requestedByUserId: string }) {
+    if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
+    return this.gatewayRefunds.refundOrder(input);
+  }
+
+  /** Ledger rows waiting for human review (timeouts, verify failures). */
+  async listGatewayRefundReview(authorization: string | undefined) {
+    await this.paymentAdminContext(authorization);
+    if (!this.gatewayRefunds) return { refunds: [] };
+    return { refunds: await this.gatewayRefunds.listReviewQueue() };
   }
 
   /**

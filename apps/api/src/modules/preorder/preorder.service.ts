@@ -1000,8 +1000,8 @@ export class PreOrderService {
 
   /** Send one advance back through the provider. Admin only. */
   async refundThroughGateway(authorization: string | undefined, refundId: string) {
-    await this.adminContext(authorization);
-    const result = await this.payments.refundPreOrderAdvance(refundId);
+    const admin = await this.adminContext(authorization);
+    const result = await this.payments.refundPreOrderAdvance(refundId, admin.adminId);
     if (!result.gateway) throw new ConflictException(result.message);
     const refund = await this.prisma.preOrderRefund.findUnique({ where: { id: refundId } });
     return {

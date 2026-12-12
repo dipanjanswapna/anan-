@@ -11,6 +11,11 @@ export class AdminReturnsController {
     return this.admin.listReturns(authorization, status);
   }
 
+  @Get(":id/refund-eligibility")
+  refundEligibility(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.admin.gatewayRefundEligibility(authorization, id);
+  }
+
   @Patch(":id/review")
   review(
     @Headers("authorization") authorization: string | undefined,

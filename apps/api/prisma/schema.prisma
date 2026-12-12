@@ -3976,6 +3976,7 @@ model PaymentAttempt {
 
   order         Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
   user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  gatewayRefunds GatewayRefund[]
   notifications PaymentNotification[]
 
   @@index([orderId])
@@ -3987,6 +3988,51 @@ model PaymentAttempt {
 /// The unique `fingerprint` makes a retried IPN idempotent at the database
 /// level: the second delivery finds the row and returns without touching the
 /// order. A row left in FAILED may be retried by the provider and is reprocessed.
+enum GatewayRefundStatus {
+  INITIATED
+  ACCEPTED
+  COMPLETED
+  FAILED
+  VERIFY_FAILED
+  REVIEW_REQUIRED
+}
+
+enum GatewayRefundProvider {
+  SSLCOMMERZ
+  BKASH
+}
+
+/// One row per provider refund attempt for a paid order or a pre-order
+/// advance. The provider stays distinct (SSLCommerz bank-tran refund vs bKash
+/// trx refund); the money rules below are shared: amount never exceeds the
+/// paid attempt, a retry reuses the same row and provider reference, and a
+/// timeout never becomes a second refund at the provider.
+model GatewayRefund {
+  id                String                @id @default(cuid())
+  orderId           String
+  reservationId     String?
+  returnRequestId   String?
+  attemptId         String
+  provider          GatewayRefundProvider
+  status            GatewayRefundStatus   @default(INITIATED)
+  amountPaisa       BigInt
+  currency          String                @default("BDT")
+  clientReference   String
+  providerRefundId  String?
+  failureReason     String?
+  requestedByUserId String
+  verifiedAt        DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+  attempt           PaymentAttempt        @relation(fields: [attemptId], references: [id], onDelete: Restrict)
+
+  @@unique([clientReference])
+  @@index([orderId, createdAt])
+  @@index([returnRequestId])
+  @@index([reservationId])
+  @@index([status, createdAt])
+}
+
 model PaymentNotification {
   id          String                   @id @default(cuid())
   provider    PaymentProvider          @default(SSLCOMMERZ)

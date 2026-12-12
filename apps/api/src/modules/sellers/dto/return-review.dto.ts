@@ -12,9 +12,11 @@ export class ReviewSellerReturnDto {
   notes?: string;
 }
 
+export const GATEWAY_REFUND_PROVIDERS = ["SSLCOMMERZ", "BKASH"] as const;
+
 export class ReviewAdminReturnDto {
-  @IsIn(["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED"])
-  action!: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED";
+  @IsIn(["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED", "GATEWAY_REFUND"])
+  action!: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED" | "GATEWAY_REFUND";
 
   @IsOptional()
   @IsString()
@@ -38,4 +40,8 @@ export class ReviewAdminReturnDto {
   @IsOptional()
   @IsBoolean()
   confirmManualRefund?: boolean;
+
+  @IsOptional()
+  @IsIn(GATEWAY_REFUND_PROVIDERS)
+  refundProvider?: (typeof GATEWAY_REFUND_PROVIDERS)[number];
 }

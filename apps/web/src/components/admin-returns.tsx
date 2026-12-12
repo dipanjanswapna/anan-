@@ -22,6 +22,8 @@ export function AdminReturns() {
   const [filter, setFilter] = useState("ALL");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [refund, setRefund] = useState<Record<string, { reference: string; method: string; amount: string; confirmed: boolean }>>({});
+  const [gatewayEligibility, setGatewayEligibility] = useState<Record<string, { eligible: boolean; reason?: string; provider?: string | null }>>({});
+  const [gatewayBusy, setGatewayBusy] = useState("");
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -49,6 +51,31 @@ export function AdminReturns() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to update return request."); }
     finally { setBusy(""); }
   }
+  async function loadEligibility(item: ReturnRequest) {
+    setGatewayBusy(item.id); setError(""); try {
+      const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}/gateway-refund`, { cache: "no-store" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Could not check the refund path.");
+      setGatewayEligibility((old) => ({ ...old, [item.id]: payload }));
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not check the refund path."); }
+    finally { setGatewayBusy(""); }
+  }
+  async function actGateway(item: ReturnRequest) {
+    const pay = refund[item.id] || { reference: "", method: "BKASH", amount: "", confirmed: false };
+    const provider = gatewayEligibility[item.id]?.provider;
+    if (!pay.amount) { setError("Enter the refund amount in paisa first."); return; }
+    setGatewayBusy(item.id); setError(""); try {
+      const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}`, {
+        method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "GATEWAY_REFUND", notes: notes[item.id] || "", refundAmountPaisa: pay.amount, refundProvider: provider ?? undefined }),
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || "Gateway refund failed.");
+      toast(payload.message || "Gateway refund sent.");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Gateway refund failed."); }
+    finally { setGatewayBusy(""); }
+  }
   function setRefundField(id: string, key: "reference" | "method" | "amount" | "confirmed", value: string | boolean) {
     setRefund((old) => ({ ...old, [id]: { ...{ reference: "", method: "BKASH", amount: "", confirmed: false }, ...old[id], [key]: value } }));
   }
@@ -73,9 +100,9 @@ export function AdminReturns() {
             {(item.status === "REQUESTED" || item.status === "REJECTED") && <><button disabled={busy === item.id} onClick={() => void act(item, "APPROVE")} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approve / override</button><button disabled={busy === item.id} onClick={() => void act(item, "REJECT")} className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50">Reject</button></>}
             {item.status === "APPROVED" && <button disabled={busy === item.id} onClick={() => void act(item, "ITEM_RECEIVED")} className="rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm item received</button>}
           </div>
-          {item.status === "ITEM_RECEIVED" && <div className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] p-3"><p className="flex items-center gap-2 text-xs font-bold text-[#282C3F]"><Wallet size={15}/> Record manual refund (paisa)</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><input value={pay.amount} onChange={(e) => setRefundField(item.id, "amount", e.target.value)} placeholder="Refund amount in paisa" inputMode="numeric" className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"/><input value={pay.reference} onChange={(e) => setRefundField(item.id, "reference", e.target.value)} placeholder="External transaction reference" className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"/><select value={pay.method} onChange={(e) => setRefundField(item.id, "method", e.target.value)} className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"><option value="BKASH">bKash</option><option value="NAGAD">Nagad</option><option value="ROCKET">Rocket</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="WALLET">Wallet credit (ANAN wallet)</option></select></div><label className="mt-3 flex items-start gap-2 text-xs text-[#535766]"><input type="checkbox" checked={pay.confirmed} onChange={(e) => setRefundField(item.id, "confirmed", e.target.checked)} className="mt-0.5"/> For external methods: I confirm the money was already refunded outside ANAN. For Wallet credit: credit the buyer's ANAN wallet instead of paying outside.</label><button disabled={busy === item.id || !pay.confirmed} onClick={() => void act(item, "REFUNDED")} className="mt-3 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Record completed refund</button></div>}
+          {item.status === "ITEM_RECEIVED" && <div className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] p-3"><p className="flex items-center gap-2 text-xs font-bold text-[#282C3F]"><Wallet size={15}/> Record manual refund (paisa)</p><div className="mt-3 grid gap-2 sm:grid-cols-2"><input value={pay.amount} onChange={(e) => setRefundField(item.id, "amount", e.target.value)} placeholder="Refund amount in paisa" inputMode="numeric" className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"/><input value={pay.reference} onChange={(e) => setRefundField(item.id, "reference", e.target.value)} placeholder="External transaction reference" className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"/><select value={pay.method} onChange={(e) => setRefundField(item.id, "method", e.target.value)} className="rounded-lg border border-[#EAEAEC] bg-white p-2 text-xs"><option value="BKASH">bKash</option><option value="NAGAD">Nagad</option><option value="ROCKET">Rocket</option><option value="BANK_TRANSFER">Bank transfer</option><option value="CASH">Cash</option><option value="WALLET">Wallet credit (ANAN wallet)</option></select></div><label className="mt-3 flex items-start gap-2 text-xs text-[#535766]"><input type="checkbox" checked={pay.confirmed} onChange={(e) => setRefundField(item.id, "confirmed", e.target.checked)} className="mt-0.5"/> For external methods: I confirm the money was already refunded outside ANAN. For Wallet credit: credit the buyer's ANAN wallet instead of paying outside.</label><button disabled={busy === item.id || !pay.confirmed} onClick={() => void act(item, "REFUNDED")} className="mt-3 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Record completed refund</button><div className="mt-4 border-t border-[#EAEAEC] pt-3"><p className="text-xs font-bold text-[#282C3F]">Or refund through the payment provider</p><p className="mt-1 text-[11px] text-[#94969F]">For orders paid by SSLCommerz or bKash merchant, ANAN can send the refund itself. Cash on delivery, personal bKash/Nagad/Rocket and wallet orders stay manual above.</p>{gatewayEligibility[item.id]?.eligible ? <p className="mt-2 rounded-lg bg-emerald-50 p-2 text-[11px] font-semibold text-emerald-800">This order was paid with {label(gatewayEligibility[item.id]?.provider || "")}. The refund goes back through that same provider — same amount field as above.</p> : gatewayEligibility[item.id] ? <p className="mt-2 rounded-lg bg-[#F5F5F6] p-2 text-[11px] text-[#535766]">{gatewayEligibility[item.id]?.reason === "NOT_PAID_ONLINE" ? "This order was not paid through a gateway, so the manual path above is the right one." : gatewayEligibility[item.id]?.reason === "ALREADY_REFUNDED" ? "This payment is already refunded in full." : "Gateway refund needs review for this payment. Use the manual path only after checking the evidence."}</p> : null}<div className="mt-2 flex flex-wrap gap-2"><button disabled={gatewayBusy === item.id} onClick={() => void loadEligibility(item)} className="rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#282C3F] disabled:opacity-50">{gatewayBusy === item.id ? "Checking…" : "Check refund path"}</button>{gatewayEligibility[item.id]?.eligible ? <button disabled={gatewayBusy === item.id || !pay.amount} onClick={() => void actGateway(item)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Refund via {label(gatewayEligibility[item.id]?.provider || "gateway")}</button> : null}</div></div></div>}
         </article>;
       })}</div>}
-    <p className="mt-7 text-xs leading-5 text-[#94969F]">Refunds are not sent by ANAN. This screen records an administrator-confirmed external payout only. Validate transaction evidence and the amount before recording it. This workflow does not yet automate courier reverse pickup or payment-provider refunds.</p>
+    <p className="mt-7 text-xs leading-5 text-[#94969F]">Two refund paths, never mixed: orders paid by SSLCommerz or bKash merchant can be refunded through that same provider (button above, with a server-side check). Cash on delivery, personal bKash/Nagad/Rocket and wallet orders use the manual record only — validate the external evidence and amount before recording it. Courier reverse pickup is still handled outside this screen.</p>
   </div></div>;
 }

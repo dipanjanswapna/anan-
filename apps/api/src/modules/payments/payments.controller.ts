@@ -139,6 +139,12 @@ export class AdminPaymentsReviewController {
     return this.payments.reconcileAttempt(authorization, attemptId);
   }
 
+  /** Gateway refund rows stuck in review (timeouts, verify failures). */
+  @Get("gateway-refunds/review")
+  gatewayRefundReview(@Headers("authorization") authorization: string | undefined) {
+    return this.payments.listGatewayRefundReview(authorization);
+  }
+
   /** Ask the provider about one gateway refund by its reference. */
   @Get("refund/:refundRefId")
   refundStatus(

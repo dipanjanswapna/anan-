@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { PromotionsService } from "../promotions/promotions.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { LoyaltyService } from "../customers/loyalty.service";
+import { PaymentsService } from "../payments/payments.service";
 
 @Injectable()
 export class AdminNotificationsService {
@@ -12,6 +13,7 @@ export class AdminNotificationsService {
     private readonly promotions: PromotionsService,
     private readonly finance: SellerFinanceService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
+    @Optional() private readonly payments?: PaymentsService,
   ) {}
 
   private async authorize(authorization?: string) {
@@ -119,21 +121,83 @@ export class AdminNotificationsService {
     })) };
   }
 
+  /** Which refund path this return may use (gateway vs manual). */
+  async gatewayRefundEligibility(authorization: string | undefined, id: string) {
+    await this.returnAdminContext(authorization);
+    const request = await this.prisma.returnRequest.findUnique({
+      where: { id },
+      select: { id: true, sellerOrder: { select: { orderId: true } } },
+    });
+    if (!request) throw new NotFoundException("Return request not found.");
+    if (!this.payments) return { eligible: false, reason: "NOT_PAID_ONLINE" as const, provider: null };
+    return this.payments.gatewayRefundEligibilityForOrder(request.sellerOrder.orderId);
+  }
+
   async reviewReturn(
     authorization: string | undefined,
     id: string,
-    input: { action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED"; notes?: string; refundReference?: string; refundMethod?: string; refundAmountPaisa?: string; confirmManualRefund?: boolean },
+    input: { action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED" | "GATEWAY_REFUND"; notes?: string; refundReference?: string; refundMethod?: string; refundAmountPaisa?: string; confirmManualRefund?: boolean; refundProvider?: string },
   ) {
     const actor = await this.returnAdminContext(authorization);
     const notes = typeof input.notes === "string" ? input.notes.trim() : "";
     if (notes.length > 1500) throw new ConflictException("Admin notes must be 1,500 characters or fewer.");
     const action = input.action;
-    if (!["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED"].includes(action)) throw new ConflictException("Unsupported return action.");
+    if (!["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED", "GATEWAY_REFUND"].includes(action)) throw new ConflictException("Unsupported return action.");
+    if (action === "GATEWAY_REFUND") {
+      if (!this.payments) throw new ConflictException("Gateway refund is not available right now. Use the manual path.");
+      if (!input.refundAmountPaisa || !/^\d+$/.test(input.refundAmountPaisa) || BigInt(input.refundAmountPaisa) <= 0n) throw new ConflictException("Refund amount must be a positive paisa value.");
+      if (input.confirmManualRefund === true) throw new ConflictException("Gateway refund sends the money itself. Do not also confirm a manual refund.");
+    }
     if (action === "REFUNDED") {
       if (input.confirmManualRefund !== true) throw new ConflictException("Confirm that the refund was completed outside ANAN before recording it.");
       if (!input.refundReference || input.refundReference.trim().length < 4 || input.refundReference.trim().length > 100) throw new ConflictException("A valid external refund reference is required.");
       if (!["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER", "CASH", "WALLET"].includes(input.refundMethod || "")) throw new ConflictException("Choose a supported refund method.");
       if (!input.refundAmountPaisa || !/^\d+$/.test(input.refundAmountPaisa) || BigInt(input.refundAmountPaisa) <= 0n) throw new ConflictException("Refund amount must be a positive paisa value.");
+    }
+    if (action === "GATEWAY_REFUND") {
+      // Send BEFORE the bookkeeping transaction. Only COMPLETED/ACCEPTED
+      // outcomes reach the transaction; FAILED/REVIEW stop here so the
+      // return is never marked refunded for money that did not move.
+      const preview = await this.prisma.returnRequest.findUnique({
+        where: { id },
+        select: { status: true, sellerOrder: { select: { id: true, orderId: true } } },
+      });
+      if (!preview) throw new NotFoundException("Return request not found.");
+      if (preview.status !== "ITEM_RECEIVED") throw new ConflictException("The returned item must be received before a gateway refund.");
+      const amount = BigInt(input.refundAmountPaisa!);
+      const eligibility = await this.payments!.gatewayRefundEligibilityForOrder(preview.sellerOrder.orderId);
+      if (!eligibility.eligible) {
+        throw new ConflictException(
+          eligibility.reason === "NOT_PAID_ONLINE"
+            ? "This order was not paid through a gateway. Use the manual refund path for this order."
+            : eligibility.reason === "ALREADY_REFUNDED"
+              ? "This payment has already been refunded in full."
+              : "This payment needs review before a gateway refund can be sent.",
+        );
+      }
+      if (input.refundProvider && eligibility.provider && input.refundProvider !== eligibility.provider) {
+        throw new ConflictException(`This order was paid with ${eligibility.provider}. Refund it only through that provider.`);
+      }
+      const outcome = await this.payments!.gatewayRefundForReturn({
+        orderId: preview.sellerOrder.orderId,
+        returnRequestId: id,
+        amountPaisa: amount,
+        requestedByUserId: actor.userId,
+      });
+      if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED" || outcome.status === "NOT_ELIGIBLE") {
+        const message = outcome.status === "NOT_ELIGIBLE" ? outcome.reason : outcome.message;
+        throw new ConflictException(`Gateway refund did not complete: ${message}`);
+      }
+      // Accepted/completed: feed the provider proof into the same
+      // bookkeeping transaction below as an external reference, with the
+      // WALLET credit suppressed (the gateway already paid the buyer).
+      input = {
+        ...input,
+        action: "REFUNDED",
+        refundReference: outcome.providerRefundId ?? outcome.refund.clientReference,
+        refundMethod: outcome.refund.provider === "BKASH" ? "BKASH" : "BANK_TRANSFER",
+        confirmManualRefund: true,
+      };
     }
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.returnRequest.findUnique({
