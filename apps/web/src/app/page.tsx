@@ -16,6 +16,7 @@ import { HeroCarousel, type HeroSlide } from "@/components/hero-carousel";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { CategoryShowcase } from "@/components/category-showcase";
 import { getCmsHome, trackLink } from "@/lib/cms";
+import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
 import { CmsHomeSectionsBlock } from "@/components/cms/cms-home-sections-block";
 import { ProductRail } from "@/components/product-rail";
 import type { CatalogCategory } from "@/lib/category-tree";
@@ -56,7 +57,7 @@ const heroSlides: HeroSlide[] = [
 ];
 
 const trust: { icon: LucideIcon; title: string; detail: string }[] = [
-  { icon: Truck, title: "Nationwide delivery", detail: "Cash on delivery, all 64 districts" },
+  { icon: Truck, title: "Nationwide delivery", detail: "Delivery confirmed at checkout" },
   { icon: ShieldCheck, title: "Reviewed sellers", detail: "Every store approved by ANAN" },
   { icon: RotateCcw, title: "Fair returns", detail: "Request within the return window" },
   { icon: Headphones, title: "Real support", detail: "Clear answers in the help centre" },
@@ -103,13 +104,19 @@ function SectionHeading({
 }
 
 export default async function HomePage() {
-  const [categories, newest, deals, stores, cmsHome] = await Promise.all([
+  const [categories, newest, deals, stores, cmsHome, commerce] = await Promise.all([
     getJson<Category[]>("/catalog/categories"),
     getJson<CatalogPage>("/catalog/products?limit=16&sort=newest"),
     getJson<CatalogPage>("/catalog/products?limit=10&onSale=true"),
     getJson<{ stores: Store[] }>("/catalog/stores"),
     getCmsHome("en"),
+    getCommercePolicy(),
   ]);
+  const trustItems = trust.map((item) =>
+    item.title === "Nationwide delivery"
+      ? { ...item, detail: deliverySummary(commerce) }
+      : item,
+  );
 
   // Only mother categories are rendered as tiles; their children power the mega
   // menu, the tile subtitles, category pages and filters.
@@ -248,7 +255,7 @@ export default async function HomePage() {
               <div className="relative isolate overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#FFF0F4] px-6 py-7 sm:px-8 sm:py-9">
                 <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Need a hand?</p>
                 <h2 className="mt-2 max-w-[300px] text-[20px] font-bold leading-tight text-[#282C3F] sm:text-[22px]">
-                  Delivery, returns and COD — answered plainly.
+                  Delivery, payments and returns — answered plainly.
                 </h2>
                 <Link
                   href="/help"
@@ -347,8 +354,8 @@ export default async function HomePage() {
             <div>
               <p className="text-sm font-extrabold text-[#282C3F]">Shopping with confidence</p>
               <p className="mt-1 max-w-lg text-[11.5px] leading-5 text-[#535766]">
-                ANAN reviews every seller application and product listing. Checkout is cash on delivery today, and
-                returns are handled directly with the seller.
+                ANAN reviews every seller application and product listing. {paymentSummary(commerce)} Returns are handled
+                directly with the seller.
               </p>
             </div>
           </div>

@@ -17,6 +17,7 @@ import {
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { toast } from "@/components/toast";
 import { formatTaka } from "@/lib/format";
+import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
 
 type CartItem = {
   id: string;
@@ -67,6 +68,15 @@ export function CustomerCart() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const [commerce, setCommerce] = useState<CommercePolicy | null>(null);
+  useEffect(() => {
+    void fetch("/api/platform/commerce-policy")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (data) setCommerce(data as CommercePolicy); })
+      .catch(() => undefined);
+  }, []);
+  const paymentText = paymentSummary(commerce);
 
   async function updateQuantity(productId: string, variantId: string | null, quantity: number) {
     setBusy(productId);
@@ -305,7 +315,7 @@ export function CustomerCart() {
 
             <div className="grid gap-2.5 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-4 sm:grid-cols-2">
               <p className="flex items-center gap-2 text-[11px] font-semibold text-[#535766]">
-                <Truck size={14} className="text-[#FF3F6C]" aria-hidden /> Cash on delivery nationwide
+                <Truck size={14} className="text-[#FF3F6C]" aria-hidden /> {paymentText}
               </p>
               <p className="flex items-center gap-2 text-[11px] font-semibold text-[#535766]">
                 <ShieldCheck size={14} className="text-[#FF3F6C]" aria-hidden /> Stock revalidated at checkout
@@ -352,7 +362,7 @@ export function CustomerCart() {
                 Proceed to checkout <ArrowRight size={15} aria-hidden />
               </Link>
               <p className="mt-3 text-center text-[10px] leading-4 text-[#94969F]">
-                Payment is cash on delivery. Delivery charges are confirmed before you place the order.
+                {paymentText} Delivery charges are confirmed before you place the order.
               </p>
             </div>
             <div className="mt-3 rounded-[4px] bg-[#FAFBFC] p-4">

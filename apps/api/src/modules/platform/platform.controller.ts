@@ -9,4 +9,10 @@ export class PlatformController {
   getPlatform() {
     return this.platform.getPublic();
   }
+
+  /** Live payment and delivery choices. Public pages read this instead of fixed text. */
+  @Get("commerce-policy")
+  getCommercePolicy() {
+    return this.platform.getPublicCommercePolicy();
+  }
 }

@@ -84,7 +84,7 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-[10px] leading-4 text-[#94969F]">Sold by ANAN-approved sellers. Cash on delivery available nationwide.</p>
+              <p className="mt-2 text-[10px] leading-4 text-[#94969F]">Sold by ANAN-approved sellers. Payment and delivery options are confirmed at checkout.</p>
             </div>
           ) : null}
 

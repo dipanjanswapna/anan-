@@ -28,6 +28,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { toast } from "@/components/toast";
+import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
 
 type Profile = {
   id: string;
@@ -1597,23 +1598,42 @@ function ProfileSection({
 /* ------------------------------------------------------------------ payments */
 
 function PaymentsSection() {
+  const [commerce, setCommerce] = useState<CommercePolicy | null>(null);
+  useEffect(() => {
+    void fetch("/api/platform/commerce-policy")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (data) setCommerce(data as CommercePolicy); })
+      .catch(() => undefined);
+  }, []);
+  const available = commerce?.payments.filter((method) => method.available) ?? [];
+  const paymentText = paymentSummary(commerce);
   return (
     <div>
       <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
         <CreditCard className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
         <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">No saved cards yet</p>
         <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#94969F]">
-          ANAN takes cash on delivery only. Card and mobile wallet payments are not enabled, so there is nothing to save
-          here yet — no card details have ever been stored for your account.
+          {paymentText} ANAN never stores your card or wallet password. Gateway payments run on the provider&apos;s hosted
+          page, and no card details are kept on your account.
         </p>
       </div>
-      <div className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
-        <Truck size={16} className="shrink-0 text-[#FF3F6C]" aria-hidden />
-        <div>
-          <p className="text-[12px] font-bold text-[#282C3F]">Cash on delivery</p>
-          <p className="mt-0.5 text-[11px] text-[#535766]">Pay the courier when your order arrives. Available on every order.</p>
+      {available.length ? available.map((method) => (
+        <div key={method.code} className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
+          <Truck size={16} className="shrink-0 text-[#FF3F6C]" aria-hidden />
+          <div>
+            <p className="text-[12px] font-bold text-[#282C3F]">{method.label}{method.environment === "sandbox" ? " (test mode)" : method.environment === "live" ? " (live)" : ""}</p>
+            <p className="mt-0.5 text-[11px] text-[#535766]">{method.summary}</p>
+          </div>
         </div>
-      </div>
+      )) : (
+        <div className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
+          <Truck size={16} className="shrink-0 text-[#FF3F6C]" aria-hidden />
+          <div>
+            <p className="text-[12px] font-bold text-[#282C3F]">Cash on delivery</p>
+            <p className="mt-0.5 text-[11px] text-[#535766]">Pay the courier when your order arrives.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

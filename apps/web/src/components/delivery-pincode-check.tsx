@@ -187,14 +187,14 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
             <p className="flex items-start gap-1.5 text-[#FF5722]">
               <span>
                 We could not find postcode <strong>{result.postcode}</strong> in our Bangladesh post office list. Check the
-                number, or pick your full address at checkout. Cash on delivery is available across all {result.districts} districts.
+                number, or pick your full address at checkout. Delivery is available across all {result.districts} districts.
               </span>
             </p>
           )}
         </div>
       ) : (
         <p className="mt-2 text-[11px] leading-5 text-[#94969F]">
-          Cash on delivery is available across all 64 districts.
+          Enter a postcode to see the delivery charge and time for your area.
         </p>
       )}
     </div>

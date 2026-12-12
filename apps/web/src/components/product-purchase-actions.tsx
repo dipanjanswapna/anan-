@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Heart, MessageCircle, Minus, Plus, ShoppingBag } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { formatTaka } from "@/lib/format";
 import { useProductActions } from "@/lib/product-actions";
+import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
 
 export function ProductPurchaseActions({
   productId,
@@ -34,6 +35,16 @@ export function ProductPurchaseActions({
   const href = `/products/${encodeURIComponent(slug)}`;
   const { busy, saved, status, addToCart, toggleWishlist } = useProductActions(productId, href, variantId);
   const total = formatTaka(BigInt(pricePaisa) * BigInt(quantity));
+  const [commerce, setCommerce] = useState<CommercePolicy | null>(null);
+  useEffect(() => {
+    void fetch("/api/platform/commerce-policy")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => { if (data) setCommerce(data as CommercePolicy); })
+      .catch(() => undefined);
+  }, []);
+  const paymentText = commerce
+    ? paymentSummary(commerce)
+    : "Payment options are confirmed at checkout";
 
   async function buyNow() {
     if (buying || outOfStock) return;
@@ -130,7 +141,7 @@ export function ProductPurchaseActions({
                   : "Out of stock"
                 : variantLabel
                   ? `${variantLabel} · cash on delivery available`
-                  : "Cash on delivery available")}
+                  : paymentText)}
           </p>
         </div>
         {buying ? (

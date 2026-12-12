@@ -3,13 +3,46 @@ import {
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { PaymentsService } from "../payments/payments.service";
+import { MfsPaymentsService } from "../payments/mfs/mfs.service";
+import { COURIER_LABELS, COURIER_PROVIDERS, credentialStatus } from "../delivery/courier-providers";
+import { DEFAULT_DIVISION_KEY, normalizeDivision } from "../customers/delivery-pricing";
+
+export type PublicPaymentMethod = {
+  code: "COD" | "SSLCOMMERZ" | "BKASH_MERCHANT" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
+  label: string;
+  status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
+  available: boolean;
+  summary: string;
+  detail: string | null;
+  environment: "live" | "sandbox" | null;
+};
+
+export type PublicCourierPartner = {
+  provider: string;
+  label: string;
+  enabled: boolean;
+  hasCredentials: boolean;
+  environment: string;
+};
+
+function capabilityStatus(
+  capabilities: Array<{ key: string; status: "LIVE" | "PARTIAL" | "PLANNED" | "TARGET" }>,
+  key: string,
+): "LIVE" | "PARTIAL" | "PLANNED" | "TARGET" | null {
+  return capabilities.find((capability) => capability.key === key)?.status ?? null;
+}
 
 const CAPABILITY_STATUSES = ["LIVE", "PARTIAL", "PLANNED", "TARGET"] as const;
 type CapabilityStatus = (typeof CAPABILITY_STATUSES)[number];
 
 @Injectable()
 export class PlatformService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly payments: PaymentsService,
+    private readonly mfs: MfsPaymentsService,
+  ) {}
 
   /**
    * Admin/Staff session check. Reads are open to any staff role; edits require
@@ -112,6 +145,122 @@ export class PlatformService {
       this.prisma.sellerProfile.count({ where: { status: "APPROVED" } }),
     ]);
     return { products, images, applications, returns, orders, notifications, sellers };
+  }
+
+  /**
+   * One live snapshot of every payment and delivery choice the shop offers.
+   * Availability comes only from real configuration: env credentials for the
+   * gateways, saved switches for personal-number mobile money, enabled rows
+   * for couriers and active rows for delivery rates. Nothing here is stored
+   * as marketing copy, so a public page can never promise a method that the
+   * server cannot take.
+   */
+  async getPublicCommercePolicy() {
+    const [overview, mfs, sslAvailability, bkashAvailability, courierRows, deliveryRates, riderCount] = await Promise.all([
+      this.getPublic(),
+      this.mfs.publicMethods().catch(() => ({ methods: [] as Array<{ platform: string; label: string }> })),
+      Promise.resolve().then(() => this.payments.availability()).catch(() => ({ available: false })),
+      Promise.resolve().then(() => this.payments.bkashAvailability()).catch(() => ({ available: false })),
+      this.prisma.courierSetting.findMany({ select: { provider: true, enabled: true, environment: true, hasCredentials: true } }).catch(() => []),
+      this.prisma.deliveryRate.findMany({ where: { active: true }, select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true } }).catch(() => []),
+      this.prisma.rider.count({ where: { isActive: true } }).catch(() => 0),
+    ]);
+
+    const capabilities = overview.capabilities;
+    const methodFor = (code: string, fallbackLabel: string): PublicPaymentMethod => {
+      const cap = capabilities.find((item) => item.key === `payment.${code.toLowerCase()}`) ?? null;
+      return {
+        code: code as PublicPaymentMethod["code"],
+        label: cap?.label ?? fallbackLabel,
+        status: cap?.status ?? "PLANNED",
+        available: false,
+        summary: cap?.summary ?? "Not available yet.",
+        detail: cap?.detail ?? null,
+        environment: null,
+      };
+    };
+
+    const methods: PublicPaymentMethod[] = [];
+    const cod = methodFor("COD", "Cash on delivery");
+    cod.available = true;
+    cod.status = "LIVE";
+    methods.push(cod);
+
+    const ssl = methodFor("SSLCOMMERZ", "SSLCommerz cards");
+    ssl.available = Boolean(sslAvailability.available);
+    ssl.environment = ssl.available ? ((sslAvailability as { environment?: "live" | "sandbox" | null }).environment ?? null) : null;
+    ssl.status = ssl.available ? "LIVE" : "PLANNED";
+    methods.push(ssl);
+
+    const bkashMerchant = methodFor("BKASH_MERCHANT", "bKash merchant");
+    bkashMerchant.available = Boolean(bkashAvailability.available);
+    bkashMerchant.environment = bkashMerchant.available ? ((bkashAvailability as { environment?: "live" | "sandbox" | null }).environment ?? null) : null;
+    bkashMerchant.status = bkashMerchant.available ? "LIVE" : "PLANNED";
+    methods.push(bkashMerchant);
+
+    const enabledMfs = new Map((mfs.methods ?? []).map((row) => [row.platform, row]));
+    for (const platform of ["BKASH", "NAGAD", "ROCKET", "UPAY"] as const) {
+      const row = enabledMfs.get(platform);
+      const method = methodFor(platform, platform);
+      method.available = Boolean(row);
+      method.status = row ? "LIVE" : (capabilityStatus(capabilities, `payment.${platform.toLowerCase()}`) ?? "PLANNED");
+      if (row) method.label = row.label;
+      methods.push(method);
+    }
+
+    const credentialState = credentialStatus();
+    const settingByProvider = new Map(courierRows.map((row) => [row.provider, row]));
+    const couriers: PublicCourierPartner[] = COURIER_PROVIDERS.map((provider) => {
+      const setting = settingByProvider.get(provider);
+      const hasCredentials = credentialState[provider] || Boolean(setting?.hasCredentials);
+      return {
+        provider,
+        label: COURIER_LABELS[provider],
+        enabled: Boolean(setting?.enabled) && hasCredentials,
+        hasCredentials,
+        environment: setting?.environment ?? "production",
+      };
+    });
+
+    const rates = deliveryRates
+      .map((rate) => ({
+        division: rate.division,
+        feePaisa: rate.feePaisa.toString(),
+        freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
+        minDays: rate.minDays,
+        maxDays: rate.maxDays,
+      }))
+      .sort((a, b) => a.division.localeCompare(b.division));
+    const divisions = rates
+      .filter((rate) => normalizeDivision(rate.division) !== DEFAULT_DIVISION_KEY)
+      .map((rate) => normalizeDivision(rate.division));
+    const availableLabels = methods.filter((method) => method.available).map((method) => method.label);
+    const enabledCouriers = couriers.filter((courier) => courier.enabled);
+    const ownRider = riderCount > 0;
+
+    return {
+      payments: methods,
+      paymentLabels: availableLabels,
+      paymentSummary: availableLabels.length
+        ? availableLabels.length === 1
+          ? `${availableLabels[0]} is available today.`
+          : `${availableLabels.slice(0, -1).join(", ")} and ${availableLabels[availableLabels.length - 1]} are available today.`
+        : "No payment method is enabled yet.",
+      couriers,
+      delivery: {
+        rates,
+        divisions,
+        divisionCount: divisions.length,
+        ownRider,
+        courierLabels: enabledCouriers.map((courier) => courier.label),
+        summary: enabledCouriers.length || ownRider
+          ? `${enabledCouriers.length ? `Delivery partners: ${enabledCouriers.map((courier) => courier.label).join(", ")}.` : ""}${ownRider ? " ANAN's own riders are available." : ""}${divisions.length ? ` Delivery is available in ${divisions.length} divisions.` : ""} Charges are confirmed at checkout.`
+          : divisions.length
+            ? `Delivery is available in ${divisions.length} divisions. Charges are confirmed at checkout.`
+            : "Delivery is arranged by each seller. Charges are confirmed at checkout.",
+      },
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   async updateCapability(

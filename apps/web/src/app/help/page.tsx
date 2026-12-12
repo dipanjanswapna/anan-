@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { BadgeCheck, ChevronRight, CreditCard, HelpCircle, PackageCheck, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
+import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
 import { SiteFooter } from "@/components/site-footer";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Help centre",
-  description: "How ordering, delivery, cash on delivery, returns and seller reviews work on ANAN.",
+  description: "How ordering, delivery, payment, returns and seller reviews work on ANAN.",
   alternates: { canonical: "/help" },
 };
 
@@ -18,7 +21,8 @@ const topics = [
   { id: "contact", title: "Contact", icon: HelpCircle },
 ];
 
-const faqs: { topic: string; question: string; answer: string }[] = [
+function buildFaqs(paymentText: string, deliveryText: string): { topic: string; question: string; answer: string }[] {
+  return [
   {
     topic: "Shopping on ANAN",
     question: "Do I need an account to order?",
@@ -37,22 +41,22 @@ const faqs: { topic: string; question: string; answer: string }[] = [
   {
     topic: "Delivery & tracking",
     question: "Where do you deliver?",
-    answer: "ANAN is built for delivery across all 64 districts of Bangladesh, with cash on delivery. Delivery options and charges for your area are confirmed during checkout. Some sellers may have a narrower serviceable area.",
+    answer: deliveryText,
   },
   {
     topic: "Delivery & tracking",
     question: "How do I track my order?",
-    answer: "Open your account and choose an order to see its seller orders and delivery updates. Sellers add courier details and update shipment status as the parcel moves. Tracking is entered by the seller and reviewed by ANAN operations; it is not yet a live carrier feed.",
+    answer: "Open your account and choose an order to see its seller orders and delivery updates. Sellers add courier details and update shipment status as the parcel moves.",
   },
   {
     topic: "Payment",
     question: "Which payment methods work today?",
-    answer: "Cash on delivery is the payment method available today. Online payments such as bKash, Nagad and card payment through SSLCommerz are planned, but they are not integrated yet — do not send money to anyone claiming to collect an ANAN online payment.",
+    answer: `${paymentText} Methods shown at checkout are the ones this shop can take today. Do not send money to anyone claiming to collect a payment outside checkout.`,
   },
   {
     topic: "Payment",
     question: "Is my payment information stored?",
-    answer: "No card or mobile-wallet credentials are stored because the platform does not collect them yet. Account sessions are kept in secure, HTTP-only cookies and only hashed session tokens are stored on the server.",
+    answer: "ANAN never stores your card or wallet password. Gateway payments run on the provider's hosted page, and account sessions are secure HTTP-only cookies with only hashed tokens kept on the server.",
   },
   {
     topic: "Returns & refunds",
@@ -74,9 +78,12 @@ const faqs: { topic: string; question: string; answer: string }[] = [
     question: "Are ANAN’s legal policies final?",
     answer: "Terms, the privacy policy, the seller agreement and the cookie policy are being prepared for public launch. This page describes current platform behaviour only; it is not a substitute for the published legal documents.",
   },
-];
+  ];
+}
 
-export default function HelpPage() {
+export default async function HelpPage() {
+  const commerce = await getCommercePolicy();
+  const faqs = buildFaqs(paymentSummary(commerce), deliverySummary(commerce));
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
       <SiteHeader />
@@ -142,7 +149,7 @@ export default function HelpPage() {
                       <li>• Product and image reviews are handled in the ANAN Admin console, not over chat.</li>
                     </ul>
                     <p className="mt-4 rounded-xl bg-[#fff7ea] p-3 text-[11px] leading-5 text-[#8f6a2a]">
-                      A published support email and phone number will be added here before public launch. ANAN will never ask for your one-time code or a payment outside cash on delivery.
+                      A published support email and phone number will be added here before public launch. ANAN will never ask for your one-time code or a payment outside checkout.
                     </p>
                   </div>
                 ) : null}

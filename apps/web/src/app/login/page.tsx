@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthLayout } from "@/components/auth-layout";
+import { deliverySummary, getCommercePolicy } from "@/lib/commerce-policy";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { DemoSignIn } from "@/components/demo-signin";
 import { PasswordAuthForm } from "@/components/password-auth-form";
@@ -19,9 +20,10 @@ const one = (value: string | string[] | undefined) => (Array.isArray(value) ? va
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  const commerce = await getCommercePolicy();
   const codeMode = one(params.code) === "1";
   return (
-    <AuthLayout
+    <AuthLayout deliveryDetail={deliverySummary(commerce)}
       heading="Welcome back."
       subheading="Sign in with your email address or mobile number and password. A one-time SMS code also works."
     >

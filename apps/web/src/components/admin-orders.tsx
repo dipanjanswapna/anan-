@@ -12,7 +12,7 @@ type Count = { status: string; count: number };
 const filters = ["ALL", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"];
 const money = (paisa: string) => new Intl.NumberFormat("en-BD", { style: "currency", currency: "BDT", maximumFractionDigits: 2 }).format(Number(paisa) / 100);
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-const method = (value: string) => (value === "CASH_ON_DELIVERY" ? "Cash on delivery" : value === "SSLCOMMERZ" ? "Online payment" : value);
+const method = (value: string) => ({ CASH_ON_DELIVERY: "Cash on delivery", SSLCOMMERZ: "SSLCommerz", BKASH_MERCHANT: "bKash merchant", BKASH: "bKash", NAGAD: "Nagad", ROCKET: "Rocket", UPAY: "uPay" } as Record<string, string>)[value] ?? value;
 
 export function AdminOrders() {
   const [filter, setFilter] = useState("ALL");

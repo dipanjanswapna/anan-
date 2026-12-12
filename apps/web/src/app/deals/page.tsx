@@ -3,6 +3,7 @@ import { BadgePercent, PackageSearch, Sparkles } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
+import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
 
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
 // Catalogue prices, stock and store data must be live on every request; a
@@ -28,6 +29,7 @@ export const metadata = {
 };
 
 export default async function DealsPage() {
+  const commerce = await getCommercePolicy();
   const data = await getDeals();
 
   return (
@@ -40,7 +42,7 @@ export default async function DealsPage() {
           <div className="relative max-w-xl">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.16em] text-[#e3d3ff]"><Sparkles size={12} aria-hidden /> This week’s edit</span>
             <h1 className="mt-4 text-[34px] font-extrabold leading-tight tracking-[-1.5px] sm:text-[46px]">Today’s deals,<br className="hidden sm:block" /> without the gimmicks.</h1>
-            <p className="mt-3 max-w-md text-xs leading-6 text-white/60 sm:text-sm">Marked-down prices set by sellers, shown clearly with the original price. Cash on delivery available across Bangladesh.</p>
+            <p className="mt-3 max-w-md text-xs leading-6 text-white/60 sm:text-sm">Marked-down prices set by sellers, shown clearly with the original price. {paymentSummary(commerce)} {deliverySummary(commerce)}</p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link href="/products?sale=true" className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-xs font-bold text-[#382054] hover:bg-[#eee5ff]">See all products on sale</Link>
               <Link href="/categories" className="inline-flex h-11 items-center rounded-xl px-4 text-xs font-bold text-white/80 hover:bg-white/10 hover:text-white">Browse categories</Link>

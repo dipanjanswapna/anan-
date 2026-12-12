@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthLayout } from "@/components/auth-layout";
+import { deliverySummary, getCommercePolicy } from "@/lib/commerce-policy";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { PasswordAuthForm } from "@/components/password-auth-form";
 
@@ -16,9 +17,10 @@ const safeNext = (value: string | string[] | undefined) => {
 
 export default async function SignupPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
+  const commerce = await getCommercePolicy();
   const codeMode = one(params.code) === "1";
   return (
-    <AuthLayout
+    <AuthLayout deliveryDetail={deliverySummary(commerce)}
       heading="Create your account."
       subheading="One account with your email address or mobile number. A verified mobile number is needed before your first purchase."
     >

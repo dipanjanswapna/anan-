@@ -23,6 +23,7 @@ import { PhoneVerificationPanel } from "@/components/phone-verification";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { formatTaka } from "@/lib/format";
+import { paymentSummary } from "@/lib/commerce-policy";
 
 type Address = {
   id: string;
@@ -133,6 +134,7 @@ export function CustomerCheckout() {
   const [error, setError] = useState("");
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [paymentOptions, setPaymentOptions] = useState<PlatformPayment[]>([]);
+  const [commercePolicy, setCommercePolicy] = useState<import("@/lib/commerce-policy").CommercePolicy | null>(null);
   // Set when the server refuses the order because the number is not verified.
   // A customer can finish the code step here and the order is retried safely
   // with the same idempotency key.
@@ -231,6 +233,10 @@ export function CustomerCheckout() {
         if (!response.ok) return;
         const payload = await response.json();
         setPaymentOptions((payload.payments ?? []) as PlatformPayment[]);
+        void fetch("/api/platform/commerce-policy")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => { if (data) setCommercePolicy(data); })
+          .catch(() => undefined);
       } catch {
         // Keep the COD fallback below when the policy service is unreachable.
       }
@@ -405,8 +411,9 @@ export function CustomerCheckout() {
     if (bkashMerchantAvailable && (key === "payment.bkash" || key === "payment.bkash_merchant")) return false;
     return !mfsMethods.some((method) => key === `payment.${method.platform.toLowerCase()}`);
   });
-  const paymentName = "Cash on Delivery (COD)";
-  const paymentDetail = "Pay the courier in cash when your order arrives.";
+  const codMethod = commercePolicy?.payments.find((item) => item.code === "COD") ?? null;
+  const paymentName = codMethod ? `${codMethod.label} (COD)` : "Cash on Delivery (COD)";
+  const paymentDetail = codMethod?.summary ?? "Pay the courier in cash when your order arrives.";
   const mfsChoice = mfsMethods.find((option) => option.platform === method) ?? null;
   const isBkashMerchant = method === "BKASH_MERCHANT";
 
@@ -1010,7 +1017,7 @@ export function CustomerCheckout() {
                 </p>
                 <div className="mt-3 space-y-1.5 border-t border-[#EAEAEC] pt-3 text-[10px] text-[#535766]">
                   <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-[#FF3F6C]" aria-hidden /> Approved sellers · stock revalidated</p>
-                  <p className="flex items-center gap-1.5"><Truck size={12} className="text-[#FF3F6C]" aria-hidden /> Cash on delivery nationwide</p>
+                  <p className="flex items-center gap-1.5"><Truck size={12} className="text-[#FF3F6C]" aria-hidden /> {commercePolicy ? paymentSummary(commercePolicy) : "Delivery charges are confirmed at checkout"}</p>
                 </div>
               </div>
             </div>

@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ShieldCheck, Sparkles, Truck } from "lucide-react";
 
 const benefits = [
-  { icon: Truck, title: "Delivered nationwide", detail: "Cash on delivery to all 64 districts" },
+  { icon: Truck, title: "Delivered nationwide", detail: "Delivery confirmed at checkout" },
   { icon: ShieldCheck, title: "Reviewed sellers", detail: "Every store approved before listing" },
   { icon: Sparkles, title: "One calm place", detail: "Cart, wishlist and orders together" },
 ];
@@ -16,10 +16,12 @@ export function AuthLayout({
   children,
   heading,
   subheading,
+  deliveryDetail = "Charges are confirmed at checkout",
 }: {
   children: ReactNode;
   heading: string;
   subheading: string;
+  deliveryDetail?: string;
 }) {
   return (
     <main className="min-h-screen bg-white">
@@ -58,17 +60,20 @@ export function AuthLayout({
               remember.
             </p>
             <ul className="mt-8 space-y-3.5">
-              {benefits.map((benefit) => (
+              {benefits.map((benefit) => {
+              const detail = benefit.title === "Delivered nationwide" ? deliveryDetail : benefit.detail;
+              return (
                 <li key={benefit.title} className="flex items-start gap-3">
                   <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-white/20 bg-white/10 text-white">
                     <benefit.icon size={16} aria-hidden />
                   </span>
                   <span>
                     <span className="block text-[12.5px] font-bold text-white">{benefit.title}</span>
-                    <span className="mt-0.5 block text-[11px] text-white/60">{benefit.detail}</span>
+                    <span className="mt-0.5 block text-[11px] text-white/60">{detail}</span>
                   </span>
                 </li>
-              ))}
+              );
+              })}
             </ul>
           </div>
 

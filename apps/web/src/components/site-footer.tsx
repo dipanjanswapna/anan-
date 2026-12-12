@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BadgeCheck, Instagram, RotateCcw, ShieldCheck, Youtube } from "lucide-react";
 import { getCmsNavigation } from "@/lib/cms";
+import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
 
 const groups = [
   {
@@ -40,11 +41,11 @@ const groups = [
 const trust = [
   { icon: ShieldCheck, title: "100% original", detail: "Every seller is reviewed and approved by ANAN." },
   { icon: RotateCcw, title: "Easy returns", detail: "Request a return from your order after delivery." },
-  { icon: BadgeCheck, title: "Cash on delivery", detail: "Nationwide, all 64 districts, in BDT ৳." },
+  { icon: BadgeCheck, title: "Secure payments", detail: "Payment options are confirmed live at checkout." },
 ];
 
 export async function SiteFooter() {
-  const navigation = await getCmsNavigation();
+  const [navigation, commerce] = await Promise.all([getCmsNavigation(), getCommercePolicy()]);
   const footerSettings = (navigation?.settings?.["site.footer"] ?? {}) as { aboutText?: string; copyright?: string };
   const cmsGroups = new Map<string, Array<{ id: string; labelEn: string; href: string; openInNewTab: boolean }>>();
   for (const item of navigation?.footer ?? []) {
@@ -69,8 +70,10 @@ export async function SiteFooter() {
           </Link>
           <p className="mt-4 max-w-[260px] text-[12px] leading-5 text-[#535766]">
             {footerSettings.aboutText ||
-              "A happier way to shop. Thoughtful finds from approved sellers, honest prices and cash on delivery across Bangladesh."}
+              "A happier way to shop. Thoughtful finds from approved sellers, honest prices and delivery across Bangladesh."}
           </p>
+          <p className="mt-3 max-w-[260px] text-[11.5px] leading-5 text-[#94969F]">{paymentSummary(commerce)}</p>
+          <p className="mt-1.5 max-w-[260px] text-[11.5px] leading-5 text-[#94969F]">{deliverySummary(commerce)}</p>
           <p className="mt-4 text-[11px] text-[#94969F]">Made with care in Bangladesh ♡</p>
         </div>
 
@@ -108,15 +111,18 @@ export async function SiteFooter() {
             </Link>
           </div>
           <div className="mt-4 space-y-2.5">
-            {trust.map((item) => (
-              <p key={item.title} className="flex items-start gap-2">
-                <item.icon size={15} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />
-                <span>
-                  <span className="block text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{item.title}</span>
-                  <span className="mt-0.5 block text-[11px] leading-4 text-[#94969F]">{item.detail}</span>
-                </span>
-              </p>
-            ))}
+            {trust.map((item) => {
+              const detail = item.title === "Secure payments" ? paymentSummary(commerce) : item.detail;
+              return (
+                <p key={item.title} className="flex items-start gap-2">
+                  <item.icon size={15} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />
+                  <span>
+                    <span className="block text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{item.title}</span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-[#94969F]">{detail}</span>
+                  </span>
+                </p>
+              );
+            })}
           </div>
         </div>
       </div>
