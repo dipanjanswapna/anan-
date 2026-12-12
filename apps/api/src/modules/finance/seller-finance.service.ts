@@ -318,11 +318,21 @@ export class SellerFinanceService {
     const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
     const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
     const netEarningsPaisa = grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa;
-    const [store, notifications, unreadNotifications] = await Promise.all([
+    const [store, appliedRates, notifications, unreadNotifications] = await Promise.all([
       this.prisma.sellerProfile.findUnique({
         where: { id: seller.id },
         select: { commissionRateBps: true },
       }),
+      // The rate that actually priced this seller's delivered orders. The
+      // profile rate is the current store rate (0 = platform default); past
+      // orders keep their own snapshot, so the summary must show the
+      // snapshot rate, not the profile value.
+      this.prisma.sellerOrder.groupBy({
+        by: ["commissionRateBps"],
+        where: { sellerId: seller.id, status: "DELIVERED" },
+        _count: true,
+        orderBy: { _count: { id: "desc" } },
+      }).catch(() => [] as Array<{ commissionRateBps: number }>),
       this.prisma.sellerNotification.findMany({
         where: { sellerProfileId: seller.id },
         orderBy: { createdAt: "desc" },
@@ -336,7 +346,9 @@ export class SellerFinanceService {
       seller,
       settlementHoldDays: HOLD_DAYS,
       summary: {
-        commissionRateBps: store?.commissionRateBps ?? 0,
+        // The rate that charged the most delivered orders (the snapshot on
+        // each order). Fall back to the profile rate when nothing delivered.
+        commissionRateBps: appliedRates[0]?.commissionRateBps ?? store?.commissionRateBps ?? 0,
         grossSalesPaisa: grossSalesPaisa.toString(),
         commissionPaisa: commissionPaisa.toString(),
         refundsPaisa: refundsPaisa.toString(),

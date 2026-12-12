@@ -299,6 +299,10 @@ export class SellerOrdersService {
     if (!order) throw new NotFoundException("Seller order not found.");
     const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId } });
     if (!shipment) throw new NotFoundException("Create courier tracking details before updating shipment status.");
+    // The seller must mark the parcel ready before any courier hand-over
+    // status. Without this, accept -> shipment -> DELIVERED skips packing.
+    const readyOrder = await this.prisma.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { parcelReadyAt: true } });
+    if (!readyOrder?.parcelReadyAt) throw new ConflictException("Mark the parcel ready for pickup before updating courier status.");
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const now = new Date();
       const updated = await tx.courierShipment.update({
