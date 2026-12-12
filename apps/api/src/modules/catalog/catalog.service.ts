@@ -213,6 +213,8 @@ export class CatalogService {
         shortDescriptionBn: true,
         descriptionEn: true,
         descriptionBn: true,
+        seoTitle: true,
+        seoDescription: true,
         tags: true,
         productType: true,
         pricePaisa: true,

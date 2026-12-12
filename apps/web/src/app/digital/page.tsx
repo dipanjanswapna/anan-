@@ -5,8 +5,7 @@ import { formatTaka } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "ANAN Digital — gift cards, top-ups, downloads",
-  description: "Buy digital codes, game top-ups and downloads from ANAN with verified, server-side delivery.",
-};
+  description: "Buy digital codes, game top-ups and downloads from ANAN with verified, server-side delivery.", alternates: { canonical: "/digital" } };
 
 type DigitalPlan = { id: string; name: string; pricePaisa: number; stockLabel: string | null };
 type DigitalProduct = {

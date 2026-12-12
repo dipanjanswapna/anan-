@@ -307,6 +307,16 @@ export class CreateDigitalProductDto {
   @MaxLength(60)
   region?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(70)
+  seoTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(320)
+  seoDescription?: string;
+
   @Type(() => Number)
   @IsInt()
   @Min(0)
@@ -420,6 +430,16 @@ export class UpdateDigitalProductDto {
   @IsString()
   @MaxLength(60)
   region?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(70)
+  seoTitle?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(320)
+  seoDescription?: string;
 
   @IsOptional()
   @Type(() => Number)

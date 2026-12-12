@@ -8,6 +8,8 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const bengali = Noto_Sans_Bengali({ subsets: ["bengali"], variable: "--font-bengali", display: "swap" });
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://anan.com";
+const googleVerification = process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION;
+const bingVerification = process.env.NEXT_PUBLIC_BING_SITE_VERIFICATION;
 const siteName = "ANAN";
 const defaultTitle = "ANAN — Everyday shopping, made delightful";
 const defaultDescription = "Discover thoughtful finds across fashion, electronics, beauty, home and more on ANAN, Bangladesh online marketplace.";
@@ -22,6 +24,7 @@ export const metadata: Metadata = {
   openGraph: { title: defaultTitle, description: defaultDescription, url: "/", siteName, locale: "en_BD", alternateLocale: ["bn_BD"], type: "website" },
   twitter: { card: "summary_large_image", title: defaultTitle, description: defaultDescription, creator: "@anan" },
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1, "max-video-preview": -1 } },
+  ...(googleVerification || bingVerification ? { verification: { google: googleVerification || undefined, other: bingVerification ? { "msvalidate.01": bingVerification } : undefined } } : {}),
 };
 
 const organizationStructuredData = {

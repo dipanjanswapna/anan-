@@ -2557,6 +2557,8 @@ model DigitalProduct {
   slug                String                @unique
   shortDescription    String?
   description         String?
+  seoTitle            String?
+  seoDescription      String?
   instructions        String?
   terms               String?
   deliveryMode        DigitalDeliveryMode

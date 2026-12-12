@@ -34,6 +34,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: "Blog — ANAN",
     description: "Read stories and updates from the ANAN community",
+    alternates: { canonical: "/blog" },
+    openGraph: { title: "Blog — ANAN", description: "Read stories and updates from the ANAN community", url: "/blog" },
   };
 }
 

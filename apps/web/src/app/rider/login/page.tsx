@@ -1,5 +1,6 @@
 import { Bike } from "lucide-react";
 import { DemoSignIn } from "@/components/demo-signin";
+export const metadata = { robots: { index: false, follow: false } };
 
 export default function RiderLoginPage() {
   return (

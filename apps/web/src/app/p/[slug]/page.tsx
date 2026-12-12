@@ -17,7 +17,14 @@ export async function generateMetadata({ params }: Context): Promise<Metadata> {
     description: page.seoDescription ?? undefined,
     alternates: { canonical: page.canonicalUrl ?? `/p/${slug}` },
     robots: page.robotsIndex ? undefined : { index: false, follow: false },
-    openGraph: page.ogImageUrl ? { images: [page.ogImageUrl] } : undefined,
+    openGraph: {
+      title: page.seoTitle ?? page.titleEn,
+      description: page.seoDescription ?? undefined,
+      url: `/p/${slug}`,
+      type: "website",
+      ...(page.ogImageUrl ? { images: [{ url: page.ogImageUrl, alt: page.titleEn }] } : page.heroImageUrl ? { images: [{ url: page.heroImageUrl, alt: page.titleEn }] } : {}),
+    },
+    twitter: { card: "summary_large_image", title: page.seoTitle ?? page.titleEn, description: page.seoDescription ?? undefined },
   };
 }
 

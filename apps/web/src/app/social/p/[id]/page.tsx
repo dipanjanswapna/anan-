@@ -45,6 +45,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
       type: "article",
       images: post.mediaType === "IMAGE" ? [post.mediaUrl] : [],
     },
+    twitter: { card: post.mediaType === "IMAGE" ? "summary_large_image" : "summary", title, description, ...(post.mediaType === "IMAGE" ? { images: [post.mediaUrl] } : {}) },
   };
 }
 

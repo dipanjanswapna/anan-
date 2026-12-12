@@ -6,6 +6,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { categoryBreadcrumb, childCategories, getCategoryTree } from "@/lib/category-tree";
+import { breadcrumbJsonLd, cleanDescription, cleanTitle, jsonLdString } from "@/lib/seo";
 
 type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
 type Context = { params: Promise<{ slug: string }> };
@@ -33,12 +34,16 @@ export async function generateMetadata({ params }: Context): Promise<Metadata> {
   const { slug } = await params;
   const { category } = await getCategoryPage(slug);
   if (!category) return { title: "Category not found", robots: { index: false, follow: false } };
-  const description = `Shop ${category.nameEn} from approved ANAN sellers. ${category.productCount} products with cash on delivery across Bangladesh.`;
+  const fallback = `Shop ${category.nameEn} from approved ANAN sellers. ${category.productCount} products with cash on delivery across Bangladesh.`;
+  const description = cleanDescription(category.seoDescription ?? category.descriptionEn, fallback);
+  const title = cleanTitle(category.seoTitle, category.nameEn);
+  const image = category.imageUrl ?? undefined;
   return {
-    title: category.nameEn,
+    title,
     description,
     alternates: { canonical: `/categories/${category.slug}` },
-    openGraph: { title: `${category.nameEn} | ANAN`, description, url: `/categories/${category.slug}` },
+    openGraph: { title, description, url: `/categories/${category.slug}`, ...(image ? { images: [{ url: image, alt: category.nameEn }] } : {}) },
+    twitter: { card: "summary_large_image", title, description, ...(image ? { images: [image] } : {}) },
   };
 }
 
@@ -68,9 +73,15 @@ export default async function CategoryPage({ params }: Context) {
 
   const trail = categoryBreadcrumb(categories, category.slug);
   const children = childCategories(categories, category.slug);
+  const crumbs = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Categories", path: "/categories" },
+    ...trail.map((node) => ({ name: node.nameEn, path: `/categories/${node.slug}` })),
+  ]);
 
   return (
     <main className="min-h-screen bg-white">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(crumbs) }} />
       <SiteHeader />
 
       <section className="border-b border-[#EAEAEC]">

@@ -9,6 +9,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { CatalogProductCard, type CatalogProduct } from "@/components/catalog-product-card";
 import { StoreFollow } from "@/components/store-follow";
 import { formatDate, formatTaka } from "@/lib/format";
+import { absolute, breadcrumbJsonLd, cleanDescription, cleanTitle, jsonLdString } from "@/lib/seo";
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
@@ -54,10 +55,26 @@ async function getStorefront(slug: string): Promise<Storefront | null> {
 export async function generateMetadata({ params }: { params: Promise<{ storeSlug: string }> }) {
   const { storeSlug } = await params;
   const data = await getStorefront(storeSlug);
-  if (!data?.store) return { title: "Store — ANAN" };
+  if (!data?.store) return { title: "Store not found", robots: { index: false, follow: false } };
+  const title = cleanTitle(null, `${data.store.storeName} — ANAN Store`);
+  const description = cleanDescription(
+    data.store.description ?? data.store.tagline,
+    `Shop ${data.store.storeName} on ANAN.`,
+  );
+  const image = data.store.bannerUrl ?? data.store.logoUrl ?? undefined;
   return {
-    title: `${data.store.storeName} — ANAN Store`,
-    description: data.store.tagline ?? data.store.description?.slice(0, 150) ?? `Shop ${data.store.storeName} on ANAN.`,
+    title,
+    description,
+    keywords: [data.store.storeName, data.store.businessCategory].filter(Boolean) as string[],
+    alternates: { canonical: `/stores/${data.store.storeSlug}` },
+    openGraph: {
+      title,
+      description,
+      url: `/stores/${data.store.storeSlug}`,
+      type: "website",
+      ...(image ? { images: [{ url: image, alt: data.store.storeName }] } : {}),
+    },
+    twitter: { card: "summary_large_image", title, description, ...(image ? { images: [image] } : {}) },
   };
 }
 
@@ -81,8 +98,33 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
     show("policies") && policies.length ? ["policies", "Policies"] : null,
   ].filter(Boolean) as [string, string][];
 
+  const storeLd = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    name: store.storeName,
+    description: store.description ?? store.tagline ?? undefined,
+    url: absolute(`/stores/${store.storeSlug}`),
+    ...(store.bannerUrl ? { image: [absolute(store.bannerUrl)] } : store.logoUrl ? { image: [absolute(store.logoUrl)] } : {}),
+    ...(store.city ? { address: { "@type": "PostalAddress", addressLocality: store.city, addressCountry: "BD" } } : {}),
+    ...(data.rating.count > 0 ? { aggregateRating: { "@type": "AggregateRating", ratingValue: data.rating.average.toFixed(1), reviewCount: data.rating.count } } : {}),
+    makesOffer: data.products.slice(0, 10).map((p) => ({
+      "@type": "Offer",
+      url: absolute(`/products/${p.slug}`),
+      priceCurrency: "BDT",
+      price: (BigInt(p.pricePaisa) / 100n).toString(),
+      availability: p.stockOnHand > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+    })),
+  };
+  const crumbs = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Stores", path: "/stores" },
+    { name: store.storeName, path: `/stores/${store.storeSlug}` },
+  ]);
+
   return (
     <main className="min-h-screen bg-[#fbfafc]">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(storeLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(crumbs) }} />
       <SiteHeader />
 
       <section className="relative overflow-hidden bg-[#241536] text-white">

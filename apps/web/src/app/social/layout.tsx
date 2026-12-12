@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { SocialThemeProvider } from "@/components/social/social-theme";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

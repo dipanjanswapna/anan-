@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { DigitalCode } from "@/components/digital-code";
 import { formatDateTime, formatTaka } from "@/lib/format";
 
-export const metadata = { title: "Digital order — ANAN", description: "Your ANAN digital order and delivery details." };
+export const metadata = { title: "Digital order — ANAN", description: "Your ANAN digital order and delivery details." , robots: { index: false, follow: false } };
 
 const API = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
 

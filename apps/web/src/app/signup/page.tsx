@@ -6,7 +6,7 @@ import { PasswordAuthForm } from "@/components/password-auth-form";
 export const metadata = {
   title: "Create an account — ANAN",
   description: "Create your ANAN account with an email address or mobile number and a password.",
-};
+  robots: { index: false, follow: false } };
 
 const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 const safeNext = (value: string | string[] | undefined) => {

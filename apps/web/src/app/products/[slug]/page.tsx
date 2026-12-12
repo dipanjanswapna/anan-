@@ -16,6 +16,7 @@ import { categoryBreadcrumb, getCategoryTree } from "@/lib/category-tree";
 import { discountPercent, formatTaka } from "@/lib/format";
 import { ProductReviews, type ProductReviewItem, type ReviewSummary } from "@/components/product-reviews";
 import { findCapability, getPlatformOverview, statusLabel } from "@/lib/platform";
+import { absolute, breadcrumbJsonLd, cleanDescription, cleanTitle, jsonLdString } from "@/lib/seo";
 
 type Product = {
   id: string;
@@ -27,6 +28,8 @@ type Product = {
   shortDescriptionEn: string | null;
   shortDescriptionBn: string | null;
   descriptionEn: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
   descriptionBn: string | null;
   pricePaisa: string;
   compareAtPricePaisa: string | null;
@@ -108,20 +111,26 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const { slug } = await params;
   const product = await getProduct(slug);
   if (!product) return { title: "Product not found", robots: { index: false, follow: false } };
-  const description = (product.descriptionEn || product.nameEn).slice(0, 160);
+  const description = cleanDescription(
+    product.seoDescription ?? product.shortDescriptionEn ?? product.descriptionEn,
+    product.nameEn,
+  );
+  const title = cleanTitle(product.seoTitle, product.nameEn);
   const canonical = "/products/" + encodeURIComponent(product.slug);
+  const image = product.images?.find((item) => item.isPrimary && item.url)?.url ?? product.images?.find((item) => item.url)?.url ?? null;
   return {
-    title: product.nameEn,
+    title,
     description,
+    keywords: [product.brand, product.category?.nameEn, product.nameEn].filter(Boolean) as string[],
     alternates: { canonical },
     openGraph: {
-      title: product.nameEn + " | ANAN",
+      title,
       description,
       url: canonical,
       type: "website",
-      ...(product.images?.[0]?.url ? { images: [product.images[0].url] } : {}),
+      ...(image ? { images: [{ url: image, alt: product.nameEn }] } : {}),
     },
-    twitter: { card: "summary_large_image", title: product.nameEn, description },
+    twitter: { card: "summary_large_image", title, description, ...(image ? { images: [image] } : {}) },
   };
 }
 
@@ -187,11 +196,22 @@ export default async function ProductDetailsPage({
     "@type": "Product",
     name: product.nameEn,
     ...(product.nameBn ? { alternateName: product.nameBn } : {}),
+    ...(product.productCode ? { sku: product.productCode } : {}),
+    ...(product.brand ? { brand: { "@type": "Brand", name: product.brand } } : {}),
     description: product.descriptionEn || product.nameEn,
     category: product.category.nameEn,
     url: productUrl,
     ...(product.images?.length
       ? { image: product.images.map((image) => image.url).filter((url): url is string => Boolean(url)) }
+      : {}),
+    ...(product.rating?.total > 0
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: product.rating.average.toFixed(1),
+            reviewCount: product.rating.total,
+          },
+        }
       : {}),
     offers: {
       "@type": "Offer",
@@ -200,25 +220,17 @@ export default async function ProductDetailsPage({
       price: schemaPrice,
       availability: outOfStock ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
-      seller: { "@type": "Organization", name: product.seller.storeName },
+      seller: { "@type": "Organization", name: product.seller.storeName, url: absolute(`/stores/${encodeURIComponent(product.seller.storeSlug)}`) },
     },
   };
-  const breadcrumbStructuredData = {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: [
-      { "@type": "ListItem", position: 1, name: "Home", item: siteUrl },
-      { "@type": "ListItem", position: 2, name: "Products", item: siteUrl + "/products" },
-      {
-        "@type": "ListItem",
-        position: 3,
-        name: product.category.nameEn,
-        item: siteUrl + "/products?category=" + encodeURIComponent(product.category.slug),
-      },
-      { "@type": "ListItem", position: 4, name: product.nameEn, item: productUrl },
-    ],
-  };
-  const safeJsonLd = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+  const breadcrumbStructuredData = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Products", path: "/products" },
+    { name: product.category.nameEn, path: `/categories/${product.category.slug}` },
+    { name: product.nameEn, path: `/products/${product.slug}` },
+  ]);
+  const safeJsonLd = jsonLdString;
+
 
   // The seller (or Admin on their behalf) chooses the return window per listing;
   // the platform ledger is only the fallback when no window is configured.

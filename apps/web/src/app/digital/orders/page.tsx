@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { formatDateTime, formatTaka } from "@/lib/format";
 
-export const metadata = { title: "My digital orders — ANAN", description: "Your ANAN digital purchases, codes and deliveries." };
+export const metadata = { title: "My digital orders — ANAN", description: "Your ANAN digital purchases, codes and deliveries." , robots: { index: false, follow: false } };
 
 const API = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
 

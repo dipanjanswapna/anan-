@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { BadgeCheck, Clapperboard, Grid3X3, Play } from "lucide-react";
@@ -56,6 +57,21 @@ async function getCreator(handle: string): Promise<CreatorProfile | null> {
   } catch {
     return null;
   }
+}
+
+export async function generateMetadata({ params }: Context): Promise<Metadata> {
+  const { handle } = await params;
+  const profile = await getCreator(handle);
+  if (!profile) return { title: "Creator not found", robots: { index: false, follow: false } };
+  const title = `${profile.displayName} (@${profile.handle}) on ANAN Social`;
+  const description = (profile.bio ?? `Creator posts and product discoveries by ${profile.displayName} on ANAN Social.`).slice(0, 160);
+  return {
+    title,
+    description,
+    alternates: { canonical: `/social/creators/${encodeURIComponent(profile.handle)}` },
+    openGraph: { title, description, url: `/social/creators/${encodeURIComponent(profile.handle)}`, type: "profile", ...(profile.avatarUrl ? { images: [{ url: profile.avatarUrl, alt: profile.displayName }] } : {}) },
+    twitter: { card: "summary_large_image", title, description },
+  };
 }
 
 export default async function CreatorPublicPage({ params }: Context) {

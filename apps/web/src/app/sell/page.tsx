@@ -4,8 +4,7 @@ import { SellerApplicationForm } from "@/components/seller-application-form";
 
 export const metadata = {
   title: "Sell on ANAN — Grow your business",
-  description: "Apply to become an ANAN seller and reach customers across Bangladesh.",
-};
+  description: "Apply to become an ANAN seller and reach customers across Bangladesh.", alternates: { canonical: "/sell" } };
 
 const benefits = [
   { icon: ChartNoAxesCombined, title: "Reach more customers", detail: "Introduce your products to shoppers across Bangladesh." },

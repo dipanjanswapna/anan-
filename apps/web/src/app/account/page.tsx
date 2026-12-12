@@ -5,7 +5,7 @@ import { AccountPortal } from "@/components/account/account-portal";
 export const metadata = {
   title: "My account — ANAN",
   description: "Your ANAN orders, coupons, wallet, loyalty points, profile and delivery addresses.",
-};
+  robots: { index: false, follow: false } };
 
 export default function AccountPage() {
   return (

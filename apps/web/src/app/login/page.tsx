@@ -8,7 +8,7 @@ import { demoLoginEnabled } from "@/lib/demo";
 export const metadata = {
   title: "Sign in — ANAN",
   description: "Sign in to ANAN with your email address or mobile number and password.",
-};
+  robots: { index: false, follow: false } };
 
 const safeNext = (value: string | string[] | undefined) => {
   const candidate = Array.isArray(value) ? value[0] : value;

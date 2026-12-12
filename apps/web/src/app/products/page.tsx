@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, PackageSearch } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
@@ -34,6 +35,32 @@ const sorts = [
   { value: "name_asc", label: "Name: A to Z" },
 ];
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+
+export async function generateMetadata({ searchParams }: { searchParams: SearchParams }): Promise<Metadata> {
+  const params = await searchParams;
+  const q = first(params.q)?.trim() ?? "";
+  const category = first(params.category)?.trim() ?? "";
+  const page = Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1);
+  const hasPrivateFilters = Boolean(
+    first(params.min) || first(params.max) || first(params.stock) || first(params.sale) ||
+    first(params.preorder) || first(params.brand) || first(params.rating) ||
+    Object.keys(params).some((key) => key.startsWith("attr_")),
+  );
+  const title = q ? `Search: ${q}` : category ? `${category} products` : "All products";
+  const description = q
+    ? `Search ANAN for “${q}” from approved sellers across Bangladesh.`
+    : category
+      ? `Shop ${category} on ANAN from approved sellers, with cash on delivery across Bangladesh.`
+      : "Browse all approved ANAN products from sellers across Bangladesh, with cash on delivery.";
+  const canonical = page > 1 ? `/products?category=${encodeURIComponent(category)}&page=${page}` : category ? `/products?category=${encodeURIComponent(category)}` : "/products";
+  return {
+    title,
+    description,
+    alternates: { canonical },
+    robots: q || hasPrivateFilters ? { index: false, follow: true } : undefined,
+    openGraph: { title, description, url: canonical },
+  };
+}
 
 async function getCategories(): Promise<CatalogCategory[]> {
   return getCategoryTree();

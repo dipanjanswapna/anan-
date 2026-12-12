@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { DigitalBuyForm } from "@/components/digital-buy-form";
 import { formatTaka } from "@/lib/format";
+import { absolute, breadcrumbJsonLd, cleanDescription, cleanTitle, jsonLdString } from "@/lib/seo";
 
 type DigitalProduct = {
   id: string;
@@ -11,6 +12,9 @@ type DigitalProduct = {
   nameEn: string;
   nameBn: string | null;
   shortDescription: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  updatedAt?: string | null;
   description: string | null;
   instructions: string | null;
   terms: string | null;
@@ -37,9 +41,24 @@ async function getProduct(slug: string): Promise<DigitalProduct | null> {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const product = await getProduct(slug);
+  if (!product) return { title: "Digital product not found", robots: { index: false, follow: false } };
+  const title = cleanTitle(product.seoTitle, `${product.nameEn} — ANAN Digital`);
+  const description = cleanDescription(product.seoDescription ?? product.shortDescription ?? product.description, "Digital products delivered by ANAN.");
+  const canonical = `/digital/${product.slug}`;
+  const image = product.imageUrl ?? undefined;
   return {
-    title: product ? `${product.nameEn} — ANAN Digital` : "Digital product — ANAN",
-    description: product?.shortDescription ?? "Digital products delivered by ANAN.",
+    title,
+    description,
+    keywords: [product.nameEn, product.type?.nameEn, product.region].filter(Boolean) as string[],
+    alternates: { canonical },
+    openGraph: {
+      title,
+      description,
+      url: canonical,
+      type: "website",
+      ...(image ? { images: [{ url: image, alt: product.nameEn }] } : {}),
+    },
+    twitter: { card: "summary_large_image", title, description, ...(image ? { images: [image] } : {}) },
   };
 }
 
@@ -58,9 +77,35 @@ export default async function DigitalProductPage({ params }: { params: Promise<{
   const discount = product.compareAtPricePaisa && product.compareAtPricePaisa > from
     ? Math.round(((product.compareAtPricePaisa - from) / product.compareAtPricePaisa) * 100)
     : 0;
+  const priceText = (() => { const v = BigInt(from); return `${v / 100n}.${(v % 100n).toString().padStart(2, "0")}`; })();
+  const productLd = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.nameEn,
+    description: product.description ?? product.shortDescription ?? product.nameEn,
+    category: product.type.nameEn,
+    url: absolute(`/digital/${product.slug}`),
+    ...(product.imageUrl ? { image: [absolute(product.imageUrl)] } : {}),
+    offers: {
+      "@type": "Offer",
+      url: absolute(`/digital/${product.slug}`),
+      priceCurrency: "BDT",
+      price: priceText,
+      availability: "https://schema.org/InStock",
+      seller: { "@type": "Organization", name: "ANAN Digital" },
+    },
+  };
+  const crumbs = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "ANAN Digital", path: "/digital" },
+    { name: product.type.nameEn, path: `/digital?type=${product.type.code}` },
+    { name: product.nameEn, path: `/digital/${product.slug}` },
+  ]);
 
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(productLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(crumbs) }} />
       <SiteHeader />
       <div className="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
         <nav className="text-[11.5px] font-semibold text-[#94969F]">
