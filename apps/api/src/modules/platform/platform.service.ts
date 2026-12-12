@@ -7,6 +7,7 @@ import { PaymentsService } from "../payments/payments.service";
 import { MfsPaymentsService } from "../payments/mfs/mfs.service";
 import { COURIER_LABELS, COURIER_PROVIDERS, credentialStatus } from "../delivery/courier-providers";
 import { DEFAULT_DIVISION_KEY, normalizeDivision } from "../customers/delivery-pricing";
+import { metaAppConfig } from "../meta-ads/meta-client";
 
 export type PublicPaymentMethod = {
   code: "COD" | "SSLCOMMERZ" | "BKASH_MERCHANT" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
@@ -156,7 +157,7 @@ export class PlatformService {
    * server cannot take.
    */
   async getPublicCommercePolicy() {
-    const [overview, mfs, sslAvailability, bkashAvailability, courierRows, deliveryRates, riderCount] = await Promise.all([
+    const [overview, mfs, sslAvailability, bkashAvailability, courierRows, deliveryRates, riderCount, companyMetaAccounts, activeMetaCampaigns] = await Promise.all([
       this.getPublic(),
       this.mfs.publicMethods().catch(() => ({ methods: [] as Array<{ platform: string; label: string }> })),
       Promise.resolve().then(() => this.payments.availability()).catch(() => ({ available: false })),
@@ -164,6 +165,8 @@ export class PlatformService {
       this.prisma.courierSetting.findMany({ select: { provider: true, enabled: true, environment: true, hasCredentials: true } }).catch(() => []),
       this.prisma.deliveryRate.findMany({ where: { active: true }, select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true } }).catch(() => []),
       this.prisma.rider.count({ where: { isActive: true } }).catch(() => 0),
+      this.prisma.metaAdAccount.count({ where: { ownerType: "COMPANY", isActive: true, credentialsEncrypted: { not: "" } } }).catch(() => 0),
+      this.prisma.metaAdCampaign.count({ where: { status: "ACTIVE", deletedAt: null } }).catch(() => 0),
     ]);
 
     const capabilities = overview.capabilities;
@@ -258,6 +261,13 @@ export class PlatformService {
           : divisions.length
             ? `Delivery is available in ${divisions.length} divisions. Charges are confirmed at checkout.`
             : "Delivery is arranged by each seller. Charges are confirmed at checkout.",
+      },
+      metaAds: {
+        pixelConfigured: Boolean(metaAppConfig().pixelId),
+        oauthConfigured: metaAppConfig().oauthEnabled,
+        companyAccountConfigured: companyMetaAccounts > 0 || Boolean(metaAppConfig().companyAccessToken),
+        sellerConnectEnabled: true,
+        activeCampaignCount: activeMetaCampaigns,
       },
       generatedAt: new Date().toISOString(),
     };

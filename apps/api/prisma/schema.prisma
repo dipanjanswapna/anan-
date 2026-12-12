@@ -553,20 +553,20 @@ model SellerNotification {
 /// writes the usual change row and notifies the seller. Checkout keeps using the
 /// store's rate, so a scheduled rate never changes an order placed before it.
 model CommissionSchedule {
-  id              String          @id @default(cuid())
-  scope           CommissionScope
-  sellerProfileId String?
-  rateBps         Int
-  effectiveAt     DateTime
-  reason          String?
-  createdByUserId String?
-  appliedAt       DateTime?
+  id               String          @id @default(cuid())
+  scope            CommissionScope
+  sellerProfileId  String?
+  rateBps          Int
+  effectiveAt      DateTime
+  reason           String?
+  createdByUserId  String?
+  appliedAt        DateTime?
   /// Set when the one-day-before email was sent, so a poll never repeats it.
-  reminderSentAt  DateTime?
+  reminderSentAt   DateTime?
   /// Failed reminder attempts. The sweep retries until this reaches the cap,
   /// then stops and alerts the Admin instead of retrying forever.
-  reminderAttempts Int            @default(0)
-  createdAt       DateTime        @default(now())
+  reminderAttempts Int             @default(0)
+  createdAt        DateTime        @default(now())
 
   @@index([appliedAt, effectiveAt])
   @@index([sellerProfileId, appliedAt])
@@ -591,63 +591,66 @@ model StoreCommissionChange {
 }
 
 model SellerProfile {
-  id                 String                    @id @default(cuid())
-  userId             String                    @unique
-  storeName          String
-  storeSlug          String                    @unique
-  status             SellerStatus              @default(PENDING)
-  verificationNotes  String?
+  id                  String                    @id @default(cuid())
+  userId              String                    @unique
+  storeName           String
+  storeSlug           String                    @unique
+  status              SellerStatus              @default(PENDING)
+  verificationNotes   String?
   // Storefront identity and branding. `SellerProfile` is the store; a second
   // 1:1 Store table would only duplicate seller ownership.
-  tagline            String?
-  description        String?
-  logoUrl            String?
-  bannerUrl          String?
-  businessCategory   String?
-  contactEmail       String?
-  contactPhone       String?
-  address            String?
-  city               String?
-  division           String?
-  district           String?
-  upazila            String?
-  postalCode         String?
-  divisionId         Int?
-  districtId         Int?
-  upazilaId          Int?
-  postcodeId         Int?
-  socialLinks        Json?
-  themeColor         String                    @default("#7C3AED")
-  productLayout      String                    @default("GRID")
+  tagline             String?
+  description         String?
+  logoUrl             String?
+  bannerUrl           String?
+  businessCategory    String?
+  contactEmail        String?
+  contactPhone        String?
+  address             String?
+  city                String?
+  division            String?
+  district            String?
+  upazila             String?
+  postalCode          String?
+  divisionId          Int?
+  districtId          Int?
+  upazilaId           Int?
+  postcodeId          Int?
+  socialLinks         Json?
+  themeColor          String                    @default("#7C3AED")
+  productLayout       String                    @default("GRID")
   /// [{ key, enabled }] preset storefront sections in display order.
-  sections           Json?
-  isPublished        Boolean                   @default(true)
-  featured           Boolean                   @default(false)
-  verifiedAt         DateTime?
-  commissionRateBps  Int                       @default(0)
-  user               User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
-  products           Product[]
-  orders             SellerOrder[]
-  digitalProducts    DigitalProduct[]
-  followers          StoreFollower[]
-  policies           StorePolicy[]
-  verifications      StoreVerification[]
-  collections        StoreCollection[]
-  announcements      StoreAnnouncement[]
-  slugHistory        StoreSlugHistory[]
-  reviewReplies      StoreReviewReply[]
-  ledgerEntries      SellerLedgerEntry[]
-  payouts            SellerPayout[]
-  chatConversations  Conversation[]
-  discountCampaigns  DiscountCampaign[]
-  deliveryFreeRules  DeliveryFreeRule[]
-  courierAccounts    SellerCourierAccount[]
-  pickupAddresses    SellerPickupAddress[]
-  courierPreferences SellerCourierPreferences?
-  codSettlements     CodSettlement[]
-  preOrderCampaigns  PreOrderCampaign[]
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
+  sections            Json?
+  isPublished         Boolean                   @default(true)
+  featured            Boolean                   @default(false)
+  verifiedAt          DateTime?
+  commissionRateBps   Int                       @default(0)
+  user                User                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  products            Product[]
+  orders              SellerOrder[]
+  digitalProducts     DigitalProduct[]
+  followers           StoreFollower[]
+  policies            StorePolicy[]
+  verifications       StoreVerification[]
+  collections         StoreCollection[]
+  announcements       StoreAnnouncement[]
+  slugHistory         StoreSlugHistory[]
+  reviewReplies       StoreReviewReply[]
+  ledgerEntries       SellerLedgerEntry[]
+  payouts             SellerPayout[]
+  chatConversations   Conversation[]
+  discountCampaigns   DiscountCampaign[]
+  deliveryFreeRules   DeliveryFreeRule[]
+  courierAccounts     SellerCourierAccount[]
+  metaAdAccounts      MetaAdAccount[]
+  metaAdCampaigns     MetaAdCampaign[]
+  metaCatalogSyncLogs MetaCatalogSyncLog[]
+  pickupAddresses     SellerPickupAddress[]
+  courierPreferences  SellerCourierPreferences?
+  codSettlements      CodSettlement[]
+  preOrderCampaigns   PreOrderCampaign[]
+  createdAt           DateTime                  @default(now())
+  updatedAt           DateTime                  @updatedAt
 
   @@index([status, createdAt])
 }
@@ -881,6 +884,7 @@ model Product {
   chatConversations    Conversation[]
   chatMessages         ChatMessage[]
   preOrderCampaign     PreOrderCampaign?
+  metaAdCampaigns      MetaAdCampaign[]
 
   @@index([sellerId, status, createdAt])
   @@index([categoryId, status])
@@ -1058,45 +1062,45 @@ model Order {
 }
 
 model SellerOrder {
-  id                   String                    @id @default(cuid())
-  orderId              String
-  sellerId             String
-  status               SellerOrderStatus         @default(PENDING_ACCEPTANCE)
+  id                          String                    @id @default(cuid())
+  orderId                     String
+  sellerId                    String
+  status                      SellerOrderStatus         @default(PENDING_ACCEPTANCE)
   /// Hybrid delivery mode chosen for this shipment (own rider or courier).
-  deliveryMode         DeliveryMode              @default(EXTERNAL_COURIER)
+  deliveryMode                DeliveryMode              @default(EXTERNAL_COURIER)
   /// Immutable pricing snapshot: base fee, waived fee and billable weight.
-  deliveryBaseFeePaisa BigInt?
-  deliverySubsidyPaisa BigInt?
-  billableWeightGrams  Int?
-  acceptanceDeadlineAt DateTime?
-  loyaltyCreditedAt    DateTime?
+  deliveryBaseFeePaisa        BigInt?
+  deliverySubsidyPaisa        BigInt?
+  billableWeightGrams         Int?
+  acceptanceDeadlineAt        DateTime?
+  loyaltyCreditedAt           DateTime?
   /// Seller-controlled fulfillment: parcel packed and ready for pickup.
-  parcelReadyAt        DateTime?
-  parcelWeightGrams    Int?
-  parcelLengthCm       Int?
-  parcelWidthCm        Int?
-  parcelHeightCm       Int?
-  rejectionReason      String?
+  parcelReadyAt               DateTime?
+  parcelWeightGrams           Int?
+  parcelLengthCm              Int?
+  parcelWidthCm               Int?
+  parcelHeightCm              Int?
+  rejectionReason             String?
   /// Commission rate snapshot at checkout, so later Admin edits cannot rewrite history.
-  commissionRateBps    Int                       @default(0)
+  commissionRateBps           Int                       @default(0)
   /// Part of the cart discount paid by ANAN (platform campaigns and loyalty
   /// points). The seller still earns it, so it is added back to the
   /// commission base at delivery; seller-funded coupons are NOT included.
-  platformFundedDiscountPaisa BigInt             @default(0)
-  subtotalPaisa        BigInt
-  deliveryFeePaisa     BigInt                    @default(0)
-  createdAt            DateTime                  @default(now())
-  updatedAt            DateTime                  @updatedAt
-  order                Order                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  seller               SellerProfile             @relation(fields: [sellerId], references: [id], onDelete: Restrict)
-  items                OrderItem[]
-  shipment             CourierShipment?
-  deliverySubsidies    DeliverySubsidy[]
-  deliveryAssignments  DeliveryAssignment[]
-  subsidyReversals     DeliverySubsidyReversal[]
-  returnRequest        ReturnRequest?
-  codSettlement        CodSettlement?
-  ledgerEntries        SellerLedgerEntry[]
+  platformFundedDiscountPaisa BigInt                    @default(0)
+  subtotalPaisa               BigInt
+  deliveryFeePaisa            BigInt                    @default(0)
+  createdAt                   DateTime                  @default(now())
+  updatedAt                   DateTime                  @updatedAt
+  order                       Order                     @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  seller                      SellerProfile             @relation(fields: [sellerId], references: [id], onDelete: Restrict)
+  items                       OrderItem[]
+  shipment                    CourierShipment?
+  deliverySubsidies           DeliverySubsidy[]
+  deliveryAssignments         DeliveryAssignment[]
+  subsidyReversals            DeliverySubsidyReversal[]
+  returnRequest               ReturnRequest?
+  codSettlement               CodSettlement?
+  ledgerEntries               SellerLedgerEntry[]
 
   @@unique([orderId, sellerId])
   @@index([sellerId, status, createdAt])
@@ -3960,9 +3964,9 @@ model PaymentAttempt {
   valId           String?
   /// bKash merchant payment ID returned by createPayment; the buyer returns
   /// with it and the server executes/queries it. Null for SSLCommerz.
-  bkashPaymentId String?
+  bkashPaymentId  String?
   /// bKash wallet transaction ID from execute/query (proof of settlement).
-  bkashTrxId String?
+  bkashTrxId      String?
   bankTranId      String?
   /// Card brand reported by the provider (VISA, MASTER, MOBILE BANKING, ...).
   /// Never a card number: PAN, CVV and OTP are never requested or stored.
@@ -3976,10 +3980,10 @@ model PaymentAttempt {
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
-  order         Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  user          User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  order          Order                 @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
   gatewayRefunds GatewayRefund[]
-  notifications PaymentNotification[]
+  notifications  PaymentNotification[]
 
   @@index([orderId])
   @@index([status, createdAt])
@@ -4366,4 +4370,203 @@ model PreOrderRefund {
 
   @@index([status, createdAt])
   @@index([customerId, createdAt])
+}
+
+enum MetaAdOwnerType {
+  SELLER
+  COMPANY
+}
+
+enum MetaConnectionStatus {
+  UNTESTED
+  CONNECTED
+  FAILED
+}
+
+enum MetaAdApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MetaAdStatus {
+  DRAFT
+  PAUSED
+  ACTIVE
+  ERROR
+  DELETED
+}
+
+enum MetaConversionStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// One connected Meta advertising identity. A seller connects their own ad
+/// account; the platform keeps one COMPANY row for Anan's own campaigns. The
+/// access token (and optional page token) live only in the encrypted blob and
+/// are never returned by the API. Ad spend is always charged to the Meta ad
+/// account named here, so seller and company budgets never mix.
+model MetaAdAccount {
+  id                   String               @id @default(cuid())
+  ownerType            MetaAdOwnerType
+  sellerId             String?
+  label                String               @default("")
+  /// Meta ad account reference, normalised to `act_<digits>`.
+  adAccountRef         String
+  pageId               String?
+  pageName             String?
+  instagramAccountId   String?
+  displayName          String?
+  catalogId            String?
+  /// Encrypted JSON: { accessToken, pageAccessToken? }. Empty = disconnected.
+  credentialsEncrypted String               @default("")
+  encryptedFields      String               @default("")
+  isActive             Boolean              @default(true)
+  isDefault            Boolean              @default(false)
+  connectionStatus     MetaConnectionStatus @default(UNTESTED)
+  lastTestedAt         DateTime?
+  lastTestError        String?
+  /// Pages discovered for this user token: [{ id, name }]. The chosen pageId
+  /// above is the one campaigns publish from.
+  discoveredPages      Json?
+  /// Long-lived token expiry when Meta reports one (OAuth flow only).
+  tokenExpiresAt       DateTime?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  seller               SellerProfile?       @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  campaigns            MetaAdCampaign[]
+
+  @@index([ownerType, isActive])
+  @@index([sellerId, isActive])
+  @@index([adAccountRef])
+}
+
+/// One advertising campaign managed from Anan. The local row is the source of
+/// truth for approval and ownership; the Meta ids appear only after a
+/// successful push. A campaign is created PAUSED at Meta and becomes ACTIVE
+/// only through an explicit activate step.
+model MetaAdCampaign {
+  id                  String                  @id @default(cuid())
+  ownerType           MetaAdOwnerType
+  sellerId            String?
+  accountId           String
+  adAccountRef        String
+  productId           String?
+  name                String
+  objective           String                  @default("OUTCOME_SALES")
+  dailyBudgetPaisa    BigInt?
+  lifetimeBudgetPaisa BigInt?
+  currency            String                  @default("BDT")
+  headline            String?
+  primaryText         String                  @default("")
+  description         String?
+  destinationUrl      String?
+  imageUrl            String?
+  ageMin              Int?
+  metaCampaignId      String?
+  metaAdSetId         String?
+  metaCreativeId      String?
+  metaAdId            String?
+  status              MetaAdStatus            @default(DRAFT)
+  approvalStatus      MetaAdApprovalStatus    @default(PENDING)
+  reviewNote          String?
+  reviewedByUserId    String?
+  reviewedAt          DateTime?
+  createdByUserId     String
+  lastSyncAt          DateTime?
+  lastSyncError       String?
+  deletedAt           DateTime?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  seller              SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  account             MetaAdAccount           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product             Product?                @relation(fields: [productId], references: [id], onDelete: SetNull)
+  insights            MetaAdInsightSnapshot[]
+
+  @@index([ownerType, createdAt])
+  @@index([sellerId, createdAt])
+  @@index([approvalStatus, createdAt])
+  @@index([status, createdAt])
+  @@index([productId])
+}
+
+/// Cached Meta Insights numbers for one campaign sync. Meta returns spend in
+/// the ad account currency; spendPaisa converts it with the account currency
+/// minor unit (100 for BDT/USD-style currencies).
+model MetaAdInsightSnapshot {
+  id                 String         @id @default(cuid())
+  campaignId         String
+  periodStart        DateTime
+  periodEnd          DateTime
+  impressions        BigInt         @default(0)
+  clicks             BigInt         @default(0)
+  spendPaisa         BigInt         @default(0)
+  currency           String         @default("BDT")
+  purchases          BigInt         @default(0)
+  purchaseValuePaisa BigInt         @default(0)
+  rawActions         Json?
+  syncedAt           DateTime       @default(now())
+  campaign           MetaAdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, periodStart, periodEnd])
+  @@index([campaignId, syncedAt])
+}
+
+/// Server-side conversion events waiting for the Meta Conversions API. One
+/// row per storefront event (currently Purchase on delivery). `eventId` is
+/// also sent to Meta, so the browser pixel and the server can deduplicate the
+/// same event instead of counting it twice.
+model MetaConversionEvent {
+  id            String               @id @default(cuid())
+  eventId       String               @unique
+  eventName     String
+  orderId       String?
+  sellerOrderId String?
+  status        MetaConversionStatus @default(PENDING)
+  attempts      Int                  @default(0)
+  nextRetryAt   DateTime?
+  lastError     String?
+  sentAt        DateTime?
+  payload       Json?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@index([status, nextRetryAt, createdAt])
+  @@index([orderId])
+}
+
+/// Short-lived Facebook Login state. Only the SHA-256 hash is stored; the raw
+/// state lives only in the redirect back from Meta. Rows are consumed by the
+/// first callback and expire after ten minutes.
+model MetaOAuthState {
+  id         String          @id @default(cuid())
+  stateHash  String          @unique
+  ownerType  MetaAdOwnerType
+  sellerId   String?
+  userId     String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime        @default(now())
+
+  @@index([expiresAt])
+}
+
+/// Append-only record of product catalog sync runs to Meta Commerce Catalog.
+model MetaCatalogSyncLog {
+  id              String          @id @default(cuid())
+  ownerType       MetaAdOwnerType
+  sellerId        String?
+  catalogId       String
+  total           Int
+  succeeded       Int
+  failed          Int
+  errorSummary    String?
+  createdByUserId String
+  createdAt       DateTime        @default(now())
+  seller          SellerProfile?  @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([sellerId, createdAt])
 }

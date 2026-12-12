@@ -22,6 +22,7 @@ import { PaymentsModule } from "./modules/payments/payments.module";
 import { PreOrderModule } from "./modules/preorder/preorder.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
 import { CommissionModule } from "./modules/commission/commission.module";
+import { MetaAdsModule } from "./modules/meta-ads/meta.module";
 
 @Module({
   imports: [
@@ -164,6 +165,22 @@ import { CommissionModule } from "./modules/commission/commission.module";
         ECOURIER_API_SECRET: Joi.string().allow("").optional(),
         ECOURIER_USER_ID: Joi.string().allow("").optional(),
         ECOURIER_ENVIRONMENT: Joi.string().valid("production", "sandbox").default("sandbox"),
+        // Meta Ads Center (facebook-nodejs-business-sdk). Empty values keep
+        // Meta off: sellers can still paste a token, and no campaign pushes.
+        META_APP_ID: Joi.string().allow("").max(60).optional(),
+        META_APP_SECRET: Joi.string().allow("").max(200).optional(),
+        META_GRAPH_VERSION: Joi.string().allow("").max(20).optional(),
+        META_PIXEL_ID: Joi.string().allow("").max(60).optional(),
+        META_TEST_EVENT_CODE: Joi.string().allow("").max(200).optional(),
+        META_COMPANY_ACCESS_TOKEN: Joi.string().allow("").max(2000).optional(),
+        META_COMPANY_AD_ACCOUNT_ID: Joi.string().allow("").max(60).optional(),
+        META_COMPANY_PAGE_ID: Joi.string().allow("").max(60).optional(),
+        META_COMPANY_PAGE_ACCESS_TOKEN: Joi.string().allow("").max(2000).optional(),
+        META_COMPANY_CATALOG_ID: Joi.string().allow("").max(60).optional(),
+        META_OAUTH_REDIRECT_URI: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        META_CREDENTIAL_SECRET: Joi.string().min(32).optional(),
+        META_CONVERSIONS_WORKER: Joi.string().valid("true", "false", "0").optional(),
+        META_CONVERSIONS_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).optional(),
       }),
     }),
     PrismaModule,
@@ -187,6 +204,7 @@ import { CommissionModule } from "./modules/commission/commission.module";
     DeliveryModule,
     PreOrderModule,
     CommissionModule,
+    MetaAdsModule,
   ],
 })
 export class AppModule {}

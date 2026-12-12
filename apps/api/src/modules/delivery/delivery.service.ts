@@ -18,6 +18,7 @@ import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricin
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
+import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
 import { SellerCouriersService } from "./seller-couriers.service";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import {
@@ -90,6 +91,7 @@ export class DeliveryService {
     private readonly finance: SellerFinanceService,
     private readonly sellerCouriers: SellerCouriersService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
+    @Optional() private readonly metaConversions?: MetaConversionsService,
   ) {}
 
   // ------------------------------------------------------------- sessions
@@ -2275,6 +2277,28 @@ export class DeliveryService {
   /** Settlement and loyalty for a courier-confirmed delivery. */
   private async recordDeliveredEffects(tx: Prisma.TransactionClient, sellerOrderId: string, subtotalPaisa: bigint) {
     await this.finance.recordDelivered(tx, sellerOrderId);
+    // Meta Conversions API Purchase event, queued in the same transaction.
+    // A Meta failure never blocks delivery or money: queuePurchase only
+    // writes a PENDING row (idempotent by sellerOrderId) and the worker
+    // retries it later. Wrapped so a missing table/env can never roll back
+    // the delivery effects above.
+    if (this.metaConversions) {
+      try {
+        const orderRow = await tx.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { orderId: true, items: { select: { productId: true } } } });
+        if (orderRow) {
+          await this.metaConversions.queuePurchase({
+            sellerOrderId,
+            orderId: orderRow.orderId,
+            amountPaisa: subtotalPaisa,
+            currency: "BDT",
+            productIds: orderRow.items.map((i) => i.productId),
+            tx,
+          });
+        }
+      } catch {
+        // Best-effort tracking only. Delivery and finance stay authoritative.
+      }
+    }
     const row = await tx.sellerOrder.findUniqueOrThrow({
       where: { id: sellerOrderId },
       select: { order: { select: { userId: true } } },

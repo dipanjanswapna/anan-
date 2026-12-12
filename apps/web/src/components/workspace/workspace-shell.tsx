@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Store, Ticket, Truck, Wallet, X, ShieldAlert,
+  Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -57,6 +57,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/payments", label: "Payment settings", icon: CreditCard },
         { href: "/admin/payments-review", label: "Payment review", icon: ShieldAlert },
         { href: "/admin/delivery", label: "Delivery settings", icon: Truck },
+        { href: "/admin/meta-ads", label: "Meta Ads Center", icon: Megaphone },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
       ],
     },
@@ -81,7 +82,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     { label: "Storefront", items: [{ href: "/seller/store", label: "Store profile", icon: Store, exact: true }] },
     {
       label: "Marketing",
-      items: [{ href: "/seller/promotions", label: "Coupons", icon: BadgePercent, exact: true }],
+      items: [{ href: "/seller/promotions", label: "Coupons", icon: BadgePercent, exact: true }, { href: "/seller/meta-ads", label: "Meta Ads Center", icon: Megaphone, exact: true }],
     },
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },

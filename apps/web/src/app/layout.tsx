@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Noto_Sans_Bengali } from "next/font/google";
 import { CmsAnnouncementBar } from "@/components/cms/cms-announcement-bar";
+import { MetaPixel } from "@/components/meta-pixel";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { ToastHost } from "@/components/toast";
 import "./globals.css";
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(organizationStructuredData) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(websiteStructuredData) }} />
         <CmsAnnouncementBar />
+        <MetaPixel />
         <div id="content">{children}</div>
         <ConfirmDialogHost />
         <ToastHost />

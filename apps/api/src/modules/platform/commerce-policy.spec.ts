@@ -24,6 +24,8 @@ function fakeService(overrides: {
       findMany: async () => overrides.rates ?? [],
     },
     rider: { count: async () => overrides.riders ?? 0 },
+    metaAdAccount: { count: async () => 0 },
+    metaAdCampaign: { count: async () => 0 },
   };
   const payments: any = {
     availability: () => ({ available: overrides.sslAvailable ?? false, environment: overrides.sslAvailable ? "sandbox" : null }),
