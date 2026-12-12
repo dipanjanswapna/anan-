@@ -22,6 +22,7 @@ import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 import { platformFundedShare } from "./platform-funding";
 import { readProofs } from "../finance/payment-journal";
+import { effectiveCommissionRate } from "../finance/commission-rate";
 import { BkashClient } from "../payments/bkash.client";
 
 @Injectable()
@@ -326,7 +327,9 @@ export class CustomerCommerceService {
   private async deliveryRateFor(tx: Prisma.TransactionClient, division: string) {
     const rates = await tx.deliveryRate.findMany({
       where: { active: true },
-      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
+      // The weight step fee must be selected here: the delivery engine charges
+      // it per started 500 g, and the Admin pricing screen configures it.
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
     });
     const rate = resolveDeliveryRate(rates, division);
     if (!rate) {
@@ -376,6 +379,15 @@ export class CustomerCommerceService {
     }
 
     const deliveryRate = await this.deliveryRateFor(tx, address.division);
+    // Commission snapshot: a store rate of 0 means "not set", so the store
+    // follows the platform default. Snapshotting the effective rate keeps past
+    // orders immune to later rate changes and stops a zero-rate store from
+    // shipping orders with no commission.
+    const commissionPolicy = await tx.commissionPolicy.findUnique({
+      where: { id: "platform" },
+      select: { defaultRateBps: true },
+    });
+    const effectiveRate = (storeRateBps: number) => effectiveCommissionRate(storeRateBps, commissionPolicy?.defaultRateBps ?? 0);
     const unitPriceOf = (item: (typeof cart)[number]) => item.variant?.pricePaisa ?? item.product.pricePaisa;
 
     let subtotalPaisa = 0n;
@@ -459,7 +471,7 @@ export class CustomerCommerceService {
       groups.set(product.sellerId, {
         sellerId: product.sellerId,
         storeName: product.seller.storeName,
-        commissionRateBps: product.seller.commissionRateBps,
+        commissionRateBps: effectiveRate(product.seller.commissionRateBps),
         subtotalPaisa: 0n,
         platformFundedDiscountPaisa: 0n,
         deliveryFeePaisa: 0n,
@@ -567,7 +579,7 @@ export class CustomerCommerceService {
         allowCouponsOnTop: (rule as { allowCouponsOnTop?: boolean }).allowCouponsOnTop ?? true,
       });
       const division = address.division;
-      const weightFeePerStep = (deliveryRate as { weightFeePerStepPaisa?: bigint }).weightFeePerStepPaisa ?? 0n;
+      const weightFeePerStep = deliveryRate.weightFeePerStepPaisa ?? 0n;
       // Legacy zone threshold becomes a synthetic minimum-order rule so the
       // old behaviour keeps working without a second code path.
       const legacyRule: MinOrderRuleInput | null = deliveryRate.freeAboveSubtotalPaisa !== null

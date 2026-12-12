@@ -228,6 +228,11 @@ export class AdminStoresService {
         metadata: { commissionRateBps: input.commissionRateBps },
       },
     });
-    return { store, message: `Commission set to ${(input.commissionRateBps / 100).toFixed(2)}%.` };
+    return {
+      store,
+      message: input.commissionRateBps > 0
+        ? `Commission set to ${(input.commissionRateBps / 100).toFixed(2)}%.`
+        : "0% saved. A zero store rate means this store follows the platform default commission, not free orders.",
+    };
   }
 }

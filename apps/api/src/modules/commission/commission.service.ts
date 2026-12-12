@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { StoreAuth } from "../stores/store-auth.service";
 import { RateNoticeEmailService } from "./rate-notice-email.service";
+import { effectiveCommissionRate } from "../finance/commission-rate";
 
 const POLICY_ID = "platform";
 const MIN_RATE_BPS = 0;
@@ -125,6 +126,10 @@ export class CommissionService {
         storeSlug: store.storeSlug,
         status: store.status,
         commissionRateBps: store.commissionRateBps,
+        // What checkout will actually charge: a 0 store rate follows the
+        // platform default. Shown so a drifted store is obvious in the panel.
+        effectiveRateBps: effectiveCommissionRate(store.commissionRateBps, policy.defaultRateBps),
+        followsDefault: store.commissionRateBps === 0,
         products: store._count.products,
         earnedCommissionPaisa: (earned.get(store.id) ?? 0n).toString(),
       })),

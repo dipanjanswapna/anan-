@@ -7,6 +7,7 @@ import { toast } from "@/components/toast";
 
 type StoreRow = {
   id: string; storeName: string; storeSlug: string; status: string; commissionRateBps: number;
+  effectiveRateBps?: number; followsDefault?: boolean;
   products: number; earnedCommissionPaisa: string;
 };
 type Change = {
@@ -215,6 +216,11 @@ export function AdminCommission() {
                   <td className="px-4 py-2 font-semibold text-[#282C3F]">{formatTaka(store.earnedCommissionPaisa)}</td>
                   <td className="px-4 py-2">
                     <input value={storeRates[store.id] ?? ""} onChange={(event) => setStoreRates((rows) => ({ ...rows, [store.id]: event.target.value }))} type="number" min={0} max={50} step={0.1} className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs" />
+                    {store.followsDefault ? (
+                      <p className="mt-1 text-[9.5px] font-bold text-amber-700">
+                        Follows platform default ({percent(store.effectiveRateBps ?? 0)})
+                      </p>
+                    ) : null}
                   </td>
                   <td className="px-4 py-2">
                     <input value={storeEffectiveAt[store.id] ?? ""} onChange={(event) => setStoreEffectiveAt((rows) => ({ ...rows, [store.id]: event.target.value }))} type="datetime-local" min={dhakaNowForInput()} className="w-44 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[10px]" />

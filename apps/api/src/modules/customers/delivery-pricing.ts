@@ -14,6 +14,8 @@ export type DeliveryRateRow = {
   division: string;
   feePaisa: bigint;
   freeAboveSubtotalPaisa: bigint | null;
+  /** Extra fee per started 500 g of billable weight. 0 = weight is free. */
+  weightFeePerStepPaisa?: bigint | null;
   minDays: number;
   maxDays: number;
 };
