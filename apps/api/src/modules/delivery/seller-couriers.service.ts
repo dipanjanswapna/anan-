@@ -152,6 +152,12 @@ export class SellerCouriersService {
       const value = String(credentials[field] ?? "").trim();
       if (value) provided[field] = value.slice(0, 500);
     }
+    if (provider === "REDX" && provided["REDX_ENVIRONMENT"]) {
+      const envText = provided["REDX_ENVIRONMENT"].trim().toLowerCase();
+      if (envText === "sandbox" || envText === "development") provided["REDX_ENVIRONMENT"] = "sandbox";
+      else if (envText === "production" || envText === "live" || envText === "prod") provided["REDX_ENVIRONMENT"] = "production";
+      else throw new BadRequestException("For REDX, choose sandbox or production. A sandbox token only works with sandbox.");
+    }
     if (!Object.keys(provided).length) {
       throw new BadRequestException(`Enter at least one credential field for ${COURIER_LABELS[provider]}.`);
     }
@@ -198,6 +204,8 @@ export class SellerCouriersService {
     try {
       if (provider === "PATHAO") {
         await this.client.createPathaoToken("PATHAO", this.overridesFor(creds, provider));
+      } else if (provider === "REDX") {
+        await this.client.probeConnection(provider, this.overridesFor(creds, provider));
       } else if (provider === "PAPERFLY" || provider === "STEADFAST") {
         await this.client.probeConnection(provider, this.overridesFor(creds, provider));
       }
@@ -454,6 +462,45 @@ export class SellerCouriersService {
     if (!creds) return undefined;
     const provider = shipment.provider as CourierProvider;
     return { [provider]: creds } as Partial<Record<CourierProvider, CourierCredentials>>;
+  }
+
+  /**
+   * RedX area list / pickup stores / charge quote / pickup-store creation
+   * on the SELLER's own token. Each call uses only this seller's saved
+   * credentials, so one seller can never read another seller's areas or
+   * stores. Failures surface the courier's own message, never a fake list.
+   */
+  private async redxOverrides(seller: SellerRow) {
+    const account = await this.sellerAccount(seller.id, "REDX");
+    const creds = this.sellerCredentials(account);
+    if (!creds?.["REDX_API_KEY"]) {
+      throw new BadRequestException("Connect your REDX account first (API access token), then test the connection.");
+    }
+    return this.overridesFor(creds, "REDX");
+  }
+
+  async redxAreas(seller: SellerRow, filter?: { postCode?: string; districtName?: string }) {
+    const areas = await this.client.redxAreas(await this.redxOverrides(seller), filter);
+    return { areas, count: areas.length };
+  }
+
+  async redxPickupStores(seller: SellerRow) {
+    const stores = await this.client.redxStores(await this.redxOverrides(seller));
+    return { stores, count: stores.length };
+  }
+
+  async redxChargeQuote(seller: SellerRow, input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }) {
+    const quote = await this.client.redxCharge(input, await this.redxOverrides(seller));
+    return {
+      deliveryChargePaisa: quote.deliveryChargePaisa.toString(),
+      codChargePaisa: quote.codChargePaisa.toString(),
+      totalPaisa: quote.totalPaisa.toString(),
+    };
+  }
+
+  async createRedxPickupStore(seller: SellerRow, input: { name: string; phone: string; address: string; areaId: number }) {
+    const created = await this.client.createRedxStore(input, await this.redxOverrides(seller));
+    return { store: created, message: `Pickup store "${created.name}" created on your REDX account.` };
   }
 
   /** Stable idempotency key for one seller-order booking. */

@@ -54,7 +54,8 @@ const FIELD_LABELS: Record<string, string> = {
   PATHAO_API_SECRET: "API secret",
   PATHAO_USERNAME: "User name",
   PATHAO_PASSWORD: "Password",
-  REDX_API_KEY: "API key",
+  REDX_API_KEY: "API access token",
+  REDX_ENVIRONMENT: "Token type",
   CARRYBEE_CLIENT_ID: "Client ID",
   CARRYBEE_CLIENT_SECRET: "Client secret",
   CARRYBEE_CLIENT_CONTEXT: "Client context",
@@ -73,11 +74,14 @@ const FIELD_HINTS: Record<string, string> = {
   PAPERFLY_USERNAME: "Your Paperfly merchant panel user name. Same login as paperfly.com.bd merchant panel.",
   PAPERFLY_PASSWORD: "Your Paperfly merchant panel password.",
   PAPERFLY_API_KEY: "The paperflykey from your Paperfly merchant panel (Developer / API settings). It is sent as the paperflykey header with every booking.",
+  REDX_API_KEY: "Your API access token (Bearer token) from the REDX merchant panel. ANAN sends it as the API-ACCESS-TOKEN header. A sandbox token works only with sandbox selected below.",
+  REDX_ENVIRONMENT: "Pick sandbox for a test token, production for a live token. Wrong choice = test connection fails.",
 };
 
 /** One-line note per courier, shown above its fields. */
 const PROVIDER_NOTES: Record<string, string> = {
   STEADFAST: "Steadfast (Packzy) collects from your pickup address and delivers nationwide. Each key belongs to one business profile. Test connection checks your balance — it never books a parcel. A rider-noted delivery waits for Steadfast confirmation before ANAN counts it delivered.",
+  REDX: "REDX (OpenAPI) collects from your pickup store and delivers nationwide. Each token belongs to one merchant account. Test connection reads your REDX area list — it never books a parcel. In Seller delivery details you can load your own REDX areas and pickup stores.",
   PAPERFLY: "Paperfly collects from your pickup address anywhere in Bangladesh and delivers nationwide. Charge: same district ৳70, periphery ৳100, other district ৳130 (first 1kg) + COD 0%/1%. Exchange parcels add 50% — supported at booking.",
 };
 
@@ -191,7 +195,15 @@ export function SellerCouriers() {
                   {courier.requiredFields.map((fieldName) => (
                     <label key={fieldName} className="block">
                       <span className={labelClass}>{fieldLabel(fieldName)}{account?.configuredFields.includes(fieldName) ? " (saved — leave blank to keep)" : ""}</span>
-                      <input type="password" autoComplete="off" value={credInputs[courier.provider]?.[fieldName] ?? ""} onChange={(e) => setCredInputs((v) => ({ ...v, [courier.provider]: { ...(v[courier.provider] ?? {}), [fieldName]: e.target.value } }))} className={fieldClass} placeholder={account?.configuredFields.includes(fieldName) ? "Saved" : "Enter value"} />
+                      {fieldName === "REDX_ENVIRONMENT" ? (
+                        <select value={credInputs[courier.provider]?.[fieldName] ?? ""} onChange={(e) => setCredInputs((v) => ({ ...v, [courier.provider]: { ...(v[courier.provider] ?? {}), [fieldName]: e.target.value } }))} className={fieldClass}>
+                          <option value="">Platform default</option>
+                          <option value="sandbox">Sandbox (test token)</option>
+                          <option value="production">Production (live token)</option>
+                        </select>
+                      ) : (
+                        <input type="password" autoComplete="off" value={credInputs[courier.provider]?.[fieldName] ?? ""} onChange={(e) => setCredInputs((v) => ({ ...v, [courier.provider]: { ...(v[courier.provider] ?? {}), [fieldName]: e.target.value } }))} className={fieldClass} placeholder={account?.configuredFields.includes(fieldName) ? "Saved" : "Enter value"} />
+                      )}
                       {FIELD_HINTS[fieldName] && <span className="mt-1 block text-[10px] leading-snug text-[#8E99A5]">{FIELD_HINTS[fieldName]}</span>}
                     </label>
                   ))}

@@ -437,3 +437,34 @@ export class UpdateCourierPreferencesDto {
   @IsOptional() @IsBoolean()
   codEnabled?: boolean;
 }
+
+/** RedX charge quote (delivery + COD fee) for two area IDs. */
+export class RedxChargeDto {
+  @IsInt() @Min(1)
+  deliveryAreaId!: number;
+
+  @IsInt() @Min(1)
+  pickupAreaId!: number;
+
+  /** COD amount in paisa (integer, never taka text from the browser). */
+  @IsInt() @Min(0)
+  codAmountPaisa!: number;
+
+  @IsOptional() @IsInt() @Min(0) @Max(1000000)
+  weightGrams?: number;
+}
+
+/** Create one pickup store on the seller's own RedX account. */
+export class CreateRedxPickupStoreDto {
+  @IsString() @Length(1, 120)
+  name!: string;
+
+  @IsString() @Length(6, 20)
+  phone!: string;
+
+  @IsString() @Length(1, 500)
+  address!: string;
+
+  @IsInt() @Min(1)
+  areaId!: number;
+}

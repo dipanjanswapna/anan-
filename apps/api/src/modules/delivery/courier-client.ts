@@ -7,7 +7,7 @@ import RouteXpress, {
   type RedXWebhookPayload,
   type SteadfastWebhookPayload,
 } from "routexpress-bd";
-import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, type CourierProvider } from "./courier-providers";
+import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
 
 /**
  * Thin wrapper over the RouteXpress unified client.
@@ -83,9 +83,15 @@ export class CourierClient {
     }
     if (wanted.has("REDX")) {
       const c = creds("REDX");
+      // A seller's own token decides the environment: a sandbox token must
+      // hit sandbox.redx.com.bd, a live token the production host. The
+      // seller field REDX_ENVIRONMENT (sandbox|production, stored with the
+      // encrypted credentials) wins; the platform env is the fallback.
+      const envText = String(c["REDX_ENVIRONMENT"] ?? process.env.REDX_ENVIRONMENT ?? "").trim().toLowerCase();
+      const environment = (envText === "sandbox" || envText === "development" ? "development" : "production") as "production" | "development";
       config.redx = {
         apiKey: c["REDX_API_KEY"]!,
-        environment: (process.env.REDX_ENVIRONMENT === "development" ? "development" : "production") as "production" | "development",
+        environment,
       };
     }
     if (wanted.has("CARRYBEE")) {
@@ -281,32 +287,67 @@ export class CourierClient {
         };
       }
       case "REDX": {
-        if (!input.deliveryAreaId) throw new Error("REDX needs a delivery area ID. Add your REDX delivery area ID in Seller settings first.");
+        if (!input.deliveryAreaId) throw new Error("REDX needs a delivery area ID. Add your REDX delivery area ID in Seller settings first, or pick the area from the area list in Seller settings.");
+        // RedX parcel_weight is in GRAMS (500 = 0.5kg in their examples), so
+        // the seller's real parcel weight goes through untouched; the old
+        // hardcoded "1" booked every parcel as 1 gram.
+        const weightGrams = input.parcelWeightGrams && input.parcelWeightGrams > 0 ? Math.round(input.parcelWeightGrams) : 500;
+        // RedX expects whole taka for COD/value: paisa divides exactly here
+        // because every order total ends in whole taka, and rounding keeps
+        // a fractional paisa from ever leaving the server.
+        const codWholeTaka = Math.round(codTaka);
         const result = this.unwrap(
           await client.createOrder("redx", {
-            customer_name: input.recipientName,
+            customer_name: input.recipientName.slice(0, 120),
             customer_phone: input.recipientPhone,
             delivery_area: input.deliveryAreaName ?? input.recipientCity ?? "Bangladesh",
             delivery_area_id: input.deliveryAreaId,
-            customer_address: input.recipientAddress,
-            merchant_invoice_id: input.merchantOrderId,
-            cash_collection_amount: String(codTaka),
-            parcel_weight: "1",
-            instruction: input.itemDescription,
-            value: String(codTaka),
+            customer_address: input.recipientAddress.slice(0, 500),
+            merchant_invoice_id: input.merchantOrderId.slice(0, 64),
+            cash_collection_amount: String(codWholeTaka),
+            // No paid-return agreement is configured, so 0 (omit-equivalent)
+            // keeps RedX from charging the buyer a return fee we never quoted.
+            paid_return_charge: 0,
+            parcel_weight: String(weightGrams),
+            instruction: input.itemDescription.slice(0, 250),
+            value: String(codWholeTaka),
+            is_closed_box: true,
             ...(input.storeId ? { pickup_store_id: input.storeId } : {}),
-            parcel_details_json: [{ name: input.itemDescription, category: "General", value: String(codTaka) }],
+            parcel_details_json: [{ name: input.itemDescription.slice(0, 120), category: "General", value: codWholeTaka }],
           } as never),
           provider,
         );
         const row = result as { tracking_id?: string };
         const tracking = String(row.tracking_id ?? "");
+        // The parcel exists now on RedX. Ask for its real charge so the
+        // money split and courier payable carry the courier's own number
+        // instead of a blank. Best effort only: a failed charge lookup
+        // must never fail a booking that already landed.
+        let redxChargePaisa: bigint | null = null;
+        if (tracking) {
+          try {
+            const info = this.unwrap(await client.getParcelInfoByTrackingCode(tracking), provider) as { parcel?: { charge?: unknown; status?: string } };
+            redxChargePaisa = takaToPaisa(info.parcel?.charge);
+            const infoStatus = String(info.parcel?.status ?? "");
+            if (infoStatus) {
+              return {
+                consignmentId: tracking,
+                trackingNumber: tracking,
+                trackingUrl: `https://redx.com.bd/track/${tracking}`,
+                codAmountPaisa: input.codAmountPaisa,
+                deliveryChargePaisa: redxChargePaisa,
+                providerStatus: infoStatus,
+                raw: result,
+              };
+            }
+          } catch { /* charge stays null; Admin can correct it later */ }
+        }
         return {
           consignmentId: tracking,
           trackingNumber: tracking,
           trackingUrl: tracking ? `https://redx.com.bd/track/${tracking}` : null,
           codAmountPaisa: input.codAmountPaisa,
-          deliveryChargePaisa: null,
+          deliveryChargePaisa: redxChargePaisa,
           providerStatus: null,
           raw: result,
         };
@@ -485,9 +526,22 @@ export class CourierClient {
         return mapProviderStatus(provider, status);
       }
       case "REDX": {
-        const result = this.unwrap(await client.getParcelInfoByTrackingCode(consignmentId), provider);
-        const row = result as { status?: string };
-        return mapProviderStatus(provider, String(row.status ?? ""));
+        // parcel/info wraps the parcel: { parcel: { status, charge, ... } }.
+        // The RedX sandbox returns 503 "Service is currently unreachable" on
+        // parcel/info even for real parcels while parcel/track works, so an
+        // info failure falls back to the track history instead of failing
+        // the seller's refresh. The latest track message becomes the raw
+        // status; no word there ever maps to DELIVERED by accident.
+        try {
+          const result = this.unwrap(await client.getParcelInfoByTrackingCode(consignmentId), provider);
+          const wrapped = (result as { parcel?: { status?: string } }).parcel;
+          const statusText = wrapped?.status ?? (result as { status?: string }).status ?? "";
+          if (statusText) return mapProviderStatus(provider, String(statusText));
+        } catch { /* fall through to the track history below */ }
+        const track = this.unwrap(await client.trackParcelByTrackingCode(consignmentId), provider) as { tracking?: Array<{ message_en?: string }> };
+        const history = Array.isArray(track.tracking) ? track.tracking : [];
+        const latest = history.length ? String(history[history.length - 1]?.message_en ?? "") : "";
+        return mapProviderStatus(provider, latest, latest || null);
       }
       case "CARRYBEE": {
         const result = this.unwrap(await client.getCarrybeeOrderDetails(consignmentId), provider);
@@ -534,6 +588,12 @@ export class CourierClient {
       this.unwrap(await client.trackPaperflyOrder("ANAN-CREDENTIAL-CHECK"), provider);
       return;
     }
+    if (provider === "REDX") {
+      // GET /areas needs the token and books nothing. A 401/403 here proves
+      // the seller's token is wrong (or from the wrong environment).
+      this.unwrap(await client.getRedXAreaList(), provider);
+      return;
+    }
     if (provider === "STEADFAST") {
       // GET /get_balance needs both keys and books nothing. A 401 here
       // proves the Api-Key/Secret-Key pair the seller saved is wrong.
@@ -557,6 +617,64 @@ export class CourierClient {
       tracking_code: String(row.tracking_code ?? row.consignment_id ?? ""),
       status: row.delivery_status ?? String(row.status ?? ""),
     };
+  }
+
+  /** RedX delivery areas for one seller token (option list in Seller settings). */
+  async redxAreas(credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>, filter?: { postCode?: string; districtName?: string }): Promise<Array<{ id: number; name: string; postCode?: number; divisionName?: string }>> {
+    const client = await this.buildClient(["REDX"], credentialOverrides);
+    const result = filter?.postCode
+      ? this.unwrap(await client.getResXAreabyPostcode(filter.postCode), "REDX")
+      : filter?.districtName
+        ? this.unwrap(await client.getRedXAreaBYDistrict_name(filter.districtName), "REDX")
+        : this.unwrap(await client.getRedXAreaList(), "REDX");
+    const rows = ((result as { areas?: unknown[] }).areas ?? []) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: Number(row.id ?? 0),
+      name: String(row.name ?? ""),
+      ...(typeof row.post_code === "number" ? { postCode: row.post_code } : {}),
+      ...(typeof row.division_name === "string" ? { divisionName: row.division_name } : {}),
+    })).filter((row) => row.id > 0 && row.name);
+  }
+
+  /** RedX pickup stores on the seller's own account. */
+  async redxStores(credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<Array<{ id: number; name: string; address: string; areaName?: string; areaId?: number; phone?: string }>> {
+    const client = await this.buildClient(["REDX"], credentialOverrides);
+    const result = this.unwrap(await client.getRedXStores(), "REDX");
+    const rows = ((result as { pickup_stores?: unknown[] }).pickup_stores ?? []) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      id: Number(row.id ?? 0),
+      name: String(row.name ?? ""),
+      address: String(row.address ?? ""),
+      ...(typeof row.area_name === "string" ? { areaName: row.area_name } : {}),
+      ...(typeof row.area_id === "number" ? { areaId: row.area_id } : {}),
+      ...(typeof row.phone === "string" ? { phone: row.phone } : {}),
+    })).filter((row) => row.id > 0);
+  }
+
+  /** Create one pickup store on the seller's own RedX account. */
+  async createRedxStore(input: { name: string; phone: string; address: string; areaId: number }, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<{ id: number; name: string }> {
+    const client = await this.buildClient(["REDX"], credentialOverrides);
+    const result = this.unwrap(await client.createRedXStore({ name: input.name, phone: input.phone, address: input.address, area_id: String(input.areaId) }), "REDX") as { id?: number; name?: string };
+    if (!result.id) throw new Error("REDX did not return the new pickup store ID.");
+    return { id: Number(result.id), name: String(result.name ?? input.name) };
+  }
+
+  /** Real RedX charge quote for the seller's account (delivery + COD fee). */
+  async redxCharge(input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<{ deliveryChargePaisa: bigint; codChargePaisa: bigint; totalPaisa: bigint }> {
+    const client = await this.buildClient(["REDX"], credentialOverrides);
+    const result = this.unwrap(
+      await client.calculateRedXPrice({
+        delivery_area_id: input.deliveryAreaId,
+        pickup_area_id: input.pickupAreaId,
+        cash_collection_amount: Math.round(Number(input.codAmountPaisa) / 100),
+        weight: input.weightGrams && input.weightGrams > 0 ? Math.round(input.weightGrams) : 500,
+      }),
+      "REDX",
+    ) as { deliveryCharge?: unknown; codCharge?: unknown };
+    const delivery = takaToPaisa(result.deliveryCharge);
+    const cod = takaToPaisa(result.codCharge) ?? 0n;
+    if (delivery === null) throw new Error("REDX did not return a delivery charge for these areas.");
+    return { deliveryChargePaisa: delivery, codChargePaisa: cod, totalPaisa: delivery + cod };
   }
 
   /** Pathao merchant token, used to book and to read status. Never stored. */
@@ -692,7 +810,19 @@ export function mapProviderStatus(provider: CourierProvider, rawStatus: string, 
   const approvalPending = has("approval pending", "awaiting confirmation");
 
   let mapping: CourierStatusUpdate["mapping"] = "UNKNOWN";
-  if (approvalPending) mapping = "IN_TRANSIT";
+  // RedX exact words (parcel/info status + webhook status). "paid" only
+  // means RedX settled the COD with the merchant; it never proves delivery,
+  // so it stays UNKNOWN until a real delivered word arrives.
+  const redxWord = text.replace(/ /g, "-");
+  if (provider === "REDX" && (redxWord === "ready-for-delivery" || redxWord === "pickup-pending")) mapping = "PICKED_UP";
+  else if (provider === "REDX" && redxWord === "delivery-in-progress") mapping = "OUT_FOR_DELIVERY";
+  else if (provider === "REDX" && redxWord === "agent-hold") mapping = "LABEL_CREATED";
+  else if (provider === "REDX" && redxWord === "agent-returning") mapping = "RETURNED";
+  else if (provider === "REDX" && redxWord === "agent-area-change") mapping = "IN_TRANSIT";
+  else if (provider === "REDX" && redxWord === "paid") mapping = "UNKNOWN";
+
+  if (mapping !== "UNKNOWN") { /* RedX exact word above wins over the generic words below */ }
+  else if (approvalPending) mapping = "IN_TRANSIT";
   else if (has("return received", "cancelled return received")) mapping = "RETURNED";
   else if (has("partial delivered", "partially delivered")) mapping = "DELIVERED";
   else if (has("delivered")) mapping = "DELIVERED";

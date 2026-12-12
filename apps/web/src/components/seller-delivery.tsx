@@ -49,6 +49,10 @@ export function SellerDelivery() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [redxAreas, setRedxAreas] = useState<Array<{ id: number; name: string; postCode?: number; divisionName?: string }>>([]);
+  const [redxStores, setRedxStores] = useState<Array<{ id: number; name: string; address: string }>>([]);
+  const [redxBusy, setRedxBusy] = useState("");
+  const [redxError, setRedxError] = useState("");
 
   const load = useCallback(async () => {
     const response = await fetch("/api/seller/delivery/identifiers", { cache: "no-store" });
@@ -88,6 +92,29 @@ try {
   }
 
   const set = (patch: Partial<Identifiers>) => setValues((current) => ({ ...current, ...patch }));
+
+  /** Load areas and pickup stores from the seller's OWN REDX token. */
+  async function loadRedxData() {
+    setRedxBusy("load");
+    setRedxError("");
+    try {
+      const [areasRes, storesRes] = await Promise.all([
+        fetch("/api/seller/delivery/courier-accounts/redx/areas", { cache: "no-store" }),
+        fetch("/api/seller/delivery/courier-accounts/redx/pickup-stores", { cache: "no-store" }),
+      ]);
+      const areasPayload = await areasRes.json().catch(() => ({}));
+      const storesPayload = await storesRes.json().catch(() => ({}));
+      if (!areasRes.ok) throw new Error(areasPayload.message || "REDX areas could not be loaded. Connect and test your REDX token first.");
+      if (!storesRes.ok) throw new Error(storesPayload.message || "REDX pickup stores could not be loaded.");
+      setRedxAreas(Array.isArray(areasPayload.areas) ? areasPayload.areas : []);
+      setRedxStores(Array.isArray(storesPayload.stores) ? storesPayload.stores : []);
+      toast(`Loaded your REDX areas and pickup stores.`);
+    } catch (cause) {
+      setRedxError(cause instanceof Error ? cause.message : "REDX data could not be loaded.");
+    } finally {
+      setRedxBusy("");
+    }
+  }
 
   if (loading) {
     return (
@@ -139,16 +166,28 @@ try {
 
       <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
         <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]"><Truck size={14} className="text-brand-600" /> REDX</h2>
+        <p className="mt-1 text-[11px] leading-4 text-[#93879f]">Connect your own REDX token in My Courier Partners, test it, then load your areas and pickup stores here. The IDs below are saved for your store only — every booking uses your token and your pickup store.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" disabled={redxBusy === "load"} onClick={() => void loadRedxData()} className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">{redxBusy === "load" ? <LoaderCircle size={13} className="animate-spin" /> : null} Load my REDX areas &amp; pickup stores</button>
+        </div>
+        {redxError ? <p className="mt-2 text-[11px] font-semibold text-rose-600">{redxError}</p> : null}
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className={labelClass}>
             REDX pickup store ID (optional)
-            <input className={field} inputMode="numeric" placeholder="504839" value={values.redxStoreId ?? ""} onChange={(e) => set({ redxStoreId: e.target.value })} />
+            <input className={field} inputMode="numeric" list="redx-pickup-stores" placeholder={redxStores.length ? "Pick from your stores" : "504839"} value={values.redxStoreId ?? ""} onChange={(e) => set({ redxStoreId: e.target.value })} />
           </label>
           <label className={labelClass}>
             REDX delivery area ID
-            <input className={field} inputMode="numeric" placeholder="1" value={numInput(values.redxDeliveryAreaId)} onChange={(e) => set({ redxDeliveryAreaId: parseNum(e.target.value) })} />
+            <input className={field} inputMode="numeric" list="redx-areas" placeholder={redxAreas.length ? "Pick from your areas" : "1"} value={numInput(values.redxDeliveryAreaId)} onChange={(e) => set({ redxDeliveryAreaId: parseNum(e.target.value) })} />
           </label>
         </div>
+        <datalist id="redx-pickup-stores">
+          {redxStores.map((store) => <option key={store.id} value={String(store.id)}>{store.name} — {store.address}</option>)}
+        </datalist>
+        <datalist id="redx-areas">
+          {redxAreas.map((area) => <option key={area.id} value={area.id}>{area.name}{area.postCode ? ` (${area.postCode})` : ""}</option>)}
+        </datalist>
+        {redxAreas.length ? <p className="mt-1.5 text-[10px] text-[#93879f]">{redxAreas.length} areas on your REDX account. Type to search, then pick one.</p> : null}
       </section>
 
       <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">

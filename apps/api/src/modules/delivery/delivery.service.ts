@@ -1026,6 +1026,26 @@ export class DeliveryService {
     return this.sellerCouriers.updatePreferences(seller, input);
   }
 
+  async sellerRedxAreas(authorization: string | undefined, filter?: { postCode?: string; districtName?: string }) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.redxAreas(seller, filter);
+  }
+
+  async sellerRedxPickupStores(authorization: string | undefined) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.redxPickupStores(seller);
+  }
+
+  async sellerRedxChargeQuote(authorization: string | undefined, input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.redxChargeQuote(seller, input);
+  }
+
+  async createSellerRedxPickupStore(authorization: string | undefined, input: { name: string; phone: string; address: string; areaId: number }) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.sellerCouriers.createRedxPickupStore(seller, input);
+  }
+
   async sellerCourierOptions(authorization: string | undefined, sellerOrderId: string) {
     const { seller } = await this.sellerContext(authorization);
     return this.sellerCouriers.courierOptions(seller, sellerOrderId);
