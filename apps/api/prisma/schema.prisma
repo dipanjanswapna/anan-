@@ -82,6 +82,7 @@ enum PaymentMethod {
   CASH_ON_DELIVERY
   SSLCOMMERZ
   BKASH
+  BKASH_MERCHANT
   NAGAD
   ROCKET
   UPAY
@@ -3955,6 +3956,11 @@ model PaymentAttempt {
   sessionKey      String?
   gatewayUrl      String?
   valId           String?
+  /// bKash merchant payment ID returned by createPayment; the buyer returns
+  /// with it and the server executes/queries it. Null for SSLCommerz.
+  bkashPaymentId String?
+  /// bKash wallet transaction ID from execute/query (proof of settlement).
+  bkashTrxId String?
   bankTranId      String?
   /// Card brand reported by the provider (VISA, MASTER, MOBILE BANKING, ...).
   /// Never a card number: PAN, CVV and OTP are never requested or stored.
@@ -4002,6 +4008,7 @@ model PaymentNotification {
 
 enum PaymentProvider {
   SSLCOMMERZ
+  BKASH
 }
 
 /// Personal-number mobile money: bKash, Nagad, Rocket and uPay.

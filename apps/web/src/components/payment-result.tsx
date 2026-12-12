@@ -54,7 +54,7 @@ export function PaymentResult({ outcome, orderId }: { outcome: Outcome; orderId?
     void (async () => {
       for (let index = 0; index < attempts; index += 1) {
         try {
-          const response = await fetch(`/api/payments/sslcommerz/orders/${encodeURIComponent(orderId)}`, { cache: "no-store" });
+          const response = await fetch(`/api/payments/bkash/orders/${encodeURIComponent(orderId)}`, { cache: "no-store" });
           const payload = await response.json().catch(() => ({}));
           if (cancelled) return;
           if (response.ok) {

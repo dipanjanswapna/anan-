@@ -142,8 +142,9 @@ export function CustomerCheckout() {
   const [checkoutQuote, setCheckoutQuote] = useState<CheckoutQuote | null>(null);
   const [promoBusy, setPromoBusy] = useState(false);
   const [promoError, setPromoError] = useState("");
-  const [method, setMethod] = useState<"COD" | "SSLCOMMERZ" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY">("COD");
+  const [method, setMethod] = useState<"COD" | "SSLCOMMERZ" | "BKASH" | "BKASH_MERCHANT" | "NAGAD" | "ROCKET" | "UPAY">("COD");
   const [onlineAvailable, setOnlineAvailable] = useState(false);
+  const [bkashMerchantAvailable, setBkashMerchantAvailable] = useState(false);
   // Personal-number mobile money methods the Admin has switched on.
   const [mfsMethods, setMfsMethods] = useState<MfsMethod[]>([]);
   const [mfsSmsReady, setMfsSmsReady] = useState(false);
@@ -252,6 +253,22 @@ export function CustomerCheckout() {
   }, []);
 
   useEffect(() => {
+    // Merchant bKash (tokenized checkout) is offered only when the API holds
+    // merchant credentials. This is a separate path from the personal
+    // number methods below and sends the buyer to the bKash hosted page.
+    void (async () => {
+      try {
+        const response = await fetch("/api/payments/bkash/availability", { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = await response.json();
+        setBkashMerchantAvailable(Boolean(payload.available));
+      } catch {
+        // Keep the personal-number and COD options available.
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
     // Only the platforms an Admin has switched on are offered. The number and
     // instructions come from the same settings row the Admin edits.
     void (async () => {
@@ -329,7 +346,8 @@ export function CustomerCheckout() {
       if (data.payment?.requiresOnlinePayment) {
         // The order exists now; the gateway session starts from its server-side
         // total, and only the returned HTTPS gateway URL is followed.
-        const gatewayResponse = await fetch("/api/payments/sslcommerz/initiate", {
+        const initiatePath = data.payment.provider === "BKASH" ? "/api/payments/bkash/initiate" : "/api/payments/sslcommerz/initiate";
+        const gatewayResponse = await fetch(initiatePath, {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ orderId: data.order.id }),
@@ -384,11 +402,13 @@ export function CustomerCheckout() {
     if (option.status === "LIVE") return false;
     const key = option.key.toLowerCase();
     if (onlineAvailable && key === "payment.sslcommerz") return false;
+    if (bkashMerchantAvailable && (key === "payment.bkash" || key === "payment.bkash_merchant")) return false;
     return !mfsMethods.some((method) => key === `payment.${method.platform.toLowerCase()}`);
   });
   const paymentName = "Cash on Delivery (COD)";
   const paymentDetail = "Pay the courier in cash when your order arrives.";
   const mfsChoice = mfsMethods.find((option) => option.platform === method) ?? null;
+  const isBkashMerchant = method === "BKASH_MERCHANT";
 
   return (
     <div className="container-shell max-w-6xl py-6 sm:py-10">
@@ -653,6 +673,29 @@ export function CustomerCheckout() {
                       </span>
                     </label>
                   ))}
+                  {bkashMerchantAvailable ? (
+                    <label
+                      className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
+                        method === "BKASH_MERCHANT" ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="payment-method"
+                        className="mt-1 h-4 w-4 accent-[#FF3F6C]"
+                        checked={method === "BKASH_MERCHANT"}
+                        onChange={() => setMethod("BKASH_MERCHANT")}
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#282C3F]">
+                          <Smartphone size={15} className="text-[#E6325C]" aria-hidden /> Pay with bKash
+                        </span>
+                        <span className="mt-1 block text-[11.5px] leading-5 text-[#535766]">
+                          You pay on the official bKash page with your own wallet. The order is marked paid only after bKash confirms it to our server.
+                        </span>
+                      </span>
+                    </label>
+                  ) : null}
                   {onlineAvailable ? (
                     <label
                       className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
@@ -751,12 +794,14 @@ export function CustomerCheckout() {
                     <div className="rounded-[4px] bg-[#FAFBFC] p-3">
                       <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Payment</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#282C3F]">
-                        {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : mfsChoice ? `${mfsChoice.label} · ${mfsChoice.accountNumber}` : paymentName}
+                        {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : isBkashMerchant ? "bKash merchant checkout" : mfsChoice ? `${mfsChoice.label} · ${mfsChoice.accountNumber}` : paymentName}
                       </p>
                       <p className="mt-0.5 text-[10.5px] text-[#535766]">
                         {method === "SSLCOMMERZ"
                           ? "You will pay on the secure gateway page."
-                          : mfsChoice
+                          : isBkashMerchant
+                            ? "You will pay on the official bKash page. No number is shown and no transaction ID is needed."
+                            : mfsChoice
                             ? mfsSmsReady
                               ? "Send the amount to our number, then submit the transaction ID. The payment SMS verifies it automatically."
                               : "Send the amount to our number, then submit the transaction ID. An Admin verifies it."
@@ -778,12 +823,14 @@ export function CustomerCheckout() {
                   >
                     {placing ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
                     {placing
-                      ? method === "SSLCOMMERZ"
+                      ? method === "SSLCOMMERZ" || isBkashMerchant
                         ? "Opening secure payment…"
                         : "Placing your order…"
                       : method === "SSLCOMMERZ"
                         ? `Pay ${formatTaka(payable)} securely`
-                        : mfsChoice
+                        : isBkashMerchant
+                          ? `Pay with bKash · ${formatTaka(payable)}`
+                          : mfsChoice
                           ? `Continue with ${mfsChoice.label} · ${formatTaka(payable)}`
                           : `Place COD order · ${formatTaka(payable)}`}
                   </button>

@@ -2,6 +2,7 @@ import type { PrismaService } from "../../database/prisma.service";
 import type { OutboxService } from "../../database/outbox.service";
 import type { PromotionsService } from "../promotions/promotions.service";
 import type { SslCommerzClient, SslCommerzValidation } from "./sslcommerz.client";
+import type { BkashClient } from "./bkash.client";
 import { PaymentsService, ipnFingerprint, normalizeIpnPayload } from "./payments.service";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,6 +17,8 @@ function matches(row: Row, where: Row = {}): boolean {
       if (Array.isArray(value.notIn)) return !value.notIn.includes(row[key]);
       if ("gt" in value) return row[key] instanceof Date && row[key] > value.gt;
     }
+    if (value && typeof value === "object" && "not" in value) return row[key] !== value.not;
+    if (value && typeof value === "object" && "notIn" in value) return !value.notIn.includes(row[key]);
     return row[key] === value;
   });
 }
@@ -80,12 +83,13 @@ function fakePrisma(order: Row) {
       },
     },
     customerSession: {
-      findFirst: async () => ({ id: "session-1", userId: "u1" }),
+      findFirst: async () => ({ id: "session-1", userId: "u1", user: { role: "ADMIN" } }),
       updateMany: async () => ({ count: 1 }),
     },
     // The payer is a verified customer: online payment is allowed.
     user: {
-      findUnique: async () => ({ phone: "01711111111", normalizedPhone: "+8801711111111", phoneVerifiedAt: new Date() }),
+      findUnique: async () => ({ phone: "01711111111", normalizedPhone: "+8801711111111", phoneVerifiedAt: new Date(), role: "ADMIN" }),
+      findFirst: async () => ({ id: "admin-1", role: "ADMIN" }),
     },
     sellerOrder: {
       updateMany: async ({ data }: { data: Row }) => {
@@ -160,25 +164,40 @@ function build(order = orderFixture()) {
     init: jest.fn().mockResolvedValue({ sessionKey: "S1", gatewayUrl: "https://sandbox.sslcommerz.com/gw.php?Q=PAY" }),
     validate: jest.fn().mockResolvedValue(validation()),
   };
+  const bkash = {
+    publicConfig: () => ({ webPublicUrl: "https://anan.example", apiPublicUrl: "https://api.anan.example", isLive: false, baseURL: "https://checkout.sandbox.bka.sh/v1.2.0-beta" }),
+    createPayment: jest.fn().mockResolvedValue({ paymentId: "PAY123", gatewayUrl: "https://checkout.sandbox.bka.sh/v1.2.0-beta?paymentID=PAY123", transactionStatus: "INITIATED" }),
+    executePayment: jest.fn().mockImplementation(async (pid: string) => ({
+      paymentId: pid, transactionStatus: "COMPLETED", trxId: "TRX9", merchantInvoiceNumber: prisma.state.attempts[0]?.tranId ?? "X", amountPaisa: 123456n, currency: "BDT",
+    })),
+    queryPayment: jest.fn(),
+    refundStatus: jest.fn().mockResolvedValue({ transactionStatus: "COMPLETED", refundTrxId: "R1", amountPaisa: 100n, currency: "BDT" }),
+    searchTransaction: jest.fn().mockResolvedValue({ paymentId: "", transactionStatus: "COMPLETED", trxId: "TRX9", merchantInvoiceNumber: "", amountPaisa: 123456n, currency: "BDT" }),
+  };
   const service = new PaymentsService(
     prisma as PrismaService,
     outbox as unknown as OutboxService,
     promotions as unknown as PromotionsService,
     client as unknown as SslCommerzClient,
+    bkash as unknown as BkashClient,
   );
-  return { service, prisma, outbox, promotions, client, order };
+  return { service, prisma, outbox, promotions, client, bkash, order };
 }
 
 function seedAttempt(prisma: any, overrides: Row = {}) {
   const row = {
     id: "attempt-1",
+    provider: "BKASH",
     orderId: "order1",
     userId: "u1",
     status: "INITIATED",
     currency: "BDT",
     amountPaisa: 123456n,
     tranId: "ANAN123",
-    gatewayUrl: null,
+    bkashPaymentId: "PAY123",
+    bkashTrxId: null,
+    preOrderAdvance: false,
+    gatewayUrl: "https://checkout.sandbox.bka.sh/v1.2.0-beta?paymentID=PAY123",
     createdAt: new Date(),
     ...overrides,
   };
@@ -318,5 +337,58 @@ describe("PaymentsService IPN processing", () => {
     expect(result).toEqual({ received: true, ignored: true });
     expect(client.validate).not.toHaveBeenCalled();
     expect(prisma.state.notifications[0].state).toBe("IGNORED");
+  });
+});
+
+describe("PaymentsService bKash merchant", () => {
+  const bkashOrder = () => ({ ...orderFixture(), paymentMethod: "BKASH_MERCHANT" });
+
+  it("starts a hosted payment from the stored order total, never the browser", async () => {
+    const { service, bkash, prisma } = build(bkashOrder() as any);
+
+    const started = await service.initiateBkash("Bearer " + "a".repeat(48), "order1");
+
+    expect(bkash.createPayment).toHaveBeenCalledWith(expect.objectContaining({ amountPaisa: 123456n }));
+    expect(started).toMatchObject({ gatewayUrl: "https://checkout.sandbox.bka.sh/v1.2.0-beta?paymentID=PAY123", replayed: false });
+    expect(prisma.state.attempts[0]).toMatchObject({ bkashPaymentId: "PAY123", status: "INITIATED" });
+  });
+
+  it("executes the callback and pays only when bKash confirms completion", async () => {
+    const { service, prisma, outbox, promotions } = build(bkashOrder() as any);
+    seedAttempt(prisma);
+
+    const result = await service.handleBkashCallback("PAY123", "success");
+
+    expect(result).toMatchObject({ orderId: "order1", paid: true });
+    expect(prisma.state.order.paymentStatus).toBe("PAID");
+    expect(prisma.state.attempts[0]).toMatchObject({ status: "PAID", bkashTrxId: "TRX9" });
+    expect(promotions.commit).toHaveBeenCalledWith(expect.anything(), "PHYSICAL:order1");
+    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the payment for review when the amount differs", async () => {
+    const { service, prisma, outbox, bkash } = build(bkashOrder() as any);
+    seedAttempt(prisma);
+    bkash.executePayment.mockResolvedValueOnce({ paymentId: "PAY123", transactionStatus: "COMPLETED", trxId: "TRX9", merchantInvoiceNumber: "ANAN123", amountPaisa: 999n, currency: "BDT" });
+
+    await service.handleBkashCallback("PAY123", "success");
+
+    expect(prisma.state.order.paymentStatus).toBe("UNPAID");
+    expect(prisma.state.attempts[0].status).toBe("REVIEW_REQUIRED");
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses a personal-number bKash order on the merchant route", async () => {
+    const { service } = build({ ...orderFixture(), paymentMethod: "BKASH" } as any);
+    await expect(service.initiateBkash("Bearer " + "a".repeat(48), "order1")).rejects.toThrow(/not set up for bKash payment/);
+  });
+
+  it("reports refund and search results through the client", async () => {
+    const { service, prisma, bkash } = build(bkashOrder() as any);
+    seedAttempt(prisma, { status: "PAID", bkashTrxId: "TRX9" });
+
+    await expect(service.bkashRefundStatus("Bearer " + "a".repeat(48), "TRX9", "PAY123")).resolves.toMatchObject({ status: "COMPLETED", trxId: "TRX9" });
+    await expect(service.bkashSearchTransaction("Bearer " + "a".repeat(48), "TRX9")).resolves.toMatchObject({ status: "COMPLETED", trxId: "TRX9" });
+    expect(bkash.refundStatus).toHaveBeenCalledWith("TRX9", "PAY123");
   });
 });

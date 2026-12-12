@@ -22,6 +22,7 @@ import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 import { platformFundedShare } from "./platform-funding";
 import { readProofs } from "../finance/payment-journal";
+import { BkashClient } from "../payments/bkash.client";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -768,6 +769,17 @@ export class CustomerCommerceService {
     const requested = input.paymentMethod ?? "COD";
     const MFS_METHODS = ["BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
     const isMfs = (MFS_METHODS as readonly string[]).includes(requested);
+    const isBkashMerchant = requested === "BKASH_MERCHANT";
+    if (isBkashMerchant) {
+      // Merchant bKash is a hosted API payment, not the personal-number MFS
+      // setting. It is offered only when the merchant credentials are set;
+      // configuration problems surface here instead of stranding an order.
+      try {
+        new BkashClient().publicConfig();
+      } catch (error) {
+        throw new ServiceUnavailableException(error instanceof Error ? error.message : "bKash merchant payment is not available right now.");
+      }
+    }
     if (isMfs) {
       const setting = await this.prisma.mfsPaymentSetting.findUnique({
         where: { platform: requested as (typeof MFS_METHODS)[number] },
@@ -778,7 +790,7 @@ export class CustomerCommerceService {
       }
     }
     const paymentMethod =
-      requested === "SSLCOMMERZ" ? "SSLCOMMERZ" : isMfs ? (requested as "BKASH" | "NAGAD" | "ROCKET" | "UPAY") : "CASH_ON_DELIVERY";
+      requested === "SSLCOMMERZ" ? "SSLCOMMERZ" : isBkashMerchant ? "BKASH_MERCHANT" : isMfs ? (requested as "BKASH" | "NAGAD" | "ROCKET" | "UPAY") : "CASH_ON_DELIVERY";
 
     try {
       const result = await withSerializableRetry(this.prisma, async (tx) => {
@@ -942,7 +954,7 @@ export class CustomerCommerceService {
         replayed: false,
         // The browser starts the hosted checkout only after the order exists,
         // so a cancelled gateway page still leaves a traceable order.
-        payment: { method: paymentMethod, requiresOnlinePayment: paymentMethod === "SSLCOMMERZ" },
+        payment: { method: paymentMethod, requiresOnlinePayment: paymentMethod === "SSLCOMMERZ" || paymentMethod === "BKASH_MERCHANT", provider: paymentMethod === "BKASH_MERCHANT" ? "BKASH" : paymentMethod === "SSLCOMMERZ" ? "SSLCOMMERZ" : null },
       };
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {

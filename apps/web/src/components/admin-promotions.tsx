@@ -109,7 +109,7 @@ type Rule = { type: string; threshold: number; targets: string };
 
 const CHANNELS = ["ALL", "PHYSICAL", "DIGITAL"] as const;
 const KINDS = ["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"] as const;
-const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
+const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "BKASH_MERCHANT", "NAGAD", "ROCKET", "UPAY"] as const;
 const STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "EXPIRED"] as const;
 const TIERS = ["BRONZE", "SILVER", "GOLD", "PLATINUM"] as const;
 const ELIGIBILITY_KINDS = ["PRODUCT", "CATEGORY", "PLAN", "SELLER", "PRODUCT_TYPE", "DIGITAL_TYPE"] as const;

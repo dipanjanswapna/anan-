@@ -18,6 +18,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { PromotionsService } from "../promotions/promotions.service";
 import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
 import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
+import { BkashClient, BkashError, bkashGatewayUrl } from "./bkash.client";
 import { LoyaltyService } from "../customers/loyalty.service";
 
 /**
@@ -93,6 +94,7 @@ export class PaymentsService {
     private readonly outbox: OutboxService,
     private readonly promotions: PromotionsService,
     private readonly client: SslCommerzClient,
+    @Optional() private readonly bkash: BkashClient = new BkashClient(),
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
   ) {}
 
@@ -102,7 +104,7 @@ export class PaymentsService {
   }
 
   private unavailable(error: unknown): never {
-    if (error instanceof SslCommerzError) {
+    if (error instanceof SslCommerzError || error instanceof BkashError) {
       if (error.configuration) throw new ServiceUnavailableException(error.message);
       throw new ServiceUnavailableException("Online payment is temporarily unavailable. Please try again.");
     }
@@ -610,6 +612,144 @@ export class PaymentsService {
   }
 
   /**
+   * bKash merchant payment lifecycle. The buyer pays on bKash's hosted page
+   * and returns with a paymentID; that return proves nothing by itself. The
+   * server executes the payment and requires Completed + matching amount +
+   * matching tranId + BDT before the order is paid, exactly once. Any
+   * mismatch on a completed payment goes to REVIEW_REQUIRED.
+   */
+  bkashAvailability() {
+    try {
+      const config = this.bkash.publicConfig();
+      return { available: true, environment: config.isLive ? "live" : "sandbox" };
+    } catch {
+      return { available: false, environment: null };
+    }
+  }
+
+  async initiateBkash(authorization: string | undefined, orderId: string) {
+    const userId = await resolveCustomerId(this.prisma, authorization);
+    await assertPhoneVerified(this.prisma, userId);
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, userId } });
+    if (!order) throw new NotFoundException("Order not found.");
+    if (order.paymentMethod !== "BKASH_MERCHANT") throw new BadRequestException("This order is not set up for bKash payment.");
+    if (order.paymentStatus === "PAID") throw new BadRequestException("This order is already paid.");
+    if (order.status === "CANCELLED") throw new BadRequestException("This order was cancelled.");
+    if (order.totalPaisa <= 0n) throw new BadRequestException("This order has nothing to pay.");
+    try {
+      this.bkash.publicConfig();
+    } catch (error) {
+      this.unavailable(error);
+    }
+    const active = await this.prisma.paymentAttempt.findFirst({
+      where: {
+        orderId: order.id,
+        provider: "BKASH",
+        status: "INITIATED",
+        bkashPaymentId: { not: null },
+        amountPaisa: order.totalPaisa,
+        createdAt: { gt: new Date(Date.now() - ATTEMPT_REUSE_WINDOW_MS) },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    if (active?.bkashPaymentId) {
+      try {
+        const config = this.bkash.publicConfig();
+        return { attemptId: active.id, gatewayUrl: bkashGatewayUrl(config.baseURL, active.bkashPaymentId), paymentId: active.bkashPaymentId, amountPaisa: active.amountPaisa.toString(), currency: "BDT", replayed: true };
+      } catch { /* fall through and open a fresh session */ }
+    }
+    const attempt = await this.prisma.paymentAttempt.create({
+      data: { orderId: order.id, userId, provider: "BKASH", amountPaisa: order.totalPaisa, currency: "BDT", tranId: this.newTranId() },
+    });
+    try {
+      const created = await this.bkash.createPayment({ tranId: attempt.tranId, amountPaisa: attempt.amountPaisa });
+      const updated = await this.prisma.paymentAttempt.update({
+        where: { id: attempt.id },
+        data: { bkashPaymentId: created.paymentId, gatewayUrl: created.gatewayUrl },
+      });
+      this.logger.log(`Initiated bKash attempt ${updated.id} for order ${order.id} (${paisaToBdt(attempt.amountPaisa)} BDT).`);
+      return { attemptId: updated.id, gatewayUrl: created.gatewayUrl, paymentId: created.paymentId, amountPaisa: attempt.amountPaisa.toString(), currency: "BDT", replayed: false };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "bKash did not accept the payment.";
+      await this.prisma.paymentAttempt
+        .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
+        .catch(() => undefined);
+      this.unavailable(error);
+    }
+  }
+
+  async handleBkashCallback(paymentId: string, statusParam: string | undefined) {
+    const pid = String(paymentId ?? "").trim();
+    if (!pid) throw new BadRequestException("A bKash payment reference is required.");
+    const attempt = await this.prisma.paymentAttempt.findFirst({ where: { bkashPaymentId: pid, provider: "BKASH" }, orderBy: { createdAt: "desc" } });
+    if (!attempt) throw new NotFoundException("bKash payment not found.");
+    const outcome = String(statusParam ?? "").trim().toLowerCase();
+    if (attempt.status === "PAID") return { received: true, paid: true, duplicate: true, orderId: attempt.orderId, status: "PAID" as const };
+    if (outcome === "failure" || outcome === "cancel") {
+      const changed = await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: "INITIATED" },
+        data: { status: outcome === "cancel" ? "CANCELLED" : "FAILED", failureReason: `bKash returned ${outcome}.` },
+      });
+      if (changed.count === 1 && !attempt.preOrderAdvance) await this.releaseUnpaidOrder(attempt.orderId, `BKASH_${outcome.toUpperCase()}`);
+      return { received: true, orderId: attempt.orderId, status: outcome === "cancel" ? "CANCELLED" as const : "FAILED" as const };
+    }
+    let executed: Awaited<ReturnType<BkashClient["executePayment"]>>;
+    try {
+      executed = await this.bkash.executePayment(pid);
+    } catch (error) {
+      this.unavailable(error);
+    }
+    const completed = executed!.transactionStatus === "COMPLETED";
+    const amountMatches = executed!.amountPaisa !== null && executed!.amountPaisa === attempt.amountPaisa;
+    const tranMatches = executed!.merchantInvoiceNumber === attempt.tranId;
+    const currencyMatches = executed!.currency === "BDT";
+    if (!completed || !amountMatches || !tranMatches || !currencyMatches) {
+      const reason = !completed
+        ? `bKash payment status was ${executed!.transactionStatus || "unknown"}.`
+        : !tranMatches
+          ? "bKash invoice number did not match the stored attempt."
+          : !currencyMatches
+            ? "bKash currency was not BDT."
+            : `bKash amount did not match the order amount ${paisaToBdt(attempt.amountPaisa)} BDT.`;
+      await this.prisma.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { notIn: ["PAID"] } },
+        data: { status: "REVIEW_REQUIRED", bkashTrxId: executed!.trxId, failureReason: reason.slice(0, 300) },
+      });
+      await this.orderEvent(attempt.orderId, "PAYMENT_REVIEW_REQUIRED", "System", reason, { tranId: attempt.tranId, paymentId: pid });
+      this.logger.warn(`bKash attempt ${attempt.id} requires review: ${reason}`);
+      return { received: true, orderId: attempt.orderId, rejected: true, status: "REVIEW_REQUIRED" as const };
+    }
+    return this.settleBkashAttempt(attempt, executed!.trxId);
+  }
+
+  private async settleBkashAttempt(attempt: { id: string; orderId: string; tranId: string; amountPaisa: bigint; preOrderAdvance: boolean }, trxId: string | null) {
+    const outcome = await withSerializableRetry(this.prisma, async (tx) => {
+      const marked = await tx.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: { in: ["INITIATED", "FAILED"] } },
+        data: { status: "PAID", bkashTrxId: trxId, paidAt: new Date(), validatedAt: new Date(), failureReason: null },
+      });
+      if (marked.count !== 1) return { alreadyPaid: true };
+      if (attempt.preOrderAdvance) return { alreadyPaid: false, preOrder: true };
+      await tx.order.updateMany({ where: { id: attempt.orderId, paymentStatus: { not: "PAID" } }, data: { paymentStatus: "PAID" } });
+      await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
+      await tx.orderEvent.create({
+        data: {
+          orderId: attempt.orderId, actorRole: "SYSTEM", eventType: "PAYMENT_CONFIRMED",
+          note: "bKash merchant payment executed and verified.",
+          metadata: { tranId: attempt.tranId, bkashTrxId: trxId, amountPaisa: attempt.amountPaisa.toString(), provider: "BKASH" },
+        },
+      });
+      await this.outbox.enqueue(
+        { eventType: "PAYMENT_CONFIRMED", aggregateType: "ORDER", aggregateId: attempt.orderId, dedupeKey: `payment-confirmed:${attempt.orderId}`, payload: { orderId: attempt.orderId, attemptId: attempt.id, tranId: attempt.tranId, amountPaisa: attempt.amountPaisa.toString(), currency: "BDT", provider: "BKASH" } },
+        tx,
+      );
+      return { alreadyPaid: false };
+    });
+    if (!outcome.alreadyPaid) this.logger.log(`bKash attempt ${attempt.id} executed and order ${attempt.orderId} marked PAID.`);
+    return { received: true, orderId: attempt.orderId, paid: true, status: "PAID" as const };
+  }
+
+  /**
    * Admin-only provider check for one attempt. The provider answer is the
    * source of truth, but a mismatch still goes to REVIEW_REQUIRED: this only
    * reports, it never marks an order paid behind the IPN's back.
@@ -618,6 +758,23 @@ export class PaymentsService {
     await this.paymentAdminContext(authorization);
     const attempt = await this.prisma.paymentAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt) throw new NotFoundException("Payment attempt not found.");
+    if (attempt.provider === "BKASH") {
+      if (!attempt.bkashPaymentId) throw new BadRequestException("This bKash attempt has no payment reference to query.");
+      let queried: Awaited<ReturnType<BkashClient["queryPayment"]>>;
+      try {
+        queried = await this.bkash.queryPayment(attempt.bkashPaymentId);
+      } catch (error) {
+        this.unavailable(error);
+      }
+      const providerPaid = queried!.transactionStatus === "COMPLETED";
+      const amountMatches = queried!.amountPaisa !== null && queried!.amountPaisa === attempt.amountPaisa;
+      const tranMatches = queried!.merchantInvoiceNumber === attempt.tranId;
+      const needsReview = providerPaid && (!amountMatches || !tranMatches || queried!.currency !== "BDT");
+      if (needsReview && attempt.status !== "PAID") {
+        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt.id, status: { notIn: ["PAID"] } }, data: { status: "REVIEW_REQUIRED", failureReason: "Provider reconciliation needs human review.".slice(0, 300) } });
+      }
+      return { attemptId: attempt.id, provider: "BKASH", tranId: attempt.tranId, localStatus: attempt.status, providerStatus: queried!.transactionStatus, providerPaid, amountMatches, currencyMatches: queried!.currency === "BDT", tranMatches, bankTranId: queried!.trxId, needsReview };
+    }
     let queried: Awaited<ReturnType<SslCommerzClient["transactionQueryByTransactionId"]>>;
     try {
       queried = attempt.sessionKey
@@ -642,6 +799,7 @@ export class PaymentsService {
     }
     return {
       attemptId: attempt.id,
+      provider: "SSLCOMMERZ",
       tranId: attempt.tranId,
       localStatus: attempt.status,
       providerStatus: queried!.status,
@@ -672,6 +830,35 @@ export class PaymentsService {
       amountPaisa: queried!.amountPaisa?.toString() ?? null,
       bankTranId: queried!.bankTranId,
     };
+  }
+
+  /** Admin-only check of one bKash refund by wallet trx ID and payment ID. */
+  async bkashRefundStatus(authorization: string | undefined, trxId: string, paymentId: string) {
+    await this.paymentAdminContext(authorization);
+    const trx = String(trxId ?? "").trim();
+    const payment = String(paymentId ?? "").trim();
+    if (!trx || !payment) throw new BadRequestException("A transaction ID and a payment ID are required.");
+    let queried: Awaited<ReturnType<BkashClient["refundStatus"]>>;
+    try {
+      queried = await this.bkash.refundStatus(trx, payment);
+    } catch (error) {
+      this.unavailable(error);
+    }
+    return { trxId: trx, paymentId: payment, status: queried!.transactionStatus, amountPaisa: queried!.amountPaisa?.toString() ?? null, currency: queried!.currency };
+  }
+
+  /** Admin-only search of one bKash wallet transaction (reconcile by trx ID). */
+  async bkashSearchTransaction(authorization: string | undefined, trxId: string) {
+    await this.paymentAdminContext(authorization);
+    const trx = String(trxId ?? "").trim();
+    if (!trx) throw new BadRequestException("A transaction ID is required.");
+    let queried: Awaited<ReturnType<BkashClient["searchTransaction"]>>;
+    try {
+      queried = await this.bkash.searchTransaction(trx);
+    } catch (error) {
+      this.unavailable(error);
+    }
+    return { trxId: queried!.trxId, status: queried!.transactionStatus, amountPaisa: queried!.amountPaisa?.toString() ?? null, currency: queried!.currency };
   }
 
   /** Authoritative payment state for the checkout result pages. */
@@ -954,3 +1141,4 @@ export class PaymentsService {
     }
   }
 }
+

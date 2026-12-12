@@ -597,7 +597,7 @@ export class MfsPaymentsService {
     const cutoff = new Date(Date.now() - windowMinutes * 60 * 1000);
     const due = await this.prisma.order.findMany({
       where: {
-        paymentMethod: { in: [...MFS_PLATFORMS] },
+        paymentMethod: { in: [...MFS_PLATFORMS] }, // BKASH_MERCHANT is not a personal-number method and is never swept here.
         paymentStatus: "UNPAID",
         status: "PENDING_SELLER_ACCEPTANCE",
         createdAt: { lte: cutoff },

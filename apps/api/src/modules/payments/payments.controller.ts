@@ -7,6 +7,8 @@ import {
   Param,
   Patch,
   Post,
+  Query,
+  Redirect,
   UnsupportedMediaTypeException,
 } from "@nestjs/common";
 import { InitiatePaymentDto } from "./dto/initiate-payment.dto";
@@ -62,6 +64,53 @@ export class PaymentsController {
   }
 }
 
+/**
+ * bKash merchant (tokenized) payment routes.
+ *
+ * `initiate` is a customer route (bearer session). `callback` is the public
+ * redirect target bKash sends the buyer back to with a paymentID; the return
+ * itself proves nothing - the service executes and verifies the payment.
+ */
+@Controller("payments/bkash")
+export class BkashPaymentsController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  /** Whether the merchant gateway is configured. Contains no credentials. */
+  @Get("availability")
+  availability() {
+    return this.payments.bkashAvailability();
+  }
+
+  @Post("initiate")
+  initiate(@Headers("authorization") authorization: string | undefined, @Body() input: InitiatePaymentDto) {
+    return this.payments.initiateBkash(authorization, input.orderId);
+  }
+
+  /**
+   * The buyer returns here with a paymentID. The browser can never be trusted
+   * with a payment claim, so this route only executes/verifies the payment on
+   * the server and then bounces the browser to the web result page. The
+   * library takes no callback URL, so bKash must be pointed at this API
+   * route from the merchant configuration; its redirect is the only input.
+   */
+  @Get("callback")
+  @Redirect()
+  async callback(@Query("paymentID") paymentId: string, @Query("status") status?: string) {
+    const outcome = await this.payments.handleBkashCallback(paymentId, status);
+    const slug = outcome.status === "PAID" ? "success" : outcome.status === "CANCELLED" ? "cancel" : "fail";
+    // Origin comes from the same trusted env the SSLCommerz flow uses; the
+    // buyer controls only the order id path segment, never the host.
+    const web = (process.env.ANAN_PUBLIC_WEB_URL ?? "http://localhost:3000").replace(/\/$/, "");
+    const orderRef = outcome.orderId ? `?order=${encodeURIComponent(outcome.orderId)}` : "";
+    return { url: `${web}/checkout/${slug}${orderRef}`, statusCode: 302 };
+  }
+
+  @Get("orders/:orderId")
+  status(@Headers("authorization") authorization: string | undefined, @Param("orderId") orderId: string) {
+    return this.payments.statusForOrder(authorization, orderId);
+  }
+}
+
 /** Admin review queue for payments the provider flagged (REVIEW_REQUIRED). */
 @Controller("admin/payments")
 export class AdminPaymentsReviewController {
@@ -97,5 +146,24 @@ export class AdminPaymentsReviewController {
     @Param("refundRefId") refundRefId: string,
   ) {
     return this.payments.refundStatus(authorization, refundRefId);
+  }
+
+  /** Ask bKash about one refund by wallet trx ID and payment ID. */
+  @Get("bkash-refund/:trxId/:paymentId")
+  bkashRefundStatus(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("trxId") trxId: string,
+    @Param("paymentId") paymentId: string,
+  ) {
+    return this.payments.bkashRefundStatus(authorization, trxId, paymentId);
+  }
+
+  /** Ask bKash for one wallet transaction by its transaction ID. */
+  @Get("bkash-transaction/:trxId")
+  bkashTransaction(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("trxId") trxId: string,
+  ) {
+    return this.payments.bkashSearchTransaction(authorization, trxId);
   }
 }

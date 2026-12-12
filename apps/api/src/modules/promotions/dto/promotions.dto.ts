@@ -19,7 +19,7 @@ import {
 export const DISCOUNT_CHANNELS = ["PHYSICAL", "DIGITAL", "ALL"] as const;
 export const DISCOUNT_VALUE_TYPES = ["PERCENT", "FIXED", "FIXED_PRICE", "BUY_X_GET_Y"] as const;
 export const DISCOUNT_APPLY_BASES = ["ACTUAL", "DISCOUNTED"] as const;
-export const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "NAGAD", "ROCKET", "UPAY"] as const;
+export const COUPON_PAYMENT_METHODS = ["COD", "SSLCOMMERZ", "BKASH", "BKASH_MERCHANT", "NAGAD", "ROCKET", "UPAY"] as const;
 export const DISCOUNT_CAMPAIGN_STATUSES = ["DRAFT", "ACTIVE", "PAUSED", "EXPIRED"] as const;
 export const DISCOUNT_ELIGIBILITY_KINDS = ["PRODUCT", "CATEGORY", "PLAN", "SELLER", "PRODUCT_TYPE", "DIGITAL_TYPE"] as const;
 export const DISCOUNT_ELIGIBILITY_MODES = ["INCLUDE", "EXCLUDE"] as const;
