@@ -66,6 +66,14 @@ class AnalyticsTests(unittest.TestCase):
 
 
 class AssistantTests(unittest.TestCase):
+    def test_short_tone_leaves_one_clean_sentence(self):
+        result = engine.caption_suggestions({"topic": "cotton panjabi", "language": "bn", "tone": "short"})
+        self.assertTrue(result["captions"])
+        for caption in result["captions"]:
+            self.assertFalse(caption.endswith("।."), caption)
+            self.assertTrue(caption.endswith("."), caption)
+            self.assertNotIn("..", caption)
+
     def test_bangla_caption_and_tags(self):
         result = engine.caption_suggestions({"topic": "cotton panjabi", "language": "bn"})
         self.assertEqual(result["language"], "bn")

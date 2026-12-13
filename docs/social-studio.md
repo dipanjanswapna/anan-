@@ -294,3 +294,34 @@ There is no separate Creator Studio and no "become a creator" step.
 - **Kept out of scope:** collections and collaboration management lost their UI
   with the studio. The APIs (`/social/collections`, `/social/collaborations`)
   still exist; they are candidates for the profile page in a later pass.
+
+## Caption assistant wired to the Social Intelligence service (2026-12-13)
+
+Until now `services/social-ai` was a standalone FastAPI service with no caller:
+the NestJS API never contacted it, so "AI integration" was a repository folder,
+not a feature. One endpoint is now wired end to end.
+
+- **Route:** `POST /api/v1/creators/me/assistant/caption`, signed-in
+  CUSTOMER/SELLER only. Body: `topic` (3–120 characters), optional `tone`
+  (`friendly` | `short`), `language` (`en` | `bn`), up to three `categories`.
+- **Config:** `SOCIAL_AI_URL` (for example `http://social-ai:8090`) and optional
+  `SOCIAL_AI_TOKEN`, which is sent as `Bearer`. Both are passed through in
+  `docker-compose.prod.yml`.
+- **Advisory only.** The response is `{ language, captions, hashtags, advisory }`.
+  Nothing is saved, no draft is created, no moderation state changes, and the
+  reply says so. A caption from this route is text the creator still edits.
+- **Fails soft and closed:** unconfigured deployment → `503` "not configured";
+  unreachable, slow (4 s budget) or malformed service → `503` "did not answer".
+  A bad upstream can never produce a half-useful caption.
+- **Abuse control:** the existing PostgreSQL minute buckets cap it at 10 calls
+  per user per minute (`ASSISTANT_CAPTION`), answering `429` after that.
+- **Verified live in this environment:** uvicorn on `:8090` plus the built API
+  on `:4000`. Real Bangla suggestions returned; unauth `401`; unconfigured
+  deployment `503`; `429` once the minute budget was used; `400` for a short
+  topic. `services/social-ai` unit tests 11/11, API Jest for the module 21/21.
+- **Fixed in the same change:** the `short` tone appended `.` after a Bangla
+  `।`, producing `।.`. It now yields one clean sentence, with a test.
+- **Not built:** no composer button calls this route yet, and the other
+  `/v1/*` endpoints of the service (feed ranking, moderation score, analytics,
+  relevance, attribution, media plan) still have no caller. Wiring moderation
+  scoring would need a policy that keeps humans in control, so it was left out.

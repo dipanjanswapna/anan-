@@ -1,6 +1,8 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException,
+  Optional, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
+import { SocialAiClient } from "./social-ai.client";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateSocialPostDto } from "./dto/create-social-post.dto";
@@ -34,7 +36,40 @@ function cleanText(value: string | null | undefined, max: number): string | null
 
 @Injectable()
 export class SocialStudioService {
-  constructor(private readonly prisma: PrismaService, private readonly mediaStorage: SocialMediaStorageService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mediaStorage: SocialMediaStorageService,
+    @Optional() private readonly socialAi = new SocialAiClient(),
+  ) {}
+
+  /**
+   * Caption and hashtag ideas from the advisory Social Intelligence service.
+   * The response is a suggestion list only: nothing is saved and no post is
+   * created or published, so the creator still controls the text.
+   */
+  async captionSuggestions(
+    authorization: string | undefined,
+    input: { topic: string; tone?: "friendly" | "short"; language?: "en" | "bn"; categories?: string[] },
+  ) {
+    const userId = await this.userContext(authorization);
+    await this.enforceSocialRateLimit(userId, "ASSISTANT_CAPTION", 10);
+    if (!this.socialAi.configured) {
+      throw new ServiceUnavailableException("The caption assistant is not configured on this deployment.");
+    }
+    const suggestion = await this.socialAi.captionSuggestions({
+      topic: input.topic.trim(),
+      tone: input.tone ?? "friendly",
+      language: input.language ?? "en",
+      categories: input.categories,
+    });
+    if (!suggestion) {
+      throw new ServiceUnavailableException("The caption assistant did not answer. Try again in a moment.");
+    }
+    return {
+      ...suggestion,
+      advisory: "Suggestions only. Edit them and review the product tags before you publish; nothing is posted automatically.",
+    };
+  }
 
   private async userContext(authorization?: string) {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);

@@ -199,7 +199,10 @@ def caption_suggestions(payload: dict[str, Any]) -> dict[str, Any]:
     templates = CAPTION_TEMPLATES[language]
     captions = [template.format(topic=topic) for template in templates]
     if tone == "short":
-        captions = [caption.split(".")[0] + "." for caption in captions]
+        # Split on the English full stop only, then strip any trailing
+        # punctuation left behind. A Bangla sentence ends with "।", so the old
+        # `split(".")[0] + "."` produced "।." instead of one clean sentence.
+        captions = [caption.split(".")[0].rstrip(" ।,!?\u0964") + "." for caption in captions]
 
     words = [word for word in re.findall(r"[a-z0-9\u0980-\u09FF]{3,}", topic.lower()) if word not in {"this", "that", "with", "from"}]
     tags = []

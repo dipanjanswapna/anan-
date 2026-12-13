@@ -607,3 +607,26 @@ managed database exists, so every row that needs one stays unproven.
   binaries in this workspace), the new CI job (never ran on GitHub), DNS, TLS,
   staging and production deployment, production SMS, gateway sandbox, courier
   accounts, load test and a disaster-recovery drill.
+
+## Roadmap Step 6 — Social Studio, first increment (2026-12-13)
+
+The roadmap order is respected: Steps 1–5 were done in earlier phases (with the
+named live-provider blockers), Step 6 is the current phase, and Step 7 (digital
+workers) and Step 8 (infrastructure preparation) were already completed ahead of
+it. Step 9 is not started.
+
+- **AI integration: first real link.** `POST /api/v1/creators/me/assistant/caption`
+  now calls `services/social-ai` through a new `SocialAiClient`. Before this,
+  no code called that service.
+- **Advisory, fail-closed client.** 4 s timeout, no retry storm, invalid or empty
+  responses become `null`, and the API answers `503` with a clear reason. A
+  moderation decision is never taken from the service.
+- **Abuse control.** 10 calls per user per minute through the existing
+  PostgreSQL minute buckets; `429` after that.
+- **Fixed a real output bug in the Python engine.** `tone: "short"` produced
+  `।.` in Bangla; it now produces one clean sentence, with a regression test.
+- **Verified live:** uvicorn `:8090` + built API `:4000`; real suggestions,
+  `401` unauthenticated, `503` unconfigured, `429` over budget, `400` bad input.
+  Python 11/11, API social module Jest 21/21, API build pass.
+- **Not built:** no composer UI button, and the feed-ranking, moderation-score,
+  analytics, relevance, attribution and media-plan endpoints remain uncalled.

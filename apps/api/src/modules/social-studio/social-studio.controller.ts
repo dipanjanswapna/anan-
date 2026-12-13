@@ -9,6 +9,7 @@ import { CreateSocialCommentDto } from "./dto/create-social-comment.dto";
 import { ReviewSocialCommentDto } from "./dto/review-social-comment.dto";
 import { PrepareSocialMediaDto, CompleteSocialMediaDto } from "./dto/social-media-upload.dto";
 import { UpdateSocialPostProductsDto } from "./dto/update-social-post-products.dto";
+import { CaptionAssistDto } from "./dto/caption-assist.dto";
 import {
   CollectionItemDto, ComposeSocialPostDto, CreateSocialAppealDto, CreateSocialCollaborationDto, CreateSocialCollectionDto,
   CreateSocialStoryDto, CreateStoryHighlightDto, ReportSocialCommentDto, ReportSocialUserDto, ReviewSocialAppealDto, ReviewSocialUserReportDto,
@@ -32,6 +33,11 @@ export class SocialStudioController {
 
   @Get("creators/me/profile")
   myProfile(@Headers("authorization") auth?: string) { return this.social.myProfile(auth); }
+
+  @Post("creators/me/assistant/caption")
+  captionSuggestions(@Headers("authorization") auth: string | undefined, @Body() input: CaptionAssistDto) {
+    return this.social.captionSuggestions(auth, input);
+  }
 
   @Get("social/preferences")
   socialPreference(@Headers("authorization") auth?: string) { return this.social.getSocialPreference(auth); }
