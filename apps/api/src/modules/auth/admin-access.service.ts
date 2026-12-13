@@ -41,6 +41,22 @@ export class AdminAccessService {
     return createHash("sha256").update(match[1]).digest("hex");
   }
 
+  /**
+   * Resolve the session by token hash without a role filter. Used only to
+   * distinguish "authenticated but not an admin" (403) from "no valid admin
+   * session" (401): a signed-in customer or seller reaching an admin route
+   * is refused, but the response keeps the HTTP semantics the storefront
+   * relies on (401 = sign in, 403 = signed in but not permitted).
+   */
+  private async anySessionRole(authorization?: string): Promise<string | null> {
+    const tokenHash = this.token(authorization);
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
+      select: { user: { select: { role: true } } },
+    });
+    return session?.user?.role ?? null;
+  }
+
   /** Resolve an active admin/staff session, with no permission requirement. */
   async anyAdmin(authorization?: string): Promise<AdminSession> {
     const tokenHash = this.token(authorization);
@@ -63,7 +79,13 @@ export class AdminAccessService {
         },
       },
     });
-    if (!session) throw new UnauthorizedException("A valid session is required.");
+    if (!session) {
+      // A valid non-admin session keeps its identity semantics: 403, not 401.
+      // Only a missing, revoked, expired or malformed one is 401.
+      const role = await this.anySessionRole(authorization);
+      if (role) throw new ForbiddenException("This action needs an admin session.");
+      throw new UnauthorizedException("A valid session is required.");
+    }
     await this.prisma.customerSession.updateMany({
       where: { id: session.id, revokedAt: null },
       data: { lastUsedAt: new Date() },

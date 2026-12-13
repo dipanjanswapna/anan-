@@ -14,7 +14,19 @@ const TOKEN = "Bearer " + "a".repeat(48);
 function serviceWith(session: unknown) {
   const prisma: any = {
     customerSession: {
-      findFirst: async () => session,
+      findFirst: async ({ where }: any) => {
+        // Honour the role filter the real query uses: the role-filtered
+        // lookup refuses non-admin sessions, the unfiltered one resolves
+        // their role so the guard can answer 403 instead of 401.
+        if (!session) return null;
+        const required = where?.user?.role as any;
+        if (required && typeof required === "object" && "in" in required) {
+          if (!required.in.includes((session as any).user.role)) return null;
+        } else if (required && required !== (session as any).user.role) {
+          return null;
+        }
+        return session;
+      },
       updateMany: async () => ({ count: 1 }),
     },
   };
@@ -64,6 +76,11 @@ describe("AdminAccessService.require", () => {
 
   it("refuses a revoked/expired/unknown session", async () => {
     await expect(serviceWith(null).require(TOKEN, ADMIN_PERMISSIONS.PAYMENTS_MANAGE)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it("refuses an authenticated non-admin session with 403, not 401", async () => {
+    await expect(serviceWith(sessionFor("CUSTOMER")).require(TOKEN, ADMIN_PERMISSIONS.PAYMENTS_MANAGE)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(serviceWith(sessionFor("SELLER")).anyAdmin(TOKEN)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("refuses a malformed Authorization header", async () => {
