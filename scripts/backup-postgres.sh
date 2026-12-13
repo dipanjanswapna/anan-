@@ -19,11 +19,17 @@
 set -euo pipefail
 
 : "${DATABASE_URL:?Set DATABASE_URL to the database to back up.}"
+# Prisma URLs carry `?schema=public`. libpq (pg_dump/pg_restore/psql) rejects an
+# unknown query parameter, so a copied application URL fails instantly. Drop the
+# query string: the backup always covers the whole database.
+DATABASE_URL="${DATABASE_URL%%\?*}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 MIN_BYTES="${MIN_BYTES:-1024}"
 
-command -v pg_dump >/dev/null 2>&1 || { echo "pg_dump is not installed." >&2; exit 1; }
+for tool in pg_dump pg_restore; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed." >&2; exit 1; }
+done
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"

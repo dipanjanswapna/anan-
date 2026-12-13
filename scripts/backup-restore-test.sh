@@ -21,7 +21,12 @@ for tool in pg_dump pg_restore psql; do
   command -v "$tool" >/dev/null 2>&1 || { echo "$tool is not installed." >&2; exit 2; }
 done
 
-if [ "$(printf '%s' "$SOURCE_DATABASE_URL" | sed 's/?.*//')" = "$(printf '%s' "$DRILL_DATABASE_URL" | sed 's/?.*//')" ]; then
+# libpq rejects Prisma's `?schema=public`, so strip the query string from both
+# URLs. Limiting the dump to one schema is not supported by this drill anyway.
+SOURCE_DATABASE_URL="${SOURCE_DATABASE_URL%%\?*}"
+DRILL_DATABASE_URL="${DRILL_DATABASE_URL%%\?*}"
+
+if [ "$SOURCE_DATABASE_URL" = "$DRILL_DATABASE_URL" ]; then
   echo "SOURCE_DATABASE_URL and DRILL_DATABASE_URL are the same database. Refusing to overwrite the source." >&2
   exit 2
 fi

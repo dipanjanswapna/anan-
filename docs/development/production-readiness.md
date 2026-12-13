@@ -10,6 +10,13 @@ things that used to be mixed together:
 No production, staging, DNS, TLS or provider account exists for this
 repository. Nothing below that needs one is claimed as working.
 
+## Backup scripts and Prisma URLs
+
+`pg_dump`, `pg_restore` and `psql` are libpq tools. They reject the
+`?schema=public` query string that Prisma application URLs carry. It is valid
+to copy `DATABASE_URL` from the API environment: the scripts drop the query
+string first, so a backup always covers the whole database.
+
 ## Status table
 
 | Item | Status | Evidence or next step |
