@@ -265,22 +265,34 @@ jobs:
         env:
           PGPASSWORD: anan_backup_ci
         run: psql "host=localhost port=5432 dbname=anan_backup user=anan_backup" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE anan_restore_drill'
+      # The runner's pg_dump may be a newer major than the postgres:16 server.
+      # A 17 client writes `SET transaction_timeout`, which a 16 server rejects,
+      # so every drill command runs inside a postgres:16 container where the
+      # client and the server match. Host networking reaches the service.
       - name: Take a backup with checksum
         env:
           DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
-          BACKUP_DIR: /tmp/anan-backups
         run: |
-          bash scripts/backup-postgres.sh
-          ls -l /tmp/anan-backups
-          # The checksum file names the dump by its basename, so verify from
-          # inside the backup directory.
-          ( cd /tmp/anan-backups && sha256sum -c ./*.sha256 )
+          docker run --rm --network host -v "$PWD:/repo" -w /repo \
+            -e DATABASE_URL="$DATABASE_URL" -e BACKUP_DIR=/tmp/anan-backups \
+            postgres:16 bash -c '
+              bash scripts/backup-postgres.sh
+              ls -l /tmp/anan-backups
+              # The checksum names the dump by basename, so verify inside the dir.
+              cd /tmp/anan-backups && sha256sum -c ./*.sha256
+            '
       - name: Restore the backup and compare row counts
+        env:
+          SOURCE_DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
+          DRILL_DATABASE_URL: ${{ env.DRILL_DATABASE_URL }}
         # The drill log is not public. Re-emit the last lines as error
         # annotations so the failure reason is readable from the check run.
         run: |
           set +e
-          output="$(bash scripts/backup-restore-test.sh 2>&1)"
+          output="$(docker run --rm --network host -v "$PWD:/repo" -w /repo \
+            -e SOURCE_DATABASE_URL="$SOURCE_DATABASE_URL" \
+            -e DRILL_DATABASE_URL="$DRILL_DATABASE_URL" \
+            postgres:16 bash scripts/backup-restore-test.sh 2>&1)"
           status=$?
           printf '%s\n' "$output"
           printf '%s\n' "$output" | tail -25 | while IFS= read -r line; do
@@ -288,9 +300,14 @@ jobs:
           done
           exit "$status"
       - name: Refuse a restore onto the source database
+        env:
+          SOURCE_DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
         run: |
           set +e
-          DRILL_DATABASE_URL="$SOURCE_DATABASE_URL" bash scripts/backup-restore-test.sh
+          docker run --rm --network host -v "$PWD:/repo" -w /repo \
+            -e SOURCE_DATABASE_URL="$SOURCE_DATABASE_URL" \
+            -e DRILL_DATABASE_URL="$SOURCE_DATABASE_URL" \
+            postgres:16 bash scripts/backup-restore-test.sh
           status=$?
           set -e
           test "$status" -eq 2
