@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { upsertByDedupeKey } from "./dedupe-upsert";
 import { OUTBOX_EVENT_TYPES, OutboxEventEnvelope, OutboxHandlerRegistry } from "./outbox-handler.registry";
 
 interface PaymentConfirmedPayload {
@@ -66,18 +67,20 @@ export class PaymentConfirmedOutboxHandler {
       throw new Error(`PAYMENT_CONFIRMED aggregate ${event.aggregateId} does not match payload order ${payload.orderId}.`);
     }
     const dedupeKey = `payment-confirmed:${payload.orderId}`;
-    await this.prisma.adminNotification.upsert({
-      where: { dedupeKey },
-      create: {
-        type: "PAYMENT_CONFIRMED",
-        title: "Online payment confirmed",
-        message: `Order ${payload.orderId} was paid online for ${formatBdt(payload.amountPaisa)} (transaction ${payload.tranId}).`,
-        targetType: "ORDER",
-        targetId: payload.orderId,
-        dedupeKey,
-      },
-      update: {},
-    });
+    await upsertByDedupeKey(() =>
+      this.prisma.adminNotification.upsert({
+        where: { dedupeKey },
+        create: {
+          type: "PAYMENT_CONFIRMED",
+          title: "Online payment confirmed",
+          message: `Order ${payload.orderId} was paid online for ${formatBdt(payload.amountPaisa)} (transaction ${payload.tranId}).`,
+          targetType: "ORDER",
+          targetId: payload.orderId,
+          dedupeKey,
+        },
+        update: {},
+      }),
+    );
     this.logger.debug(`Recorded payment notification for order ${payload.orderId} (outbox event ${event.id}).`);
   }
 }

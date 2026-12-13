@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { upsertByDedupeKey } from "./dedupe-upsert";
 import { OUTBOX_EVENT_TYPES, OutboxEventEnvelope, OutboxHandlerRegistry } from "./outbox-handler.registry";
 
 interface OrderPlacedPayload {
@@ -62,18 +63,20 @@ export class OrderPlacedOutboxHandler {
       throw new Error(`ORDER_PLACED aggregate ${event.aggregateId} does not match payload order ${payload.orderId}.`);
     }
     const dedupeKey = `order-placed:${payload.orderId}`;
-    await this.prisma.adminNotification.upsert({
-      where: { dedupeKey },
-      create: {
-        type: "ORDER_PLACED",
-        title: "New order received",
-        message: `Order ${payload.orderId} was placed for ${formatBdt(payload.totalPaisa)} across ${payload.sellerOrderCount} seller order(s) and ${payload.itemCount} item(s).`,
-        targetType: "ORDER",
-        targetId: payload.orderId,
-        dedupeKey,
-      },
-      update: {},
-    });
+    await upsertByDedupeKey(() =>
+      this.prisma.adminNotification.upsert({
+        where: { dedupeKey },
+        create: {
+          type: "ORDER_PLACED",
+          title: "New order received",
+          message: `Order ${payload.orderId} was placed for ${formatBdt(payload.totalPaisa)} across ${payload.sellerOrderCount} seller order(s) and ${payload.itemCount} item(s).`,
+          targetType: "ORDER",
+          targetId: payload.orderId,
+          dedupeKey,
+        },
+        update: {},
+      }),
+    );
     this.logger.debug(`Recorded operations notification for order ${payload.orderId} (outbox event ${event.id}).`);
   }
 }

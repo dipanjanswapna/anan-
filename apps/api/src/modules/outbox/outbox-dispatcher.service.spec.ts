@@ -28,6 +28,7 @@ describe("OutboxDispatcherService", () => {
     $executeRaw: jest.fn(),
     $queryRaw: jest.fn(),
     outboxEvent: { updateMany: jest.fn() },
+    adminNotification: { upsert: jest.fn() },
   } as any;
   const config = { get: jest.fn((_key: string, fallback: unknown) => fallback) } as any;
   const registry = { get: jest.fn(), registeredEventTypes: jest.fn(() => ["ORDER_PLACED"]) } as unknown as OutboxHandlerRegistry;
@@ -38,6 +39,7 @@ describe("OutboxDispatcherService", () => {
     prisma.$executeRaw.mockResolvedValue(0);
     prisma.$queryRaw.mockResolvedValue([]);
     prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
+    prisma.adminNotification.upsert.mockResolvedValue({ id: "notification-1" });
     service = new OutboxDispatcherService(prisma, config, registry);
   });
 
@@ -99,6 +101,48 @@ describe("OutboxDispatcherService", () => {
         }),
       }),
     );
+    expect(summary.deadLettered).toBe(1);
+  });
+
+  it("raises exactly one deduped ops alert when an event dead-letters", async () => {
+    (registry.get as jest.Mock).mockReturnValue(jest.fn().mockRejectedValue(new Error("still failing")));
+    prisma.$queryRaw.mockResolvedValue([event({ attempts: 8 })]);
+
+    await service.runOnce();
+
+    expect(prisma.adminNotification.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.adminNotification.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { dedupeKey: "outbox-dead-letter:event-1" },
+        create: expect.objectContaining({
+          type: "OUTBOX_DEAD_LETTER",
+          targetType: "OUTBOX_EVENT",
+          targetId: "event-1",
+          dedupeKey: "outbox-dead-letter:event-1",
+          message: expect.stringContaining("still failing"),
+        }),
+        update: {},
+      }),
+    );
+  });
+
+  it("does not raise the alert when the dead-letter write lost its lease", async () => {
+    (registry.get as jest.Mock).mockReturnValue(jest.fn().mockRejectedValue(new Error("still failing")));
+    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 0 });
+    prisma.$queryRaw.mockResolvedValue([event({ attempts: 8 })]);
+
+    await service.runOnce();
+
+    expect(prisma.adminNotification.upsert).not.toHaveBeenCalled();
+  });
+
+  it("still dead-letters when the alert write fails", async () => {
+    (registry.get as jest.Mock).mockReturnValue(jest.fn().mockRejectedValue(new Error("still failing")));
+    prisma.adminNotification.upsert.mockRejectedValue(new Error("notification store down"));
+    prisma.$queryRaw.mockResolvedValue([event({ attempts: 8 })]);
+
+    const summary = await service.runOnce();
+
     expect(summary.deadLettered).toBe(1);
   });
 

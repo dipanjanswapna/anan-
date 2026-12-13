@@ -4,6 +4,7 @@ import { OutboxEvent, OutboxStatus, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { backoffDelayMs, expiredLeaseCutoff, shouldDeadLetter, truncateError } from "../../database/outbox-policy";
+import { upsertByDedupeKey } from "./dedupe-upsert";
 import { OutboxHandlerRegistry } from "./outbox-handler.registry";
 
 export interface OutboxDispatchSummary {
@@ -184,7 +185,7 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     const message = truncateError(error);
     const deadLetter = forceDeadLetter || shouldDeadLetter(event.attempts, this.maxAttempts);
     if (deadLetter) {
-      await this.prisma.outboxEvent.updateMany({
+      const saved = await this.prisma.outboxEvent.updateMany({
         where: { id: event.id, status: OutboxStatus.PROCESSING, lockedBy: this.workerId },
         data: {
           status: OutboxStatus.DEAD_LETTER,
@@ -194,6 +195,11 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
         },
       });
       this.logger.error(`Outbox event ${event.id} (${event.eventType}) moved to DEAD_LETTER after ${event.attempts} attempt(s): ${message}`);
+      // Alert once per dead-lettered event. The dedupe key is stable, so a
+      // redelivery or a racing replica cannot spam the console; if the alert
+      // write itself fails, the next sweep still sees the DEAD_LETTER row in
+      // stats and the operator replay path stays available.
+      if (saved.count === 1) await this.alertDeadLetter(event, message);
       return "deadLettered";
     }
     const availableAt = new Date(Date.now() + backoffDelayMs(event.attempts));
@@ -209,5 +215,37 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     });
     this.logger.warn(`Outbox event ${event.id} (${event.eventType}) failed attempt ${event.attempts}; retrying after ${availableAt.toISOString()}: ${message}`);
     return "retried";
+  }
+
+  /**
+   * Raises one operations alert for a newly dead-lettered event. The alert is
+   * an AdminNotification with a stable dedupe key, so at-least-once
+   * redelivery, a racing replica, or a replay cannot duplicate it. The event
+   * stays DEAD_LETTER either way; a failed alert write only logs and relies
+   * on the admin stats count plus the replay route.
+   */
+  private async alertDeadLetter(event: OutboxEvent, message: string): Promise<void> {
+    const dedupeKey = `outbox-dead-letter:${event.id}`;
+    try {
+      await upsertByDedupeKey(() =>
+        this.prisma.adminNotification.upsert({
+          where: { dedupeKey },
+          create: {
+            type: "OUTBOX_DEAD_LETTER",
+            title: "Outbox event needs attention",
+            message: `Event ${event.id} (${event.eventType}) exhausted its delivery budget after ${event.attempts} attempt(s). Last error: ${message}`,
+            targetType: "OUTBOX_EVENT",
+            targetId: event.id,
+            dedupeKey,
+          },
+          update: {},
+        }),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not raise the dead-letter alert for outbox event ${event.id}; the event is still DEAD_LETTER and visible in admin stats.`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
   }
 }

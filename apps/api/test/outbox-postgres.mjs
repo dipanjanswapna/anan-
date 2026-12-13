@@ -4,12 +4,20 @@
  * Unit tests prove the policy (backoff, dead-letter budget, error text). This
  * script proves the SQL that the policy depends on:
  *   - a dedupe key enqueues one row, no matter how many retries race;
+ *   - an enqueue inside a rolled-back transaction leaves neither the domain
+ *     row nor the event behind (transactional outbox atomicity);
  *   - two dispatchers claim with FOR UPDATE SKIP LOCKED and never share a row;
+ *   - an event in backoff (availableAt in the future) is invisible to claims;
  *   - an expired lease returns a crashed worker's event to PENDING;
- *   - a claim counts the attempt and an ack from a lost lease is refused.
+ *   - a claim counts the attempt and an ack from a lost lease is refused;
+ *   - a dead-lettered event can be replayed exactly once under concurrency;
+ *   - the handler's dedupe-key upsert is idempotent under replay.
  *
  * Run against a migrated database:
  *   DATABASE_URL=postgresql://... node apps/api/test/outbox-postgres.mjs
+ * Checks are numbered in the file: 1 dedupe, 2 concurrent claim, 3 lease
+ * reclaim, 4 stale-owner ack, 5 dead letters, 6 rollback atomicity,
+ * 7 backoff visibility, 8 replay race, 9 handler idempotency.
  * Exit codes: 0 all checks passed, 1 a check failed, 2 no database reachable.
  * The script removes every row it creates.
  */
@@ -126,7 +134,114 @@ async function main() {
     });
     const afterDeadLetter = await claim("worker-d", 5);
     check("a dead-lettered event is not claimed", afterDeadLetter.length === 0, `claimed=${afterDeadLetter.length}`);
+
+    // 6. Atomicity: an enqueue inside a transaction that rolls back must
+    // leave neither the domain row nor the outbox event behind. This is the
+    // whole point of the transactional outbox.
+    const rollbackKey = `${prefix}:rollback`;
+    const domainId = `${prefix}-domain`;
+    let rollbackThrew = false;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.adminNotification.create({
+          data: {
+            type: "INTEGRATION_ROLLBACK",
+            title: "rollback probe",
+            message: "must not survive",
+            targetType: "OUTBOX_EVENT",
+            targetId: domainId,
+            dedupeKey: rollbackKey,
+          },
+        });
+        await tx.outboxEvent.upsert({
+          where: { dedupeKey: rollbackKey },
+          create: { eventType: "integration.check", aggregateType: "Integration", aggregateId: domainId, dedupeKey: rollbackKey, payload: { prefix } },
+          update: {},
+        });
+        throw new Error("forced rollback");
+      });
+    } catch {
+      rollbackThrew = true;
+    }
+    const [domainRows, eventRows] = await Promise.all([
+      prisma.adminNotification.count({ where: { dedupeKey: rollbackKey } }),
+      prisma.outboxEvent.count({ where: { dedupeKey: rollbackKey } }),
+    ]);
+    check("a rolled-back transaction leaves no domain row", rollbackThrew && domainRows === 0, `rows=${domainRows}`);
+    check("a rolled-back transaction leaves no outbox event", eventRows === 0, `rows=${eventRows}`);
+
+    // 7. Backoff: an event whose availableAt is in the future must be
+    // invisible to the claim query until its time arrives.
+    const backoffKey = `${prefix}:backoff`;
+    await enqueue(backoffKey);
+    await prisma.outboxEvent.update({
+      where: { dedupeKey: backoffKey },
+      data: { availableAt: new Date(Date.now() + 60_000) },
+    });
+    const duringBackoff = await claim("worker-e", 5);
+    check("an event in backoff is not claimed early", duringBackoff.length === 0, `claimed=${duringBackoff.length}`);
+    await prisma.outboxEvent.update({
+      where: { dedupeKey: backoffKey },
+      data: { availableAt: new Date(Date.now() - 1_000) },
+    });
+    const afterBackoff = await claim("worker-e", 5);
+    check("the event becomes claimable when backoff expires", afterBackoff.length === 1 && afterBackoff[0].dedupeKey === backoffKey, `claimed=${afterBackoff.length}`);
+
+    // 8. Replay: the operator replay update (DEAD_LETTER -> PENDING, attempts
+    // reset) must win exactly once when two operators race.
+    const [raced, racedToo] = await Promise.all([
+      prisma.outboxEvent.updateMany({
+        where: { id: stolen.id, status: "DEAD_LETTER" },
+        data: { status: "PENDING", attempts: 0, availableAt: new Date(), lockedAt: null, lockedBy: null, processedAt: null, lastError: null },
+      }),
+      prisma.outboxEvent.updateMany({
+        where: { id: stolen.id, status: "DEAD_LETTER" },
+        data: { status: "PENDING", attempts: 0, availableAt: new Date(), lockedAt: null, lockedBy: null, processedAt: null, lastError: null },
+      }),
+    ]);
+    const replayWins = raced.count + racedToo.count;
+    check("exactly one racing replay wins", replayWins === 1, `wins=${replayWins}`);
+    const replayedRow = await prisma.outboxEvent.findUnique({ where: { id: stolen.id } });
+    check("the replayed event is PENDING with a fresh budget", replayedRow.status === "PENDING" && replayedRow.attempts === 0, `status=${replayedRow.status} attempts=${replayedRow.attempts}`);
+
+    // 9. Handler idempotency under replay: the exact upsert the ORDER_PLACED /
+    // PAYMENT_CONFIRMED handlers (and the dead-letter alert) run must leave
+    // one notification no matter how many times the event is redelivered.
+    // A raw concurrent upsert can throw P2002 (read-then-write race); the
+    // handlers wrap it in upsertByDedupeKey, which retries once. The probe
+    // below mirrors that production helper rather than the raw call.
+    const alertKey = `${prefix}:alert`;
+    const alertWrite = () => prisma.adminNotification.upsert({
+      where: { dedupeKey: alertKey },
+      create: {
+        type: "OUTBOX_DEAD_LETTER",
+        title: "Outbox event needs attention",
+        message: "integration probe",
+        targetType: "OUTBOX_EVENT",
+        targetId: stolen.id,
+        dedupeKey: alertKey,
+      },
+      update: {},
+    });
+    const upsertByDedupeKey = async (write) => {
+      try {
+        return await write();
+      } catch (error) {
+        if (error?.code !== "P2002") throw error;
+      }
+      try {
+        return await write();
+      } catch (error) {
+        if (error?.code === "P2002") return null;
+        throw error;
+      }
+    };
+    await Promise.all([upsertByDedupeKey(alertWrite), upsertByDedupeKey(alertWrite), upsertByDedupeKey(alertWrite)]);
+    const alerts = await prisma.adminNotification.count({ where: { dedupeKey: alertKey } });
+    check("redelivered handler writes leave one notification", alerts === 1, `rows=${alerts}`);
+    await prisma.adminNotification.deleteMany({ where: { dedupeKey: { startsWith: prefix } } });
   } finally {
+    await prisma.adminNotification.deleteMany({ where: { dedupeKey: { startsWith: prefix } } }).catch(() => undefined);
     await prisma.outboxEvent.deleteMany({ where: { dedupeKey: { startsWith: prefix } } });
     await prisma.$disconnect();
   }
@@ -137,6 +252,7 @@ async function main() {
 
 main().catch(async (error) => {
   console.error(error);
+  await prisma.adminNotification.deleteMany({ where: { dedupeKey: { startsWith: prefix } } }).catch(() => undefined);
   await prisma.outboxEvent.deleteMany({ where: { dedupeKey: { startsWith: prefix } } }).catch(() => undefined);
   await prisma.$disconnect().catch(() => undefined);
   process.exit(1);
