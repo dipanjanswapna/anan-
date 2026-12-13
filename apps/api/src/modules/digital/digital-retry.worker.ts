@@ -24,7 +24,7 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
   private running = false;
 
   /** An item QUEUED longer than this is treated as stalled, not in flight. */
-  private readonly stalledAfterMs = 5 * 60 * 1000;
+  private readonly stalledAfterMs = Number(process.env.DIGITAL_STALLED_QUEUE_MS ?? 5 * 60 * 1000);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -58,11 +58,11 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
     try {
       const recovery = await this.fulfillment.recoverExpiredClaims().catch((error: unknown) => {
         this.logger.error(`Delivery claim recovery failed: ${error instanceof Error ? error.message : "unknown error"}`);
-        return { recovered: [], reviewed: [] };
+        return { recovered: [], reviewed: [], failed: [] };
       });
-      if (recovery.recovered.length || recovery.reviewed.length) {
+      if (recovery.recovered.length || recovery.reviewed.length || recovery.failed.length) {
         this.logger.warn(
-          `Recovered ${recovery.recovered.length} abandoned delivery claim(s); ${recovery.reviewed.length} provider claim(s) need review.`,
+          `Recovered ${recovery.recovered.length} abandoned delivery claim(s); ${recovery.reviewed.length} provider claim(s) need review; ${recovery.failed.length} could not be recovered and will be retried next tick.`,
         );
       }
 

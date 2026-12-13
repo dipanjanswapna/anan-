@@ -14,9 +14,27 @@ worker tick starts with `recoverExpiredClaims()`:
 
 | Delivery mode | Action when the claim expired |
 |---|---|
-| PROVIDER_API | `MANUAL_REVIEW`, `lastError` starts with `SUPPLIER_MAY_HAVE_DELIVERED:` |
+| PROVIDER_API | `MANUAL_REVIEW`, `lastError` starts with `SUPPLIER_MAY_HAVE_DELIVERED:`, plus one `DIGITAL_CLAIM_EXPIRED` admin notification |
 | CODE_POOL, INSTANT_DOWNLOAD, manual | back to `QUEUED`, then delivered again |
 | order no longer fulfilable (cancelled, refunded, unpaid) | `CANCELLED` |
+
+Each candidate is settled in its own transaction with its own error handling.
+A lock timeout or a deleted row on one item no longer aborts the sweep: the
+failed item is logged and counted, and every later paid order is still
+recovered on the same tick.
+
+A provider claim that expires raises one admin notification (dedupe key
+`digital-claim-expired:<itemId>`), so a paid order cannot sit in the review
+queue unnoticed. Redelivered sweeps and manual releases do not create a second
+alert.
+
+### Operator release, without waiting for a tick
+
+`POST /api/v1/admin/digital/orders/:id/items/:itemId/release-claim` runs the
+same rules immediately: `409` when the claim is still live (a worker may be
+calling the supplier) or the item is not PROCESSING, and the audit log records
+`DIGITAL_CLAIM_RELEASED` with the outcome. A provider item still goes to review
+rather than being re-sent, so the two-licences rule holds.
 
 A provider item never goes back to the supplier automatically, because the
 supplier may have delivered it before the worker died. An Admin sees the
@@ -47,7 +65,7 @@ the sweep.
 ## 3. Worker never runs
 
 `DigitalRetryWorker` runs once at start and then every
-`DIGITAL_RETRY_INTERVAL_MS` (default 60 s, minimum 5 s). Each tick:
+`DIGITAL_RETRY_INTERVAL_MS` (default 60 s, minimum 5 s, validated at start). Each tick:
 
 1. recovers expired claims (section 1);
 2. drains stalled QUEUED orders (section 2);
@@ -74,6 +92,30 @@ and calls no supplier.
 - Ledger: `dedupeKey` `SALE:<orderId>` and `REFUND:<orderId>` are unique.
 - Outbox: unique `dedupeKey`; handlers must be idempotent because delivery is
   at-least-once.
+
+## Tuning
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DIGITAL_RETRY_INTERVAL_MS` | 60000 | sweep interval, 5 s – 15 min |
+| `DIGITAL_CLAIM_LEASE_MS` | 120000 | how long one worker owns a claim, 10 s – 15 min |
+| `DIGITAL_RECOVERY_BATCH` | 20 | claims settled per tick, clamped 1 – 100 |
+| `DIGITAL_STALLED_QUEUE_MS` | 300000 | how old a QUEUED item must be before the stalled sweep, 1 min – 1 h |
+
+## Live proof of automatic recovery (2026-12-13)
+
+With the built API running (`DIGITAL_RETRY_INTERVAL_MS=5000`,
+`DIGITAL_CLAIM_LEASE_MS=30000`), two paid items were set to PROCESSING with an
+expired claim through Prisma, then no request was made to the API. Within one
+tick the provider item reached `MANUAL_REVIEW` with the supplier-uncertain
+marker, its dead claim was cleared, the code-pool item was delivered again, and
+one `DIGITAL_CLAIM_EXPIRED` notification was written. The operator route then
+released a second expired claim (`201`, outcome `review`, audit row present),
+refused a live claim (`409`) and refused an anonymous caller (`401`). Nine
+checks, zero failures.
+
+Still unproven: killing a live process in the middle of a real supplier HTTP
+call. The crashed state is produced through the database, not by `SIGKILL`.
 
 ## Outbox on real PostgreSQL
 

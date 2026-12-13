@@ -153,3 +153,143 @@ describe("digital fulfilment recovery", () => {
     });
   });
 });
+
+/**
+ * The sweep must settle every stuck paid order even when one row is broken,
+ * tell a human when a provider claim expires, and let an operator release a
+ * claim now without waiting for the next tick.
+ */
+describe("digital claim sweep isolation and manual release", () => {
+  const actor = { userId: "admin-1", role: "ADMIN" };
+  const system = { userId: null, role: "SYSTEM" };
+
+  function txWith(item: Record<string, unknown> | null, hooks: { throwOnFind?: boolean } = {}) {
+    const tx = {
+      digitalOrderItem: {
+        findFirst: jest.fn(async () => {
+          if (hooks.throwOnFind) throw new Error("lock timeout");
+          return item;
+        }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      digitalOrderEvent: { create: jest.fn().mockResolvedValue({}) },
+      adminNotification: { upsert: jest.fn().mockResolvedValue({}) },
+    };
+    return tx;
+  }
+
+  function serviceWith(prisma: Record<string, unknown>) {
+    const service = new DigitalFulfillmentService(prisma as never, { release: jest.fn(), commit: jest.fn() } as never);
+    (service as unknown as { processOrder: jest.Mock }).processOrder = jest.fn().mockResolvedValue({});
+    (service as unknown as { recompute: jest.Mock }).recompute = jest.fn().mockResolvedValue(undefined);
+    return service;
+  }
+
+  it("keeps sweeping after one candidate throws", async () => {
+    const brokenTx = txWith(null, { throwOnFind: true });
+    const goodTx = txWith({
+      id: "i2",
+      orderId: "o2",
+      fulfillmentStatus: "PROCESSING",
+      claimExpiresAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+      product: { deliveryMode: "INSTANT_DOWNLOAD", nameEn: "Guide" },
+      order: { status: "PAID", orderNumber: "D-2" },
+    });
+    let call = 0;
+    const service = serviceWith({
+      digitalOrderItem: { findMany: jest.fn().mockResolvedValue([{ id: "i1", orderId: "o1" }, { id: "i2", orderId: "o2" }]) },
+      $transaction: async (fn: (tx: unknown) => unknown) => fn(call++ === 0 ? brokenTx : goodTx),
+    });
+
+    const result = await service.recoverExpiredClaims();
+
+    expect(result.failed).toEqual(["i1"]);
+    expect(result.recovered).toEqual(["o2"]);
+    expect(goodTx.digitalOrderItem.update).toHaveBeenCalledWith({
+      where: { id: "i2" },
+      data: { fulfillmentStatus: "QUEUED", claimOwner: null, claimExpiresAt: null },
+    });
+  });
+
+  it("alerts a human when a provider claim expires", async () => {
+    const tx = txWith({
+      id: "i1",
+      orderId: "o1",
+      fulfillmentStatus: "PROCESSING",
+      claimExpiresAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+      product: { deliveryMode: "PROVIDER_API", nameEn: "Netflix 1 month" },
+      order: { status: "PAID", orderNumber: "D-9" },
+    });
+    const service = serviceWith({
+      digitalOrderItem: { findMany: jest.fn().mockResolvedValue([{ id: "i1", orderId: "o1" }]) },
+      $transaction: async (fn: (tx: unknown) => unknown) => fn(tx),
+    });
+
+    const result = await service.recoverExpiredClaims();
+
+    expect(result.reviewed).toEqual(["o1"]);
+    const call = tx.adminNotification.upsert.mock.calls[0][0];
+    expect(call.where).toEqual({ dedupeKey: "digital-claim-expired:i1" });
+    expect(call.create.type).toBe("DIGITAL_CLAIM_EXPIRED");
+    expect(call.create.message).toContain("D-9");
+  });
+
+  it("clamps the sweep batch so a huge queue cannot run for minutes", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = serviceWith({ digitalOrderItem: { findMany } });
+    await service.recoverExpiredClaims(1000);
+    expect(findMany.mock.calls[0][0].take).toBe(100);
+  });
+
+  it("refuses to release a claim that is still live", async () => {
+    const service = serviceWith({
+      digitalOrderItem: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "i1",
+          fulfillmentStatus: "PROCESSING",
+          claimExpiresAt: new Date(Date.now() + 60_000),
+        }),
+      },
+    });
+    await expect(service.releaseStuckClaim("o1", "i1", actor)).rejects.toBeInstanceOf(ConflictException);
+    expect((service as unknown as { processOrder: jest.Mock }).processOrder).not.toHaveBeenCalled();
+  });
+
+  it("refuses an item that is not PROCESSING", async () => {
+    const service = serviceWith({
+      digitalOrderItem: { findFirst: jest.fn().mockResolvedValue({ id: "i1", fulfillmentStatus: "SUCCEEDED", claimExpiresAt: null }) },
+    });
+    await expect(service.releaseStuckClaim("o1", "i1", actor)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("releases an expired local claim and delivers it again", async () => {
+    const tx = txWith({
+      id: "i1",
+      orderId: "o1",
+      fulfillmentStatus: "PROCESSING",
+      claimExpiresAt: new Date(Date.now() - 60_000),
+      updatedAt: new Date(Date.now() - 60_000),
+      product: { deliveryMode: "CODE_POOL", nameEn: "Gift card" },
+      order: { status: "PAID", orderNumber: "D-3" },
+    });
+    const service = serviceWith({
+      digitalOrderItem: {
+        findFirst: jest.fn().mockResolvedValue({ id: "i1", fulfillmentStatus: "PROCESSING", claimExpiresAt: new Date(Date.now() - 60_000) }),
+      },
+      $transaction: async (fn: (tx: unknown) => unknown) => fn(tx),
+    });
+
+    const result = await service.releaseStuckClaim("o1", "i1", actor);
+
+    expect(result.outcome).toBe("requeue");
+    expect((service as unknown as { processOrder: jest.Mock }).processOrder).toHaveBeenCalledWith("o1", actor);
+  });
+
+  it("reports a missing item", async () => {
+    const service = serviceWith({ digitalOrderItem: { findFirst: jest.fn().mockResolvedValue(null) } });
+    await expect(service.releaseStuckClaim("o1", "nope", actor)).rejects.toBeInstanceOf(NotFoundException);
+    expect(system.role).toBe("SYSTEM");
+  });
+});

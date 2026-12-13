@@ -630,3 +630,27 @@ it. Step 9 is not started.
   Python 11/11, API social module Jest 21/21, API build pass.
 - **Not built:** no composer UI button, and the feed-ranking, moderation-score,
   analytics, relevance, attribution and media-plan endpoints remain uncalled.
+
+## Digital recovery hardening, follow-up (2026-12-13)
+
+Phase 6 left three gaps in automatic recovery. All three are closed and proven.
+
+- **One bad row no longer stops the sweep.** Each candidate has its own
+  transaction and error handling; a failure is logged, counted in `failed`, and
+  the rest of the batch still recovers.
+- **A human is told.** An expired provider claim writes one
+  `DIGITAL_CLAIM_EXPIRED` admin notification (dedupe `digital-claim-expired:<itemId>`),
+  so a paid order cannot sit unseen in review.
+- **An operator can act now.** New route
+  `POST /admin/digital/orders/:id/items/:itemId/release-claim` settles an expired
+  claim immediately, refuses a live claim with `409`, refuses a non-PROCESSING
+  item, and writes `DIGITAL_CLAIM_RELEASED` to the audit log.
+- **Tunable and bounded:** `DIGITAL_RECOVERY_BATCH` (1–100) and
+  `DIGITAL_STALLED_QUEUE_MS` (1 min – 1 h), alongside the existing lease and
+  interval.
+- **Proven live:** with the worker running and **no API request**, a provider
+  item with an expired claim reached `MANUAL_REVIEW` with the supplier-uncertain
+  marker and its claim cleared; a code-pool item was delivered again; one
+  notification was written. Operator release `201`, live claim `409`,
+  anonymous `401`. 9/9 checks. New Jest tests 7 (module total 16).
+- **Not proven:** a live `SIGKILL` in the middle of a real supplier HTTP call.

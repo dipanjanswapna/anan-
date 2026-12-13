@@ -482,6 +482,18 @@ export class DigitalAdminService {
     return { order, message: "Payment recorded and fulfilment started." };
   }
 
+  /**
+   * Settle one stuck delivery claim without waiting for the worker sweep.
+   * Same rules as the worker: a live claim is refused and a provider item still
+   * needs a supplier check before any retry.
+   */
+  async releaseClaim(authorization: string | undefined, id: string, itemId: string) {
+    const actor = await this.auth.admin(authorization);
+    const result = await this.fulfillment.releaseStuckClaim(id, itemId, actor);
+    await this.audit(actor.userId, "DIGITAL_CLAIM_RELEASED", "DIGITAL_ORDER", id, { itemId, outcome: result.outcome });
+    return result;
+  }
+
   async retry(authorization: string | undefined, id: string, options: { confirmSupplierChecked?: boolean } = {}) {
     const actor = await this.auth.admin(authorization);
     const order = await this.fulfillment.retry(id, actor, options);

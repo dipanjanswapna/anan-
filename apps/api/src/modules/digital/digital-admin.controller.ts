@@ -145,6 +145,15 @@ export class DigitalAdminController {
     return this.admin.markPaid(authorization, id, input.reference);
   }
 
+  @Post("orders/:id/items/:itemId/release-claim")
+  releaseClaim(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Param("itemId") itemId: string,
+  ) {
+    return this.admin.releaseClaim(authorization, id, itemId);
+  }
+
   @Post("orders/:id/retry")
   retry(
     @Headers("authorization") authorization: string | undefined,

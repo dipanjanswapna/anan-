@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -16,6 +16,9 @@ import { PromotionsService } from "../promotions/promotions.service";
 
 type Actor = { userId: string | null; role: string };
 
+/** Result of settling one abandoned delivery claim. */
+type ClaimRecoveryOutcome = "requeue" | "review" | "cancelled" | null;
+
 type ProviderClaim = {
   adapterKey: string;
   supplierKey: string;
@@ -32,6 +35,8 @@ type ProviderClaim = {
  * exhausted or rejected order lands in the Admin review queue. */
 @Injectable()
 export class DigitalFulfillmentService {
+  private readonly logger = new Logger(DigitalFulfillmentService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly promotions: PromotionsService,
@@ -303,7 +308,8 @@ export class DigitalFulfillmentService {
    * re-queued. `attempts` was already counted at claim time and is not reset,
    * so the configured retry budget still applies.
    */
-  async recoverExpiredClaims(limit = 20) {
+  async recoverExpiredClaims(limit = Number(process.env.DIGITAL_RECOVERY_BATCH ?? 20)) {
+    const batch = Math.min(Math.max(Math.trunc(Number(limit) || 20), 1), 100);
     const leaseMs = providerClaimLeaseMs();
     const now = new Date();
     const candidates = await this.prisma.digitalOrderItem.findMany({
@@ -316,80 +322,153 @@ export class DigitalFulfillmentService {
       },
       select: { id: true, orderId: true },
       orderBy: { updatedAt: "asc" },
-      take: limit,
+      take: batch,
     });
 
     const recovered: string[] = [];
     const reviewed: string[] = [];
+    const failed: string[] = [];
     const system: Actor = { userId: null, role: "SYSTEM" };
 
     for (const candidate of candidates) {
-      const outcome = await this.prisma.$transaction(async (tx) => {
-        const item = await tx.digitalOrderItem.findFirst({
-          where: { id: candidate.id, orderId: candidate.orderId },
-          include: {
-            product: { select: { deliveryMode: true, nameEn: true } },
-            order: { select: { status: true } },
-          },
-        });
-        if (!item || item.fulfillmentStatus !== "PROCESSING") return null;
-        const expired = item.claimExpiresAt
-          ? item.claimExpiresAt.getTime() < Date.now()
-          : item.updatedAt.getTime() < Date.now() - leaseMs;
-        if (!expired) return null;
+      // One broken row (a lock timeout, a deleted product) must not stop the
+      // sweep: every later candidate is a paid order still stuck in PROCESSING.
+      let outcome: ClaimRecoveryOutcome = null;
+      try {
+        outcome = await this.recoverClaim(candidate, system, leaseMs);
+      } catch (error) {
+        failed.push(candidate.id);
+        this.logger.error(
+          `Could not recover the delivery claim for item ${candidate.id} (order ${candidate.orderId}): ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+        continue;
+      }
 
-        if (["PENDING_PAYMENT", "CANCELLED", "REFUNDED"].includes(item.order.status)) {
-          await tx.digitalOrderItem.update({
-            where: { id: item.id },
-            data: { fulfillmentStatus: "CANCELLED", claimOwner: null, claimExpiresAt: null },
-          });
-          await this.event(tx, item.orderId, system, "CLAIM_ABANDONED", "The delivery claim expired after the order stopped being fulfilable; the item was cancelled.");
-          return "cancelled";
+      try {
+        if (outcome === "requeue") {
+          recovered.push(candidate.orderId);
+          await this.processOrder(candidate.orderId, system).catch(() => undefined);
         }
+        if (outcome === "review") reviewed.push(candidate.orderId);
+        if (outcome === "review" || outcome === "cancelled") await this.recompute(candidate.orderId, system);
+      } catch (error) {
+        failed.push(candidate.id);
+        this.logger.error(
+          `Recovered item ${candidate.id} but could not settle order ${candidate.orderId}: ${error instanceof Error ? error.message : "unknown error"}`,
+        );
+      }
+    }
 
-        if (item.product.deliveryMode === "PROVIDER_API") {
-          await tx.digitalOrderItem.update({
-            where: { id: item.id },
-            data: {
-              fulfillmentStatus: "MANUAL_REVIEW",
-              lastError: `${SUPPLIER_UNCERTAIN_PREFIX} The delivery worker stopped while the supplier call was in flight. The supplier may already have delivered this item. Check with the supplier before delivering again.`,
-              claimOwner: null,
-              claimExpiresAt: null,
-            },
-          });
-          await this.event(
-            tx,
-            item.orderId,
-            system,
-            "CLAIM_EXPIRED_REVIEW",
-            `The delivery claim for ${item.product.nameEn} expired while a supplier call may have been in flight, so it was not retried automatically.`,
-          );
-          return "review";
-        }
+    return { recovered, reviewed, failed };
+  }
 
+  /**
+   * Settle one abandoned claim. The caller supplies the batch lease so this
+   * method and the sweep agree on what "expired" means.
+   */
+  private async recoverClaim(
+    candidate: { id: string; orderId: string },
+    system: Actor,
+    leaseMs: number,
+  ): Promise<ClaimRecoveryOutcome> {
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.digitalOrderItem.findFirst({
+        where: { id: candidate.id, orderId: candidate.orderId },
+        include: {
+          product: { select: { deliveryMode: true, nameEn: true } },
+          order: { select: { status: true, orderNumber: true } },
+        },
+      });
+      if (!item || item.fulfillmentStatus !== "PROCESSING") return null;
+      const expired = item.claimExpiresAt
+        ? item.claimExpiresAt.getTime() < Date.now()
+        : item.updatedAt.getTime() < Date.now() - leaseMs;
+      if (!expired) return null;
+
+      if (["PENDING_PAYMENT", "CANCELLED", "REFUNDED"].includes(item.order.status)) {
         await tx.digitalOrderItem.update({
           where: { id: item.id },
-          data: { fulfillmentStatus: "QUEUED", claimOwner: null, claimExpiresAt: null },
+          data: { fulfillmentStatus: "CANCELLED", claimOwner: null, claimExpiresAt: null },
+        });
+        await this.event(tx, item.orderId, system, "CLAIM_ABANDONED", "The delivery claim expired after the order stopped being fulfilable; the item was cancelled.");
+        return "cancelled";
+      }
+
+      if (item.product.deliveryMode === "PROVIDER_API") {
+        await tx.digitalOrderItem.update({
+          where: { id: item.id },
+          data: {
+            fulfillmentStatus: "MANUAL_REVIEW",
+            lastError: `${SUPPLIER_UNCERTAIN_PREFIX} The delivery worker stopped while the supplier call was in flight. The supplier may already have delivered this item. Check with the supplier before delivering again.`,
+            claimOwner: null,
+            claimExpiresAt: null,
+          },
         });
         await this.event(
           tx,
           item.orderId,
           system,
-          "CLAIM_RECOVERED",
-          `An abandoned delivery claim for ${item.product.nameEn} was recovered and re-queued; its delivery happens inside the database transaction, so nothing was issued by the interrupted attempt.`,
+          "CLAIM_EXPIRED_REVIEW",
+          `The delivery claim for ${item.product.nameEn} expired while a supplier call may have been in flight, so it was not retried automatically.`,
         );
-        return "requeue";
-      }, { timeout: 30000 });
-
-      if (outcome === "requeue") {
-        recovered.push(candidate.orderId);
-        await this.processOrder(candidate.orderId, system).catch(() => undefined);
+        // A human must see this: the order is paid and nobody is looking at
+        // the review queue otherwise. The dedupe key keeps redelivered sweeps
+        // and a manual release from creating a second alert.
+        await tx.adminNotification.upsert({
+          where: { dedupeKey: `digital-claim-expired:${item.id}` },
+          create: {
+            type: "DIGITAL_CLAIM_EXPIRED",
+            title: "Digital delivery needs a supplier check",
+            message: `Order ${item.order.orderNumber}: the supplier call for ${item.product.nameEn} stopped in flight. Confirm with the supplier before retrying; the customer has paid.`,
+            targetType: "DIGITAL_ORDER",
+            targetId: item.orderId,
+            dedupeKey: `digital-claim-expired:${item.id}`,
+          },
+          update: {},
+        });
+        return "review";
       }
-      if (outcome === "review") reviewed.push(candidate.orderId);
-      if (outcome === "review" || outcome === "cancelled") await this.recompute(candidate.orderId, system);
-    }
 
-    return { recovered, reviewed };
+      await tx.digitalOrderItem.update({
+        where: { id: item.id },
+        data: { fulfillmentStatus: "QUEUED", claimOwner: null, claimExpiresAt: null },
+      });
+      await this.event(
+        tx,
+        item.orderId,
+        system,
+        "CLAIM_RECOVERED",
+        `An abandoned delivery claim for ${item.product.nameEn} was recovered and re-queued; its delivery happens inside the database transaction, so nothing was issued by the interrupted attempt.`,
+      );
+      return "requeue";
+    }, { timeout: 30000 });
+  }
+
+  /**
+   * Admin action: settle one stuck claim now instead of waiting for the next
+   * sweep. It uses the same rules as the worker, so a live claim is refused and
+   * a provider item still lands in review rather than being re-sent.
+   */
+  async releaseStuckClaim(orderId: string, itemId: string, actor: Actor) {
+    const item = await this.prisma.digitalOrderItem.findFirst({
+      where: { id: itemId, orderId },
+      select: { id: true, fulfillmentStatus: true, claimExpiresAt: true },
+    });
+    if (!item) throw new NotFoundException("Order item not found.");
+    if (item.fulfillmentStatus !== "PROCESSING") {
+      throw new ConflictException("Only an item in PROCESSING has a claim to release.");
+    }
+    if (item.claimExpiresAt && item.claimExpiresAt.getTime() > Date.now()) {
+      throw new ConflictException("The claim is still live: a worker may be calling the supplier right now.");
+    }
+    const outcome = await this.recoverClaim({ id: itemId, orderId }, actor, providerClaimLeaseMs());
+    if (!outcome) throw new ConflictException("The claim is not expired, so there is nothing to release.");
+    if (outcome === "requeue") {
+      await this.processOrder(orderId, actor).catch(() => undefined);
+    } else {
+      await this.recompute(orderId, actor);
+    }
+    return { outcome, message: outcome === "review" ? "The claim was released and the item needs a supplier check before a retry." : outcome === "cancelled" ? "The claim was released and the item was cancelled because the order is no longer fulfilable." : "The claim was released and the item was queued again." };
   }
 
   private async startSubscription(tx: Prisma.TransactionClient, orderId: string, itemId: string, startsAt: Date) {
@@ -535,8 +614,12 @@ export class DigitalFulfillmentService {
    * Without it such an order stays paid and undelivered with no automatic path
    * forward. The age threshold keeps a freshly queued order out of the sweep.
    */
-  async processStalledQueuedOrders(olderThanMs = 5 * 60 * 1000, limit = 10) {
-    const cutoff = new Date(Date.now() - olderThanMs);
+  async processStalledQueuedOrders(
+    olderThanMs = Number(process.env.DIGITAL_STALLED_QUEUE_MS ?? 5 * 60 * 1000),
+    limit = 10,
+  ) {
+    const threshold = Math.min(Math.max(Number(olderThanMs) || 5 * 60 * 1000, 60_000), 60 * 60 * 1000);
+    const cutoff = new Date(Date.now() - threshold);
     const rows = await this.prisma.digitalOrderItem.findMany({
       where: {
         fulfillmentStatus: "QUEUED",

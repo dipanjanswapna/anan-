@@ -46,11 +46,12 @@
   and the banner.
 - **State:** Open.
 
-### P3 — Digital recovery rules are unit and E2E tested, not proven under a real crash
+### P3 — Digital recovery is proven from a simulated crash, not a real one
 - **Evidence:** `digital-advanced.e2e.mjs` (29 checks), `digital-recovery.e2e.mjs`
-  (18) and `test/outbox-postgres.mjs` (9) pass against a freshly migrated and
-  seeded PostgreSQL. The crashed-worker states are created through Prisma, not
-  by killing a live process mid-`SIGKILL`.
+  (18), `test/outbox-postgres.mjs` (9) and a 9-check live sweep pass against a
+  real PostgreSQL, including automatic recovery with no API request, one admin
+  alert per expired claim, and an operator release route. The crashed state is
+  still produced through Prisma, not by killing a live process with `SIGKILL`.
 - **Action:** in staging, kill the API during a supplier call and confirm the
   item lands in `MANUAL_REVIEW` with the `SUPPLIER_MAY_HAVE_DELIVERED:` reason
   and that a blind retry is refused.
