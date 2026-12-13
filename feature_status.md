@@ -410,3 +410,26 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
 - **Watchdog:** `scripts/watchdog.mjs` monitors API health.
 - **CMS/promotion seed data:** `seed-cms.ts`, `seed-promotions.ts`.
 - **Recommended products:** `/catalog/recommended` endpoint.
+
+## Phase 0 + Phase 1 security pass (2026-12-13, branch `main`)
+
+- **Schema drift fixed:** migration `20261213100000_schema_reconciliation`
+  adds `User.mfaEnabled`/`mfaSecret` (the seed `P2022` root cause) and drops the
+  undeclared `MetaAdAccount_sellerId_adAccountRef_key` index. Fresh empty DB:
+  `migrate deploy` + `seed-all.ts` pass, `prisma migrate diff --exit-code` = 0.
+- **Admin TOTP MFA shipped:** `apps/api/src/modules/auth/mfa.ts` (AES-256-GCM
+  secret, RFC 6238 SHA-1 TOTP, recovery codes), `admin-totp.service/controller`,
+  migration `20261213110000_admin_totp_mfa`. Login challenges with
+  `mfaMethod: "TOTP"`; recovery code works once; web UI at `/admin/security`
+  plus TOTP/recovery input in the admin password form. Live-verified against a
+  real DB: enrol → confirm (10 codes) → TOTP login → recovery login → disable.
+- **Staff permission policy:** `admin-permissions.ts` + shared
+  `SessionService.requireAdminPermission()`; admin session list/revoke now
+  requires `sessions:manage` (super admin exempt).
+- **E2E gate fixed:** `.github/workflows/e2e.yml` build step now passes
+  `ANAN_DEMO_LOGIN=true` (the demo card was baked out of the production build).
+  Local Playwright run: **74/74 passed** (catalog + social, desktop + mobile).
+- **Evidence:** API Jest 42 suites / 411 tests pass; web `tsc --noEmit` 0,
+  `next build` 0; live TOTP flow pass (see above).
+- **Not verified here:** GitHub CI on the pushed branch, real production
+  deployment, backup/restore rehearsal, real SMS/email providers.

@@ -297,3 +297,30 @@ schema-only drift. No table or row was deleted.
 **Conclusion:** the field exists in both schemas and is preserved rather than dropped.
 It is an informational snapshot; the authoritative discount data remains
 `OrderDiscount` + `PromoRedemption`.
+
+## Appendix C — `User.mfa*` columns + undeclared Meta index (2026-12-13)
+
+Signature: `prisma migrate diff --from-url $DATABASE_URL --to-schema-datamodel
+prisma/schema.prisma --exit-code` failed after `migrate deploy`. The reviewed
+generated diff had exactly two statements:
+
+1. `ALTER TABLE "User" ADD COLUMN "mfaEnabled" BOOLEAN NOT NULL DEFAULT false,
+   ADD COLUMN "mfaSecret" TEXT;` — `schema.prisma` declared both columns but no
+   migration ever created them. This was the seed failure root cause:
+   `apps/api/prisma/seed.ts` upserts a `User`, and Prisma threw `P2022: The
+   column mfaEnabled does not exist in the current database`, so the fresh-DB
+   seed died before any catalogue/social data existed.
+2. `DROP INDEX "MetaAdAccount_sellerId_adAccountRef_key";` — an undeclared
+   unique index that exists in migrated databases but not in the datamodel.
+   Code looks up Meta ad accounts with `findFirst` and never relies on the
+   index, so dropping it is safe.
+
+Fix: new migration `20261213100000_schema_reconciliation` contains only those
+two statements, taken from the reviewed diff. No old migration was edited.
+Afterwards a fresh empty database passed `migrate deploy` + `seed-all.ts`
+(exit 0), and `migrate diff --exit-code` returns 0 ("No difference detected").
+
+The follow-up TOTP columns (`User.mfaEnrolledAt`, `User.mfaRecoveryCodes`,
+`AdminMfaChallenge.method`/`failedAttempts`, `MfaRecoveryUsage`) shipped the
+same way in `20261213110000_admin_totp_mfa`, also generated from a reviewed
+diff, with diff 0 afterwards.

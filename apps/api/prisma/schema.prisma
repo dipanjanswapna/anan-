@@ -148,9 +148,15 @@ model User {
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
   normalizedPhone        String?                   @unique
   passwordHash           String?
-  /// MFA (TOTP) secret for admin accounts. Stored encrypted at rest.
+  /// MFA (TOTP) secret for admin accounts. AES-256-GCM encrypted at rest
+  /// (see modules/auth/mfa.ts). Null until enrolment starts.
   mfaSecret              String?
   mfaEnabled             Boolean                   @default(false)
+  /// When TOTP was confirmed by a first successful code. Null = not enrolled.
+  mfaEnrolledAt          DateTime?
+  /// Recovery code hashes, one per line: `sha256hex` while unused,
+  /// `sha256hex:usedAtIso` after use. Plaintext is shown once, never stored.
+  mfaRecoveryCodes       String?
   /// Progressive throttling for password sign-in. Cleared on a success.
   failedLoginCount       Int                       @default(0)
   lockedUntil            DateTime?
@@ -202,6 +208,7 @@ model User {
   cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
   sessions               CustomerSession[]
   adminMfaChallenges     AdminMfaChallenge[]
+  mfaRecoveryUsages      MfaRecoveryUsage[]
   authIdentityLogs       AuthIdentityLog[]
   addresses              CustomerAddress[]
   cartItems              CartItem[]
@@ -254,18 +261,36 @@ model AuthIdentityLog {
 
 /// Short-lived second-factor handle for admin password sign-in. Only the
 /// SHA-256 hash is stored; the raw token lives for one response. The row is
-/// spent by the first correct phone code and expires after five minutes.
+/// spent by the first correct phone code or TOTP code and expires after five
+/// minutes. `method` records which second factor the challenge expects:
+/// TOTP when the account has TOTP enrolled, OTP for the phone-code path.
+/// `failedAttempts` caps guessing on the challenge; the fifth failure spends it.
 model AdminMfaChallenge {
-  id            String    @id @default(cuid())
-  userId        String
-  challengeHash String    @unique
-  expiresAt     DateTime
-  consumedAt    DateTime?
-  createdAt     DateTime  @default(now())
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id             String    @id @default(cuid())
+  userId         String
+  challengeHash  String    @unique
+  method         String    @default("OTP")
+  failedAttempts Int       @default(0)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, consumedAt, expiresAt])
   @@index([expiresAt])
+}
+
+/// Append-only proof that a recovery code was spent. The code itself is never
+/// stored; the row exists so a lock-out investigation can see when and how a
+/// stranded admin got back in.
+model MfaRecoveryUsage {
+  id        String   @id @default(cuid())
+  userId    String
+  ipAddress String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
 
 model CustomerSession {

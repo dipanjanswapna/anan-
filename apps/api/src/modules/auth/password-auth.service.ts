@@ -16,6 +16,7 @@ import { auditAuth } from "./auth-audit";
 import { isEmailShape, isVerifiablePhone, maskIdentifier, normalizeEmail, normalizePhoneKey } from "./identity";
 import { checkPasswordStrength, hashPassword, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
+import { AdminLoginService } from "./admin-login.service";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
@@ -33,6 +34,7 @@ export interface PasswordLoginResult extends Partial<IssuedSession> {
   user: ReturnType<typeof publicUser>;
   requiresPhoneVerification?: boolean;
   mfaRequired?: boolean;
+  mfaMethod?: "TOTP" | "OTP";
   mfaChallengeToken?: string;
   mfaExpiresAt?: string;
   message: string;
@@ -79,6 +81,11 @@ export class PasswordAuthService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly otp: OtpService,
+    // Shared second-factor challenge builder. Optional so unit tests that
+    // construct this service directly keep working; AuthModule always
+    // provides the real AdminLoginService. When absent, the ADMIN workspace
+    // falls back to the pre-TOTP phone challenge below.
+    private readonly adminLogin?: AdminLoginService,
   ) {}
 
   /** `ON_SIGNUP` asks for the code during sign-up; the default defers it to the first purchase. */
@@ -253,28 +260,48 @@ export class PasswordAuthService {
 
     // Second factor for privileged accounts. The admin console signs admins
     // and staff in through this unified route (workspace ADMIN), so an
-    // account with a verified phone must finish with a mobile code before
-    // any session exists. This is the same challenge the dedicated admin
-    // password route issues; verifyMfa consumes it and creates the session.
+    // account with TOTP enrolled (or otherwise a verified phone) must finish
+    // the second factor before any session exists. AdminLoginService owns
+    // challenge creation for both routes, so the dedicated admin password
+    // route and this unified route can never issue different challenges.
     if (input.workspace === "ADMIN") {
-      const mfaPhone = user.normalizedPhone ?? user.phone ?? null;
-      if (mfaPhone && user.phoneVerifiedAt) {
-        await this.otp.request(mfaPhone, OtpPurpose.ADMIN_LOGIN);
-        const rawChallenge = randomBytes(32).toString("base64url");
-        const challengeHash = createHash("sha256").update(rawChallenge).digest("hex");
-        const challengeExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
-        await this.prisma.adminMfaChallenge.create({
-          data: { userId: user.id, challengeHash, expiresAt: challengeExpiresAt },
-        });
+      const challenge = this.adminLogin ? await this.adminLogin.createChallenge(user) : null;
+      if (challenge) {
         await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: "mfa-pending" });
         return {
           authenticated: false,
-          mfaRequired: true,
-          mfaChallengeToken: rawChallenge,
-          mfaExpiresAt: challengeExpiresAt.toISOString(),
+          mfaRequired: challenge.mfaRequired,
+          mfaMethod: challenge.mfaMethod,
+          mfaChallengeToken: challenge.mfaChallengeToken,
+          mfaExpiresAt: challenge.mfaExpiresAt,
           user: publicUser(user),
-          message: "Password accepted. Enter the 6-digit code sent to your mobile number to finish signing in.",
+          message: challenge.message,
         };
+      }
+      // Fallback only when AdminLoginService was not injected (direct
+      // construction in tests). AuthModule always injects it, so production
+      // always takes the shared path above.
+      if (!this.adminLogin) {
+        const mfaPhone = user.normalizedPhone ?? user.phone ?? null;
+        if (mfaPhone && user.phoneVerifiedAt) {
+          await this.otp.request(mfaPhone, OtpPurpose.ADMIN_LOGIN);
+          const rawChallenge = randomBytes(32).toString("base64url");
+          const challengeHash = createHash("sha256").update(rawChallenge).digest("hex");
+          const challengeExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+          await this.prisma.adminMfaChallenge.create({
+            data: { userId: user.id, challengeHash, method: "OTP", expiresAt: challengeExpiresAt },
+          });
+          await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: "mfa-pending" });
+          return {
+            authenticated: false,
+            mfaRequired: true,
+            mfaMethod: "OTP",
+            mfaChallengeToken: rawChallenge,
+            mfaExpiresAt: challengeExpiresAt.toISOString(),
+            user: publicUser(user),
+            message: "Password accepted. Enter the 6-digit code sent to your mobile number to finish signing in.",
+          };
+        }
       }
     }
 

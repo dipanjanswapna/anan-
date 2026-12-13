@@ -271,3 +271,35 @@ unknown email and suspended account, `/auth/session` returned `ADMIN` +
 | Login says "This account is suspended" | `User.isActive` is false |
 | Login says "cannot open the admin console" | the account role is CUSTOMER or SELLER |
 | 429 on login | IP limit; wait for the window (`AUTH_ADMIN_LOGIN_IP_LIMIT`) |
+
+## Two-step sign-in (TOTP), recovery codes and staff permissions (2026-12-13)
+
+MFA is no longer just two columns. An ADMIN/STAFF account enrols an
+authenticator app from **Admin console → Two-step sign-in** (`/admin/security`):
+
+- `POST /auth/admin/totp/begin` (password required) returns a base32 secret and
+  an `otpauth://` link. The secret is stored AES-256-GCM encrypted with
+  `MFA_ENCRYPTION_SECRET` (falls back to `OTP_HASH_SECRET` locally).
+- `POST /auth/admin/totp/confirm` (password + first 6-digit code) turns TOTP
+  on and returns 10 one-time recovery codes (`XXXX-XXXX`, SHA-256 hashed at
+  rest, shown once). Other sessions are revoked.
+- Login then challenges with `mfaMethod: "TOTP"`; a TOTP code (±1 step), a
+  phone OTP (not enrolled) or a recovery code all work at
+  `POST /auth/admin/login/mfa`. A challenge allows at most 5 wrong attempts.
+- `POST /auth/admin/totp/disable` and `…/recovery-codes/regenerate` need the
+  password plus a current code; every change revokes the other sessions and
+  writes an `AdminAuditLog` row.
+
+Staff permissions: `AdminPermission` rows grant named permissions
+(`staff:manage`, `sessions:manage`, `payments:manage`, `finance:manage`,
+`platform:manage`, `catalog:manage`, `content:manage`). A super admin has all
+of them with no rows; any other ADMIN/STAFF needs the explicit row.
+`SessionService.requireAdminPermission(authorization, permission)` is the
+shared check; the admin session list/revoke already uses `sessions:manage`.
+Granting access is a super-admin row insert, never a code change.
+
+| MFA state | What login asks for |
+|---|---|
+| Not enrolled | session immediately (verified phone) or phone-OTP challenge |
+| Enrolled | TOTP code, or an unused recovery code |
+| Code entered wrong 5 times | challenge is burnt; start login again |

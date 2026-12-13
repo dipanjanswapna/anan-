@@ -14,6 +14,11 @@ const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07
  * The same account works with an email address or a mobile number. Phone OTP
  * stays available below for staff who prefer it. A CUSTOMER or SELLER session
  * is refused here even when the password is correct; the API checks the role.
+ *
+ * After the password, the API may ask for a second factor: a TOTP code from
+ * an authenticator app for enrolled accounts (`mfaMethod: "TOTP"`), a phone
+ * code otherwise, or a recovery code (XXXX-XXXX) for either. The form shows
+ * the hint the API sent and lets the user type either kind of code.
  */
 export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }) {
   const router = useRouter();
@@ -26,6 +31,8 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
   // challenge token is kept only in memory for this sign-in attempt; it is
   // spent by the first correct code and expires in five minutes.
   const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [mfaMethod, setMfaMethod] = useState<string | null>(null);
+  const [mfaHint, setMfaHint] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,6 +50,8 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       // session yet. Show the code field and wait for the mobile code.
       if (typeof data?.mfaChallengeToken === "string") {
         setMfaToken(data.mfaChallengeToken);
+        setMfaMethod(typeof data.mfaMethod === "string" ? data.mfaMethod : null);
+        setMfaHint(typeof data.message === "string" ? data.message : "Password accepted. Enter your code to finish signing in.");
         setPassword("");
         return;
       }
@@ -87,22 +96,22 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       {mfaToken ? (
         <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
           <p className="rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#535766]">
-            Password accepted. Enter the 6-digit code sent to your mobile number. It stays valid for five minutes.
+            {mfaHint || "Password accepted. Enter your code to finish signing in. It stays valid for five minutes."}
           </p>
           <div>
             <label className={labelClass} htmlFor="admin-mfa-code">
-              Mobile code
+              {mfaMethod === "TOTP" ? "Authenticator or recovery code" : "Mobile or recovery code"}
             </label>
             <input
               id="admin-mfa-code"
               type="text"
-              inputMode="numeric"
+              inputMode="text"
               autoComplete="one-time-code"
               className={fieldClass}
               value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder="123456"
-              maxLength={6}
+              onChange={(event) => setCode(event.target.value.replace(/[^A-Za-z0-9-]/g, "").slice(0, 9))}
+              placeholder={mfaMethod === "TOTP" ? "123456 or AB12-CD34" : "123456"}
+              maxLength={9}
               required
             />
           </div>

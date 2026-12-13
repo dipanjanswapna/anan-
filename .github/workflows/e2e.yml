@@ -72,6 +72,9 @@ jobs:
       - name: Build storefront
         env:
           NODE_ENV: production
+          # demoLoginEnabled() runs at build time, so the flag must be present
+          # here too, not only job-wide, or the demo card is baked out.
+          ANAN_DEMO_LOGIN: "true"
         run: pnpm --filter @anan/web build
       - name: Start storefront
         env:

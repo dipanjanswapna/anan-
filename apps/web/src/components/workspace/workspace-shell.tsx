@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone,
+  Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone, KeyRound,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -48,6 +48,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/membership", label: "Membership", icon: Crown },
         { href: "/admin/notifications", label: "Notifications", icon: Bell },
         { href: "/admin/sessions", label: "Active sessions", icon: MonitorSmartphone },
+        { href: "/admin/security", label: "Two-step sign-in", icon: KeyRound },
       ],
     },
     { label: "Community", items: [{ href: "/admin/social", label: "Social moderation", icon: Sparkles }] },

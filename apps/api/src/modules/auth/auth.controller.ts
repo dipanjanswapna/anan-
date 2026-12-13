@@ -134,7 +134,8 @@ export class AuthController {
 
   /**
    * Second factor for admin sign-in. Only reachable with the short-lived
-   * challenge token from the password step and a live 6-digit phone code.
+   * challenge token from the password step. The challenge records whether
+   * it expects a TOTP code or a phone code; a recovery code works for both.
    * The same IP limit as the password step applies, so codes cannot be
    * guessed faster than passwords.
    */
@@ -146,7 +147,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    const verified = await this.adminLogin.verifyMfa(input.challengeToken, input.code);
+    const verified = await this.adminLogin.verifyMfa(input.challengeToken, input.code, this.rateLimits.clientIp(request));
     await this.rateLimits.refund("admin.login.ip", ip);
     return verified;
   }

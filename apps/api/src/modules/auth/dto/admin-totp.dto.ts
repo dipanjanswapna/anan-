@@ -1,0 +1,34 @@
+import { IsString, Length, MaxLength, MinLength } from "class-validator";
+
+/** Start (or restart) TOTP enrolment. The password proves it is the owner. */
+export class AdminTotpBeginDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  password!: string;
+}
+
+/** Confirm enrolment with the first authenticator code. */
+export class AdminTotpConfirmDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  password!: string;
+
+  @IsString()
+  @Length(6, 6)
+  code!: string;
+}
+
+/** Turn TOTP off, or regenerate recovery codes. Code may be a TOTP code or
+ * (for disable) an unused recovery code. */
+export class AdminTotpCodeDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  password!: string;
+
+  @IsString()
+  @Length(6, 9)
+  code!: string;
+}

@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
+import { ADMIN_PERMISSIONS, hasAdminPermission, type AdminActor } from "./admin-permissions";
 
 type SessionMeta = { ip: string | null; userAgent: string | null };
 
@@ -188,20 +189,56 @@ export class SessionService {
     return { revoked: result.count, message: `${result.count} other session(s) signed out.` };
   }
 
-  private async adminContext(authorization?: string) {
+  /**
+   * Resolve the signed-in admin/staff actor and require one permission.
+   * Super admins pass with no rows; everyone else needs the explicit
+   * `AdminPermission` row (see admin-permissions.ts). Every admin-console
+   * service should go through a check like this instead of re-deriving the
+   * role from the session row.
+   */
+  async requireAdminPermission(authorization: string | undefined, permission: (typeof ADMIN_PERMISSIONS)[keyof typeof ADMIN_PERMISSIONS]): Promise<AdminActor & { sessionId: string }> {
     const token = this.tokenFromHeader(authorization);
     const tokenHash = this.hashToken(token);
     const session = await this.prisma.customerSession.findFirst({
       where: {
-        tokenHash: tokenHash,
+        tokenHash,
         revokedAt: null,
         expiresAt: { gt: new Date() },
         user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
       },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        user: {
+          select: {
+            id: true,
+            role: true,
+            isSuperAdmin: true,
+            adminPermissions: { select: { permission: true } },
+          },
+        },
+      },
     });
     if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    return session;
+    const actor: AdminActor = {
+      id: session.user.id,
+      role: session.user.role,
+      isSuperAdmin: session.user.isSuperAdmin,
+      permissions: session.user.adminPermissions.map((row) => row.permission),
+    };
+    if (!hasAdminPermission(actor, permission)) {
+      auditAuth(this.logger, "session.admin_permission", "denied", {
+        userId: actor.id,
+        permission,
+        reason: "missing-permission",
+      });
+      throw new ForbiddenException("This action needs a permission your account does not have.");
+    }
+    return { ...actor, sessionId: session.id };
+  }
+
+  private async adminContext(authorization?: string) {
+    const actor = await this.requireAdminPermission(authorization, ADMIN_PERMISSIONS.SESSIONS_MANAGE);
+    return { id: actor.sessionId, userId: actor.id };
   }
 
   /** Admin console: every active session across all accounts. */
