@@ -270,15 +270,17 @@ jobs:
           DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
           BACKUP_DIR: /tmp/anan-backups
         run: |
-          scripts/backup-postgres.sh
+          bash scripts/backup-postgres.sh
           ls -l /tmp/anan-backups
-          sha256sum -c /tmp/anan-backups/*.sha256
+          # The checksum file names the dump by its basename, so verify from
+          # inside the backup directory.
+          ( cd /tmp/anan-backups && sha256sum -c ./*.sha256 )
       - name: Restore the backup and compare row counts
-        run: scripts/backup-restore-test.sh
+        run: bash scripts/backup-restore-test.sh
       - name: Refuse a restore onto the source database
         run: |
           set +e
-          DRILL_DATABASE_URL="$SOURCE_DATABASE_URL" scripts/backup-restore-test.sh
+          DRILL_DATABASE_URL="$SOURCE_DATABASE_URL" bash scripts/backup-restore-test.sh
           status=$?
           set -e
           test "$status" -eq 2
