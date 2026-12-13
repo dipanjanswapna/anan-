@@ -108,12 +108,12 @@ export function AdminProducts() {
       <div className="min-w-0">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">ANAN Admin Console</p>
+            <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">ANAN Admin Console</p>
             <h1 className="mt-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] tracking-[-1px] text-[#282C3F]">Product review</h1>
             <p className="mt-1 text-sm text-[#535766]">Review each listing once — price, stock, sizes, colours and pictures — then approve it for the public catalogue.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link href="/admin/products/new" className="inline-flex min-h-10 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"><Plus size={14} aria-hidden /> New product</Link>
+            <Link href="/admin/products/new" className="inline-flex min-h-10 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"><Plus size={14} aria-hidden /> New product</Link>
             <button onClick={() => void load(status, search)} className="inline-flex min-h-10 items-center gap-2 rounded-[4px] border border-[#D4D5D9] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F]"><RefreshCw size={14} aria-hidden /> Refresh</button>
           </div>
         </header>
@@ -134,7 +134,7 @@ export function AdminProducts() {
             ))}
           </nav>
           <form onSubmit={(event) => { event.preventDefault(); void load(status, search); }} className="flex h-11 items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-3 lg:w-72">
-            <Search size={15} className="text-[#94969F]" aria-hidden />
+            <Search size={15} className="text-[#5F636E]" aria-hidden />
             <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search products or stores" placeholder="Product or store" className="w-full bg-transparent text-sm outline-none" />
           </form>
         </div>
@@ -157,15 +157,15 @@ export function AdminProducts() {
                       {pendingImage?.url ? (
                         <img src={pendingImage.url} alt={pendingImage.altText} loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       ) : (
-                        <div className="p-2 text-center"><ImageOff size={22} className="mx-auto" aria-hidden /><span className="mt-1 block text-[9px] leading-4 text-[#94969F]">{pendingImage ? "Storage URL not configured" : "No image uploaded"}</span></div>
+                        <div className="p-2 text-center"><ImageOff size={22} className="mx-auto" aria-hidden /><span className="mt-1 block text-[9px] leading-4 text-[#5F636E]">{pendingImage ? "Storage URL not configured" : "No image uploaded"}</span></div>
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="badge bg-[#F5F5F6] text-[#282C3F]">{prettyStatus(product.status)}</span>
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-brand-600">{product.category.nameEn}</span>
-                        <span className="text-[10px] text-[#94969F]">· Code {product.productCode}</span>
-                        {product.images.length > 0 && <span className="text-[10px] text-[#94969F]">· {new Set(product.images.map((image) => image.colorName).filter(Boolean)).size} colour(s) · {product.images.length} picture(s)</span>}
+                        <span className="text-[10px] text-[#5F636E]">· Code {product.productCode}</span>
+                        {product.images.length > 0 && <span className="text-[10px] text-[#5F636E]">· {new Set(product.images.map((image) => image.colorName).filter(Boolean)).size} colour(s) · {product.images.length} picture(s)</span>}
                       </div>
                       <h2 className="mt-1.5 text-base font-extrabold text-[#282C3F]">{product.nameEn}</h2>
                       {product.nameBn && <p className="text-xs text-[#535766]">{product.nameBn}</p>}
@@ -177,37 +177,37 @@ export function AdminProducts() {
                         {product._count?.reviews ? <span>{product._count.reviews} reviews</span> : null}
                         <span>Seller: <Link href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`} className="font-bold text-brand-700 underline">{product.seller.storeName}</Link></span>
                       </div>
-                      <p className="mt-1 text-[11px] text-[#94969F]">Submitted {formatDateTime(product.updatedAt)}{product.reviewNotes ? ` · Last note: ${product.reviewNotes}` : ""}</p>
+                      <p className="mt-1 text-[11px] text-[#5F636E]">Submitted {formatDateTime(product.updatedAt)}{product.reviewNotes ? ` · Last note: ${product.reviewNotes}` : ""}</p>
                       <details className="mt-3 rounded-lg border border-[#EFEFF2] bg-[#FCFCFD] p-3">
                         <summary className="cursor-pointer text-[11.5px] font-bold text-brand-700">View details — everything in this listing</summary>
                         <dl className="mt-3 grid grid-cols-2 gap-2 text-[11.5px] text-[#535766] sm:grid-cols-4">
-                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Category</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.category.nameEn}</dd></div>
-                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Price</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{formatTaka(product.pricePaisa)}</dd></div>
-                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Stock</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.stockOnHand} pieces</dd></div>
-                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Brand / type</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.brand || "—"}{product.productType ? ` · ${product.productType}` : ""}</dd></div>
+                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Category</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.category.nameEn}</dd></div>
+                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Price</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{formatTaka(product.pricePaisa)}</dd></div>
+                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Stock</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.stockOnHand} pieces</dd></div>
+                          <div><dt className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Brand / type</dt><dd className="mt-0.5 font-semibold text-[#282C3F]">{product.brand || "—"}{product.productType ? ` · ${product.productType}` : ""}</dd></div>
                         </dl>
                         <div className="mt-4 grid gap-4 sm:grid-cols-2">
                           <div>
-                            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Colours, sizes and SKU</p>
+                            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Colours, sizes and SKU</p>
                             <div className="mt-2 space-y-1.5">
-                              {product.variants.length === 0 ? <p className="text-[11px] text-[#94969F]">No variants.</p> : product.variants.map((variant) => (
+                              {product.variants.length === 0 ? <p className="text-[11px] text-[#5F636E]">No variants.</p> : product.variants.map((variant) => (
                                 <div key={variant.id} className="flex flex-wrap items-center gap-2 rounded-md bg-white px-2 py-1.5 text-[11px] text-[#535766]">
                                   <span className="h-3 w-3 rounded-full border border-[#E3E3E8]" style={{ backgroundColor: variant.colorHex }} aria-hidden />
                                   <span className="font-semibold text-[#282C3F]">{variant.colorName}</span>
                                   <span>{variant.size}</span>
-                                  <span className="font-mono text-[10px] text-[#94969F]">{variant.sku}</span>
+                                  <span className="font-mono text-[10px] text-[#5F636E]">{variant.sku}</span>
                                   <span className="ml-auto">{variant.stockOnHand} pcs</span>
                                 </div>
                               ))}
                             </div>
                           </div>
                           <div>
-                            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#94969F]">Pictures by colour</p>
+                            <p className="text-[9.5px] font-bold uppercase tracking-wider text-[#5F636E]">Pictures by colour</p>
                             <div className="mt-2 grid grid-cols-4 gap-1.5">
-                              {product.images.length === 0 ? <p className="col-span-4 text-[11px] text-[#94969F]">No picture yet.</p> : product.images.map((image) => (
+                              {product.images.length === 0 ? <p className="col-span-4 text-[11px] text-[#5F636E]">No picture yet.</p> : product.images.map((image) => (
                                 <figure key={image.id} className="overflow-hidden rounded-md border border-[#EFEFF2] bg-white">
                                   {image.url ? <img src={image.url} alt={image.altText} loading="lazy" decoding="async" className="aspect-square w-full object-cover" /> : <div className="aspect-square bg-[#F5F5F6]" />}
-                                  <figcaption className="truncate px-1 py-0.5 text-[9px] text-[#94969F]">{image.colorName || "General"}{image.isPrimary ? " · default" : ""}</figcaption>
+                                  <figcaption className="truncate px-1 py-0.5 text-[9px] text-[#5F636E]">{image.colorName || "General"}{image.isPrimary ? " · default" : ""}</figcaption>
                                 </figure>
                               ))}
                             </div>

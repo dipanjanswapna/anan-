@@ -457,7 +457,7 @@ export function AdminPromotions() {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Pricing & promotions</p>
+        <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Pricing & promotions</p>
         <h1 className="mt-1 text-[25px] font-extrabold tracking-[-.6px] text-[#282C3F]">Campaign center</h1>
         <p className="mt-1 max-w-3xl text-[12.5px] leading-5 text-[#535766]">
           One engine prices every discount — physical products, AI subscriptions, top-ups, gift cards and downloads. Amounts are
@@ -476,9 +476,9 @@ export function AdminPromotions() {
           { label: "This month", value: formatTaka(summary?.discount.thisMonthPaisa ?? "0"), note: `${summary?.discount.thisMonthOrders ?? 0} orders` },
         ].map((card) => (
           <div key={card.label} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-            <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">{card.label}</p>
+            <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">{card.label}</p>
             <p className="mt-2 text-[22px] font-extrabold text-[#282C3F]">{card.value}</p>
-            <p className="mt-0.5 text-[10.5px] text-[#94969F]">{card.note}</p>
+            <p className="mt-0.5 text-[10.5px] text-[#5F636E]">{card.note}</p>
           </div>
         ))}
       </div>
@@ -495,7 +495,7 @@ export function AdminPromotions() {
             key={key}
             type="button"
             onClick={() => setTab(key)}
-            className={`-mb-px border-b-2 px-3.5 py-2.5 text-[11.5px] font-extrabold ${tab === key ? "border-[#FF3F6C] text-[#282C3F]" : "border-transparent text-[#94969F]"}`}
+            className={`-mb-px border-b-2 px-3.5 py-2.5 text-[11.5px] font-extrabold ${tab === key ? "border-[#FF3F6C] text-[#282C3F]" : "border-transparent text-[#5F636E]"}`}
           >
             {label}
           </button>
@@ -506,7 +506,7 @@ export function AdminPromotions() {
         <div className="space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-[12px] text-[#535766]">Platform coupons come from here. Open the form to create one.</p>
-            <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#FF3F6C] px-4 text-[12px] font-extrabold text-white">+ New campaign</button>
+            <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[12px] font-extrabold text-white">+ New campaign</button>
           </div>
           {formOpen && (
             <CouponFormModal
@@ -627,17 +627,17 @@ export function AdminPromotions() {
                     <input type="number" min={0} value={form.minQuantity} onChange={(event) => setForm({ ...form, minQuantity: event.target.value })} className="field-input max-w-[220px]" placeholder="Minimum quantity" />
                   )}
                 </div>
-                <span className="mt-1 block text-[10px] text-[#94969F]">Counted across the products this coupon applies to — not the whole cart.</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">Counted across the products this coupon applies to — not the whole cart.</span>
               </div>
               <label className="block">
                 <span className="field-label">Total usage limit</span>
                 <input type="number" min={0} value={form.totalUsageLimit} onChange={(event) => setForm({ ...form, totalUsageLimit: event.target.value })} className="field-input" placeholder="100000" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">Maximum number of times this coupon can be used (0 for unlimited).</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">Maximum number of times this coupon can be used (0 for unlimited).</span>
               </label>
               <label className="block">
                 <span className="field-label">Per-user limit</span>
                 <input type="number" min={0} value={form.perCustomerLimit} onChange={(event) => setForm({ ...form, perCustomerLimit: event.target.value })} className="field-input" placeholder="1" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">Maximum times each user can use this coupon (0 for unlimited).</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">Maximum times each user can use this coupon (0 for unlimited).</span>
               </label>
               <label className="block">
                 <span className="field-label">Discount budget (৳)</span>
@@ -646,12 +646,12 @@ export function AdminPromotions() {
               <label className="block">
                 <span className="field-label">Start date</span>
                 <input type="datetime-local" value={form.startsAt} onChange={(event) => setForm({ ...form, startsAt: event.target.value })} className="field-input" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">Leave empty to make the coupon redeemable right away.</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">Leave empty to make the coupon redeemable right away.</span>
               </label>
               <label className="block">
                 <span className="field-label">Expiration date</span>
                 <input type="datetime-local" value={form.endsAt} onChange={(event) => setForm({ ...form, endsAt: event.target.value })} className="field-input" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">The date when this coupon will expire.</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">The date when this coupon will expire.</span>
               </label>
               <label className="block">
                 <span className="field-label">Status</span>
@@ -685,7 +685,7 @@ export function AdminPromotions() {
                   ))}
                 </div>
                 <input value={tagDraft} onChange={(event) => setTagDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && tagDraft.trim()) { event.preventDefault(); const next = tagDraft.trim(); if (!form.tags.includes(next)) setForm({ ...form, tags: [...form.tags, next] }); setTagDraft(""); } }} className="field-input mt-1" placeholder="Type a tag and press Enter" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">For organising and filtering coupons. Never affects pricing.</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">For organising and filtering coupons. Never affects pricing.</span>
               </div>
               <label className="block">
                 <span className="field-label">Legacy email list (optional)</span>
@@ -714,7 +714,7 @@ export function AdminPromotions() {
               </div>
               <label className="block">
                 <span className="field-label">Combines with</span>
-                <span className="mt-1 block text-[11px] leading-5 text-[#94969F]">Use the checkboxes below: product discounts, order discounts and shipping discounts stack only when every side allows it (stackable).</span>
+                <span className="mt-1 block text-[11px] leading-5 text-[#5F636E]">Use the checkboxes below: product discounts, order discounts and shipping discounts stack only when every side allows it (stackable).</span>
               </label>
             </div>
 
@@ -741,8 +741,8 @@ export function AdminPromotions() {
 
 
             <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
-              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Combinations</p>
-              <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Choose which other discounts this coupon can apply alongside. Both sides must agree — a deal also has to allow coupons on top of it.</p>
+              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Combinations</p>
+              <p className="mt-1 text-[10.5px] leading-4 text-[#5F636E]">Choose which other discounts this coupon can apply alongside. Both sides must agree — a deal also has to allow coupons on top of it.</p>
               <div className="mt-2 space-y-2">
                 {[
                   ["combineWithProductDiscounts", "Product discounts", "Multiple can apply per order"],
@@ -751,14 +751,14 @@ export function AdminPromotions() {
                 ].map(([key, label, note]) => (
                   <label key={key} className="flex items-start gap-2 text-[11.5px] font-semibold text-[#535766]">
                     <input type="checkbox" checked={Boolean(form[key as keyof typeof form])} onChange={(event) => setForm({ ...form, [key]: event.target.checked })} className="mt-0.5 accent-[#FF3F6C]" />
-                    <span>{label}<span className="block text-[10.5px] font-normal text-[#94969F]">{note}</span></span>
+                    <span>{label}<span className="block text-[10.5px] font-normal text-[#5F636E]">{note}</span></span>
                   </label>
                 ))}
               </div>
             </div>
 
             <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
-              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Restrictions</p>
+              <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Restrictions</p>
               <label className="mt-2 flex items-center gap-2 text-[11.5px] font-semibold text-[#535766]">
                 <input type="checkbox" checked={form.includeShipping} onChange={(event) => setForm({ ...form, includeShipping: event.target.checked })} className="accent-[#FF3F6C]" />
                 Provide free shipping or a shipping discount with this coupon
@@ -788,19 +788,19 @@ export function AdminPromotions() {
               <label className="mt-3 block">
                 <span className="field-label">Limit to certain email addresses or phone numbers</span>
                 <input value={form.eligibleContactsText} onChange={(event) => setForm({ ...form, eligibleContactsText: event.target.value })} className="field-input" placeholder="user1@example.com, +8801712345678, user2@example.com, +8801887654321" />
-                <span className="mt-1 block text-[10px] text-[#94969F]">Comma-separated list of email addresses or phone numbers (with country code) that can use this coupon.</span>
+                <span className="mt-1 block text-[10px] text-[#5F636E]">Comma-separated list of email addresses or phone numbers (with country code) that can use this coupon.</span>
               </label>
             </div>
 
             <div className="mt-4 grid gap-4 lg:grid-cols-2">
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Eligibility</p>
-                  <button type="button" onClick={() => setEligibility([...eligibility, { kind: "PLAN", targetId: "", mode: "INCLUDE" }])} className="text-[10.5px] font-bold text-[#FF3F6C]">
+                  <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Eligibility</p>
+                  <button type="button" onClick={() => setEligibility([...eligibility, { kind: "PLAN", targetId: "", mode: "INCLUDE" }])} className="text-[10.5px] font-bold text-[#C21847]">
                     + Add rule
                   </button>
                 </div>
-                <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">Empty means the whole channel. Add INCLUDE rows to limit, or EXCLUDE to block.</p>
+                <p className="mt-1 text-[10.5px] leading-4 text-[#5F636E]">Empty means the whole channel. Add INCLUDE rows to limit, or EXCLUDE to block.</p>
                 <div className="mt-2 space-y-2">
                   {eligibility.map((row, index) => (
                     <div key={index} className="flex flex-wrap items-center gap-1.5">
@@ -837,7 +837,7 @@ export function AdminPromotions() {
                 </div>
                 {plans.length > 0 && (
                   <div className="mt-3">
-                    <p className="text-[10px] font-bold text-[#94969F]">Digital plans you can target</p>
+                    <p className="text-[10px] font-bold text-[#5F636E]">Digital plans you can target</p>
                     <div className="mt-1 max-h-24 space-y-1 overflow-auto">
                       {plans.slice(0, 40).map((plan) => (
                         <button
@@ -856,12 +856,12 @@ export function AdminPromotions() {
 
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Advanced rules</p>
-                  <button type="button" onClick={() => setRules([...rules, { type: "MIN_ORDER", threshold: 0, targets: "" }])} className="text-[10.5px] font-bold text-[#FF3F6C]">
+                  <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Advanced rules</p>
+                  <button type="button" onClick={() => setRules([...rules, { type: "MIN_ORDER", threshold: 0, targets: "" }])} className="text-[10.5px] font-bold text-[#C21847]">
                     + Add condition
                   </button>
                 </div>
-                <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">
+                <p className="mt-1 text-[10.5px] leading-4 text-[#5F636E]">
                   BUNDLE targets use KIND:ID (e.g. PLAN:abc, CATEGORY:xyz) and require at least the threshold number of matching lines.
                 </p>
                 <div className="mt-2 space-y-2">
@@ -926,7 +926,7 @@ export function AdminPromotions() {
               </div>
             </div>
 
-            <p className="mt-3 text-[11px] text-[#94969F]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden. Codes are added later from the campaign row.</p>
+            <p className="mt-3 text-[11px] text-[#5F636E]">Set Status to ACTIVE to let customers use it now; DRAFT keeps it hidden. Codes are added later from the campaign row.</p>
               </CouponFormSection>
             </CouponFormModal>
           )}
@@ -949,10 +949,10 @@ export function AdminPromotions() {
             <div className="flex flex-wrap items-center gap-2 border-b border-[#EAEAEC] px-3 py-2.5">
               <span className="text-[11px] font-bold text-[#535766]">Filter by tag</span>
               <input value={tagFilter} onChange={(event) => setTagFilter(event.target.value)} placeholder="e.g. Eid" className="h-8 w-44 rounded border border-[#E4E5E9] px-2 text-[11px]" />
-              {tagFilter ? <button type="button" onClick={() => setTagFilter("")} className="text-[11px] font-bold text-[#FF3F6C] underline">Clear</button> : null}
+              {tagFilter ? <button type="button" onClick={() => setTagFilter("")} className="text-[11px] font-bold text-[#C21847] underline">Clear</button> : null}
             </div>
             <table className="w-full min-w-[980px] text-left text-[11.5px]">
-              <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#94969F]">
+              <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#5F636E]">
                 <tr>
                   <th className="px-3 py-2.5">Campaign</th>
                   <th className="px-3 py-2.5">Rule</th>
@@ -968,10 +968,10 @@ export function AdminPromotions() {
                   <tr key={campaign.id} className="align-top">
                     <td className="px-3 py-2.5">
                       <p className="font-bold text-[#282C3F]">{campaign.name}</p>
-                      <p className="text-[10.5px] text-[#94969F]">
+                      <p className="text-[10.5px] text-[#5F636E]">
                         {campaign.channel} · {campaign.ownerType === "SELLER" ? "Seller coupon" : "Platform"} · {campaign.autoApply ? "automatic" : campaign.walletVisible ? "wallet code" : "code required"}
                       </p>
-                      {campaign.tags.length ? <p className="mt-0.5 text-[10px] text-[#94969F]">{campaign.tags.join(" · ")}</p> : null}
+                      {campaign.tags.length ? <p className="mt-0.5 text-[10px] text-[#5F636E]">{campaign.tags.join(" · ")}</p> : null}
                     </td>
                     <td className="px-3 py-2.5">
                       {campaign.kind === "PERCENT"
@@ -981,25 +981,25 @@ export function AdminPromotions() {
                           : campaign.kind === "FIXED_PRICE"
                             ? `Fixed ${formatTaka(campaign.value)}`
                             : formatTaka(campaign.value)}
-                      {campaign.maxDiscountPaisa ? <span className="block text-[10px] text-[#94969F]">max {formatTaka(campaign.maxDiscountPaisa)}</span> : null}
-                      {campaign.minOrderPaisa !== "0" ? <span className="block text-[10px] text-[#94969F]">min {formatTaka(campaign.minOrderPaisa)}</span> : null}
-                      {campaign.shippingDiscountPercent > 0 ? <span className="block text-[10px] text-[#94969F]">−{campaign.shippingDiscountPercent}% delivery</span> : null}
+                      {campaign.maxDiscountPaisa ? <span className="block text-[10px] text-[#5F636E]">max {formatTaka(campaign.maxDiscountPaisa)}</span> : null}
+                      {campaign.minOrderPaisa !== "0" ? <span className="block text-[10px] text-[#5F636E]">min {formatTaka(campaign.minOrderPaisa)}</span> : null}
+                      {campaign.shippingDiscountPercent > 0 ? <span className="block text-[10px] text-[#5F636E]">−{campaign.shippingDiscountPercent}% delivery</span> : null}
                       {!campaign.stackable ? <span className="block text-[10px] text-[#d92c52]">not stackable</span> : null}
                     </td>
                     <td className="px-3 py-2.5 text-[10.5px] text-[#535766]">
                       {campaign.startsAt ? formatDateTime(campaign.startsAt) : "Anytime"}
-                      <span className="block text-[#94969F]">to {campaign.endsAt ? formatDateTime(campaign.endsAt) : "no end"}</span>
+                      <span className="block text-[#5F636E]">to {campaign.endsAt ? formatDateTime(campaign.endsAt) : "no end"}</span>
                     </td>
                     <td className="px-3 py-2.5 text-[10.5px] text-[#535766]">
                       {campaign.usedCount}
                       {campaign.totalUsageLimit ? ` / ${campaign.totalUsageLimit}` : ""}
-                      <span className="block text-[#94969F]">
+                      <span className="block text-[#5F636E]">
                         {campaign.codeCount} codes · {campaign.redemptionCount} redemptions
                       </span>
                     </td>
                     <td className="px-3 py-2.5 font-bold text-[#282C3F]">
                       {formatTaka(campaign.discountPaisa)}
-                      <span className="block text-[10px] font-normal text-[#94969F]">{campaign.orders} orders</span>
+                      <span className="block text-[10px] font-normal text-[#5F636E]">{campaign.orders} orders</span>
                     </td>
                     <td className="px-3 py-2.5">
                       <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${statusTone(campaign.status)}`}>{campaign.status}</span>
@@ -1032,12 +1032,12 @@ export function AdminPromotions() {
                           </button>
                           </>
                         ) : (
-                          <span className="text-[10px] text-[#94969F]">Managed by seller</span>
+                          <span className="text-[10px] text-[#5F636E]">Managed by seller</span>
                         )}
                       </div>
                       {openCodes === campaign.id && (
                         <div className="mt-2 w-[320px] rounded border border-[#EAEAEC] bg-[#FAFAFB] p-2">
-                          <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Coupon code</p>
+                          <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Coupon code</p>
                           <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                             <div className="col-span-2 flex gap-1.5">
                               <span className="flex h-8 shrink-0 items-center rounded border border-[#E4E5E9] bg-[#F5F5F6] px-1.5 font-mono text-[10.5px] font-bold text-[#535766]">ANAN_</span>
@@ -1057,17 +1057,17 @@ export function AdminPromotions() {
                           <ul className="mt-2 max-h-32 space-y-1 overflow-auto">
                             {campaign.codes.map((code) => (
                               <li key={code.id} className="flex items-center justify-between gap-1 rounded bg-white px-2 py-1">
-                                <span className={`font-mono text-[10.5px] ${code.isActive ? "text-[#282C3F]" : "text-[#94969F] line-through"}`}>{code.code}</span>
+                                <span className={`font-mono text-[10.5px] ${code.isActive ? "text-[#282C3F]" : "text-[#5F636E] line-through"}`}>{code.code}</span>
                                 {code.isActive ? (
                                   <button type="button" onClick={() => void revokeCode(code.id)} className="text-[9.5px] font-bold text-[#d92c52]">
                                     Revoke
                                   </button>
                                 ) : (
-                                  <span className="text-[9.5px] text-[#94969F]">revoked</span>
+                                  <span className="text-[9.5px] text-[#5F636E]">revoked</span>
                                 )}
                               </li>
                             ))}
-                            {!campaign.codes.length && <li className="text-[10px] text-[#94969F]">No codes yet.</li>}
+                            {!campaign.codes.length && <li className="text-[10px] text-[#5F636E]">No codes yet.</li>}
                           </ul>
                         </div>
                       )}
@@ -1076,7 +1076,7 @@ export function AdminPromotions() {
                 ))}
                 {!campaigns.length && (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-[11.5px] text-[#94969F]">
+                    <td colSpan={7} className="px-3 py-8 text-center text-[11.5px] text-[#5F636E]">
                       No campaigns yet. Create the first one above.
                     </td>
                   </tr>
@@ -1096,11 +1096,11 @@ export function AdminPromotions() {
               <option value="REDEEMED">Redeemed (paid)</option>
               <option value="RELEASED">Released</option>
             </select>
-            <p className="text-[10.5px] text-[#94969F]">A reservation becomes final only with verified payment; released means the usage was returned.</p>
+            <p className="text-[10.5px] text-[#5F636E]">A reservation becomes final only with verified payment; released means the usage was returned.</p>
           </div>
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full min-w-[900px] text-left text-[11.5px]">
-              <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#94969F]">
+              <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#5F636E]">
                 <tr>
                   <th className="px-3 py-2.5">Campaign / code</th>
                   <th className="px-3 py-2.5">Customer</th>
@@ -1115,21 +1115,21 @@ export function AdminPromotions() {
                   <tr key={row.id}>
                     <td className="px-3 py-2.5">
                       <p className="font-bold text-[#282C3F]">{row.campaign.name}</p>
-                      <p className="font-mono text-[10px] text-[#94969F]">{row.codeSnapshot ?? row.promoCode?.code ?? "–"}</p>
+                      <p className="font-mono text-[10px] text-[#5F636E]">{row.codeSnapshot ?? row.promoCode?.code ?? "–"}</p>
                     </td>
                     <td className="px-3 py-2.5 text-[#535766]">{row.customer ? row.customer.name ?? row.customer.phone : "–"}</td>
                     <td className="px-3 py-2.5 font-mono text-[10px] text-[#535766]">{row.orderKey}</td>
                     <td className="px-3 py-2.5 font-bold text-[#282C3F]">{formatTaka(row.discountPaisa)}</td>
                     <td className="px-3 py-2.5">
                       <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${row.status === "REDEEMED" ? "bg-[#E9F8F3] text-[#0b6b56]" : row.status === "RESERVED" ? "bg-[#FFF7E8] text-[#8a5a00]" : "bg-[#F5F5F6] text-[#535766]"}`}>{row.status}</span>
-                      {row.releaseReason && <span className="block text-[9.5px] text-[#94969F]">{row.releaseReason}</span>}
+                      {row.releaseReason && <span className="block text-[9.5px] text-[#5F636E]">{row.releaseReason}</span>}
                     </td>
-                    <td className="px-3 py-2.5 text-[10px] text-[#94969F]">{formatDateTime(row.committedAt ?? row.reservedAt)}</td>
+                    <td className="px-3 py-2.5 text-[10px] text-[#5F636E]">{formatDateTime(row.committedAt ?? row.reservedAt)}</td>
                   </tr>
                 ))}
                 {!redemptions.length && (
                   <tr>
-                    <td colSpan={6} className="px-3 py-8 text-center text-[11.5px] text-[#94969F]">
+                    <td colSpan={6} className="px-3 py-8 text-center text-[11.5px] text-[#5F636E]">
                       No redemptions in this view.
                     </td>
                   </tr>
@@ -1143,7 +1143,7 @@ export function AdminPromotions() {
       {tab === "audit" && (
         <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
           <table className="w-full min-w-[760px] text-left text-[11.5px]">
-            <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#94969F]">
+            <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#5F636E]">
               <tr>
                 <th className="px-3 py-2.5">Action</th>
                 <th className="px-3 py-2.5">Campaign</th>
@@ -1158,13 +1158,13 @@ export function AdminPromotions() {
                   <td className="px-3 py-2.5 font-bold text-[#282C3F]">{row.action.replaceAll("_", " ")}</td>
                   <td className="px-3 py-2.5 text-[#535766]">{row.campaignName ?? "–"}</td>
                   <td className="px-3 py-2.5 font-mono text-[10px] text-[#535766]">{row.code ?? "–"}</td>
-                  <td className="px-3 py-2.5 font-mono text-[9.5px] text-[#94969F]">{row.actorUserId ?? "system"}</td>
-                  <td className="px-3 py-2.5 text-[10px] text-[#94969F]">{formatDateTime(row.createdAt)}</td>
+                  <td className="px-3 py-2.5 font-mono text-[9.5px] text-[#5F636E]">{row.actorUserId ?? "system"}</td>
+                  <td className="px-3 py-2.5 text-[10px] text-[#5F636E]">{formatDateTime(row.createdAt)}</td>
                 </tr>
               ))}
               {!audit.length && (
                 <tr>
-                  <td colSpan={5} className="px-3 py-8 text-center text-[11.5px] text-[#94969F]">
+                  <td colSpan={5} className="px-3 py-8 text-center text-[11.5px] text-[#5F636E]">
                     No admin changes recorded yet.
                   </td>
                 </tr>

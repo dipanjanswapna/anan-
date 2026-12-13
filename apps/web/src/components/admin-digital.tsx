@@ -196,7 +196,7 @@ export function AdminDigital() {
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#FF3F6C]">Digital commerce</p>
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#C21847]">Digital commerce</p>
           <h1 className="mt-1 text-[26px] font-extrabold tracking-[-.02em] text-[#282C3F]">Control center</h1>
           <p className="mt-1 text-xs text-[#535766]">Approve products, verify payments, deliver manually and protect code stock.</p>
         </div>
@@ -214,7 +214,7 @@ export function AdminDigital() {
             ["Codes available", summary.codes.AVAILABLE ?? 0],
           ].map(([label, value]) => (
             <div key={String(label)} className="rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-3">
-              <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">{label}</p>
               <p className="mt-1 text-xl font-extrabold text-[#282C3F]">{value}</p>
             </div>
           ))}
@@ -230,7 +230,7 @@ export function AdminDigital() {
             ["Provider success", summary.providers.successRate == null ? "No attempts" : `${summary.providers.successRate}%`],
           ].map(([label, value]) => (
             <div key={String(label)} className="rounded-[4px] border border-[#EAEAEC] bg-gradient-to-br from-white to-[#FCFBFE] px-3 py-3">
-              <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">{label}</p>
               <p className="mt-1 text-base font-extrabold text-[#282C3F]">{value}</p>
             </div>
           ))}
@@ -248,7 +248,7 @@ export function AdminDigital() {
 
       <div className="flex gap-1 border-b border-[#EAEAEC]">
         {([["orders", "Fulfilment"], ["products", "Catalogue & codes"], ["types", "Product types"], ["suppliers", `Suppliers (${suppliers.length})`], ["subscriptions", `Subscriptions (${Object.values(subscriptionCounts).reduce((sum, value) => sum + value, 0)})`], ["finance", "Finance & ledger"]] as const).map(([key, label]) => (
-          <button key={key} onClick={() => setTab(key)} className={`-mb-px border-b-2 px-4 py-2 text-xs font-extrabold ${tab === key ? "border-[#FF3F6C] text-[#FF3F6C]" : "border-transparent text-[#535766] hover:text-[#282C3F]"}`}>
+          <button key={key} onClick={() => setTab(key)} className={`-mb-px border-b-2 px-4 py-2 text-xs font-extrabold ${tab === key ? "border-[#FF3F6C] text-[#C21847]" : "border-transparent text-[#535766] hover:text-[#282C3F]"}`}>
             {label}
           </button>
         ))}
@@ -267,21 +267,21 @@ export function AdminDigital() {
 
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#5F636E]">
                 <tr><th className="px-3 py-2">Order</th><th className="px-3 py-2">Customer</th><th className="px-3 py-2">Items</th><th className="px-3 py-2">Total</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody>
                 {orders.map((order) => (
                   <tr key={order.id} className="border-t border-[#EAEAEC] align-top">
-                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{order.orderNumber}</p><p className="mt-0.5 text-[10.5px] text-[#94969F]">{formatDateTime(order.createdAt)}</p></td>
-                    <td className="px-3 py-2.5"><p className="font-semibold text-[#282C3F]">{order.customer.name ?? "Customer"}</p><p className="text-[10.5px] text-[#94969F]">{order.customer.phone}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{order.orderNumber}</p><p className="mt-0.5 text-[10.5px] text-[#5F636E]">{formatDateTime(order.createdAt)}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-semibold text-[#282C3F]">{order.customer.name ?? "Customer"}</p><p className="text-[10.5px] text-[#5F636E]">{order.customer.phone}</p></td>
                     <td className="px-3 py-2.5"><p>{order.items.map((item) => `${item.productNameEn} · ${item.planName}`).join(", ")}</p>{order.items.some((item) => item.lastError) && <p className="mt-0.5 text-[10.5px] text-[#a86a00]">{order.items.find((item) => item.lastError)?.lastError}</p>}</td>
                     <td className="px-3 py-2.5 font-bold text-[#282C3F]">{formatTaka(order.totalPaisa)}</td>
                     <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${statusTone(order.status)}`}>{order.status.replaceAll("_", " ")}</span></td>
-                    <td className="px-3 py-2.5"><button onClick={() => void openOrder(order.id)} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C] hover:text-[#FF3F6C]">Open</button></td>
+                    <td className="px-3 py-2.5"><button onClick={() => void openOrder(order.id)} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C] hover:text-[#C21847]">Open</button></td>
                   </tr>
                 ))}
-                {!orders.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#94969F]">No digital orders match this filter.</td></tr>}
+                {!orders.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#5F636E]">No digital orders match this filter.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -292,13 +292,13 @@ export function AdminDigital() {
         <div className="grid gap-4 xl:grid-cols-[1.25fr_.75fr]">
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#5F636E]">
                 <tr><th className="px-3 py-2">Product</th><th className="px-3 py-2">Mode</th><th className="px-3 py-2">Price</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody>
                 {products.map((product) => (
                   <tr key={product.id} className="border-t border-[#EAEAEC]">
-                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{product.nameEn}</p><p className="text-[10.5px] text-[#94969F]">{product.type.nameEn} · /{product.slug}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{product.nameEn}</p><p className="text-[10.5px] text-[#5F636E]">{product.type.nameEn} · /{product.slug}</p></td>
                     <td className="px-3 py-2.5 text-[11px]">{product.deliveryMode.replaceAll("_", " ")}</td>
                     <td className="px-3 py-2.5 font-bold">{formatTaka(product.pricePaisa)}</td>
                     <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${product.status === "APPROVED" ? "bg-[#E9F8F3] text-[#0b6b56]" : "bg-[#F5F5F6] text-[#535766]"}`}>{product.status}</span></td>
@@ -311,14 +311,14 @@ export function AdminDigital() {
                     </td>
                   </tr>
                 ))}
-                {!products.length && <tr><td colSpan={5} className="px-3 py-10 text-center text-[#94969F]">No digital products yet.</td></tr>}
+                {!products.length && <tr><td colSpan={5} className="px-3 py-10 text-center text-[#5F636E]">No digital products yet.</td></tr>}
               </tbody>
             </table>
             {codesFor && (
               <div className="border-t border-[#EAEAEC] bg-[#FCFBFE] p-4">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-extrabold text-[#282C3F]">Secure code stock — {Object.entries(codeCounts).map(([key, value]) => `${key} ${value}`).join(" · ") || "empty"}</p>
-                  <button onClick={() => setCodesFor(null)} className="text-[11px] font-bold text-[#94969F] hover:text-[#FF3F6C]">Close</button>
+                  <button onClick={() => setCodesFor(null)} className="text-[11px] font-bold text-[#5F636E] hover:text-[#C21847]">Close</button>
                 </div>
                 <textarea value={codeText} onChange={(event) => setCodeText(event.target.value)} placeholder="Paste one code per line" className="mt-2 min-h-[90px] w-full rounded-[4px] border border-[#D4D5D9] bg-white p-2 font-mono text-xs" />
                 <button
@@ -335,7 +335,7 @@ export function AdminDigital() {
                 >
                   Add codes
                 </button>
-                <p className="mt-2 text-[10.5px] text-[#94969F]">Codes are encrypted at rest and only decrypted for the buyer after verified delivery.</p>
+                <p className="mt-2 text-[10.5px] text-[#5F636E]">Codes are encrypted at rest and only decrypted for the buyer after verified delivery.</p>
               </div>
             )}
           </div>
@@ -364,8 +364,8 @@ export function AdminDigital() {
                 <label className="block"><span className="field-label">Download URL (private)</span><input value={productForm.downloadUrl} onChange={(event) => setProductForm({ ...productForm, downloadUrl: event.target.value })} className="field-input" placeholder="https://…" /></label>
               )}
             </div>
-            <button type="submit" disabled={busy} className="mt-3 h-9 w-full rounded-[4px] bg-[#FF3F6C] text-xs font-extrabold text-white disabled:opacity-60">{busy ? "Saving…" : "Save product"}</button>
-            <p className="mt-2 text-[10.5px] leading-5 text-[#94969F]">Saving as a draft keeps it out of the storefront. Only approved products with an active plan are public.</p>
+            <button type="submit" disabled={busy} className="mt-3 h-9 w-full rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-xs font-extrabold text-white disabled:opacity-60">{busy ? "Saving…" : "Save product"}</button>
+            <p className="mt-2 text-[10.5px] leading-5 text-[#5F636E]">Saving as a draft keeps it out of the storefront. Only approved products with an active plan are public.</p>
           </form>
         </div>
       )}
@@ -374,23 +374,23 @@ export function AdminDigital() {
         <div className="grid gap-4 xl:grid-cols-[1.25fr_.75fr]">
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#5F636E]">
                 <tr><th className="px-3 py-2">Supplier</th><th className="px-3 py-2">Kind</th><th className="px-3 py-2">Adapter</th><th className="px-3 py-2">Route</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody>
                 {suppliers.map((supplier) => (
                   <tr key={supplier.id} className="border-t border-[#EAEAEC]">
-                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{supplier.name}</p><p className="font-mono text-[10.5px] text-[#94969F]">{supplier.key}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-extrabold text-[#282C3F]">{supplier.name}</p><p className="font-mono text-[10.5px] text-[#5F636E]">{supplier.key}</p></td>
                     <td className="px-3 py-2.5">{supplier.kind}</td>
                     <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${supplier.adapterConfigured ? "bg-[#E9F8F3] text-[#0b6b56]" : "bg-[#FFF7E6] text-[#a86a00]"}`}>{supplier.adapterConfigured ? "Configured" : "Manual only"}</span></td>
                     <td className="px-3 py-2.5"><span className={`text-[10.5px] font-extrabold ${supplier.isActive ? "text-[#03A685]" : "text-[#d92c52]"}`}>{supplier.isActive ? "Active" : "Paused"}</span></td>
                     <td className="px-3 py-2.5 text-right"><button onClick={() => void run(() => api(`suppliers/${supplier.id}`, { method: "PATCH", body: JSON.stringify({ isActive: !supplier.isActive }) }), supplier.isActive ? "Supplier paused." : "Supplier enabled.")} disabled={busy} className="h-7 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px] font-extrabold hover:border-[#FF3F6C]">{supplier.isActive ? "Pause" : "Enable"}</button></td>
                   </tr>
                 ))}
-                {!suppliers.length && <tr><td colSpan={5} className="px-3 py-10 text-center text-[#94969F]">No suppliers configured.</td></tr>}
+                {!suppliers.length && <tr><td colSpan={5} className="px-3 py-10 text-center text-[#5F636E]">No suppliers configured.</td></tr>}
               </tbody>
             </table>
-            <p className="border-t border-[#EAEAEC] bg-[#FCFBFE] px-3 py-2 text-[10.5px] text-[#94969F]">Enabled adapters: {adapters.length ? adapters.join(", ") : "none"}. API tokens are read from deployment secrets and are never stored in the database or shown here.</p>
+            <p className="border-t border-[#EAEAEC] bg-[#FCFBFE] px-3 py-2 text-[10.5px] text-[#5F636E]">Enabled adapters: {adapters.length ? adapters.join(", ") : "none"}. API tokens are read from deployment secrets and are never stored in the database or shown here.</p>
           </div>
           <form
             onSubmit={(event) => {
@@ -421,20 +421,20 @@ export function AdminDigital() {
               <option value="">All subscriptions</option>
               {["ACTIVE", "EXPIRING", "CANCELLED", "EXPIRED"].map((row) => <option key={row} value={row}>{row} {subscriptionCounts[row] ? `(${subscriptionCounts[row]})` : ""}</option>)}
             </select>
-            <p className="text-[11px] text-[#94969F]">Renewal is recorded only after ANAN verifies the payment reference. Expiring means seven days or fewer remain.</p>
+            <p className="text-[11px] text-[#5F636E]">Renewal is recorded only after ANAN verifies the payment reference. Expiring means seven days or fewer remain.</p>
           </div>
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]">
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#5F636E]">
                 <tr><th className="px-3 py-2">Customer</th><th className="px-3 py-2">Subscription</th><th className="px-3 py-2">Term</th><th className="px-3 py-2">Renewal</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody>
                 {subscriptions.map((subscription) => (
                   <tr key={subscription.id} className="border-t border-[#EAEAEC] align-top">
-                    <td className="px-3 py-2.5"><p className="font-semibold text-[#282C3F]">{subscription.customer.name ?? "Customer"}</p><p className="text-[10.5px] text-[#94969F]">{subscription.customer.phone}</p></td>
-                    <td className="px-3 py-2.5"><p className="font-bold text-[#282C3F]">{subscription.product.nameEn}</p><p className="text-[10.5px] text-[#94969F]">{subscription.plan?.name ?? "Plan"} · {subscription.orderNumber}</p></td>
-                    <td className="px-3 py-2.5"><p>{formatDateTime(subscription.startsAt)}</p><p className="text-[10.5px] text-[#94969F]">to {formatDateTime(subscription.expiresAt)}</p></td>
-                    <td className="px-3 py-2.5"><p>{formatTaka(subscription.renewalPricePaisa)} · {subscription.durationDays}d</p><p className={`text-[10.5px] ${subscription.autoRenew ? "text-[#03A685]" : "text-[#94969F]"}`}>{subscription.autoRenew ? "Consent recorded" : "No auto-renew"}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-semibold text-[#282C3F]">{subscription.customer.name ?? "Customer"}</p><p className="text-[10.5px] text-[#5F636E]">{subscription.customer.phone}</p></td>
+                    <td className="px-3 py-2.5"><p className="font-bold text-[#282C3F]">{subscription.product.nameEn}</p><p className="text-[10.5px] text-[#5F636E]">{subscription.plan?.name ?? "Plan"} · {subscription.orderNumber}</p></td>
+                    <td className="px-3 py-2.5"><p>{formatDateTime(subscription.startsAt)}</p><p className="text-[10.5px] text-[#5F636E]">to {formatDateTime(subscription.expiresAt)}</p></td>
+                    <td className="px-3 py-2.5"><p>{formatTaka(subscription.renewalPricePaisa)} · {subscription.durationDays}d</p><p className={`text-[10.5px] ${subscription.autoRenew ? "text-[#03A685]" : "text-[#5F636E]"}`}>{subscription.autoRenew ? "Consent recorded" : "No auto-renew"}</p></td>
                     <td className="px-3 py-2.5"><span className={`rounded-full px-2 py-1 text-[10px] font-extrabold ${statusTone(subscription.status === "EXPIRING" ? "REQUIRES_REVIEW" : subscription.status === "CANCELLED" ? "CANCELLED" : "DELIVERED")}`}>{subscription.status}</span></td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap justify-end gap-1.5">
@@ -444,7 +444,7 @@ export function AdminDigital() {
                     </td>
                   </tr>
                 ))}
-                {!subscriptions.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#94969F]">No subscriptions match this filter.</td></tr>}
+                {!subscriptions.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#5F636E]">No subscriptions match this filter.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -460,7 +460,7 @@ export function AdminDigital() {
               ["Gross margin", formatTaka(summary.finance.marginPaisa)],
               ["Refunded", formatTaka(summary.finance.refundedPaisa)],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-3"><p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p><p className="mt-1 text-xl font-extrabold text-[#282C3F]">{value}</p></div>
+              <div key={label} className="rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-3"><p className="text-[10px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">{label}</p><p className="mt-1 text-xl font-extrabold text-[#282C3F]">{value}</p></div>
             ))}
           </div>
           <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-3 text-xs text-[#535766]">
@@ -468,7 +468,7 @@ export function AdminDigital() {
           </div>
           <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#94969F]"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Entry</th><th className="px-3 py-2">Order</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Cost</th><th className="px-3 py-2">Note</th></tr></thead>
+              <thead className="bg-[#FCFBFE] text-[10px] uppercase tracking-[.06em] text-[#5F636E]"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Entry</th><th className="px-3 py-2">Order</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Cost</th><th className="px-3 py-2">Note</th></tr></thead>
               <tbody>
                 {ledger.map((entry) => (
                   <tr key={entry.id} className="border-t border-[#EAEAEC]">
@@ -480,7 +480,7 @@ export function AdminDigital() {
                     <td className="px-3 py-2 text-[10.5px] text-[#535766]">{entry.note ?? "—"}</td>
                   </tr>
                 ))}
-                {!ledger.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#94969F]">No ledger entries yet.</td></tr>}
+                {!ledger.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-[#5F636E]">No ledger entries yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -494,10 +494,10 @@ export function AdminDigital() {
               <div key={type.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-extrabold text-[#282C3F]">{type.nameEn} <span className="ml-1 rounded bg-[#F5F5F6] px-1.5 py-0.5 font-mono text-[10px] text-[#535766]">{type.code}</span></p>
-                  <span className="text-[10.5px] font-bold text-[#94969F]">{type.productCount} product(s) · {type.isActive ? "active" : "inactive"}</span>
+                  <span className="text-[10.5px] font-bold text-[#5F636E]">{type.productCount} product(s) · {type.isActive ? "active" : "inactive"}</span>
                 </div>
                 <p className="mt-1 text-[11.5px] text-[#535766]">{type.description ?? "No description"}</p>
-                <p className="mt-2 font-mono text-[10.5px] text-[#94969F]">{type.inputSchema.map((field) => `${field.key}:${field.type}${field.required ? "*" : ""}`).join(" · ") || "No customer input fields"}</p>
+                <p className="mt-2 font-mono text-[10.5px] text-[#5F636E]">{type.inputSchema.map((field) => `${field.key}:${field.type}${field.required ? "*" : ""}`).join(" · ") || "No customer input fields"}</p>
               </div>
             ))}
           </div>
@@ -514,7 +514,7 @@ export function AdminDigital() {
             className="h-fit rounded-[4px] border border-[#EAEAEC] bg-white p-4"
           >
             <h2 className="text-sm font-extrabold text-[#282C3F]">New product type</h2>
-            <p className="mt-1 text-[10.5px] text-[#94969F]">A type defines the customer form rendered on the product page. No new backend code is needed per product.</p>
+            <p className="mt-1 text-[10.5px] text-[#5F636E]">A type defines the customer form rendered on the product page. No new backend code is needed per product.</p>
             <div className="mt-3 space-y-2.5">
               <label className="block"><span className="field-label">Code *</span><input value={typeForm.code} onChange={(event) => setTypeForm({ ...typeForm, code: event.target.value })} className="field-input font-mono" placeholder="GAME_TOPUP" required /></label>
               <label className="block"><span className="field-label">Name *</span><input value={typeForm.nameEn} onChange={(event) => setTypeForm({ ...typeForm, nameEn: event.target.value })} className="field-input" required /></label>
@@ -532,9 +532,9 @@ export function AdminDigital() {
           <div className="max-h-[90vh] w-full max-w-[640px] overflow-y-auto rounded-[6px] bg-white p-5" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Plan & pricing</p>
+                <p className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Plan & pricing</p>
                 <h2 className="mt-1 text-lg font-extrabold text-[#282C3F]">{pricingFor.nameEn}</h2>
-                <p className="mt-0.5 text-[11px] text-[#94969F]">Cost is never shown to customers. Margin is calculated per plan.</p>
+                <p className="mt-0.5 text-[11px] text-[#5F636E]">Cost is never shown to customers. Margin is calculated per plan.</p>
               </div>
               <button onClick={() => setPricingFor(null)} className="rounded-[3px] border border-[#D4D5D9] px-2 py-1 text-[11px] font-extrabold">Close</button>
             </div>
@@ -560,7 +560,7 @@ export function AdminDigital() {
                 await api(`products/${pricingFor.id}`, { method: "PATCH", body: JSON.stringify({ plans: planDrafts.map((plan) => ({ id: plan.id, name: plan.name, pricePaisa: plan.pricePaisa, costPaisa: plan.costPaisa, durationDays: plan.durationDays ?? undefined, stockLabel: plan.stockLabel ?? undefined, isActive: plan.isActive })) }) });
                 setPricingFor(null);
               }, "Plan pricing updated.")}
-              className="mt-4 h-9 w-full rounded-[4px] bg-[#FF3F6C] text-xs font-extrabold text-white disabled:opacity-60"
+              className="mt-4 h-9 w-full rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-xs font-extrabold text-white disabled:opacity-60"
             >
               Save pricing
             </button>
@@ -573,9 +573,9 @@ export function AdminDigital() {
           <div className="h-full w-full max-w-[560px] overflow-y-auto bg-white p-5" onClick={(event) => event.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Digital order</p>
+                <p className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Digital order</p>
                 <h2 className="mt-1 text-lg font-extrabold text-[#282C3F]">{detail.orderNumber}</h2>
-                <p className="mt-0.5 text-[11px] text-[#94969F]">{detail.customer.name ?? "Customer"} · {detail.customer.phone} · {formatDateTime(detail.createdAt)}</p>
+                <p className="mt-0.5 text-[11px] text-[#5F636E]">{detail.customer.name ?? "Customer"} · {detail.customer.phone} · {formatDateTime(detail.createdAt)}</p>
               </div>
               <button onClick={() => setDetail(null)} className="rounded-[3px] border border-[#D4D5D9] px-2 py-1 text-[11px] font-extrabold">Close</button>
             </div>
@@ -583,7 +583,7 @@ export function AdminDigital() {
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${statusTone(detail.status)}`}>{detail.status.replaceAll("_", " ")}</span>
               <span className="text-xs font-bold text-[#282C3F]">{formatTaka(detail.totalPaisa)}</span>
-              <span className="text-[11px] text-[#94969F]">Ref: {detail.paymentReference ?? "none"}</span>
+              <span className="text-[11px] text-[#5F636E]">Ref: {detail.paymentReference ?? "none"}</span>
             </div>
 
             <div className="mt-4 space-y-2">
@@ -592,7 +592,7 @@ export function AdminDigital() {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs font-extrabold text-[#282C3F]">{item.productName} · {item.planName} × {item.quantity}</p>
-                      <p className="mt-0.5 text-[10.5px] text-[#94969F]">{item.fulfillmentStatus} · {item.attempts} attempt(s) {item.providerRef ? `· ref ${item.providerRef}` : ""}</p>
+                      <p className="mt-0.5 text-[10.5px] text-[#5F636E]">{item.fulfillmentStatus} · {item.attempts} attempt(s) {item.providerRef ? `· ref ${item.providerRef}` : ""}</p>
                     </div>
                   </div>
                   {item.input && Object.keys(item.input).length > 0 && <p className="mt-1.5 text-[11px] text-[#535766]">{Object.entries(item.input).map(([key, value]) => `${key}: ${String(value)}`).join(" · ")}</p>}
@@ -621,7 +621,7 @@ export function AdminDigital() {
             </div>
 
             <div className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3">
-              <p className="text-[10.5px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Payment & actions</p>
+              <p className="text-[10.5px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Payment & actions</p>
               <div className="mt-2 flex gap-1.5">
                 <input value={reference} onChange={(event) => setReference(event.target.value)} placeholder="bKash / bank reference" className="h-8 min-w-0 flex-1 rounded-[3px] border border-[#D4D5D9] px-2 text-[11px]" />
                 <button
@@ -630,7 +630,7 @@ export function AdminDigital() {
                     await api(`orders/${detail.id}/mark-paid`, { method: "POST", body: JSON.stringify({ reference: reference.trim() || undefined }) });
                     await openOrder(detail.id);
                   }, "Payment verified and fulfilment started.")}
-                  className="h-8 rounded-[3px] bg-[#FF3F6C] px-3 text-[11px] font-extrabold text-white disabled:opacity-50"
+                  className="h-8 rounded-[3px] bg-[#D61C4E] hover:bg-[#C21847] px-3 text-[11px] font-extrabold text-white disabled:opacity-50"
                 >
                   Mark paid
                 </button>
@@ -654,15 +654,15 @@ export function AdminDigital() {
                   Refund
                 </button>
               </div>
-              <p className="mt-2 text-[10.5px] leading-5 text-[#94969F]">Marking paid is the only way fulfilment starts. Browser success never triggers delivery. Reserved codes are released automatically on refund.</p>
+              <p className="mt-2 text-[10.5px] leading-5 text-[#5F636E]">Marking paid is the only way fulfilment starts. Browser success never triggers delivery. Reserved codes are released automatically on refund.</p>
             </div>
 
             <div className="mt-4">
-              <p className="text-[10.5px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">Audit trail</p>
+              <p className="text-[10.5px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">Audit trail</p>
               <div className="mt-2 space-y-1.5">
                 {detail.events.map((event) => (
                   <div key={event.id} className="flex items-start gap-2 text-[11px]">
-                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#FF3F6C]" />
+                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#D61C4E] hover:bg-[#C21847]" />
                     <p className="text-[#535766]"><b className="text-[#282C3F]">{event.eventType.replaceAll("_", " ")}</b> · {event.actorRole.toLowerCase()} · {formatDateTime(event.createdAt)}{event.note ? ` — ${event.note}` : ""}</p>
                   </div>
                 ))}

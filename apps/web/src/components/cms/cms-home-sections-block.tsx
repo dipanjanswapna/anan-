@@ -41,12 +41,12 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                     {category.imageUrl ? (
                       <img src={category.imageUrl} alt={category.nameEn} className="mb-2 h-20 w-full rounded-[4px] object-cover" />
                     ) : (
-                      <div className="mb-2 flex h-20 items-center justify-center rounded-[4px] bg-[#F5F5F6] text-2xl font-bold text-[#FF3F6C]">
+                      <div className="mb-2 flex h-20 items-center justify-center rounded-[4px] bg-[#F5F5F6] text-2xl font-bold text-[#C21847]">
                         {category.nameEn.charAt(0)}
                       </div>
                     )}
-                    <div className="text-[12px] font-bold text-[#282C3F] group-hover:text-[#FF3F6C]">{category.nameEn}</div>
-                    <div className="text-[10px] text-[#94969F]">{category.productCount ?? 0} items</div>
+                    <div className="text-[12px] font-bold text-[#282C3F] group-hover:text-[#C21847]">{category.nameEn}</div>
+                    <div className="text-[10px] text-[#5F636E]">{category.productCount ?? 0} items</div>
                   </a>
                 ))}
               </div>
@@ -94,8 +94,8 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                     className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#FF3F6C]"
                   >
                     <div className="text-[13px] font-semibold text-[#282C3F]">{store.storeName}</div>
-                    {store.tagline ? <div className="mt-0.5 text-[11px] text-[#94969F]">{store.tagline}</div> : null}
-                    <div className="mt-1 text-[11px] text-[#94969F]">
+                    {store.tagline ? <div className="mt-0.5 text-[11px] text-[#5F636E]">{store.tagline}</div> : null}
+                    <div className="mt-1 text-[11px] text-[#5F636E]">
                       {store.city ?? "Bangladesh"} · {store.productCount} products
                     </div>
                   </a>
@@ -120,7 +120,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                       className="aspect-[9/16] h-48 w-full rounded-[4px] object-cover"
                     />
                     <div className="mt-2 text-[12px] font-semibold text-[#282C3F]">{post.creator.displayName}</div>
-                    {post.caption ? <div className="text-[11px] text-[#94969F] line-clamp-2">{post.caption}</div> : null}
+                    {post.caption ? <div className="text-[11px] text-[#5F636E] line-clamp-2">{post.caption}</div> : null}
                   </a>
                 ))}
               </div>
@@ -144,12 +144,12 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                       
                       <img src={post.featuredImageUrl} alt={post.titleEn} className="h-40 w-full object-cover" />
                     ) : (
-                      <div className="flex h-40 items-center justify-center bg-[#F5F5F6] text-[12px] text-[#94969F]">Story</div>
+                      <div className="flex h-40 items-center justify-center bg-[#F5F5F6] text-[12px] text-[#5F636E]">Story</div>
                     )}
                     <div className="p-3">
-                      <div className="text-[13px] font-semibold text-[#282C3F] group-hover:text-[#FF3F6C]">{post.titleEn}</div>
-                      {post.excerptEn ? <div className="mt-1 text-[11px] text-[#94969F] line-clamp-2">{post.excerptEn}</div> : null}
-                      <div className="mt-2 text-[10px] text-[#94969F]">{post.readingMinutes} min read</div>
+                      <div className="text-[13px] font-semibold text-[#282C3F] group-hover:text-[#C21847]">{post.titleEn}</div>
+                      {post.excerptEn ? <div className="mt-1 text-[11px] text-[#5F636E] line-clamp-2">{post.excerptEn}</div> : null}
+                      <div className="mt-2 text-[10px] text-[#5F636E]">{post.readingMinutes} min read</div>
                     </div>
                   </a>
                 ))}

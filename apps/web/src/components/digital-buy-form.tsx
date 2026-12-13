@@ -115,7 +115,7 @@ export function DigitalBuyForm({
 
   return (
     <form onSubmit={submit} className="rounded-[6px] border border-[#EAEAEC] bg-white p-5 shadow-[0_12px_32px_rgba(40,44,63,.06)]">
-      <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">Choose a plan</p>
+      <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">Choose a plan</p>
       <div className="mt-2 space-y-2">
         {activePlans.map((row) => (
           <label
@@ -136,7 +136,7 @@ export function DigitalBuyForm({
                 className="accent-[#FF3F6C]"
               />
               {row.name}
-              {row.durationDays ? <span className="text-[10.5px] font-semibold text-[#94969F]">{row.durationDays} days</span> : null}
+              {row.durationDays ? <span className="text-[10.5px] font-semibold text-[#5F636E]">{row.durationDays} days</span> : null}
             </span>
             <span className="text-sm font-extrabold text-[#282C3F]">{formatTaka(row.pricePaisa)}</span>
           </label>
@@ -145,7 +145,7 @@ export function DigitalBuyForm({
 
       {inputSchema.length > 0 && (
         <div className="mt-5 space-y-3">
-          <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">Details for delivery</p>
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">Details for delivery</p>
           {inputSchema.map((field) => (
             <label key={field.key} className="block">
               <span className="field-label">{field.label}{field.required ? " *" : ""}</span>
@@ -204,7 +204,7 @@ export function DigitalBuyForm({
       )}
 
       <div className="mt-4 border-t border-[#EAEAEC] pt-4">
-        <label htmlFor="digital-promo" className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">Promo code</label>
+        <label htmlFor="digital-promo" className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">Promo code</label>
         <div className="mt-1.5 flex gap-1.5">
           <input
             id="digital-promo"
@@ -234,7 +234,7 @@ export function DigitalBuyForm({
                 setPromoQuote(null);
                 setPromoError("");
               }}
-              className="font-bold text-[#94969F] underline"
+              className="font-bold text-[#5F636E] underline"
             >
               Remove
             </button>
@@ -244,11 +244,11 @@ export function DigitalBuyForm({
 
       {promoQuote && Number(promoQuote.discountPaisa) > 0 ? (
         <dl className="mt-3 space-y-1 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
-          <div className="flex justify-between gap-2"><dt className="text-[#94969F]">Subtotal</dt><dd className="font-semibold text-[#535766]">{formatTaka(promoQuote.subtotalPaisa)}</dd></div>
-          <div className="flex justify-between gap-2"><dt className="text-[#94969F]">Discount</dt><dd className="font-bold text-[#0b6b56]">−{formatTaka(promoQuote.discountPaisa)}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-[#5F636E]">Subtotal</dt><dd className="font-semibold text-[#535766]">{formatTaka(promoQuote.subtotalPaisa)}</dd></div>
+          <div className="flex justify-between gap-2"><dt className="text-[#5F636E]">Discount</dt><dd className="font-bold text-[#0b6b56]">−{formatTaka(promoQuote.discountPaisa)}</dd></div>
           {promoQuote.discounts.map((row) => (
             <div key={`${row.label}-${row.code ?? ""}`} className="flex justify-between gap-2 pl-2 text-[10.5px]">
-              <dt className="text-[#94969F]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>
+              <dt className="text-[#5F636E]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>
               <dd className="text-[#535766]">−{formatTaka(row.amountPaisa)}</dd>
             </div>
           ))}
@@ -257,19 +257,19 @@ export function DigitalBuyForm({
 
       <div className="mt-4 flex items-center justify-between border-t border-[#EAEAEC] pt-4">
         <div>
-          <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">Total</p>
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">Total</p>
           <p className="text-xl font-extrabold text-[#282C3F]">{formatTaka(total)}</p>
         </div>
-        <button type="submit" disabled={busy} className="inline-flex h-11 items-center justify-center rounded-[4px] bg-[#FF3F6C] px-6 text-sm font-extrabold text-white transition hover:bg-[#e63560] disabled:opacity-60">
+        <button type="submit" disabled={busy} className="inline-flex h-11 items-center justify-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-6 text-sm font-extrabold text-white transition hover:bg-[#e63560] disabled:opacity-60">
           {busy ? "Placing order…" : "Place digital order"}
         </button>
       </div>
 
-      <p className="mt-3 text-[11px] leading-5 text-[#94969F]">
+      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">
         After placing the order, contact ANAN support with your order number to complete payment. Staff verify the reference before any code or download is released; card details are never collected here.
       </p>
       {error && <p className="mt-2 rounded-[3px] bg-[#FFF0F4] px-3 py-2 text-xs font-bold text-[#d92c52]">{error}</p>}
-      <p className="mt-2 text-[10.5px] text-[#94969F]">Ordering: {productName}. Delivery route: {deliveryMode.replaceAll("_", " ").toLowerCase()}.</p>
+      <p className="mt-2 text-[10.5px] text-[#5F636E]">Ordering: {productName}. Delivery route: {deliveryMode.replaceAll("_", " ").toLowerCase()}.</p>
     </form>
   );
 }

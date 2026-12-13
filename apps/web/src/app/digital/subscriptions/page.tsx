@@ -40,13 +40,13 @@ export default async function SubscriptionsPage() {
     <main className="min-h-screen bg-[#fcfbfe]">
       <SiteHeader />
       <div className="mx-auto max-w-[860px] px-4 py-8 sm:px-6">
-        <Link href="/digital" className="text-[11.5px] font-bold text-[#535766] hover:text-[#FF3F6C]">← ANAN Digital</Link>
+        <Link href="/digital" className="text-[11.5px] font-bold text-[#535766] hover:text-[#C21847]">← ANAN Digital</Link>
         <div className="mt-2 flex flex-wrap items-end justify-between gap-2">
           <div>
             <h1 className="text-2xl font-extrabold tracking-[-.02em] text-[#282C3F]">My subscriptions</h1>
-            <p className="mt-1 text-xs text-[#94969F]">Plan term, renewal history and expiry for every recurring digital purchase.</p>
+            <p className="mt-1 text-xs text-[#5F636E]">Plan term, renewal history and expiry for every recurring digital purchase.</p>
           </div>
-          <Link href="/digital/orders" className="text-[11.5px] font-extrabold text-[#FF3F6C] hover:underline">View digital orders →</Link>
+          <Link href="/digital/orders" className="text-[11.5px] font-extrabold text-[#C21847] hover:underline">View digital orders →</Link>
         </div>
 
         {subscriptions === null ? (
@@ -56,7 +56,7 @@ export default async function SubscriptionsPage() {
             <p className="text-3xl">🗓️</p>
             <p className="mt-3 font-extrabold text-[#282C3F]">No subscriptions yet</p>
             <p className="mt-1 text-sm text-[#535766]">Recurring products you buy appear here with their expiry and renewal history.</p>
-            <Link href="/digital" className="mt-5 inline-flex h-10 items-center rounded-[4px] bg-[#FF3F6C] px-5 text-sm font-extrabold text-white">Browse digital products</Link>
+            <Link href="/digital" className="mt-5 inline-flex h-10 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-sm font-extrabold text-white">Browse digital products</Link>
           </div>
         ) : (
           <div className="mt-5 space-y-3">
@@ -64,15 +64,15 @@ export default async function SubscriptionsPage() {
               <article key={subscription.id} className="rounded-[6px] border border-[#EAEAEC] bg-white p-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <Link href={`/digital/${subscription.product.slug}`} className="text-sm font-extrabold text-[#282C3F] hover:text-[#FF3F6C]">{subscription.product.nameEn}</Link>
-                    <p className="mt-0.5 text-[11.5px] text-[#94969F]">{subscription.plan?.name ?? "Plan"} · {subscription.orderNumber}</p>
+                    <Link href={`/digital/${subscription.product.slug}`} className="text-sm font-extrabold text-[#282C3F] hover:text-[#C21847]">{subscription.product.nameEn}</Link>
+                    <p className="mt-0.5 text-[11.5px] text-[#5F636E]">{subscription.plan?.name ?? "Plan"} · {subscription.orderNumber}</p>
                   </div>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.05em] ${tone[subscription.status]}`}>{subscription.status}</span>
                 </div>
                 <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
-                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#94969F]">Started</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatDateTime(subscription.startsAt)}</p></div>
-                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#94969F]">Expires</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatDateTime(subscription.expiresAt)}</p></div>
-                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#94969F]">Renewal price</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatTaka(subscription.pricePaisa)} / {subscription.durationDays} days</p></div>
+                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#5F636E]">Started</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatDateTime(subscription.startsAt)}</p></div>
+                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#5F636E]">Expires</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatDateTime(subscription.expiresAt)}</p></div>
+                  <div><p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#5F636E]">Renewal price</p><p className="mt-0.5 font-semibold text-[#282C3F]">{formatTaka(subscription.pricePaisa)} / {subscription.durationDays} days</p></div>
                 </div>
                 <p className="mt-3 rounded bg-[#FCFBFE] px-2 py-1.5 text-[11px] text-[#535766]">
                   {subscription.status === "CANCELLED"
@@ -83,7 +83,7 @@ export default async function SubscriptionsPage() {
                 </p>
                 {subscription.renewals.length > 0 && (
                   <div className="mt-2">
-                    <p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#94969F]">Renewal history</p>
+                    <p className="text-[10px] font-extrabold uppercase tracking-[.06em] text-[#5F636E]">Renewal history</p>
                     <div className="mt-1 space-y-1">
                       {subscription.renewals.map((renewal) => (
                         <p key={renewal.id} className="text-[11px] text-[#535766]">{formatDateTime(renewal.createdAt)} · {formatTaka(renewal.amountPaisa)} · {renewal.status} · valid to {formatDateTime(renewal.periodEnd)}</p>
@@ -96,7 +96,7 @@ export default async function SubscriptionsPage() {
           </div>
         )}
         <p className="mt-5 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-3 text-[11px] leading-5 text-[#535766]">
-          Subscriptions are fulfilled only through an authorised provisioning channel. ANAN never asks for your ChatGPT, Claude or Gemini password, and shared accounts are not sold. Need to change or cancel a renewal? <Link href="/help" className="font-extrabold text-[#FF3F6C] hover:underline">Contact support</Link> with your order number.
+          Subscriptions are fulfilled only through an authorised provisioning channel. ANAN never asks for your ChatGPT, Claude or Gemini password, and shared accounts are not sold. Need to change or cancel a renewal? <Link href="/help" className="font-extrabold text-[#C21847] hover:underline">Contact support</Link> with your order number.
         </p>
       </div>
     </main>

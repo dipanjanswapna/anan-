@@ -209,7 +209,7 @@ export default function SocialProfilePage() {
       <SocialShell>
         <div className="mx-auto grid w-full max-w-md place-items-center px-4 py-24 text-center">
           <Loader2 size={22} className="animate-spin text-brand-600" aria-hidden />
-          <p className="mt-3 text-[12px] font-semibold text-[#94969F]">Opening your profile…</p>
+          <p className="mt-3 text-[12px] font-semibold text-[#5F636E]">Opening your profile…</p>
         </div>
       </SocialShell>
     );
@@ -223,7 +223,7 @@ export default function SocialProfilePage() {
             <UserRound size={22} aria-hidden />
           </span>
           <h1 className="mt-3 text-lg font-extrabold text-[#282C3F]">Your creator profile</h1>
-          <p className="mt-1.5 text-[12.5px] leading-5 text-[#94969F]">
+          <p className="mt-1.5 text-[12.5px] leading-5 text-[#5F636E]">
             Every ANAN account is a creator — sign in and your profile, handle and shop links are created automatically.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -288,7 +288,7 @@ export default function SocialProfilePage() {
             </div>
             <p className="text-[12px] font-bold text-brand-700">@{profile.handle}</p>
             {profile.bio ? <p className="mt-2 max-w-2xl whitespace-pre-line text-[12.5px] leading-5 text-[#535766]">{profile.bio}</p> : null}
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#94969F]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-[#5F636E]">
               {profile.store ? (
                 <Link href={`/stores/${profile.store.storeSlug}`} className="inline-flex items-center gap-1 text-brand-700">
                   <ShoppingBag size={12} aria-hidden /> {profile.store.storeName}
@@ -313,7 +313,7 @@ export default function SocialProfilePage() {
                 { label: "Shop clicks", value: clicks },
               ].map((item) => (
                 <div key={item.label} className="text-center sm:text-left">
-                  <dt className="text-[9.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">{item.label}</dt>
+                  <dt className="text-[9.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">{item.label}</dt>
                   <dd className="text-[15px] font-extrabold text-[#282C3F]">{compactNumber(item.value)}</dd>
                 </div>
               ))}
@@ -347,7 +347,7 @@ export default function SocialProfilePage() {
         {editing ? (
           <section className="mx-3 mt-3 rounded-[8px] border border-[#EAEAEC] bg-white p-4 sm:mx-0">
             <h2 className="text-[13px] font-extrabold text-[#282C3F]">Edit profile</h2>
-            <p className="mt-0.5 text-[11px] text-[#94969F]">Your handle is your public shop address. Everyone can browse it; only you can edit it.</p>
+            <p className="mt-0.5 text-[11px] text-[#5F636E]">Your handle is your public shop address. Everyone can browse it; only you can edit it.</p>
             <form onSubmit={saveProfile} className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="block text-[11px] font-extrabold text-[#535766]">
                 Handle
@@ -413,7 +413,7 @@ export default function SocialProfilePage() {
                   onClick={() => setTab(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={`relative flex min-h-[44px] items-center gap-1.5 px-3 text-[11px] font-extrabold uppercase tracking-[.1em] transition ${
-                    active ? "text-brand-700" : "text-[#94969F] hover:text-[#535766]"
+                    active ? "text-brand-700" : "text-[#5F636E] hover:text-[#535766]"
                   }`}
                 >
                   <item.icon size={14} aria-hidden /> {item.label}
@@ -425,11 +425,11 @@ export default function SocialProfilePage() {
 
           {visible.length === 0 ? (
             <div className="mx-3 mt-4 rounded-[6px] border border-dashed border-[#D4D5D9] bg-white px-4 py-14 text-center sm:mx-0">
-              <Clapperboard size={26} className="mx-auto text-[#94969F]" aria-hidden />
+              <Clapperboard size={26} className="mx-auto text-[#5F636E]" aria-hidden />
               <p className="mt-3 text-[13px] font-extrabold text-[#282C3F]">
                 {tab === "PUBLISHED" ? "Nothing live yet" : tab === "DRAFT" ? "No drafts waiting" : "Archive is empty"}
               </p>
-              <p className="mt-1 text-[11.5px] text-[#94969F]">
+              <p className="mt-1 text-[11.5px] text-[#5F636E]">
                 {tab === "PUBLISHED" ? "Your published posts and reels appear here." : tab === "DRAFT" ? "Drafts and posts in review show up here." : "Archived posts keep their media but leave the feed."}
               </p>
               {tab === "PUBLISHED" ? (
@@ -460,7 +460,7 @@ export default function SocialProfilePage() {
                       }`}>
                         {statusLabel[post.status] ?? post.status}
                       </span>
-                      <span className="text-[9.5px] font-semibold text-[#94969F]">{new Date(post.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</span>
+                      <span className="text-[9.5px] font-semibold text-[#5F636E]">{new Date(post.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })}</span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11.5px] font-semibold text-[#282C3F]">{post.caption || `${post.mediaType === "VIDEO" ? "Reel" : "Photo"} post`}</p>
                     {post.products?.length ? (
@@ -468,7 +468,7 @@ export default function SocialProfilePage() {
                         {post.products[0].product.nameEn} · {formatPaisa(post.products[0].product.pricePaisa)}
                       </p>
                     ) : (
-                      <p className="mt-1 text-[10px] font-semibold text-[#94969F]">No product tagged</p>
+                      <p className="mt-1 text-[10px] font-semibold text-[#5F636E]">No product tagged</p>
                     )}
                     {post.status === "DRAFT" || post.status === "REJECTED" ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -484,7 +484,7 @@ export default function SocialProfilePage() {
                           type="button"
                           disabled={busy}
                           onClick={() => void deletePost(post.id)}
-                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1 text-[10px] font-bold text-[#94969F] disabled:opacity-50"
+                          className="inline-flex min-h-[30px] items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1 text-[10px] font-bold text-[#5F636E] disabled:opacity-50"
                         >
                           <Trash2 size={10} aria-hidden /> Delete
                         </button>
@@ -514,15 +514,15 @@ export default function SocialProfilePage() {
                 { label: "Interactions", value: analytics.engagement.interactions30d },
               ].map((item) => (
                 <div key={item.label} className="rounded-[4px] bg-[#FAFBFC] p-2.5">
-                  <p className="text-[9.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">{item.label}</p>
+                  <p className="text-[9.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">{item.label}</p>
                   <p className="mt-0.5 text-[16px] font-extrabold text-[#282C3F]">{compactNumber(item.value)}</p>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="mt-2 text-[11.5px] text-[#94969F]">Publish your first post to unlock creator analytics.</p>
+            <p className="mt-2 text-[11.5px] text-[#5F636E]">Publish your first post to unlock creator analytics.</p>
           )}
-          <p className="mt-2 text-[10px] leading-4 text-[#94969F]">
+          <p className="mt-2 text-[10px] leading-4 text-[#5F636E]">
             Views count plays and can include reloads; they are not unique reach. Product clicks are recorded when a shopper taps a tag.
           </p>
         </section>

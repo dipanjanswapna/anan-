@@ -36,7 +36,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
         <>
           <CustomerAuthForm mode="signup" nextPath={safeNext(params.next)} />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/signup" className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href="/signup" className="font-bold text-[#C21847] hover:underline">
               Sign up with a password instead
             </Link>
           </p>
@@ -45,7 +45,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
         <>
           <PasswordAuthForm mode="signup" nextPath={safeNext(params.next)} />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/signup?code=1" className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href="/signup?code=1" className="font-bold text-[#C21847] hover:underline">
               Sign up with a one-time SMS code
             </Link>
           </p>

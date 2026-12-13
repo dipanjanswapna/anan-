@@ -16,7 +16,7 @@ const normalizePhone = (value: string) => {
 const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 
 const fieldClass =
-  "mt-2 h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "mt-2 h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const labelClass = "block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 
 export function SellerOtpForm() {
@@ -73,8 +73,8 @@ export function SellerOtpForm() {
       <button disabled={busy} className="cta-primary h-12 w-full">
         {busy && <LoaderCircle size={17} className="animate-spin"/>}{busy ? "Please wait…" : step === "phone" ? "Send seller login code" : "Verify and sign in"}
       </button>
-      {step === "code" && <button type="button" onClick={()=>{setStep("phone");setCode("");setNotice("");setError("");}} className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C]">Change mobile number</button>}
+      {step === "code" && <button type="button" onClick={()=>{setStep("phone");setCode("");setNotice("");setError("");}} className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#C21847]">Change mobile number</button>}
     </form>
-    <p className="mt-6 border-t border-[#EAEAEC] pt-4 text-[10.5px] leading-5 text-[#94969F]">Only active, Admin-approved seller accounts can sign in. Seller OTP delivery must be configured by ANAN.</p>
+    <p className="mt-6 border-t border-[#EAEAEC] pt-4 text-[10.5px] leading-5 text-[#5F636E]">Only active, Admin-approved seller accounts can sign in. Seller OTP delivery must be configured by ANAN.</p>
   </div>;
 }

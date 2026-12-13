@@ -112,7 +112,7 @@ export function StoriesRow() {
           ))}
           {groups.length === 0 ? (
             <Link href="/social/explore" className="flex w-[64px] shrink-0 flex-col items-center gap-1.5">
-              <span className="grid h-[58px] w-[58px] place-items-center rounded-full bg-[#F5F5F6] text-[10px] font-bold text-[#94969F]">24h</span>
+              <span className="grid h-[58px] w-[58px] place-items-center rounded-full bg-[#F5F5F6] text-[10px] font-bold text-[#5F636E]">24h</span>
               <span className="w-full truncate text-center text-[10.5px] font-semibold text-[#535766]">Explore</span>
             </Link>
           ) : null}

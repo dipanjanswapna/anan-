@@ -256,7 +256,7 @@ export function SellerMetaAds() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-16 text-sm text-[#94969F]">
+      <div className="flex items-center gap-2 py-16 text-sm text-[#5F636E]">
         <LoaderCircle className="animate-spin" size={18} /> Loading Meta Ads…
       </div>
     );
@@ -267,7 +267,7 @@ export function SellerMetaAds() {
       <div>
         <p className="text-[11px] font-extrabold uppercase tracking-[.2em] text-brand-600">Meta Ads Center</p>
         <h1 className="mt-1 text-2xl font-black tracking-tight text-[#282C3F]">Advertise with your own Meta account</h1>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-[#94969F]">
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-[#5F636E]">
           Connect your Meta Business ad account. Ad spend is charged to YOUR ad account, never to ANAN. A campaign waits for Admin
           approval, then you can activate it. It stays paused at Meta until you activate it.
         </p>
@@ -324,13 +324,13 @@ export function SellerMetaAds() {
 
         <div className="mt-5 space-y-2">
           {accounts.length === 0 ? (
-            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#94969F]">No Meta account connected yet.</p>
+            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#5F636E]">No Meta account connected yet.</p>
           ) : (
             accounts.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#EAEAEC] px-3.5 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-[#282C3F]">{a.displayName || a.label || a.adAccountRef}{a.isDefault ? " · default" : ""}</p>
-                  <p className="text-[11.5px] text-[#94969F]">
+                  <p className="text-[11.5px] text-[#5F636E]">
                     {a.adAccountRef}{a.pageName ? ` · Page: ${a.pageName}` : ""} · {a.connectionStatus}
                     {a.tokenStatus === "EXPIRING_SOON" || a.tokenStatus === "EXPIRED" ? ` · ⚠ Token ${a.tokenStatus === "EXPIRED" ? "expired" : "expires"} ${a.tokenExpiresAt ? a.tokenExpiresAt.slice(0, 10) : ""} — reconnect soon` : a.tokenExpiresAt ? ` · Token ends ${a.tokenExpiresAt.slice(0, 10)}` : ""}
                     {a.lastTestError ? ` · ${a.lastTestError}` : ""}
@@ -389,16 +389,16 @@ export function SellerMetaAds() {
 
       <section className="rounded-2xl border border-[#EAEAEC] bg-white p-5">
         <h2 className="text-base font-extrabold text-[#282C3F]">3 · Your campaigns</h2>
-        <p className="mt-1 text-[12.5px] text-[#94969F]">Approved campaigns can go live. Spend always charges your own Meta ad account.</p>
+        <p className="mt-1 text-[12.5px] text-[#5F636E]">Approved campaigns can go live. Spend always charges your own Meta ad account.</p>
         <div className="mt-4 space-y-2">
           {campaigns.length === 0 ? (
-            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#94969F]">No campaigns yet.</p>
+            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#5F636E]">No campaigns yet.</p>
           ) : (
             campaigns.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-[#EAEAEC] px-3.5 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold text-[#282C3F]">{c.name}</p>
-                  <p className="text-[11.5px] text-[#94969F]">
+                  <p className="text-[11.5px] text-[#5F636E]">
                     {c.productName ? `${c.productName} · ` : ""}{takaFromPaisa(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status}
                     {c.spendCapPaisa ? ` · spent ${takaFromPaisa(c.lastSpendPaisa)} of ${takaFromPaisa(c.spendCapPaisa)} cap` : ` · spent ${takaFromPaisa(c.lastSpendPaisa)}`}
                     {c.capPausedAt ? " · ⛔ auto-paused at spend cap" : c.capWarnedAt ? " · ⚠ 80% of spend cap reached" : ""}

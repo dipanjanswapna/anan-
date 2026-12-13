@@ -137,7 +137,7 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
   return (
     <section id="preorder" className="mt-3 rounded-[4px] border border-[#282C3F] bg-[#FCFBFE] p-3.5">
       <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">
-        <CalendarClock size={14} className="text-[#FF3F6C]" aria-hidden /> Pre-order
+        <CalendarClock size={14} className="text-[#C21847]" aria-hidden /> Pre-order
         <span className={`ml-auto rounded-full px-2 py-0.5 text-[9.5px] font-bold ${open ? "bg-[#03A685] text-white" : "bg-[#EAEAEC] text-[#535766]"}`}>
           {open ? "Open" : info.status.replaceAll("_", " ")}
         </span>
@@ -148,10 +148,10 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
       </p>
 
       <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#535766]">
-        {dateText(info.expectedStockArrival) ? (<><dt className="text-[#94969F]">Stock expected</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.expectedStockArrival)}</dd></>) : null}
-        {dateText(info.expectedDeliveryFrom) ? (<><dt className="text-[#94969F]">Delivery</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.expectedDeliveryFrom)}{info.expectedDeliveryTo ? ` – ${dateText(info.expectedDeliveryTo)}` : ""}</dd></>) : null}
-        {info.endAt ? (<><dt className="text-[#94969F]">Pre-order closes</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.endAt)}</dd></>) : null}
-        <dt className="text-[#94969F]">Reserved so far</dt><dd className="font-semibold text-[#282C3F]">{info.reservedQuantity} units · {info.reservationCount} customer{info.reservationCount === 1 ? "" : "s"}{info.targetQuantity ? ` of ${info.targetQuantity}` : ""}</dd>
+        {dateText(info.expectedStockArrival) ? (<><dt className="text-[#5F636E]">Stock expected</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.expectedStockArrival)}</dd></>) : null}
+        {dateText(info.expectedDeliveryFrom) ? (<><dt className="text-[#5F636E]">Delivery</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.expectedDeliveryFrom)}{info.expectedDeliveryTo ? ` – ${dateText(info.expectedDeliveryTo)}` : ""}</dd></>) : null}
+        {info.endAt ? (<><dt className="text-[#5F636E]">Pre-order closes</dt><dd className="font-semibold text-[#282C3F]">{dateText(info.endAt)}</dd></>) : null}
+        <dt className="text-[#5F636E]">Reserved so far</dt><dd className="font-semibold text-[#282C3F]">{info.reservedQuantity} units · {info.reservationCount} customer{info.reservationCount === 1 ? "" : "s"}{info.targetQuantity ? ` of ${info.targetQuantity}` : ""}</dd>
       </dl>
 
       {done ? (
@@ -164,12 +164,12 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {BigInt(done.advanceDuePaisa) > 0n && done.id ? (
-              <button type="button" onClick={() => void payAdvance()} disabled={paying} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-3 text-[11.5px] font-bold text-white disabled:opacity-60">
+              <button type="button" onClick={() => void payAdvance()} disabled={paying} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3 text-[11.5px] font-bold text-white disabled:opacity-60">
                 {paying ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
                 {paying ? "Opening gateway…" : "Pay advance online"}
               </button>
             ) : null}
-            <Link href="/account/preorders" className="text-[11px] font-bold text-[#FF3F6C] underline">View my pre-orders</Link>
+            <Link href="/account/preorders" className="text-[11px] font-bold text-[#C21847] underline">View my pre-orders</Link>
           </div>
           {payError ? <p role="alert" className="mt-1 text-[11px] text-rose-700">{payError}</p> : null}
         </div>
@@ -187,7 +187,7 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
           <div className="mt-2 rounded-[4px] bg-white p-2.5 text-[11.5px]">
             <p className="flex justify-between gap-2"><span className="text-[#535766]">Pay now (advance)</span><b className="text-[#282C3F]">{formatTaka(advance.toString())}</b></p>
             <p className="mt-0.5 flex justify-between gap-2"><span className="text-[#535766]">Pay later</span><b className="text-[#282C3F]">{formatTaka(remaining.toString())}</b></p>
-            <p className="mt-1 text-[10.5px] text-[#94969F]">
+            <p className="mt-1 text-[10.5px] text-[#5F636E]">
               {info.advanceType === "NONE"
                 ? "The seller asks for no advance. You pay the full amount later."
                 : `Balance is due ${timingText(info.balanceDueTiming)}.`}
@@ -202,7 +202,7 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
                 <option key={row.id} value={row.id}>{row.label} · {row.recipientName} · {row.addressLine}, {row.district}</option>
               ))}
             </select>
-            {addresses.length === 0 ? <span className="mt-1 block text-[10.5px] text-[#94969F]">The reservation becomes a delivery order, so it needs an address. <Link href="/account/addresses" className="font-bold text-[#FF3F6C] underline">Add an address</Link></span> : null}
+            {addresses.length === 0 ? <span className="mt-1 block text-[10.5px] text-[#5F636E]">The reservation becomes a delivery order, so it needs an address. <Link href="/account/addresses" className="font-bold text-[#C21847] underline">Add an address</Link></span> : null}
           </label>
 
           <label className="mt-2 block text-[11px] font-semibold text-[#535766]">

@@ -45,7 +45,7 @@ export function AdminLiveQueues() {
           <h2 className="text-[16px] font-extrabold text-[#282C3F]">Live queues</h2>
           <p className="mt-0.5 text-[11.5px] text-[#535766]">Counts from the operations API, not estimates.</p>
         </div>
-        <Link href="/admin/platform" className="text-[10px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline">Readiness →</Link>
+        <Link href="/admin/platform" className="text-[10px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline">Readiness →</Link>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         {cards.map((card) => (
@@ -58,7 +58,7 @@ export function AdminLiveQueues() {
         ))}
       </div>
       {state === "error" ? (
-        <p className="mt-2 text-[10px] text-[#94969F]">Queue counts need an active Admin session.</p>
+        <p className="mt-2 text-[10px] text-[#5F636E]">Queue counts need an active Admin session.</p>
       ) : null}
     </section>
   );

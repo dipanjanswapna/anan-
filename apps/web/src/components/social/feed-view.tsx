@@ -132,7 +132,7 @@ export function FeedView() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={`relative flex items-center gap-1.5 pb-2 pt-1 text-[11.5px] font-extrabold uppercase tracking-[.1em] transition ${
-                  tab === item.id ? "text-brand-700" : "text-[#94969F] hover:text-[#94969F]"
+                  tab === item.id ? "text-brand-700" : "text-[#5F636E] hover:text-[#5F636E]"
                 }`}
               >
                 <item.icon size={14} aria-hidden /> {item.label}
@@ -157,7 +157,7 @@ export function FeedView() {
             <div className="mx-3 mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center sm:mx-0">
               <Users className="mx-auto text-brand-400" size={30} aria-hidden />
               <p className="mt-3 text-sm font-extrabold text-[#282C3F]">{tab === "following" ? "Your following feed is quiet" : "Feed unavailable"}</p>
-              <p className="mx-auto mt-1.5 max-w-sm text-[12.5px] leading-5 text-[#94969F]">{error}</p>
+              <p className="mx-auto mt-1.5 max-w-sm text-[12.5px] leading-5 text-[#5F636E]">{error}</p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {tab === "following" ? (
                   <button type="button" onClick={() => setTab("for-you")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Discover creators</button>
@@ -171,7 +171,7 @@ export function FeedView() {
             <div className="mx-3 mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center sm:mx-0">
               <Sparkles className="mx-auto text-brand-400" size={30} aria-hidden />
               <p className="mt-3 text-sm font-extrabold text-[#282C3F]">No published posts yet</p>
-              <p className="mx-auto mt-1.5 max-w-sm text-[12.5px] leading-5 text-[#94969F]">Once ANAN creators publish moderated posts they appear here. Follow creators to shape this feed.</p>
+              <p className="mx-auto mt-1.5 max-w-sm text-[12.5px] leading-5 text-[#5F636E]">Once ANAN creators publish moderated posts they appear here. Follow creators to shape this feed.</p>
               <Link href="/social/explore" className="mt-4 inline-flex rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Explore creators</Link>
             </div>
           ) : (
@@ -182,7 +182,7 @@ export function FeedView() {
             </div>
           )}
 
-          <div ref={sentinel} className="flex h-14 items-center justify-center text-[11px] font-semibold text-[#94969F]">
+          <div ref={sentinel} className="flex h-14 items-center justify-center text-[11px] font-semibold text-[#5F636E]">
             {loadingMore ? (
               <span className="inline-flex items-center gap-2"><Loader2 size={14} className="animate-spin" aria-hidden /> Loading more</span>
             ) : cursor ? (
@@ -199,7 +199,7 @@ export function FeedView() {
               <Avatar name="ANAN member" size={48} />
               <div className="min-w-0">
                 <p className="text-[13px] font-extrabold text-[#282C3F]">{signedIn === false ? "Guest browsing" : "ANAN member"}</p>
-                <p className="text-[11.5px] text-[#94969F]">{signedIn === false ? "Sign in to like, save and follow" : "Signed in to ANAN"}</p>
+                <p className="text-[11.5px] text-[#5F636E]">{signedIn === false ? "Sign in to like, save and follow" : "Signed in to ANAN"}</p>
               </div>
               {signedIn === false ? (
                 <Link href="/login" className="ml-auto text-[11.5px] font-extrabold text-brand-700">Sign in</Link>
@@ -208,7 +208,7 @@ export function FeedView() {
 
             <div className="rounded-[4px] border border-[#F5F5F6] bg-white p-4">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Trending creators</p>
+                <p className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Trending creators</p>
                 <Link href="/social/explore" className="text-[10.5px] font-bold text-brand-700">See all</Link>
               </div>
               <ul className="mt-3 space-y-3">
@@ -216,7 +216,7 @@ export function FeedView() {
                   <li key={post.id} className="flex items-center gap-2.5">
                     <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="min-w-0 flex-1">
                       <span className="block truncate text-[12px] font-extrabold text-[#282C3F]">{post.creator.displayName}</span>
-                      <span className="block truncate text-[10.5px] text-[#94969F]">
+                      <span className="block truncate text-[10.5px] text-[#5F636E]">
                         {post.creator.handle} · {compactNumber(post.likeCount)} likes
                       </span>
                     </Link>
@@ -241,7 +241,7 @@ export function FeedView() {
 
             {shopPicks.length ? (
               <div className="rounded-[4px] border border-[#F5F5F6] bg-white p-4">
-                <p className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Shop the feed</p>
+                <p className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Shop the feed</p>
                 <ul className="mt-3 space-y-2.5">
                   {shopPicks.map((product) => (
                     <li key={product.id}>
@@ -256,7 +256,7 @@ export function FeedView() {
               </div>
             ) : null}
 
-            <p className="px-1 text-[10.5px] leading-5 text-[#94969F]">
+            <p className="px-1 text-[10.5px] leading-5 text-[#5F636E]">
               Every post passes ANAN moderation. Comments and creator accounts are reviewed before they appear in the feed.
             </p>
           </div>

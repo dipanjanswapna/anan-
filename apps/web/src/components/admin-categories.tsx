@@ -182,7 +182,7 @@ export function AdminCategories() {
     <main className="min-h-screen bg-white">
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
         <h1 className="text-[20px] font-bold text-[#282C3F]">Categories</h1>
-        <p className="mt-1 text-[12px] text-[#94969F]">
+        <p className="mt-1 text-[12px] text-[#5F636E]">
           Changes here go live on the storefront navigation and filters at once.
         </p>
 
@@ -231,7 +231,7 @@ export function AdminCategories() {
             type="button"
             onClick={createCategory}
             disabled={creating}
-            className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-[#FF3F6C] px-4 text-[12.5px] font-bold text-white disabled:opacity-60"
+            className="mt-4 inline-flex h-10 items-center justify-center rounded-lg bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[12.5px] font-bold text-white disabled:opacity-60"
           >
             {creating ? "Saving…" : "Create category"}
           </button>
@@ -246,7 +246,7 @@ export function AdminCategories() {
               { label: "Active now", value: stats.active },
             ].map((item) => (
               <div key={item.label} className="rounded-lg border border-[#EAEAEC] p-3">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#94969F]">{item.label}</div>
+                <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[#5F636E]">{item.label}</div>
                 <div className="mt-1 text-[22px] font-bold text-[#282C3F]">{item.value}</div>
               </div>
             ))}
@@ -260,14 +260,14 @@ export function AdminCategories() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search categories by name or slug…"
-              className="w-full rounded-lg border border-[#EAEAEC] bg-white px-3 py-2 text-[13px] text-[#282C3F] placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:outline-none"
+              className="w-full rounded-lg border border-[#EAEAEC] bg-white px-3 py-2 text-[13px] text-[#282C3F] placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:outline-none"
             />
           </div>
 
           {loading ? (
-            <div className="py-10 text-center text-[12px] text-[#94969F]">Loading categories…</div>
+            <div className="py-10 text-center text-[12px] text-[#5F636E]">Loading categories…</div>
           ) : filtered.length === 0 ? (
-            <div className="py-10 text-center text-[12px] text-[#94969F]">No categories yet. Add the first one above.</div>
+            <div className="py-10 text-center text-[12px] text-[#5F636E]">No categories yet. Add the first one above.</div>
           ) : (
             <div className="divide-y divide-[#EAEAEC]">
               {filtered.map((category) => (
@@ -276,15 +276,15 @@ export function AdminCategories() {
                     <div className="min-w-0 flex-1" style={{ paddingLeft: `${Math.max(0, category.level - 1) * 16}px` }}>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-[#282C3F]">{category.nameEn}</span>
-                        {category.nameBn ? <span className="text-[11px] text-[#94969F]">{category.nameBn}</span> : null}
+                        {category.nameBn ? <span className="text-[11px] text-[#5F636E]">{category.nameBn}</span> : null}
                         <span className={`inline-block rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${statusSwatch(category.isActive, category.archivedAt)}`}>
                           {statusLabel(category.isActive, category.archivedAt)}
                         </span>
                       </div>
-                      <div className="mt-0.5 text-[11.5px] text-[#94969F]">
+                      <div className="mt-0.5 text-[11.5px] text-[#5F636E]">
                         /categories/{category.slug} · {category.path.map((node) => node.nameEn).join(" → ")}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#94969F]">
+                      <div className="mt-0.5 text-[11px] text-[#5F636E]">
                         {category.ownProductCount} products · {category.childCount} children · {category.attributeCount} attributes · updated {formatDateTime(category.updatedAt)}
                       </div>
                     </div>

@@ -35,13 +35,13 @@ export function ProductRail({
     <section>
       <div className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
         <div className="min-w-0">
-          {eyebrow ? <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">{eyebrow}</p> : null}
+          {eyebrow ? <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-[#C21847]">{eyebrow}</p> : null}
           <h2 className="text-[20px] font-bold tracking-[.01em] text-[#282C3F] sm:text-[24px]">{title}</h2>
           {detail ? <p className="mt-1 text-[12px] text-[#535766] sm:text-[13px]">{detail}</p> : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {href ? (
-            <Link href={href} className="hidden items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:gap-2 sm:flex">
+            <Link href={href} className="hidden items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:gap-2 sm:flex">
               {linkLabel} <ArrowRight size={15} aria-hidden />
             </Link>
           ) : null}
@@ -81,7 +81,7 @@ export function ProductRail({
         ))}
       </div>
       {href ? (
-        <Link href={href} className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] sm:hidden">
+        <Link href={href} className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] sm:hidden">
           {linkLabel} <ArrowRight size={14} aria-hidden />
         </Link>
       ) : null}

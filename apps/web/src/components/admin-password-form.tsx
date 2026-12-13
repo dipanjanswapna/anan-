@@ -5,7 +5,7 @@ import { KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 const fieldClass =
-  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 
 /**
@@ -86,11 +86,11 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
 
   return (
     <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#E6325C]">
+      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
         <ShieldCheck size={12} aria-hidden /> Owner and staff sign-in
       </p>
       <h2 className="mt-1.5 text-[15px] font-extrabold text-[#282C3F]">Email or mobile number and password</h2>
-      <p className="mt-1 text-[11px] leading-4 text-[#94969F]">
+      <p className="mt-1 text-[11px] leading-4 text-[#5F636E]">
         Use the administrator account created by the secure seed or the admin CLI.
       </p>
       {mfaToken ? (

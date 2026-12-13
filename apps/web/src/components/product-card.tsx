@@ -12,7 +12,7 @@ export function ProductCard({ product }: { product: Product }) {
         <button aria-label={`Quick add ${product.name}`} className="absolute bottom-3 right-3 grid h-9 w-9 translate-y-2 place-items-center rounded-full bg-white text-brand-700 opacity-0 shadow-md transition group-hover:translate-y-0 group-hover:opacity-100"><ShoppingBag size={16}/></button>
       </div>
       <div className="p-3.5 sm:p-4">
-        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.12em] text-[#94969F]">{product.category}</p>
+        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.12em] text-[#5F636E]">{product.category}</p>
         <h3 className="line-clamp-2 min-h-[38px] text-[12px] font-semibold leading-[1.55] text-[#282C3F] sm:text-[13px]">{product.name}</h3>
         <div className="mt-2 flex items-center gap-1 text-[10px] text-[#9b91a8]"><Star size={12} className="fill-[#f6b94b] text-[#f6b94b]"/><span className="font-semibold text-[#5d526d]">{product.rating}</span><span>({product.reviews})</span></div>
         <div className="mt-3 flex flex-wrap items-baseline gap-2"><span className="text-[15px] font-extrabold tracking-tight text-[#27183e]">{product.price}</span>{product.oldPrice && <span className="text-[11px] text-[#aaa2b3] line-through">{product.oldPrice}</span>}</div>

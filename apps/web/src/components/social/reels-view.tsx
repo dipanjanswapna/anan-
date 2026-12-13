@@ -324,7 +324,7 @@ function ReelSlide({
       ) : null}
       {burst ? (
         <span className="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden>
-          <Heart size={110} className="animate-[ping_600ms_ease-out_1] fill-[#FF3F6C] text-[#FF3F6C] drop-shadow-[0_8px_30px_rgba(0,0,0,.5)]" />
+          <Heart size={110} className="animate-[ping_600ms_ease-out_1] fill-[#FF3F6C] text-[#C21847] drop-shadow-[0_8px_30px_rgba(0,0,0,.5)]" />
         </span>
       ) : null}
 
@@ -354,7 +354,7 @@ function ReelSlide({
               <ProductChips products={reel.products} />
             </div>
           ) : null}
-          {notice ? <p className="mt-2 text-[10.5px] font-semibold text-[#FF905A]">{notice}</p> : null}
+          {notice ? <p className="mt-2 text-[10.5px] font-semibold text-[#B33E00]">{notice}</p> : null}
           <p className="mt-2 inline-flex items-center gap-1 text-[10.5px] font-semibold text-white/70">
             <Play size={11} aria-hidden /> {compactNumber(reel.viewCount)} plays · {compactNumber(reel.shareCount)} shares
           </p>
@@ -362,7 +362,7 @@ function ReelSlide({
 
         <div className="flex shrink-0 flex-col items-center gap-3.5 pb-1 text-white">
           <button type="button" onClick={() => void toggleLike()} aria-pressed={reel.likedByMe} aria-label={reel.likedByMe ? "Unlike reel" : "Like reel"} className="flex flex-col items-center gap-1 active:scale-90">
-            <Heart size={27} className={reel.likedByMe ? "fill-[#FF3F6C] text-[#FF3F6C]" : ""} />
+            <Heart size={27} className={reel.likedByMe ? "fill-[#FF3F6C] text-[#C21847]" : ""} />
             <span className="text-[10.5px] font-bold">{compactNumber(reel.likeCount)}</span>
           </button>
           <button type="button" onClick={onComments} aria-label="Comments" className="flex flex-col items-center gap-1 active:scale-90">

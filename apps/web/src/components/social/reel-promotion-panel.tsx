@@ -26,13 +26,13 @@ export function ReelPromotionPanel({
     <div>
       <div className="flex items-center justify-between rounded-[4px] border border-[#EAEAEC] bg-white/95 px-2 py-1.5">
         <span className="flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-[.06em] text-[#282C3F]">
-          <Tag size={10} className="text-[#FF3F6C]" />
+          <Tag size={10} className="text-[#C21847]" />
           Shopping
         </span>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-1 text-[10px] font-semibold text-[#94969F] transition hover:text-[#535766]"
+          className="flex items-center gap-1 text-[10px] font-semibold text-[#5F636E] transition hover:text-[#535766]"
           aria-expanded={expanded}
           aria-label="Expand shopping panel"
         >
@@ -70,7 +70,7 @@ export function ReelPromotionPanel({
       {/* Desktop shopping panel keeps the reel 9:16 ratio. */}
       <div className="hidden md:block md:col-span-1 md:rounded-[4px] md:border md:border-[#EAEAEC] md:bg-white md:p-3">
         <h3 className="mb-2 flex items-center gap-2 text-[12px] font-extrabold uppercase tracking-[.08em] text-[#282C3F]">
-          <Tag size={14} className="text-[#FF3F6C]" />
+          <Tag size={14} className="text-[#C21847]" />
           Related Products
         </h3>
         <div className="flex flex-col gap-2">

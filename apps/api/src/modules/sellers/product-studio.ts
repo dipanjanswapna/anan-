@@ -1,4 +1,5 @@
 import { ConflictException } from "@nestjs/common";
+import { withGtinCheckDigit } from "../catalog/gtin";
 
 /** Shared helpers for the seller and admin product builders. */
 
@@ -67,11 +68,12 @@ export function normalizeSizeChart(raw: unknown): SizeChart | null {
   return { unit, headers, rows };
 }
 
-/** Deterministic 13-digit barcode from a SKU, in the 890 (Bangladesh) range. */
+/** Deterministic 13-digit EAN-13 from a SKU, in the 890 (Bangladesh) range.
+ * The last digit is the real GTIN check digit, so scanners accept it. */
 export function barcodeForSku(sku: string): string {
   let hash = 0;
   for (const character of sku) hash = (hash * 31 + character.charCodeAt(0)) % 10_000_000_000;
-  return `89${String(hash).padStart(10, "0")}0`;
+  return withGtinCheckDigit(`89${String(hash).padStart(10, "0")}`);
 }
 
 export function variantSku(productCode: string, colorName: string, size: string): string {

@@ -69,11 +69,11 @@ export function StoryPromotionCard({
 
         <div className="min-w-0">
           <p className="truncate text-[11.5px] font-bold leading-snug text-[#282C3F]">{name}</p>
-          <p className="text-[11.5px] font-extrabold leading-snug text-[#FF3F6C]">{displayPrice}৳</p>
+          <p className="text-[11.5px] font-extrabold leading-snug text-[#C21847]">{displayPrice}৳</p>
           {discountText && (
             <p className="text-[9.5px] font-bold uppercase tracking-[.08em] text-[#282C3F]">{discountText}</p>
           )}
-          <p className="mt-0.5 text-[9.5px] font-semibold text-[#94969F]">{promotion.storeName || "ANAN Store"}</p>
+          <p className="mt-0.5 text-[9.5px] font-semibold text-[#5F636E]">{promotion.storeName || "ANAN Store"}</p>
           <button
             type="button"
             onClick={() => window.open(`/p/${promotion.slug}`, "_blank")}
@@ -90,7 +90,7 @@ export function StoryPromotionCard({
         <button
           type="button"
           onClick={onHidden}
-          className="text-[9.5px] font-semibold text-[#94969F] underline underline-offset-2 transition hover:text-[#535766]"
+          className="text-[9.5px] font-semibold text-[#5F636E] underline underline-offset-2 transition hover:text-[#535766]"
           aria-label="Hide recommendation"
         >
           Hide
@@ -98,17 +98,17 @@ export function StoryPromotionCard({
         <button
           type="button"
           onClick={onReported}
-          className="text-[9.5px] font-semibold text-[#94969F] underline underline-offset-2 transition hover:text-[#535766]"
+          className="text-[9.5px] font-semibold text-[#5F636E] underline underline-offset-2 transition hover:text-[#535766]"
           aria-label="Report recommendation"
         >
           Report
         </button>
-        <span className="ml-auto text-[8.5px] font-semibold text-[#94969F]">
+        <span className="ml-auto text-[8.5px] font-semibold text-[#5F636E]">
           Match {Math.round(promotion.confidenceScore * 100)}%
         </span>
       </div>
 
-      <p className="mt-1.5 text-[8.5px] font-semibold text-[#94969F]">
+      <p className="mt-1.5 text-[8.5px] font-semibold text-[#5F636E]">
         Products and prices are live from the ANAN Catalog.
       </p>
     </div>

@@ -41,3 +41,17 @@ Robots directives are crawler guidance, not access control. All private data and
 
 ## Operational notes
 Submit `/sitemap.xml` in Google Search Console and Bing Webmaster Tools after the production domain is live. Verify the sitemap, canonical URLs, generated Open Graph image, and social previews on the deployed host. Add a branded social image and per-product images when product media becomes available.
+
+## Listing SEO validation (submit gate)
+
+`SellerProductsService.submit()` refuses a listing that search engines cannot
+use well. `apps/api/src/modules/catalog/seo-validation.ts` checks:
+
+- SEO title (or product name fallback) at most 70 characters.
+- Description exists and is 70–320 characters (SEO description, then short
+  description, then full description).
+- Every product image has alt text.
+
+The errors name the exact problem so the seller can fix it in one edit.
+Public metadata still falls back safely when fields are empty, so a listing
+in DRAFT never breaks the storefront.

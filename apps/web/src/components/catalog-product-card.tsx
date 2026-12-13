@@ -74,7 +74,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-start justify-between gap-2">
           <div className="flex flex-col items-start gap-1">
             {discount !== null ? (
-              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.03em] text-[#FF3F6C] shadow-sm">
+              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.03em] text-[#C21847] shadow-sm">
                 {discount}% off
               </span>
             ) : null}
@@ -84,7 +84,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
               </span>
             ) : null}
             {lowStock ? (
-              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-[#FF905A] shadow-sm">
+              <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-[#B33E00] shadow-sm">
                 Only {product.stockOnHand} left
               </span>
             ) : null}
@@ -96,7 +96,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
             aria-label={saved ? `Remove ${product.nameEn} from wishlist` : `Save ${product.nameEn} to wishlist`}
             aria-pressed={saved}
             className={`pointer-events-auto grid h-8 w-8 place-items-center rounded-full bg-white/95 shadow-[0_1px_4px_rgba(40,44,63,.16)] transition hover:scale-105 disabled:opacity-60 ${
-              saved ? "text-[#FF3F6C]" : "text-[#535766] hover:text-[#FF3F6C]"
+              saved ? "text-[#C21847]" : "text-[#535766] hover:text-[#C21847]"
             }`}
           >
             <Heart size={15} fill={saved ? "currentColor" : "none"} strokeWidth={1.7} aria-hidden />
@@ -133,7 +133,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
           <button
             type="button"
             onClick={() => setQuickView(true)}
-            className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-[4px] bg-[#FF3F6C] text-[10px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
+            className="inline-flex h-8 flex-1 items-center justify-center gap-1 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-[10px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
           >
             <Eye size={12} aria-hidden /> Quick view
           </button>
@@ -151,13 +151,13 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
         <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
           <span className="text-[13.5px] font-bold tracking-tight text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
           {product.compareAtPricePaisa ? (
-            <span className="text-[11px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
+            <span className="text-[11px] text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
           ) : null}
-          {discount !== null ? <span className="text-[11px] font-bold text-[#FF905A]">({discount}% OFF)</span> : null}
+          {discount !== null ? <span className="text-[11px] font-bold text-[#B33E00]">({discount}% OFF)</span> : null}
         </div>
 
         <div className="mt-auto flex items-center justify-between gap-1.5 pt-1.5">
-          <span className="min-w-0 truncate text-[10px] text-[#94969F]">
+          <span className="min-w-0 truncate text-[10px] text-[#5F636E]">
             {preOrderRunning ? (preOrderOpen ? "Pre-order open" : "Pre-order closed") : outOfStock ? "Sold out" : lowStock ? `${product.stockOnHand} left` : "In stock"}
           </span>
           {preOrderRunning ? (
@@ -174,7 +174,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
               disabled={outOfStock || busy !== null}
               aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
               className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                added ? "bg-[#03A685]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
+                added ? "bg-[#03A685]" : "bg-[#D61C4E] hover:bg-[#C21847] hover:bg-[#E6325C]"
               }`}
             >
               <Plus size={12} aria-hidden />
@@ -186,7 +186,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
         <button
           type="button"
           onClick={() => setQuickView(true)}
-          className="mt-1 inline-flex min-h-[28px] items-center gap-1 self-start text-[10px] font-semibold text-[#535766] hover:text-[#FF3F6C] sm:hidden"
+          className="mt-1 inline-flex min-h-[28px] items-center gap-1 self-start text-[10px] font-semibold text-[#535766] hover:text-[#C21847] sm:hidden"
         >
           <Eye size={11} aria-hidden /> Quick view
         </button>

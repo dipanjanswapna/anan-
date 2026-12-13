@@ -49,8 +49,8 @@ export function CategoryCascade({
   const effective = selected[2] || selected[1] || selected[0] || "";
 
   const selectClass =
-    "h-9 w-full appearance-none rounded-[4px] border border-[#D4D5D9] bg-white pl-2.5 pr-7 text-[12px] text-[#282C3F] outline-none transition focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4] disabled:cursor-not-allowed disabled:bg-[#F5F5F6] disabled:text-[#94969F]";
-  const labelClass = "block text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]";
+    "h-9 w-full appearance-none rounded-[4px] border border-[#D4D5D9] bg-white pl-2.5 pr-7 text-[12px] text-[#282C3F] outline-none transition focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4] disabled:cursor-not-allowed disabled:bg-[#F5F5F6] disabled:text-[#5F636E]";
+  const labelClass = "block text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]";
 
   return (
     <div className="mt-2.5 space-y-2">
@@ -72,7 +72,7 @@ export function CategoryCascade({
               </option>
             ))}
           </select>
-          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
         </span>
       </label>
 
@@ -93,7 +93,7 @@ export function CategoryCascade({
               </option>
             ))}
           </select>
-          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
         </span>
       </label>
 
@@ -114,7 +114,7 @@ export function CategoryCascade({
               </option>
             ))}
           </select>
-          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+          <ChevronDown size={13} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
         </span>
       </label>
 
@@ -122,12 +122,12 @@ export function CategoryCascade({
         <button
           type="button"
           onClick={() => setSelected(["", "", ""])}
-          className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline"
+          className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline"
         >
           Clear category
         </button>
       ) : (
-        <p className="text-[10.5px] leading-4 text-[#94969F]">
+        <p className="text-[10.5px] leading-4 text-[#5F636E]">
           Pick a mother category, then a category, then a subcategory.
         </p>
       )}

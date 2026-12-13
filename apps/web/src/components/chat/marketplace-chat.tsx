@@ -192,7 +192,7 @@ function Photo({
       {product.image ? (
         <img src={product.image.url} alt={product.image.altText || product.nameEn} className="h-full w-full object-cover" />
       ) : (
-        <span className="grid h-full w-full place-items-center text-[#94969F]">
+        <span className="grid h-full w-full place-items-center text-[#5F636E]">
           <Package size={18} aria-hidden />
         </span>
       )}
@@ -218,7 +218,7 @@ function ConversationRow({
         active ? "bg-[#FFF0F4]" : "bg-white hover:bg-[#FAFAFB]"
       }`}
     >
-      {active ? <span className="absolute inset-y-0 left-0 w-[3px] bg-[#FF3F6C]" aria-hidden /> : null}
+      {active ? <span className="absolute inset-y-0 left-0 w-[3px] bg-[#D61C4E] hover:bg-[#C21847]" aria-hidden /> : null}
       <span className="relative mt-0.5">
         <span className="grid h-10 w-10 place-items-center rounded-full bg-[#282C3F] text-[13px] font-bold text-white">
           {avatarText(item.counterpart.name)}
@@ -230,21 +230,21 @@ function ConversationRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <span className="truncate text-[12.5px] font-bold text-[#282C3F]">{item.counterpart.name}</span>
-          <span className="shrink-0 text-[9.5px] font-medium text-[#94969F]">{relativeLabel(item.lastMessageAt)}</span>
+          <span className="shrink-0 text-[9.5px] font-medium text-[#5F636E]">{relativeLabel(item.lastMessageAt)}</span>
         </span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-[#535766]">
           <span className="truncate">{item.product.nameEn}</span>
         </span>
         <span className="mt-0.5 flex items-center justify-between gap-2">
-          <span className={`truncate text-[11px] ${item.unreadCount ? "font-semibold text-[#282C3F]" : "text-[#94969F]"}`}>
+          <span className={`truncate text-[11px] ${item.unreadCount ? "font-semibold text-[#282C3F]" : "text-[#5F636E]"}`}>
             {item.lastMessagePreview || "Start the conversation"}
           </span>
           {item.unreadCount ? (
-            <span className="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-[#FF3F6C] px-1 text-[9px] font-bold text-white">
+            <span className="grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-[#D61C4E] hover:bg-[#C21847] px-1 text-[9px] font-bold text-white">
               {item.unreadCount > 9 ? "9+" : item.unreadCount}
             </span>
           ) : item.archived ? (
-            <Archive size={11} className="shrink-0 text-[#94969F]" aria-hidden />
+            <Archive size={11} className="shrink-0 text-[#5F636E]" aria-hidden />
           ) : null}
         </span>
       </span>
@@ -795,7 +795,7 @@ export function MarketplaceChat({
     <section className="flex min-h-[640px] flex-col overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white shadow-[0_4px_12px_0_rgba(0,0,0,0.05)] lg:h-[calc(100dvh-160px)] lg:min-h-[680px]">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAEAEC] px-4 py-3.5 sm:px-5">
         <div className="min-w-0">
-          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">
+          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#C21847]">
             {mode === "seller" ? "Seller inbox" : "Marketplace conversations"}
           </p>
           <h1 className="mt-0.5 text-[19px] font-extrabold tracking-[-.03em] text-[#282C3F] sm:text-[22px]">{title}</h1>
@@ -819,7 +819,7 @@ export function MarketplaceChat({
             {connection === "live" ? "Live" : connection === "connecting" ? "Connecting…" : connection === "reconnecting" ? "Reconnecting…" : "Offline · polling"}
           </span>
           {unreadTotal > 0 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0F4] px-2.5 py-1 text-[10px] font-bold text-[#FF3F6C]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0F4] px-2.5 py-1 text-[10px] font-bold text-[#C21847]">
               <MessageCircle size={12} aria-hidden /> {unreadTotal} unread
             </span>
           ) : null}
@@ -849,16 +849,16 @@ export function MarketplaceChat({
         <aside className={`min-h-0 w-full shrink-0 flex-col border-r border-[#EAEAEC] bg-white lg:flex lg:w-[318px] xl:w-[340px] ${mobileThread && activeId ? "hidden" : "flex"}`} aria-label="Conversations">
           <div className="border-b border-[#EAEAEC] px-3.5 py-3">
             <div className="flex h-9 items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-2.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-[#D4D5D9]">
-              <Search size={14} className="shrink-0 text-[#94969F]" aria-hidden />
+              <Search size={14} className="shrink-0 text-[#5F636E]" aria-hidden />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder={mode === "seller" ? "Search buyer, product or message" : "Search store, product or message"}
                 aria-label="Search conversations"
-                className="w-full bg-transparent text-[11.5px] text-[#282C3F] outline-none placeholder:text-[#94969F]"
+                className="w-full bg-transparent text-[11.5px] text-[#282C3F] outline-none placeholder:text-[#5F636E]"
               />
               {search ? (
-                <button type="button" onClick={() => setSearch("")} aria-label="Clear search"><X size={13} className="text-[#94969F]" /></button>
+                <button type="button" onClick={() => setSearch("")} aria-label="Clear search"><X size={13} className="text-[#5F636E]" /></button>
               ) : null}
             </div>
             <div className="mt-2.5 flex items-center gap-1 rounded-[4px] bg-[#F5F5F6] p-1">
@@ -868,7 +868,7 @@ export function MarketplaceChat({
                   type="button"
                   onClick={() => setView(item)}
                   className={`flex h-7 flex-1 items-center justify-center gap-1 rounded-[3px] text-[10px] font-bold uppercase tracking-[.06em] transition ${
-                    view === item ? "bg-white text-[#282C3F] shadow-sm" : "text-[#94969F] hover:text-[#535766]"
+                    view === item ? "bg-white text-[#282C3F] shadow-sm" : "text-[#5F636E] hover:text-[#535766]"
                   }`}
                 >
                   {item === "archived" ? <Archive size={11} aria-hidden /> : null}
@@ -889,11 +889,11 @@ export function MarketplaceChat({
               ))
             ) : (
               <div className="px-5 py-12 text-center">
-                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#FFF0F4] text-[#FF3F6C]">
+                <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#FFF0F4] text-[#C21847]">
                   {view === "archived" ? <Archive size={20} aria-hidden /> : <MessageCircle size={21} aria-hidden />}
                 </span>
                 <p className="mt-3 text-[13px] font-bold text-[#282C3F]">{view === "archived" ? "No archived conversations" : "No conversations yet"}</p>
-                <p className="mt-1 text-[11px] leading-5 text-[#94969F]">
+                <p className="mt-1 text-[11px] leading-5 text-[#5F636E]">
                   {view === "archived"
                     ? "Archived conversations stay here until you restore them."
                     : mode === "seller"
@@ -901,7 +901,7 @@ export function MarketplaceChat({
                       : "Open a product and tap Chat with Seller to ask about size, stock or delivery."}
                 </p>
                 {mode === "buyer" && view === "active" ? (
-                  <Link href="/products" className="mt-4 inline-flex h-9 items-center rounded-[4px] bg-[#FF3F6C] px-4 text-[10.5px] font-bold uppercase tracking-[.06em] text-white">
+                  <Link href="/products" className="mt-4 inline-flex h-9 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[10.5px] font-bold uppercase tracking-[.06em] text-white">
                     Browse products
                   </Link>
                 ) : null}
@@ -914,11 +914,11 @@ export function MarketplaceChat({
           {!activeId && !starting ? (
             <div className="grid flex-1 place-items-center px-6 py-12 text-center">
               <div>
-                <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-white text-[#FF3F6C] shadow-[0_4px_12px_rgba(40,44,63,.06)]">
+                <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-white text-[#C21847] shadow-[0_4px_12px_rgba(40,44,63,.06)]">
                   <MessageCircle size={27} aria-hidden />
                 </span>
                 <h2 className="mt-4 text-[17px] font-extrabold text-[#282C3F]">Select a conversation</h2>
-                <p className="mx-auto mt-1.5 max-w-[300px] text-[11.5px] leading-5 text-[#94969F]">
+                <p className="mx-auto mt-1.5 max-w-[300px] text-[11.5px] leading-5 text-[#5F636E]">
                   Every chat is tied to a product, so you never have to repeat which item you are asking about.
                 </p>
               </div>
@@ -926,14 +926,14 @@ export function MarketplaceChat({
           ) : starting ? (
             <div className="grid flex-1 place-items-center px-6 text-center">
               <div>
-                <LoaderCircle size={26} className="mx-auto animate-spin text-[#FF3F6C]" aria-hidden />
+                <LoaderCircle size={26} className="mx-auto animate-spin text-[#C21847]" aria-hidden />
                 <p className="mt-3 text-[12px] font-bold text-[#282C3F]">Opening your product conversation…</p>
-                <p className="mt-1 text-[10.5px] text-[#94969F]">Connecting you with the seller and attaching the product.</p>
+                <p className="mt-1 text-[10.5px] text-[#5F636E]">Connecting you with the seller and attaching the product.</p>
               </div>
             </div>
           ) : loadingThread && !thread ? (
             <div className="flex flex-1 items-center justify-center">
-              <LoaderCircle size={24} className="animate-spin text-[#FF3F6C]" aria-hidden />
+              <LoaderCircle size={24} className="animate-spin text-[#C21847]" aria-hidden />
               <span className="sr-only">Loading conversation</span>
             </div>
           ) : current && counterpart ? (
@@ -951,7 +951,7 @@ export function MarketplaceChat({
                   <p className="mt-0.5 truncate text-[10px] font-medium text-[#03A685]">
                     {counterpart.typing ? "Typing…" : counterpart.online ? "Online now" : "Usually replies when the store is open"}
                     <span className="mx-1.5 text-[#D4D5D9]">·</span>
-                    <span className="font-normal text-[#94969F]">{product?.nameEn}</span>
+                    <span className="font-normal text-[#5F636E]">{product?.nameEn}</span>
                   </p>
                 </div>
                 <div className="relative shrink-0">
@@ -990,7 +990,7 @@ export function MarketplaceChat({
                   <div className="mb-4 flex items-start gap-2.5 rounded-[4px] border border-[#EAEAEC] bg-white p-3">
                     <Photo product={current.product} size="sm" />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#94969F]">Product conversation</p>
+                      <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#5F636E]">Product conversation</p>
                       <p className="mt-0.5 truncate text-[11.5px] font-bold text-[#282C3F]">{current.product.nameEn}</p>
                       <p className="mt-0.5 text-[10.5px] text-[#535766]">
                         {formatTaka(current.product.pricePaisa)}
@@ -998,7 +998,7 @@ export function MarketplaceChat({
                         {current.product.stockOnHand > 0 ? `${current.product.stockOnHand} in stock` : "Out of stock"}
                       </p>
                     </div>
-                    <Link href={`/products/${encodeURIComponent(current.product.slug)}`} className="shrink-0 text-[10px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] hover:underline">
+                    <Link href={`/products/${encodeURIComponent(current.product.slug)}`} className="shrink-0 text-[10px] font-bold uppercase tracking-[.04em] text-[#C21847] hover:underline">
                       View
                     </Link>
                   </div>
@@ -1006,11 +1006,11 @@ export function MarketplaceChat({
                   {current.order ? (
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2.5">
                       <p className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#535766]">
-                        <Package size={13} className="text-[#FF3F6C]" aria-hidden /> Order
+                        <Package size={13} className="text-[#C21847]" aria-hidden /> Order
                         <span className="font-mono text-[10px] text-[#282C3F]">#{current.order.id.slice(-8)}</span>
                         <span className="rounded-full bg-[#F5F5F6] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.04em] text-[#535766]">{current.order.status.replaceAll("_", " ")}</span>
                       </p>
-                      <Link href={`/orders/${encodeURIComponent(current.order.id)}`} className="text-[10px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] hover:underline">
+                      <Link href={`/orders/${encodeURIComponent(current.order.id)}`} className="text-[10px] font-bold uppercase tracking-[.04em] text-[#C21847] hover:underline">
                         Track order
                       </Link>
                     </div>
@@ -1031,13 +1031,13 @@ export function MarketplaceChat({
                           {showDay ? (
                             <div className="my-4 flex items-center gap-3">
                               <span className="h-px flex-1 bg-[#EAEAEC]" />
-                              <span className="text-[9px] font-bold uppercase tracking-[.12em] text-[#94969F]">{dayLabel(message.createdAt)}</span>
+                              <span className="text-[9px] font-bold uppercase tracking-[.12em] text-[#5F636E]">{dayLabel(message.createdAt)}</span>
                               <span className="h-px flex-1 bg-[#EAEAEC]" />
                             </div>
                           ) : null}
                           <div className={`group/message relative mb-2.5 flex ${message.mine ? "justify-end" : "justify-start"}`}>
                             <div className={`max-w-[86%] sm:max-w-[74%] ${message.mine ? "items-end" : "items-start"}`}>
-                              <div className={`relative rounded-[10px] px-3.5 py-2.5 shadow-sm ${message.mine ? "rounded-br-[2px] bg-[#FF3F6C] text-white" : "rounded-bl-[2px] border border-[#EAEAEC] bg-white text-[#282C3F]"}`}>
+                              <div className={`relative rounded-[10px] px-3.5 py-2.5 shadow-sm ${message.mine ? "rounded-br-[2px] bg-[#D61C4E] hover:bg-[#C21847] text-white" : "rounded-bl-[2px] border border-[#EAEAEC] bg-white text-[#282C3F]"}`}>
                                 {message.replyTo ? (
                                   <div className={`mb-2 rounded-[4px] border-l-2 px-2 py-1 text-[10px] ${message.mine ? "border-white/70 bg-white/10 text-white/85" : "border-[#FF3F6C] bg-[#FFF0F4] text-[#535766]"}`}>
                                     <p className="font-bold">{message.replyTo.mine ? "You" : counterpart.name}</p>
@@ -1060,7 +1060,7 @@ export function MarketplaceChat({
                                           <FileText size={18} className="shrink-0" aria-hidden />
                                           <span className="min-w-0">
                                             <span className="block truncate text-[10.5px] font-bold">{attachment.fileName}</span>
-                                            <span className={`block text-[9px] ${message.mine ? "text-white/75" : "text-[#94969F]"}`}>{fileSize(attachment.sizeBytes)}</span>
+                                            <span className={`block text-[9px] ${message.mine ? "text-white/75" : "text-[#5F636E]"}`}>{fileSize(attachment.sizeBytes)}</span>
                                           </span>
                                         </a>
                                       ),
@@ -1068,7 +1068,7 @@ export function MarketplaceChat({
                                   </div>
                                 ) : null}
                                 {message.body ? <p className="whitespace-pre-wrap break-words text-[12.5px] leading-5">{message.body}</p> : null}
-                                <div className={`mt-1 flex items-center justify-end gap-1 text-[9px] ${message.mine ? "text-white/75" : "text-[#94969F]"}`}>
+                                <div className={`mt-1 flex items-center justify-end gap-1 text-[9px] ${message.mine ? "text-white/75" : "text-[#5F636E]"}`}>
                                   <span>{timeLabel(message.createdAt)}</span>
                                   {message.mine ? (
                                     message.read ? <CheckCheck size={12} aria-label="Read" /> : message.delivered ? <CheckCheck size={12} className="opacity-60" aria-label="Delivered" /> : <Check size={12} className="opacity-60" aria-label="Sent" />
@@ -1091,10 +1091,10 @@ export function MarketplaceChat({
                                 ) : null}
                               </div>
                               <div className={`mt-0.5 flex items-center gap-1 opacity-0 transition group-hover/message:opacity-100 group-focus-within/message:opacity-100 ${message.mine ? "justify-end" : "justify-start"}`}>
-                                <button type="button" onClick={() => setReactionFor(reactionFor === message.id ? "" : message.id)} aria-label="React to message" className="grid h-6 w-6 place-items-center rounded-full text-[#94969F] hover:bg-white hover:text-[#FF3F6C]">
+                                <button type="button" onClick={() => setReactionFor(reactionFor === message.id ? "" : message.id)} aria-label="React to message" className="grid h-6 w-6 place-items-center rounded-full text-[#5F636E] hover:bg-white hover:text-[#C21847]">
                                   <SmilePlus size={12} />
                                 </button>
-                                <button type="button" onClick={() => setReply({ id: message.id, body: message.body })} aria-label="Reply to message" className="grid h-6 w-6 place-items-center rounded-full text-[#94969F] hover:bg-white hover:text-[#FF3F6C]">
+                                <button type="button" onClick={() => setReply({ id: message.id, body: message.body })} aria-label="Reply to message" className="grid h-6 w-6 place-items-center rounded-full text-[#5F636E] hover:bg-white hover:text-[#C21847]">
                                   <ArrowLeft size={12} className="rotate-45" />
                                 </button>
                               </div>
@@ -1114,9 +1114,9 @@ export function MarketplaceChat({
                     })
                   ) : (
                     <div className="rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-4 py-8 text-center">
-                      <MessageCircle size={22} className="mx-auto text-[#FF3F6C]" aria-hidden />
+                      <MessageCircle size={22} className="mx-auto text-[#C21847]" aria-hidden />
                       <p className="mt-2 text-[12px] font-bold text-[#282C3F]">Start with the product</p>
-                      <p className="mx-auto mt-1 max-w-[360px] text-[10.5px] leading-5 text-[#94969F]">
+                      <p className="mx-auto mt-1 max-w-[360px] text-[10.5px] leading-5 text-[#5F636E]">
                         Ask about size, colour, stock, delivery charge, warranty, return policy or a discount. The seller can see the product with your message.
                       </p>
                     </div>
@@ -1129,7 +1129,7 @@ export function MarketplaceChat({
                 {reply ? (
                   <div className="mb-2 flex items-start justify-between gap-2 rounded-[4px] border-l-2 border-[#FF3F6C] bg-[#FFF0F4] px-2.5 py-1.5">
                     <div className="min-w-0">
-                      <p className="text-[9.5px] font-bold uppercase tracking-[.04em] text-[#FF3F6C]">Replying</p>
+                      <p className="text-[9.5px] font-bold uppercase tracking-[.04em] text-[#C21847]">Replying</p>
                       <p className="mt-0.5 truncate text-[10.5px] text-[#535766]">{reply.body || "Attachment"}</p>
                     </div>
                     <button type="button" onClick={() => setReply(null)} aria-label="Cancel reply"><X size={13} className="text-[#535766]" /></button>
@@ -1152,7 +1152,7 @@ export function MarketplaceChat({
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploading || Boolean(blocked)}
                     aria-label="Attach a photo, video or file"
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border border-[#D4D5D9] text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C] disabled:opacity-40"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border border-[#D4D5D9] text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#C21847] disabled:opacity-40"
                   >
                     {uploading ? <LoaderCircle size={17} className="animate-spin" /> : <ImagePlus size={17} />}
                   </button>
@@ -1171,7 +1171,7 @@ export function MarketplaceChat({
                       placeholder={blocked ? "Unblock this person to send a message" : "Write a message about this product…"}
                       disabled={Boolean(blocked)}
                       aria-label="Message"
-                      className="max-h-28 min-h-[38px] w-full resize-none bg-transparent py-2.5 text-[12.5px] text-[#282C3F] outline-none placeholder:text-[#94969F] disabled:cursor-not-allowed"
+                      className="max-h-28 min-h-[38px] w-full resize-none bg-transparent py-2.5 text-[12.5px] text-[#282C3F] outline-none placeholder:text-[#5F636E] disabled:cursor-not-allowed"
                     />
                   </div>
                   <button
@@ -1179,13 +1179,13 @@ export function MarketplaceChat({
                     onClick={() => void sendMessage()}
                     disabled={sending || uploading || Boolean(blocked) || (!draft.trim() && !pendingAttachments.length)}
                     aria-label="Send message"
-                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-3.5 text-[10.5px] font-bold uppercase tracking-[.04em] text-white transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
+                    className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3.5 text-[10.5px] font-bold uppercase tracking-[.04em] text-white transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
                   >
                     {sending ? <LoaderCircle size={15} className="animate-spin" /> : <SendHorizontal size={15} />}
                     <span className="hidden sm:inline">{sending ? "Sending" : "Send"}</span>
                   </button>
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[9px] text-[#94969F]">
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[9px] text-[#5F636E]">
                   <span>Enter to send · Shift + Enter for a new line</span>
                   <span className="flex items-center gap-1"><ShieldAlert size={10} aria-hidden /> Keep payments inside ANAN checkout</span>
                 </div>
@@ -1194,8 +1194,8 @@ export function MarketplaceChat({
           ) : (
             <div className="grid flex-1 place-items-center px-6 text-center">
               <div>
-                <LoaderCircle size={24} className="mx-auto animate-spin text-[#FF3F6C]" aria-hidden />
-                <p className="mt-3 text-[11.5px] text-[#94969F]">Loading this conversation…</p>
+                <LoaderCircle size={24} className="mx-auto animate-spin text-[#C21847]" aria-hidden />
+                <p className="mt-3 text-[11.5px] text-[#5F636E]">Loading this conversation…</p>
               </div>
             </div>
           )}
@@ -1205,7 +1205,7 @@ export function MarketplaceChat({
           {product ? (
             <>
               <div className="border-b border-[#EAEAEC] px-4 py-3">
-                <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#94969F]">Product context</p>
+                <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#5F636E]">Product context</p>
                 <p className="mt-1 text-[11px] leading-4 text-[#535766]">Attached to this conversation</p>
               </div>
               <div className="soft-scrollbar flex-1 overflow-y-auto p-4">
@@ -1214,19 +1214,19 @@ export function MarketplaceChat({
                     {product.image ? (
                       <img src={product.image.url} alt={product.image.altText || product.nameEn} className="h-full w-full object-cover" />
                     ) : (
-                      <span className="grid h-full w-full place-items-center text-[#94969F]"><Package size={30} aria-hidden /></span>
+                      <span className="grid h-full w-full place-items-center text-[#5F636E]"><Package size={30} aria-hidden /></span>
                     )}
                   </div>
                   <div className="p-3">
                     <p className="line-clamp-2 text-[12px] font-bold leading-5 text-[#282C3F]">{product.nameEn}</p>
                     <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5">
                       <span className="text-[15px] font-extrabold text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
-                      {product.compareAtPricePaisa ? <span className="text-[10px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span> : null}
+                      {product.compareAtPricePaisa ? <span className="text-[10px] text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</span> : null}
                     </div>
                     <p className={`mt-1 text-[10px] font-bold ${product.stockOnHand > 0 ? "text-[#03A685]" : "text-[#FF5722]"}`}>
                       {product.stockOnHand > 0 ? `${product.stockOnHand} in stock` : "Out of stock"}
                     </p>
-                    <Link href={`/products/${encodeURIComponent(product.slug)}`} className="mt-3 flex h-9 items-center justify-center rounded-[4px] bg-[#FF3F6C] text-[10.5px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]">
+                    <Link href={`/products/${encodeURIComponent(product.slug)}`} className="mt-3 flex h-9 items-center justify-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-[10.5px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]">
                       View product
                     </Link>
                   </div>
@@ -1234,36 +1234,36 @@ export function MarketplaceChat({
 
                 <dl className="mt-4 space-y-2.5">
                   <div>
-                    <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Seller</dt>
+                    <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Seller</dt>
                     <dd className="mt-0.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-[#282C3F]">
-                      <Store size={12} className="text-[#FF3F6C]" aria-hidden /> {counterpart?.storeName || counterpart?.name}
+                      <Store size={12} className="text-[#C21847]" aria-hidden /> {counterpart?.storeName || counterpart?.name}
                     </dd>
                   </div>
                   {counterpart?.storeSlug ? (
                     <div>
-                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Store</dt>
+                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Store</dt>
                       <dd className="mt-0.5">
-                        <Link href={`/stores/${encodeURIComponent(counterpart.storeSlug)}`} className="text-[11px] font-semibold text-[#FF3F6C] hover:underline">Visit storefront</Link>
+                        <Link href={`/stores/${encodeURIComponent(counterpart.storeSlug)}`} className="text-[11px] font-semibold text-[#C21847] hover:underline">Visit storefront</Link>
                       </dd>
                     </div>
                   ) : null}
                   {product.warrantyDays ? (
                     <div>
-                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Warranty</dt>
+                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Warranty</dt>
                       <dd className="mt-0.5 text-[11px] text-[#535766]">{product.warrantyDays} days seller warranty</dd>
                     </div>
                   ) : null}
                   <div>
-                    <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Returns</dt>
+                    <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Returns</dt>
                     <dd className="mt-0.5 text-[11px] text-[#535766]">
                       {product.returnEligible && product.returnDays ? `${product.returnDays} days return window` : "Ask the seller about returns"}
                     </dd>
                   </div>
                   {current?.order ? (
                     <div>
-                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Order</dt>
+                      <dt className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Order</dt>
                       <dd className="mt-0.5">
-                        <Link href={`/orders/${encodeURIComponent(current.order.id)}`} className="text-[11px] font-semibold text-[#FF3F6C] hover:underline">
+                        <Link href={`/orders/${encodeURIComponent(current.order.id)}`} className="text-[11px] font-semibold text-[#C21847] hover:underline">
                           #{current.order.id.slice(-8)} · {current.order.status.replaceAll("_", " ")}
                         </Link>
                       </dd>
@@ -1273,7 +1273,7 @@ export function MarketplaceChat({
 
                 <div className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-[#FAFAFB] p-3">
                   <p className="flex items-center gap-1.5 text-[10px] font-bold text-[#282C3F]"><ShieldAlert size={13} className="text-[#03A685]" aria-hidden /> Safe marketplace chat</p>
-                  <p className="mt-1 text-[10px] leading-4 text-[#94969F]">
+                  <p className="mt-1 text-[10px] leading-4 text-[#5F636E]">
                     Only you and the seller can read this conversation. ANAN moderators can review it only if a report is filed, and every review is audit-logged.
                   </p>
                 </div>
@@ -1283,7 +1283,7 @@ export function MarketplaceChat({
             <div className="grid flex-1 place-items-center px-5 text-center">
               <div>
                 <Package size={24} className="mx-auto text-[#D4D5D9]" aria-hidden />
-                <p className="mt-2 text-[11px] text-[#94969F]">Select a product conversation to see its details here.</p>
+                <p className="mt-2 text-[11px] text-[#5F636E]">Select a product conversation to see its details here.</p>
               </div>
             </div>
           )}
@@ -1295,7 +1295,7 @@ export function MarketplaceChat({
           <div role="dialog" aria-modal="true" aria-labelledby="chat-report-title" className="w-full max-w-[420px] rounded-[4px] bg-white shadow-xl">
             <div className="flex items-start justify-between gap-3 border-b border-[#EAEAEC] px-5 py-4">
               <div>
-                <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#FF3F6C]">Trust &amp; safety</p>
+                <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[#C21847]">Trust &amp; safety</p>
                 <h2 id="chat-report-title" className="mt-0.5 text-[16px] font-extrabold text-[#282C3F]">Report this conversation</h2>
               </div>
               <button type="button" onClick={() => setReportOpen(false)} aria-label="Close report form" className="grid h-8 w-8 place-items-center rounded-[4px] text-[#535766] hover:bg-[#F5F5F6]"><X size={16} /></button>

@@ -93,7 +93,7 @@ export function AuthLayout({
             </Link>
             <Link
               href="/products"
-              className="text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#FF3F6C]"
+              className="text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
             >
               Continue shopping →
             </Link>
@@ -109,12 +109,12 @@ export function AuthLayout({
             </div>
           </div>
 
-          <footer className="container-shell flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEC] py-4 text-[10.5px] text-[#94969F]">
+          <footer className="container-shell flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEC] py-4 text-[10.5px] text-[#5F636E]">
             <span>© 2026 ANAN</span>
             <span className="flex items-center gap-4">
-              <Link href="/help#privacy" className="hover:text-[#FF3F6C]">Privacy</Link>
-              <Link href="/help#returns" className="hover:text-[#FF3F6C]">Returns</Link>
-              <Link href="/help" className="hover:text-[#FF3F6C]">Help</Link>
+              <Link href="/help#privacy" className="hover:text-[#C21847]">Privacy</Link>
+              <Link href="/help#returns" className="hover:text-[#C21847]">Returns</Link>
+              <Link href="/help" className="hover:text-[#C21847]">Help</Link>
             </span>
           </footer>
         </section>

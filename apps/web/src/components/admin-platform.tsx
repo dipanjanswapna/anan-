@@ -92,13 +92,13 @@ export function AdminPlatform() {
     }
   }
 
-  if (loading) return <p className="py-24 text-center text-[12.5px] text-[#94969F]">Loading platform readiness…</p>;
+  if (loading) return <p className="py-24 text-center text-[12.5px] text-[#5F636E]">Loading platform readiness…</p>;
 
   return (
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Platform</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Platform</p>
           <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">
             Readiness &amp; policies
           </h1>
@@ -119,7 +119,7 @@ export function AdminPlatform() {
         <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           {queueCards.map((card) => (
             <Link key={card.key} href={card.href} className="group rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]">
-              <card.icon size={15} className="text-[#FF3F6C]" aria-hidden />
+              <card.icon size={15} className="text-[#C21847]" aria-hidden />
               <p className="mt-2.5 text-[24px] font-extrabold leading-none text-[#282C3F]">{data?.counts[card.key] ?? 0}</p>
               <p className="mt-1.5 text-[10.5px] leading-4 text-[#535766]">{card.label}</p>
             </Link>
@@ -130,13 +130,13 @@ export function AdminPlatform() {
       <section className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-            <Store size={15} className="text-[#FF3F6C]" aria-hidden /> Launch path
+            <Store size={15} className="text-[#C21847]" aria-hidden /> Launch path
           </h2>
           <ol className="mt-4 space-y-3">
             {(data?.launchPhases ?? []).map((phase, index) => (
               <li key={phase.key} className="flex gap-3">
                 <span className={`mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full text-[10px] font-extrabold ${
-                  phase.status === "DONE" ? "bg-[#03A685] text-white" : phase.status === "IN_PROGRESS" ? "bg-[#FF3F6C] text-white" : "bg-[#F5F5F6] text-[#94969F]"
+                  phase.status === "DONE" ? "bg-[#03A685] text-white" : phase.status === "IN_PROGRESS" ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#F5F5F6] text-[#5F636E]"
                 }`}>{index + 1}</span>
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-2">
@@ -154,9 +154,9 @@ export function AdminPlatform() {
 
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <h2 className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-            <Clock3 size={15} className="text-[#FF3F6C]" aria-hidden /> Support response targets
+            <Clock3 size={15} className="text-[#C21847]" aria-hidden /> Support response targets
           </h2>
-          <p className="mt-1 text-[11px] text-[#94969F]">Goals, not staffed guarantees.</p>
+          <p className="mt-1 text-[11px] text-[#5F636E]">Goals, not staffed guarantees.</p>
           <dl className="mt-3 divide-y divide-[#EAEAEC]">
             {(data?.supportSla ?? []).map((target) => (
               <div key={target.priority} className="flex items-center justify-between gap-3 py-2.5 text-[12px]">
@@ -183,7 +183,7 @@ export function AdminPlatform() {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="text-[12.5px] font-extrabold text-[#282C3F]">{capability.label}</h3>
-                        <p className="mt-0.5 font-mono text-[9.5px] text-[#94969F]">{capability.key}</p>
+                        <p className="mt-0.5 font-mono text-[9.5px] text-[#5F636E]">{capability.key}</p>
                       </div>
                       <div className="flex items-center gap-2">
                         <span className={`rounded-[4px] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.06em] ${statusTone[capability.status]}`}>
@@ -210,12 +210,12 @@ export function AdminPlatform() {
                       />
                     </label>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[9.5px] text-[#94969F]">Updated {new Date(capability.updatedAt).toLocaleString("en-BD")}</p>
+                      <p className="text-[9.5px] text-[#5F636E]">Updated {new Date(capability.updatedAt).toLocaleString("en-BD")}</p>
                       <button
                         type="button"
                         disabled={!changed || busy === capability.key}
                         onClick={() => void save(capability)}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-3 text-[10px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3 text-[10px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         {busy === capability.key ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : <Save size={12} aria-hidden />} Save
                       </button>

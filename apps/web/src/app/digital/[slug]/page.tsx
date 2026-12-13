@@ -108,10 +108,10 @@ export default async function DigitalProductPage({ params }: { params: Promise<{
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdString(crumbs) }} />
       <SiteHeader />
       <div className="mx-auto max-w-[1180px] px-4 py-6 sm:px-6">
-        <nav className="text-[11.5px] font-semibold text-[#94969F]">
-          <Link href="/digital" className="hover:text-[#FF3F6C]">ANAN Digital</Link>
+        <nav className="text-[11.5px] font-semibold text-[#5F636E]">
+          <Link href="/digital" className="hover:text-[#C21847]">ANAN Digital</Link>
           <span className="mx-2">/</span>
-          <Link href={`/digital?type=${product.type.code}`} className="hover:text-[#FF3F6C]">{product.type.nameEn}</Link>
+          <Link href={`/digital?type=${product.type.code}`} className="hover:text-[#C21847]">{product.type.nameEn}</Link>
           <span className="mx-2">/</span>
           <span className="text-[#535766]">{product.nameEn}</span>
         </nav>
@@ -123,14 +123,14 @@ export default async function DigitalProductPage({ params }: { params: Promise<{
             </div>
 
             <div className="mt-5 rounded-[6px] border border-[#EAEAEC] bg-white p-5">
-              <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#FF3F6C]">{product.type.nameEn}</p>
+              <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#C21847]">{product.type.nameEn}</p>
               <h1 className="mt-1 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F]">{product.nameEn}</h1>
               {product.nameBn && <p className="mt-1 text-sm font-semibold text-[#535766]">{product.nameBn}</p>}
               <p className="mt-2 text-sm leading-6 text-[#535766]">{product.shortDescription}</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 <span className="text-lg font-extrabold text-[#282C3F]">{formatTaka(from)}</span>
-                {product.compareAtPricePaisa && <span className="text-sm text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>}
-                {discount > 0 && <span className="rounded bg-[#FFF0F4] px-2 py-0.5 text-[11px] font-extrabold text-[#FF3F6C]">{discount}% off</span>}
+                {product.compareAtPricePaisa && <span className="text-sm text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</span>}
+                {discount > 0 && <span className="rounded bg-[#FFF0F4] px-2 py-0.5 text-[11px] font-extrabold text-[#C21847]">{discount}% off</span>}
                 <span className="rounded-[3px] bg-[#F5F5F6] px-2 py-1 text-[10.5px] font-extrabold text-[#535766]">Usually within {product.slaMinutes} min</span>
               </div>
 
@@ -158,10 +158,10 @@ export default async function DigitalProductPage({ params }: { params: Promise<{
             <section className="mt-4 rounded-[6px] border border-[#EAEAEC] bg-white p-5">
               <h2 className="text-sm font-extrabold text-[#282C3F]">Delivery & terms</h2>
               <dl className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Delivery route</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">{deliveryCopy[product.deliveryMode]}</dd></div>
-                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Service level</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">Within {product.slaMinutes} minutes of verified payment{product.region ? ` · ${product.region}` : ""}.</dd></div>
-                {product.instructions && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">How to use</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.instructions}</dd></div>}
-                {product.terms && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Terms</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.terms}</dd></div>}
+                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Delivery route</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">{deliveryCopy[product.deliveryMode]}</dd></div>
+                <div><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Service level</dt><dd className="mt-1 text-xs leading-5 text-[#535766]">Within {product.slaMinutes} minutes of verified payment{product.region ? ` · ${product.region}` : ""}.</dd></div>
+                {product.instructions && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">How to use</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.instructions}</dd></div>}
+                {product.terms && <div className="sm:col-span-2"><dt className="text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Terms</dt><dd className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{product.terms}</dd></div>}
               </dl>
             </section>
           </div>

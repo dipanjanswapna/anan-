@@ -58,7 +58,7 @@ function MegaPanel({ node }: { node: CategoryNode }) {
               <div key={column.id} className="border-r border-[#EAEAEC] p-4 last:border-r-0 odd:bg-white even:bg-[#FBFBFB]">
                 <Link
                   href={`/categories/${encodeURIComponent(column.slug)}`}
-                  className="block text-[12px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] hover:underline"
+                  className="block text-[12px] font-bold uppercase tracking-[.04em] text-[#C21847] hover:underline"
                 >
                   {column.nameEn}
                 </Link>
@@ -90,14 +90,14 @@ function MegaPanel({ node }: { node: CategoryNode }) {
           </div>
         ) : (
           <div className="p-4">
-            <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[13px] font-bold text-[#282C3F] hover:text-[#FF3F6C]">
+            <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[13px] font-bold text-[#282C3F] hover:text-[#C21847]">
               Shop all {node.nameEn}
             </Link>
           </div>
         )}
         <Link
           href={`/categories/${encodeURIComponent(node.slug)}`}
-          className="flex items-center justify-between border-t border-[#EAEAEC] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#FF3F6C] hover:bg-[#FFF0F4]"
+          className="flex items-center justify-between border-t border-[#EAEAEC] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#C21847] hover:bg-[#FFF0F4]"
         >
           View all {node.nameEn}
           <ChevronRight size={13} aria-hidden />
@@ -290,14 +290,14 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                 role="search"
                 className="hidden h-10 w-[220px] items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 transition focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC] xl:flex xl:w-[300px]"
               >
-                <Search size={16} className="shrink-0 text-[#94969F]" aria-hidden />
+                <Search size={16} className="shrink-0 text-[#5F636E]" aria-hidden />
                 <input
                   name="q"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   aria-label="Search products"
                   placeholder="Search for products, brands and more"
-                  className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#94969F]"
+                  className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#5F636E]"
                 />
               </form>
 
@@ -306,7 +306,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                 onClick={() => setSearchOpen((value) => !value)}
                 aria-label="Search products"
                 aria-expanded={searchOpen}
-                className="grid h-9 w-9 place-items-center rounded-[4px] text-[#535766] transition hover:text-[#FF3F6C] xl:hidden"
+                className="grid h-9 w-9 place-items-center rounded-[4px] text-[#535766] transition hover:text-[#C21847] xl:hidden"
               >
                 <Search size={19} />
               </button>
@@ -319,7 +319,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
               <Link
                 href="/wishlist"
                 aria-label="Wishlist"
-                className="hidden h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C] sm:flex"
+                className="hidden h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#C21847] sm:flex"
               >
                 <Heart size={19} />
                 <span className="hidden text-[11px] font-bold uppercase tracking-[.03em] xl:inline">Wishlist</span>
@@ -327,7 +327,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
               <Link
                 href={accountHref}
                 aria-label={viewer ? "Your account" : "Sign in"}
-                className="flex h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#FF3F6C]"
+                className="flex h-9 items-center gap-1.5 px-2 text-[#535766] transition hover:text-[#C21847]"
               >
                 <UserRound size={19} />
                 <span className="hidden max-w-[110px] truncate text-[11px] font-bold uppercase tracking-[.03em] xl:inline">
@@ -337,11 +337,11 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
               <Link
                 href="/chat"
                 aria-label={chatUnread ? `Messages, ${chatUnread} unread` : "Messages"}
-                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#FF3F6C]"
+                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#C21847]"
               >
                 <MessageCircle size={19} />
                 {chatUnread > 0 ? (
-                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#FF3F6C] px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#D61C4E] hover:bg-[#C21847] px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {chatUnread > 9 ? "9+" : chatUnread}
                   </span>
                 ) : null}
@@ -349,11 +349,11 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
               <Link
                 href="/cart"
                 aria-label={cartCount ? `Shopping bag, ${cartCount} items` : "Shopping bag"}
-                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#FF3F6C]"
+                className="relative grid h-9 w-9 place-items-center text-[#535766] transition hover:text-[#C21847]"
               >
                 <ShoppingBag size={20} />
                 {cartCount !== null && cartCount > 0 ? (
-                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#FF3F6C] px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                  <span className="absolute -right-0.5 top-0 grid h-[16px] min-w-[16px] place-items-center rounded-full bg-[#D61C4E] hover:bg-[#C21847] px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {cartCount > 9 ? "9+" : cartCount}
                   </span>
                 ) : null}
@@ -378,8 +378,8 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                           aria-current={isActive(node.slug) ? "page" : undefined}
                           className={`inline-flex h-10 shrink-0 items-center px-2 text-[11.5px] font-bold uppercase tracking-[.03em] transition ${
                             isActive(node.slug)
-                              ? "border-b-2 border-[#FF3F6C] text-[#FF3F6C]"
-                              : "border-b-2 border-transparent text-[#282C3F] hover:text-[#FF3F6C]"
+                              ? "border-b-2 border-[#FF3F6C] text-[#C21847]"
+                              : "border-b-2 border-transparent text-[#282C3F] hover:text-[#C21847]"
                           }`}
                         >
                           {node.nameEn}
@@ -408,7 +408,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                         <Link
                           href={link.href}
                           {...("openInNewTab" in link && link.openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-                          className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#FF3F6C]"
+                          className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:text-[#C21847]"
                         >
                           {link.label}
                         </Link>
@@ -452,7 +452,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                 ) : null}
                 <Link
                   href="/categories"
-                  className="inline-flex h-10 shrink-0 items-center whitespace-nowrap px-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline"
+                  className="inline-flex h-10 shrink-0 items-center whitespace-nowrap px-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline"
                 >
                   All categories
                 </Link>
@@ -463,13 +463,13 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
           {searchOpen ? (
             <form action="/products" role="search" className="pb-2.5 xl:hidden">
               <div className="flex h-10 items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC]">
-                <Search size={16} className="text-[#94969F]" aria-hidden />
+                <Search size={16} className="text-[#5F636E]" aria-hidden />
                 <input
                   name="q"
                   autoFocus
                   aria-label="Search products"
                   placeholder="Search for products, brands and more"
-                  className="w-full bg-transparent text-[13px] outline-none placeholder:text-[#94969F]"
+                  className="w-full bg-transparent text-[13px] outline-none placeholder:text-[#5F636E]"
                 />
               </div>
             </form>
@@ -508,12 +508,12 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                   <details key={node.id} className="border-b border-[#EAEAEC]">
                     <summary className="flex min-h-11 items-center justify-between gap-2 px-2 text-[13px] font-bold uppercase tracking-[.03em] text-[#282C3F]">
                       {node.nameEn}
-                      <ChevronRight size={15} className="shrink-0 text-[#94969F]" aria-hidden />
+                      <ChevronRight size={15} className="shrink-0 text-[#5F636E]" aria-hidden />
                     </summary>
                     <div className="pb-3">
                       <Link
                         href={`/categories/${encodeURIComponent(node.slug)}`}
-                        className="block px-4 py-2 text-[12px] font-bold text-[#FF3F6C]"
+                        className="block px-4 py-2 text-[12px] font-bold text-[#C21847]"
                       >
                         Shop all {node.nameEn}
                       </Link>
@@ -560,7 +560,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
                     href={item.href}
                     className="flex min-h-10 items-center gap-2.5 rounded-[4px] px-2 text-[12.5px] font-semibold text-[#535766] hover:bg-[#F5F5F6]"
                   >
-                    <item.icon size={15} className="text-[#94969F]" aria-hidden /> {item.label}
+                    <item.icon size={15} className="text-[#5F636E]" aria-hidden /> {item.label}
                   </Link>
                 ))}
                 <Link href="/cart" className="cta-primary mt-2 w-full">

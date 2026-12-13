@@ -34,7 +34,7 @@ export default function SavedPostsPage() {
           <Bookmark className="text-brand-600" size={20} aria-hidden />
           <h1 className="text-xl font-extrabold tracking-[-.4px] text-[#282C3F]">Saved</h1>
         </header>
-        <p className="mt-1 text-[12px] text-[#94969F]">Only you can see what you save.</p>
+        <p className="mt-1 text-[12px] text-[#5F636E]">Only you can see what you save.</p>
 
         {state === "loading" ? (
           <div className="mt-4 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">
@@ -53,7 +53,7 @@ export default function SavedPostsPage() {
         ) : items.length === 0 ? (
           <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
             <p className="text-sm font-extrabold text-[#282C3F]">Nothing saved yet</p>
-            <p className="mt-1.5 text-[12px] text-[#94969F]">Tap the bookmark on any creator post to keep it here.</p>
+            <p className="mt-1.5 text-[12px] text-[#5F636E]">Tap the bookmark on any creator post to keep it here.</p>
             <Link href="/social" className="mt-4 inline-flex rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Find something to save</Link>
           </div>
         ) : (

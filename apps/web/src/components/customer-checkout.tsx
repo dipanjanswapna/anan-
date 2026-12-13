@@ -97,7 +97,7 @@ type MfsMethod = {
 
 const steps = ["Delivery", "Payment", "Review"] as const;
 const fieldClass =
-  "mt-1 h-11 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]";
+  "mt-1 h-11 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]";
 const labelClass = "block text-[11px] font-bold text-[#535766]";
 const emptyAddress = {
   label: "Home",
@@ -421,7 +421,7 @@ export function CustomerCheckout() {
     <div className="container-shell max-w-6xl py-6 sm:py-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link href="/cart" className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#535766] hover:text-[#E6325C]">
+          <Link href="/cart" className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#535766] hover:text-[#C21847]">
             <ArrowLeft size={13} aria-hidden /> Back to cart
           </Link>
           <h1 className="mt-2 text-[28px] font-extrabold tracking-[-1px] text-[#282C3F] sm:text-[34px]">Checkout</h1>
@@ -440,13 +440,13 @@ export function CustomerCheckout() {
             <li key={label} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
               <span
                 className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-extrabold transition ${
-                  active ? "bg-[#FF3F6C] text-white" : done ? "bg-[#FFE1E9] text-[#E6325C]" : "bg-[#F5F5F6] text-[#94969F]"
+                  active ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : done ? "bg-[#FFE1E9] text-[#C21847]" : "bg-[#F5F5F6] text-[#5F636E]"
                 }`}
                 aria-current={active ? "step" : undefined}
               >
                 {done ? <Check size={13} aria-hidden /> : index + 1}
               </span>
-              <span className={`hidden truncate text-[11px] font-bold sm:block ${active ? "text-[#282C3F]" : "text-[#94969F]"}`}>{label}</span>
+              <span className={`hidden truncate text-[11px] font-bold sm:block ${active ? "text-[#282C3F]" : "text-[#5F636E]"}`}>{label}</span>
               {index < steps.length - 1 ? <span className={`h-px flex-1 ${done ? "bg-brand-300" : "bg-[#eee7f6]"}`} aria-hidden /> : null}
             </li>
           );
@@ -470,7 +470,7 @@ export function CustomerCheckout() {
         <div className="mt-6 rounded-[4px] border border-[#EAEAEC] bg-white px-6 py-14 text-center">
           <p className="text-lg font-extrabold text-[#282C3F]">Your cart is empty</p>
           <p className="mt-2 text-[12.5px] text-[#535766]">Add something you love before checking out.</p>
-          <Link href="/products" className="mt-5 inline-flex h-11 items-center rounded-[4px] bg-[#FF3F6C] px-5 text-xs font-extrabold text-white">
+          <Link href="/products" className="mt-5 inline-flex h-11 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-xs font-extrabold text-white">
             Browse products
           </Link>
         </div>
@@ -482,12 +482,12 @@ export function CustomerCheckout() {
               <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5" aria-labelledby="delivery-heading">
                 <div className="flex items-center justify-between gap-2">
                   <h2 id="delivery-heading" className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-                    <MapPin size={15} className="text-[#FF3F6C]" aria-hidden /> Delivery address
+                    <MapPin size={15} className="text-[#C21847]" aria-hidden /> Delivery address
                   </h2>
                   <button
                     type="button"
                     onClick={() => setShowAddressForm((value) => !value)}
-                    className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#E6325C]"
+                    className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#C21847]"
                   >
                     <Plus size={12} aria-hidden /> {showAddressForm ? "Hide form" : "New address"}
                   </button>
@@ -522,13 +522,13 @@ export function CustomerCheckout() {
                         <span className="min-w-0 text-[12px]">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="font-extrabold text-[#282C3F]">{address.label} · {address.recipientName}</span>
-                            {address.isDefault ? <span className="rounded-full bg-[#FFF0F4] px-2 py-0.5 text-[9px] font-extrabold text-[#E6325C]">DEFAULT</span> : null}
+                            {address.isDefault ? <span className="rounded-full bg-[#FFF0F4] px-2 py-0.5 text-[9px] font-extrabold text-[#C21847]">DEFAULT</span> : null}
                           </span>
                           <span className="mt-1 block leading-5 text-[#535766]">
                             {address.addressLine}, {address.area}, {address.upazila}, {address.district}, {address.division}
                             {address.postalCode ? ` - ${address.postalCode}` : ""}
                           </span>
-                          <span className="mt-0.5 block text-[11px] font-semibold text-[#94969F]">{address.phone}</span>
+                          <span className="mt-0.5 block text-[11px] font-semibold text-[#5F636E]">{address.phone}</span>
                         </span>
                       </label>
                     );
@@ -588,7 +588,7 @@ export function CustomerCheckout() {
                       <button
                         type="submit"
                         disabled={savingAddress}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-4 text-[11.5px] font-extrabold text-white disabled:opacity-60"
+                        className="inline-flex h-10 items-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[11.5px] font-extrabold text-white disabled:opacity-60"
                       >
                         {savingAddress ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
                         {savingAddress ? "Saving…" : "Save address"}
@@ -608,7 +608,7 @@ export function CustomerCheckout() {
                 ) : null}
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <Link href="/account" className="text-[10.5px] font-bold text-[#535766] hover:text-[#E6325C]">
+                  <Link href="/account" className="text-[10.5px] font-bold text-[#535766] hover:text-[#C21847]">
                     Manage addresses in your account
                   </Link>
                   <button
@@ -621,7 +621,7 @@ export function CustomerCheckout() {
                       setError("");
                       setStep(1);
                     }}
-                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
+                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
                   >
                     Continue to payment <ArrowRight size={14} aria-hidden />
                   </button>
@@ -633,7 +633,7 @@ export function CustomerCheckout() {
             {step === 1 ? (
               <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5" aria-labelledby="payment-heading">
                 <h2 id="payment-heading" className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-                  <Wallet size={15} className="text-[#FF3F6C]" aria-hidden /> Payment method
+                  <Wallet size={15} className="text-[#C21847]" aria-hidden /> Payment method
                 </h2>
                 <div role="radiogroup" aria-label="Payment method" className="mt-3 space-y-2.5">
                   <label
@@ -650,7 +650,7 @@ export function CustomerCheckout() {
                     />
                     <span className="min-w-0">
                       <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#282C3F]">
-                        <Truck size={15} className="text-[#E6325C]" aria-hidden /> {paymentName}
+                        <Truck size={15} className="text-[#C21847]" aria-hidden /> {paymentName}
                       </span>
                       <span className="mt-1 block text-[11.5px] leading-5 text-[#535766]">{paymentDetail}</span>
                     </span>
@@ -671,7 +671,7 @@ export function CustomerCheckout() {
                       />
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#282C3F]">
-                          <Smartphone size={15} className="text-[#E6325C]" aria-hidden /> Pay with {option.label}
+                          <Smartphone size={15} className="text-[#C21847]" aria-hidden /> Pay with {option.label}
                         </span>
                         <span className="mt-1 block text-[11.5px] leading-5 text-[#535766]">
                           Send {formatTaka(payable)} to <span className="font-mono font-bold text-[#282C3F]">{option.accountNumber}</span>
@@ -695,7 +695,7 @@ export function CustomerCheckout() {
                       />
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#282C3F]">
-                          <Smartphone size={15} className="text-[#E6325C]" aria-hidden /> Pay with bKash
+                          <Smartphone size={15} className="text-[#C21847]" aria-hidden /> Pay with bKash
                         </span>
                         <span className="mt-1 block text-[11.5px] leading-5 text-[#535766]">
                           You pay on the official bKash page with your own wallet. The order is marked paid only after bKash confirms it to our server.
@@ -718,7 +718,7 @@ export function CustomerCheckout() {
                       />
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 text-[13px] font-extrabold text-[#282C3F]">
-                          <CreditCard size={15} className="text-[#E6325C]" aria-hidden /> Pay online — card, bKash or bank
+                          <CreditCard size={15} className="text-[#C21847]" aria-hidden /> Pay online — card, bKash or bank
                         </span>
                         <span className="mt-1 block text-[11.5px] leading-5 text-[#535766]">
                           You are redirected to the SSLCommerz secure page. The order is marked paid only after the gateway confirms the payment.
@@ -726,14 +726,14 @@ export function CustomerCheckout() {
                       </span>
                     </label>
                   ) : (
-                    <p className="rounded-[4px] border border-dashed border-[#D4D5D9] px-3 py-2.5 text-[10.5px] leading-4 text-[#94969F]">
+                    <p className="rounded-[4px] border border-dashed border-[#D4D5D9] px-3 py-2.5 text-[10.5px] leading-4 text-[#5F636E]">
                       Card payment is not configured on this environment, so it is not offered here.
                     </p>
                   )}
                 </div>
                 {plannedPayments.length ? (
                   <div className="mt-3 rounded-[4px] border border-dashed border-[#D4D5D9] p-3">
-                    <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Not available yet</p>
+                    <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Not available yet</p>
                     <ul className="mt-1.5 flex flex-wrap gap-1.5">
                       {plannedPayments.map((option) => (
                         <li key={option.key} className="rounded-full bg-[#F5F5F6] px-2.5 py-1 text-[10px] font-semibold text-[#535766]">
@@ -741,19 +741,19 @@ export function CustomerCheckout() {
                         </li>
                       ))}
                     </ul>
-                    <p className="mt-1.5 text-[10px] leading-4 text-[#94969F]">Planned integrations are listed for transparency and cannot be selected at checkout.</p>
+                    <p className="mt-1.5 text-[10px] leading-4 text-[#5F636E]">Planned integrations are listed for transparency and cannot be selected at checkout.</p>
                   </div>
                 ) : mfsMethods.length ? null : (
-                  <p className="mt-3 text-[10.5px] leading-5 text-[#94969F]">No mobile money number is switched on right now.</p>
+                  <p className="mt-3 text-[10.5px] leading-5 text-[#5F636E]">No mobile money number is switched on right now.</p>
                 )}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <button type="button" onClick={() => setStep(0)} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#535766] hover:text-[#E6325C]">
+                  <button type="button" onClick={() => setStep(0)} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#535766] hover:text-[#C21847]">
                     <ArrowLeft size={13} aria-hidden /> Back to delivery
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
+                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
                   >
                     Review order <ArrowRight size={14} aria-hidden />
                   </button>
@@ -783,7 +783,7 @@ export function CustomerCheckout() {
                               {item.variant.colorName} · Size {item.variant.size}
                             </p>
                           ) : null}
-                          <p className="text-[10.5px] text-[#94969F]">Qty {item.quantity} · {item.product.seller.storeName}</p>
+                          <p className="text-[10.5px] text-[#5F636E]">Qty {item.quantity} · {item.product.seller.storeName}</p>
                         </div>
                         <p className="shrink-0 text-[12px] font-extrabold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
                       </div>
@@ -791,15 +791,15 @@ export function CustomerCheckout() {
                   </div>
                   <div className="mt-4 grid gap-2.5 border-t border-[#EAEAEC] pt-3 sm:grid-cols-2">
                     <div className="rounded-[4px] bg-[#FAFBFC] p-3">
-                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Delivering to</p>
+                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Delivering to</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#282C3F]">{selectedAddress?.recipientName}</p>
                       <p className="mt-0.5 text-[10.5px] leading-4 text-[#535766]">
                         {selectedAddress?.addressLine}, {selectedAddress?.area}, {selectedAddress?.district}
                       </p>
-                      <button type="button" onClick={() => setStep(0)} className="mt-1.5 text-[10px] font-bold text-[#E6325C] underline">Edit</button>
+                      <button type="button" onClick={() => setStep(0)} className="mt-1.5 text-[10px] font-bold text-[#C21847] underline">Edit</button>
                     </div>
                     <div className="rounded-[4px] bg-[#FAFBFC] p-3">
-                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Payment</p>
+                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Payment</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#282C3F]">
                         {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : isBkashMerchant ? "bKash merchant checkout" : mfsChoice ? `${mfsChoice.label} · ${mfsChoice.accountNumber}` : paymentName}
                       </p>
@@ -814,7 +814,7 @@ export function CustomerCheckout() {
                               : "Send the amount to our number, then submit the transaction ID. An Admin verifies it."
                             : "Pay when the courier arrives."}
                       </p>
-                      <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-[#E6325C] underline">Edit</button>
+                      <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-[#C21847] underline">Edit</button>
                     </div>
                   </div>
                   {unavailable ? (
@@ -826,7 +826,7 @@ export function CustomerCheckout() {
                     type="button"
                     onClick={() => void placeOrder()}
                     disabled={placing || unavailable}
-                    className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[4px] bg-[#FF3F6C] text-[13px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
+                    className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-[13px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
                   >
                     {placing ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
                     {placing
@@ -841,7 +841,7 @@ export function CustomerCheckout() {
                           ? `Continue with ${mfsChoice.label} · ${formatTaka(payable)}`
                           : `Place COD order · ${formatTaka(payable)}`}
                   </button>
-                  <p className="mt-2 text-center text-[10px] leading-4 text-[#94969F]">
+                  <p className="mt-2 text-center text-[10px] leading-4 text-[#5F636E]">
                     One order only — the button is disabled while we confirm it. Stock is reserved atomically.
                   </p>
                 </div>
@@ -882,14 +882,14 @@ export function CustomerCheckout() {
                             {item.variant.colorName} · {item.variant.size}
                           </p>
                         ) : null}
-                        <p className="text-[9.5px] text-[#94969F]">Qty {item.quantity}</p>
+                        <p className="text-[9.5px] text-[#5F636E]">Qty {item.quantity}</p>
                       </div>
                       <p className="shrink-0 text-[11px] font-bold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
                     </div>
                   ))}
                 </div>
                 <div className="mt-4 border-t border-[#EAEAEC] pt-3">
-                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Coupon code</label>
+                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Coupon code</label>
                   <div className="mt-1.5 flex gap-1.5">
                     <input
                       id="checkout-promo"
@@ -903,7 +903,7 @@ export function CustomerCheckout() {
                       type="button"
                       onClick={() => void refreshQuote(promoInput)}
                       disabled={promoBusy || !promoInput.trim()}
-                      className="h-9 shrink-0 rounded-[4px] bg-[#FF3F6C] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
+                      className="h-9 shrink-0 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
                     >
                       {promoBusy ? "Checking…" : "Apply"}
                     </button>
@@ -957,7 +957,7 @@ export function CustomerCheckout() {
                       </button>
                     </p>
                   ) : null}
-                  <p className="mt-1 text-[9.5px] leading-4 text-[#94969F]">Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
+                  <p className="mt-1 text-[9.5px] leading-4 text-[#5F636E]">Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
                 </div>
                 <dl className="mt-3 space-y-2 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>
@@ -969,14 +969,14 @@ export function CustomerCheckout() {
                   </div>
                   {delivery?.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
                     <div className="flex justify-between gap-2 pl-2 text-[10px]">
-                      <dt className="text-[#94969F]">Free delivery discount</dt>
+                      <dt className="text-[#5F636E]">Free delivery discount</dt>
                       <dd className="font-bold text-[#0b6b56]">−{formatTaka(delivery.shippingDiscountPaisa)}</dd>
                     </div>
                   ) : null}
                   {delivery
                     ? delivery.sellers.map((seller) => (
                         <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
-                          <dt className="text-[#94969F]">
+                          <dt className="text-[#5F636E]">
                             {seller.storeName}
                             {seller.subsidy
                               ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
@@ -1001,7 +1001,7 @@ export function CustomerCheckout() {
                   ) : null}
                   {(quote?.discounts ?? []).map((row) => (
                     <div key={`${row.campaignId}-${row.label}`} className="flex justify-between gap-2 pl-2 text-[10px]">
-                      <dt className="text-[#94969F]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>
+                      <dt className="text-[#5F636E]">{row.code ? `${row.code} · ${row.label}` : row.label}</dt>
                       <dd className="text-[#535766]">−{formatTaka(row.amountPaisa)}</dd>
                     </div>
                   ))}
@@ -1010,14 +1010,14 @@ export function CustomerCheckout() {
                   <span className="text-[12px] font-extrabold text-[#282C3F]">Total</span>
                   <span className="text-lg font-black text-[#282C3F]">{formatTaka(payable)}</span>
                 </div>
-                <p className="mt-2 text-[9.5px] leading-4 text-[#94969F]">
+                <p className="mt-2 text-[9.5px] leading-4 text-[#5F636E]">
                   {delivery
                     ? `Delivery ${delivery.minDays}–${delivery.maxDays} days by division, charged per seller. Free delivery applies per seller above its threshold. The server re-prices the cart, promotions and delivery when the order is placed.`
                     : "Select a delivery address to calculate the delivery fee and total. ANAN re-prices everything on the server when the order is placed."}
                 </p>
                 <div className="mt-3 space-y-1.5 border-t border-[#EAEAEC] pt-3 text-[10px] text-[#535766]">
-                  <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-[#FF3F6C]" aria-hidden /> Approved sellers · stock revalidated</p>
-                  <p className="flex items-center gap-1.5"><Truck size={12} className="text-[#FF3F6C]" aria-hidden /> {commercePolicy ? paymentSummary(commercePolicy) : "Delivery charges are confirmed at checkout"}</p>
+                  <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-[#C21847]" aria-hidden /> Approved sellers · stock revalidated</p>
+                  <p className="flex items-center gap-1.5"><Truck size={12} className="text-[#C21847]" aria-hidden /> {commercePolicy ? paymentSummary(commercePolicy) : "Delivery charges are confirmed at checkout"}</p>
                 </div>
               </div>
             </div>

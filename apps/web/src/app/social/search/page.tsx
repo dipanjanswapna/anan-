@@ -64,15 +64,15 @@ export default function SocialSearchPage() {
           <button type="submit" className="rounded-[4px] bg-brand-600 px-4 text-xs font-extrabold text-white">Search</button>
         </form>
 
-        {busy ? <div className="mt-8 flex items-center gap-2 text-xs font-semibold text-[#94969F]"><Loader2 size={15} className="animate-spin" /> Searching ANAN Social</div> : null}
-        {error ? <p className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-6 text-center text-sm text-[#94969F]">{error}</p> : null}
+        {busy ? <div className="mt-8 flex items-center gap-2 text-xs font-semibold text-[#5F636E]"><Loader2 size={15} className="animate-spin" /> Searching ANAN Social</div> : null}
+        {error ? <p className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-6 text-center text-sm text-[#5F636E]">{error}</p> : null}
 
         {result?.hashtags.length ? (
           <div className="mt-5 flex flex-wrap gap-2">
             {result.hashtags.map((tag) => (
               <button key={tag.id} type="button" onClick={() => setQuery(`#${tag.tag}`)}
                 className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1.5 text-[11px] font-extrabold text-brand-700">
-                <Hash size={12} /> {tag.tag} <span className="font-semibold text-[#94969F]">{tag.postCount}</span>
+                <Hash size={12} /> {tag.tag} <span className="font-semibold text-[#5F636E]">{tag.postCount}</span>
               </button>
             ))}
           </div>
@@ -80,7 +80,7 @@ export default function SocialSearchPage() {
 
         {result?.creators.length ? (
           <section className="mt-6 rounded-[4px] border border-[#F5F5F6] bg-white p-4">
-            <h2 className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Creators</h2>
+            <h2 className="text-[11px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Creators</h2>
             <ul className="mt-3 grid gap-3 sm:grid-cols-2">
               {result.creators.map((creator) => (
                 <li key={creator.handle}>
@@ -88,7 +88,7 @@ export default function SocialSearchPage() {
                     <Avatar src={creator.avatarUrl} name={creator.displayName} size={38} />
                     <span className="min-w-0">
                       <span className="block truncate text-[12.5px] font-extrabold text-[#282C3F]">{creator.displayName}</span>
-                      <span className="block truncate text-[10.5px] text-[#94969F]">@{creator.handle} · {compactNumber(creator.followers)} followers</span>
+                      <span className="block truncate text-[10.5px] text-[#5F636E]">@{creator.handle} · {compactNumber(creator.followers)} followers</span>
                     </span>
                   </Link>
                 </li>
@@ -99,13 +99,13 @@ export default function SocialSearchPage() {
 
         {result?.posts.length ? (
           <div className="mt-6">
-            <h2 className="mb-3 text-[11px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Posts</h2>
+            <h2 className="mb-3 text-[11px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Posts</h2>
             {result.posts.map((post) => <PostCard key={post.id} post={post} onChange={patchPost} />)}
           </div>
         ) : result && !busy ? (
           <div className="mt-8 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
             <p className="text-sm font-extrabold text-[#282C3F]">No result for “{query}”</p>
-            <p className="mt-1.5 text-[12px] text-[#94969F]">Try a creator handle, product name or a different hashtag.</p>
+            <p className="mt-1.5 text-[12px] text-[#5F636E]">Try a creator handle, product name or a different hashtag.</p>
           </div>
         ) : null}
       </div>

@@ -306,13 +306,13 @@ try {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Seller Centre · Marketing</p>
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Seller Centre · Marketing</p>
           <h1 className="mt-1 text-[25px] font-extrabold tracking-[-.6px] text-[#282C3F]">Coupons</h1>
           <p className="mt-1 max-w-3xl text-[12.5px] leading-5 text-[#535766]">
             Create a coupon for your own store. It works only on your products, and ANAN recalculates the final discount at checkout.
           </p>
         </div>
-        <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#FF3F6C] px-4 text-[12px] font-extrabold text-white">
+        <button type="button" onClick={openCreate} className="h-10 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[12px] font-extrabold text-white">
           + New coupon
         </button>
       </div>
@@ -321,15 +321,15 @@ try {
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Discount given</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Discount given</p>
           <p className="mt-2 text-[22px] font-extrabold text-[#282C3F]">{formatTaka(analytics?.totals.discountPaisa ?? "0")}</p>
         </div>
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Orders</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Orders</p>
           <p className="mt-2 text-[22px] font-extrabold text-[#282C3F]">{analytics?.totals.orders ?? 0}</p>
         </div>
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Uses</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Uses</p>
           <p className="mt-2 text-[22px] font-extrabold text-[#282C3F]">{analytics?.totals.redemptions ?? 0}</p>
         </div>
       </div>
@@ -368,7 +368,7 @@ try {
               <div className="block">
                 <span className={couponFieldLabel}>Coupon code</span>
                 <div className="mt-1.5 flex gap-1.5">
-                  {!editingId && <span className="flex h-10 shrink-0 items-center rounded-[6px] border border-[#FFE1E9] bg-[#FFF0F4] px-2 font-mono text-[11px] font-extrabold text-[#E6325C]">ANAN_</span>}
+                  {!editingId && <span className="flex h-10 shrink-0 items-center rounded-[6px] border border-[#FFE1E9] bg-[#FFF0F4] px-2 font-mono text-[11px] font-extrabold text-[#C21847]">ANAN_</span>}
                   <input value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value.toUpperCase().replace(/^ANAN_/, "") })} className="h-10 min-w-0 flex-1 rounded-[6px] border border-[#D4D5D9] px-3 font-mono text-[12.5px] font-bold outline-none transition placeholder:font-normal placeholder:text-[#B6B8C2] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FF3F6C]/10" placeholder="SUMMER25" disabled={Boolean(editingId)} />
                   {!editingId && (
                     <button type="button" onClick={generateCode} className="h-10 shrink-0 rounded-[6px] bg-[#282C3F] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#3A3F55]">
@@ -435,10 +435,10 @@ try {
             <div className="mt-3 rounded-[8px] border border-[#EAEAEC] bg-white p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2">
-                  <Truck size={16} className="mt-0.5 shrink-0 text-[#E6325C]" aria-hidden />
+                  <Truck size={16} className="mt-0.5 shrink-0 text-[#C21847]" aria-hidden />
                   <div>
                     <p className="text-[12px] font-bold text-[#282C3F]">Free shipping or a shipping discount</p>
-                    <p className="text-[10.5px] leading-4 text-[#94969F]">Provide free shipping or a shipping discount with this coupon.</p>
+                    <p className="text-[10.5px] leading-4 text-[#5F636E]">Provide free shipping or a shipping discount with this coupon.</p>
                   </div>
                 </div>
                 <input type="checkbox" checked={form.includeShipping} onChange={(event) => setForm({ ...form, includeShipping: event.target.checked })} className="mt-0.5 h-4 w-4 shrink-0 accent-[#FF3F6C]" />
@@ -527,7 +527,7 @@ try {
               />
             </div>
             {(selectedProducts.length > 0 || selectedCategories.length > 0) && (
-              <p className="mt-2 text-[11px] leading-4 text-[#94969F]">
+              <p className="mt-2 text-[11px] leading-4 text-[#5F636E]">
                 This coupon applies only to your selected products ({selectedProducts.length}) and categories ({selectedCategories.length}).
               </p>
             )}
@@ -578,8 +578,8 @@ try {
           </div>
 
           <div className="rounded-[10px] border border-[#EAEAEC] bg-[#FCFCFD] p-3.5">
-            <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#535766]"><Users size={14} className="text-[#E6325C]" aria-hidden /> Preview note</p>
-            <p className="mt-1 text-[11px] leading-4 text-[#94969F]">The final discount is recalculated at checkout. If another discount does not allow coupons on top, ANAN keeps the better value.</p>
+            <p className="flex items-center gap-1.5 text-[11.5px] font-bold text-[#535766]"><Users size={14} className="text-[#C21847]" aria-hidden /> Preview note</p>
+            <p className="mt-1 text-[11px] leading-4 text-[#5F636E]">The final discount is recalculated at checkout. If another discount does not allow coupons on top, ANAN keeps the better value.</p>
           </div>
         </CouponFormModal>
       )}
@@ -587,7 +587,7 @@ try {
 
       <div className="overflow-x-auto rounded-[4px] border border-[#EAEAEC] bg-white">
         <table className="w-full min-w-[900px] text-left text-[11.5px]">
-          <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#94969F]">
+          <thead className="bg-[#F5F5F6] text-[10px] uppercase tracking-[.08em] text-[#5F636E]">
             <tr>
               <th className="px-3 py-2.5">Coupon</th>
               <th className="px-3 py-2.5">Code</th>
@@ -603,23 +603,23 @@ try {
               <tr key={coupon.id} className="align-top">
                 <td className="px-3 py-2.5">
                   <p className="font-bold text-[#282C3F]">{coupon.name}</p>
-                  <p className="text-[10.5px] text-[#94969F]">
+                  <p className="text-[10.5px] text-[#5F636E]">
                     {coupon.startsAt ? new Date(coupon.startsAt).toLocaleDateString() : "Now"} → {coupon.endsAt ? new Date(coupon.endsAt).toLocaleDateString() : "No expiry"}
                   </p>
-                  {coupon.tags.length ? <p className="mt-0.5 text-[10px] text-[#94969F]">{coupon.tags.join(" · ")}</p> : null}
+                  {coupon.tags.length ? <p className="mt-0.5 text-[10px] text-[#5F636E]">{coupon.tags.join(" · ")}</p> : null}
                 </td>
                 <td className="px-3 py-2.5 font-mono text-[11px] font-bold text-[#282C3F]">{coupon.codes[0]?.code ?? "—"}</td>
                 <td className="px-3 py-2.5 text-[#535766]">
                   {couponLabel(coupon)}
-                  {coupon.shippingDiscountPercent > 0 ? <span className="block text-[10px] text-[#94969F]">−{coupon.shippingDiscountPercent}% delivery</span> : null}
+                  {coupon.shippingDiscountPercent > 0 ? <span className="block text-[10px] text-[#5F636E]">−{coupon.shippingDiscountPercent}% delivery</span> : null}
                 </td>
                 <td className="px-3 py-2.5 text-[#535766]">
                   {coupon.usedCount}{coupon.totalUsageLimit ? ` / ${coupon.totalUsageLimit}` : ""}
-                  <span className="block text-[10px] text-[#94969F]">{coupon.redemptionCount} redemptions</span>
+                  <span className="block text-[10px] text-[#5F636E]">{coupon.redemptionCount} redemptions</span>
                 </td>
                 <td className="px-3 py-2.5 font-bold text-[#282C3F]">
                   {formatTaka(stats.get(coupon.id)?.discountPaisa ?? "0")}
-                  <span className="block text-[10px] font-normal text-[#94969F]">{stats.get(coupon.id)?.orders ?? 0} orders</span>
+                  <span className="block text-[10px] font-normal text-[#5F636E]">{stats.get(coupon.id)?.orders ?? 0} orders</span>
                 </td>
                 <td className="px-3 py-2.5">
                   <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${coupon.status === "ACTIVE" ? "bg-[#E9F8F3] text-[#0b6b56]" : "bg-[#F5F5F6] text-[#535766]"}`}>
@@ -631,7 +631,7 @@ try {
                     <button type="button" onClick={() => edit(coupon)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#535766]">
                       Edit
                     </button>
-                    <button type="button" onClick={() => void toggleStatus(coupon)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#FF3F6C]">
+                    <button type="button" onClick={() => void toggleStatus(coupon)} className="rounded border border-[#E4E5E9] px-2 py-1 text-[10px] font-bold text-[#C21847]">
                       {coupon.status === "ACTIVE" ? "Deactivate" : "Activate"}
                     </button>
                     <button type="button" onClick={() => void deleteCoupon(coupon)} className="rounded border border-[#f3d2dc] px-2 py-1 text-[10px] font-bold text-[#c21e45]">
@@ -643,7 +643,7 @@ try {
             ))}
             {!coupons.length && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-[11.5px] text-[#94969F]">
+                <td colSpan={7} className="px-3 py-8 text-center text-[11.5px] text-[#5F636E]">
                   No coupons yet. Create your first coupon above.
                 </td>
               </tr>

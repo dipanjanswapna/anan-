@@ -97,7 +97,7 @@ export default async function BlogPostPage({ params }: Context) {
       <SiteHeader />
       <article className="container-shell py-8 max-w-3xl">
         <h1 className="text-[24px] font-bold text-[#282C3F] mb-2">{post.titleEn}</h1>
-        <div className="flex items-center gap-3 text-[11px] text-[#94969F] mb-4">
+        <div className="flex items-center gap-3 text-[11px] text-[#5F636E] mb-4">
           {post.authorAvatarUrl ? (
             <img
               src={post.authorAvatarUrl}

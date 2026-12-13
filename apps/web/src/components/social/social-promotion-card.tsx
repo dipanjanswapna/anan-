@@ -83,14 +83,14 @@ export function SocialPromotionCard({
 
       <div className="ml-2 min-w-0">
         <p className="truncate text-[12px] font-bold leading-snug text-[#282C3F]">{name}</p>
-        <p className="text-[12px] font-extrabold leading-snug text-[#FF3F6C]">
+        <p className="text-[12px] font-extrabold leading-snug text-[#C21847]">
           {effectivePriceText}৳
         </p>
         {discountText && (
           <p className="text-[10.5px] font-bold uppercase tracking-[.08em] text-[#282C3F]">{discountText}</p>
         )}
-        <p className="mt-0.5 text-[10px] font-semibold text-[#94969F]">{promotion.storeName || "ANAN Store"}</p>
-        <p className="mt-1 text-[9px] font-semibold text-[#94969F]">
+        <p className="mt-0.5 text-[10px] font-semibold text-[#5F636E]">{promotion.storeName || "ANAN Store"}</p>
+        <p className="mt-1 text-[9px] font-semibold text-[#5F636E]">
           Match {Math.round(promotion.confidenceScore * 100)}% · {promotion.matchType === "exact" ? "Recommended" : "Related"}
         </p>
       </div>
@@ -109,7 +109,7 @@ export function SocialPromotionCard({
         <button
           type="button"
           onClick={onHidden}
-          className="text-[10px] font-semibold text-[#94969F] underline underline-offset-2 transition hover:text-[#535766]"
+          className="text-[10px] font-semibold text-[#5F636E] underline underline-offset-2 transition hover:text-[#535766]"
           aria-label={`Hide this product recommendation`}
         >
           Hide
@@ -117,7 +117,7 @@ export function SocialPromotionCard({
         <button
           type="button"
           onClick={onReported}
-          className="text-[10px] font-semibold text-[#94969F] underline underline-offset-2 transition hover:text-[#535766]"
+          className="text-[10px] font-semibold text-[#5F636E] underline underline-offset-2 transition hover:text-[#535766]"
           aria-label={`Report this product recommendation`}
         >
           Report
@@ -140,7 +140,7 @@ export function RelatedProductsSection({
   return (
     <section className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
       <h2 className="mb-3 flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-[.08em] text-[#282C3F]">
-        <ArrowRight size={16} className="text-[#FF3F6C]" />
+        <ArrowRight size={16} className="text-[#C21847]" />
         Related Products
       </h2>
       <div className="grid grid-cols-2 gap-3">
@@ -154,7 +154,7 @@ export function RelatedProductsSection({
           />
         ))}
       </div>
-      <p className="mt-3 text-[10px] font-semibold text-[#94969F]">
+      <p className="mt-3 text-[10px] font-semibold text-[#5F636E]">
         Products and prices come from the live ANAN Catalog.
       </p>
     </section>

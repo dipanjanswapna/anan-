@@ -46,7 +46,7 @@ export default function BlockCreatorButton({ handle }: { handle: string }) {
       >
         {busy ? "Please wait…" : blocked ? "Unblock creator" : "Block creator"}
       </button>
-      {message ? <p role="status" className="mt-2 text-[11px] font-semibold text-[#94969F]">{message}</p> : null}
+      {message ? <p role="status" className="mt-2 text-[11px] font-semibold text-[#5F636E]">{message}</p> : null}
     </div>
   );
 }

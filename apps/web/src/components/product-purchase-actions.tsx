@@ -113,7 +113,7 @@ export function ProductPurchaseActions({
             aria-label={saved ? "Remove from wishlist" : "Save to wishlist"}
             className="cta-outline h-12 gap-1.5 whitespace-nowrap px-4"
           >
-            <Heart size={15} fill={saved ? "currentColor" : "none"} className={saved ? "text-[#FF3F6C]" : ""} aria-hidden />
+            <Heart size={15} fill={saved ? "currentColor" : "none"} className={saved ? "text-[#C21847]" : ""} aria-hidden />
             <span className="hidden sm:inline">{saved ? "Wishlisted" : "Wishlist"}</span>
           </button>
         </div>
@@ -129,7 +129,7 @@ export function ProductPurchaseActions({
           </button>
           <Link
             href={`/chat?product=${encodeURIComponent(productId)}`}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded border border-[#D4D5D9] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded border border-[#D4D5D9] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#C21847]"
           >
             <MessageCircle size={14} aria-hidden /> Chat with Seller
           </Link>
@@ -160,7 +160,7 @@ export function ProductPurchaseActions({
             disabled={busy !== null}
             aria-pressed={saved}
             className={`inline-flex h-12 w-[30%] max-w-[130px] flex-col items-center justify-center gap-0.5 rounded border text-[9px] font-bold uppercase tracking-[.06em] transition disabled:opacity-50 ${
-              saved ? "border-[#FF3F6C] text-[#FF3F6C]" : "border-[#D4D5D9] text-[#282C3F]"
+              saved ? "border-[#FF3F6C] text-[#C21847]" : "border-[#D4D5D9] text-[#282C3F]"
             }`}
           >
             <Heart size={16} fill={saved ? "currentColor" : "none"} aria-hidden />
@@ -170,7 +170,7 @@ export function ProductPurchaseActions({
             type="button"
             onClick={() => void addToCart(quantity)}
             disabled={outOfStock || busy !== null}
-            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded bg-[#FF3F6C] text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:opacity-45"
+            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded bg-[#D61C4E] hover:bg-[#C21847] text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:opacity-45"
           >
             <ShoppingBag size={16} aria-hidden />
             {busy === "cart" ? "Adding…" : outOfStock ? "Out of stock" : `Add to Bag · ${total}`}

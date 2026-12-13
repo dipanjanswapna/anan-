@@ -107,7 +107,7 @@ export function CommentThread({ postId, open, onClose, onCountChange }: CommentT
               ))}
             </div>
           ) : comments.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[#94969F]">No approved comments yet. Be the first to say something kind.</p>
+            <p className="py-10 text-center text-sm text-[#5F636E]">No approved comments yet. Be the first to say something kind.</p>
           ) : (
             <ul className="space-y-3.5">
               {comments.map((comment) => (
@@ -118,7 +118,7 @@ export function CommentThread({ postId, open, onClose, onCountChange }: CommentT
                       <span className="mr-1.5 font-extrabold text-[#282C3F]">{comment.user?.name ?? "ANAN member"}</span>
                       {comment.body}
                     </p>
-                    <p className="mt-0.5 text-[10.5px] font-semibold text-[#94969F]">{timeAgo(comment.createdAt)}</p>
+                    <p className="mt-0.5 text-[10.5px] font-semibold text-[#5F636E]">{timeAgo(comment.createdAt)}</p>
                   </div>
                 </li>
               ))}
@@ -277,11 +277,11 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
         <div className="min-w-0 flex-1 leading-tight">
           <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="flex items-center gap-1 text-[13px] font-extrabold text-[#282C3F]">
             <span className="truncate">{post.creator.displayName}</span>
-            <BadgeCheck size={13} className="shrink-0 text-[#FF3F6C]" aria-label="Verified ANAN creator" />
+            <BadgeCheck size={13} className="shrink-0 text-[#C21847]" aria-label="Verified ANAN creator" />
           </Link>
-          <span className="block truncate text-[11px] text-[#94969F]">@{post.creator.handle}</span>
+          <span className="block truncate text-[11px] text-[#5F636E]">@{post.creator.handle}</span>
         </div>
-        <span className="shrink-0 text-[10.5px] font-semibold text-[#94969F]">{timeAgo(post.createdAt)}</span>
+        <span className="shrink-0 text-[10.5px] font-semibold text-[#5F636E]">{timeAgo(post.createdAt)}</span>
         <Link href={`/social/p/${post.id}`} aria-label="Open post" className="grid h-8 w-8 place-items-center rounded-full text-[#535766] hover:bg-[#F5F5F6]">
           <MoreHorizontal size={18} />
         </Link>
@@ -347,7 +347,7 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
             onClick={toggleLike}
             aria-pressed={post.likedByMe}
             aria-label={post.likedByMe ? "Unlike post" : "Like post"}
-            className={`grid h-9 w-9 place-items-center rounded-full transition active:scale-90 ${post.likedByMe ? "text-[#FF3F6C]" : "text-[#282C3F] hover:text-[#FF3F6C]"}`}
+            className={`grid h-9 w-9 place-items-center rounded-full transition active:scale-90 ${post.likedByMe ? "text-[#C21847]" : "text-[#282C3F] hover:text-[#C21847]"}`}
           >
             <Heart size={23} className={post.likedByMe ? "fill-[#FF3F6C]" : ""} />
           </button>
@@ -379,7 +379,7 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
             </Link>
             <span className="whitespace-pre-line">{longCaption && !expanded ? `${caption.slice(0, 140)}…` : caption}</span>
             {longCaption ? (
-              <button type="button" onClick={() => setExpanded((value) => !value)} className="ml-1 text-[12px] font-bold text-[#94969F]">
+              <button type="button" onClick={() => setExpanded((value) => !value)} className="ml-1 text-[12px] font-bold text-[#5F636E]">
                 {expanded ? "less" : "more"}
               </button>
             ) : null}
@@ -387,18 +387,18 @@ export function PostCard({ post, onChange }: { post: FeedPost; onChange: (id: st
         ) : null}
 
         {post.commentCount > 0 ? (
-          <button type="button" onClick={() => setCommentsOpen(true)} className="mt-1.5 text-[12.5px] font-semibold text-[#94969F]">
+          <button type="button" onClick={() => setCommentsOpen(true)} className="mt-1.5 text-[12.5px] font-semibold text-[#5F636E]">
             View all {compactNumber(post.commentCount)} comments
           </button>
         ) : (
-          <button type="button" onClick={() => setCommentsOpen(true)} className="mt-1.5 text-[12.5px] font-semibold text-[#94969F]">
+          <button type="button" onClick={() => setCommentsOpen(true)} className="mt-1.5 text-[12.5px] font-semibold text-[#5F636E]">
             Add the first comment
           </button>
         )}
 
         {post.products.length ? <div className="mt-2"><ProductChips products={post.products} /></div> : null}
 
-        <button type="button" onClick={() => setCommentsOpen(true)} className="mt-2 text-left text-[12px] font-semibold text-[#94969F]">
+        <button type="button" onClick={() => setCommentsOpen(true)} className="mt-2 text-left text-[12px] font-semibold text-[#5F636E]">
           Add a comment…
         </button>
         {notice ? <p className="mt-1 text-[11px] font-semibold text-[#535766]">{notice}</p> : null}

@@ -133,11 +133,11 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
           <p className="mt-2 text-sm text-[#535766]">{created.nameEn}</p>
           <dl className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-[4px] bg-[#fcfbfe] p-3">
-              <dt className="text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Product code</dt>
+              <dt className="text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Product code</dt>
               <dd className="mt-1 font-mono text-sm font-bold text-[#282C3F]">{created.productCode}</dd>
             </div>
             <div className="rounded-[4px] bg-[#fcfbfe] p-3">
-              <dt className="text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Status</dt>
+              <dt className="text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Status</dt>
               <dd className="mt-1 text-sm font-bold text-[#282C3F]">{created.status === "APPROVED" ? "Approved & published" : "Draft — awaiting publish"}</dd>
             </div>
           </dl>
@@ -156,7 +156,7 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
             </button>
             <Link href="/admin/products" className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300">Back to review queue</Link>
           </div>
-          {created.status !== "APPROVED" && images.length < 1 && <p className="mt-2 text-[11px] text-[#94969F]">Add at least one image before publishing.</p>}
+          {created.status !== "APPROVED" && images.length < 1 && <p className="mt-2 text-[11px] text-[#5F636E]">Add at least one image before publishing.</p>}
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">

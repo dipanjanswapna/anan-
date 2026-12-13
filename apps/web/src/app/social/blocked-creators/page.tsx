@@ -56,7 +56,7 @@ export default function BlockedCreatorsPage() {
           <ShieldCheck className="mt-0.5 shrink-0 text-brand-600" size={22} aria-hidden />
           <div>
             <h1 className="text-2xl font-extrabold tracking-[-.5px] text-[#282C3F]">Blocked creators</h1>
-            <p className="mt-1 text-[12px] leading-5 text-[#94969F]">
+            <p className="mt-1 text-[12px] leading-5 text-[#5F636E]">
               Creators you block are hidden from your feed, Explore and search while you are signed in. You can unblock them at any time.
             </p>
           </div>
@@ -81,9 +81,9 @@ export default function BlockedCreatorsPage() {
           </div>
         ) : creators.length === 0 ? (
           <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
-            <UserRoundX className="mx-auto text-[#94969F]" size={28} aria-hidden />
+            <UserRoundX className="mx-auto text-[#5F636E]" size={28} aria-hidden />
             <p className="mt-3 text-sm font-extrabold text-[#282C3F]">No blocked creators</p>
-            <p className="mt-1.5 text-[12px] text-[#94969F]">Creators you block will appear here.</p>
+            <p className="mt-1.5 text-[12px] text-[#5F636E]">Creators you block will appear here.</p>
           </div>
         ) : (
           <ul className="mt-6 space-y-2.5">
@@ -102,7 +102,7 @@ export default function BlockedCreatorsPage() {
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-[13px] font-extrabold text-[#282C3F]">{creator.displayName}</span>
-                    <span className="block truncate text-[11px] text-[#94969F]">@{creator.handle}</span>
+                    <span className="block truncate text-[11px] text-[#5F636E]">@{creator.handle}</span>
                   </span>
                 </div>
                 <button

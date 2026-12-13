@@ -116,10 +116,10 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
 
       {campaign && (
         <div className="mt-3 grid gap-2 rounded-xl bg-[#FAFAFB] p-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
-          <p><span className="block text-[10px] uppercase tracking-wide text-[#94969F]">Reservations</span><b>{campaign.stats.reservations}</b> · {campaign.stats.reservedQuantity} units</p>
-          <p><span className="block text-[10px] uppercase tracking-wide text-[#94969F]">Advance collected</span><b>{formatTaka(campaign.stats.advanceCollectedPaisa)}</b></p>
-          <p><span className="block text-[10px] uppercase tracking-wide text-[#94969F]">Remaining value</span><b>{formatTaka(campaign.stats.remainingPaisa)}</b></p>
-          <p><span className="block text-[10px] uppercase tracking-wide text-[#94969F]">Paid / partial / unpaid</span><b>{campaign.stats.paidCount} / {campaign.stats.partialCount} / {campaign.stats.unpaidCount + campaign.stats.noPaymentCount}</b></p>
+          <p><span className="block text-[10px] uppercase tracking-wide text-[#5F636E]">Reservations</span><b>{campaign.stats.reservations}</b> · {campaign.stats.reservedQuantity} units</p>
+          <p><span className="block text-[10px] uppercase tracking-wide text-[#5F636E]">Advance collected</span><b>{formatTaka(campaign.stats.advanceCollectedPaisa)}</b></p>
+          <p><span className="block text-[10px] uppercase tracking-wide text-[#5F636E]">Remaining value</span><b>{formatTaka(campaign.stats.remainingPaisa)}</b></p>
+          <p><span className="block text-[10px] uppercase tracking-wide text-[#5F636E]">Paid / partial / unpaid</span><b>{campaign.stats.paidCount} / {campaign.stats.partialCount} / {campaign.stats.unpaidCount + campaign.stats.noPaymentCount}</b></p>
         </div>
       )}
 
@@ -149,7 +149,7 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
           </div>
 
           <fieldset className="rounded-xl border border-[#EAEAEC] p-3">
-            <legend className="px-1 text-[11px] font-bold uppercase tracking-wide text-[#94969F]">Advance payment — your decision</legend>
+            <legend className="px-1 text-[11px] font-bold uppercase tracking-wide text-[#5F636E]">Advance payment — your decision</legend>
             <div className="grid gap-2 sm:grid-cols-3">
               <label className="text-[11px] font-bold text-[#535766]">Advance type
                 <select name="advanceType" defaultValue={campaign?.advanceType ?? "NONE"} className={inputClass}>
@@ -161,7 +161,7 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
               <label className="text-[11px] font-bold text-[#535766]">Percent (1–100)<input name="advancePercent" inputMode="numeric" defaultValue={campaign?.advancePercent ?? ""} className={inputClass} /></label>
               <label className="text-[11px] font-bold text-[#535766]">Fixed advance (৳ per unit)<input name="advanceTaka" inputMode="decimal" defaultValue={campaign?.advancePaisa ? String(Number(campaign.advancePaisa) / 100) : ""} className={inputClass} /></label>
             </div>
-            <p className="mt-2 text-[10.5px] text-[#94969F]">Example: price {formatTaka(data.product.pricePaisa)} · 50% advance means the customer pays half now and the rest later.</p>
+            <p className="mt-2 text-[10.5px] text-[#5F636E]">Example: price {formatTaka(data.product.pricePaisa)} · 50% advance means the customer pays half now and the rest later.</p>
           </fieldset>
 
           <label className="text-[11px] font-bold text-[#535766]">Pre-order description<textarea name="description" rows={2} defaultValue={campaign?.description ?? ""} className="mt-1 w-full rounded-lg border border-[#D4D5D9] p-2 text-[12.5px]" /></label>
@@ -204,7 +204,7 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
       {campaign?.events.length ? (
         <ol className="mt-3 space-y-1 border-t border-[#F5F5F6] pt-3 text-[11px] text-[#535766]">
           {campaign.events.slice(0, 5).map((eventRow) => (
-            <li key={eventRow.id}><b>{label(eventRow.action)}</b> · {eventRow.summary} <span className="text-[#94969F]">· {formatDateTime(eventRow.createdAt)}</span></li>
+            <li key={eventRow.id}><b>{label(eventRow.action)}</b> · {eventRow.summary} <span className="text-[#5F636E]">· {formatDateTime(eventRow.createdAt)}</span></li>
           ))}
         </ol>
       ) : null}

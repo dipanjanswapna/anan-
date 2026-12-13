@@ -263,18 +263,18 @@ export default async function ProductDetailsPage({
       <SiteHeader />
 
       <div className="container-shell py-3 sm:py-5">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#94969F]">
-          <Link href="/" className="transition hover:text-[#FF3F6C]">Home</Link>
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#5F636E]">
+          <Link href="/" className="transition hover:text-[#C21847]">Home</Link>
           {trail.length ? (
             trail.map((node, index) => (
               <span key={node.id} className="flex items-center gap-1">
                 <ChevronRight size={11} aria-hidden />
                 {index === trail.length - 1 ? (
-                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[#535766] hover:text-[#FF3F6C]">
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="text-[#535766] hover:text-[#C21847]">
                     {node.nameEn}
                   </Link>
                 ) : (
-                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#FF3F6C]">
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#C21847]">
                     {node.nameEn}
                   </Link>
                 )}
@@ -283,7 +283,7 @@ export default async function ProductDetailsPage({
           ) : (
             <span className="flex items-center gap-1">
               <ChevronRight size={11} aria-hidden />
-              <Link href={`/categories/${encodeURIComponent(product.category.slug)}`} className="text-[#535766] hover:text-[#FF3F6C]">
+              <Link href={`/categories/${encodeURIComponent(product.category.slug)}`} className="text-[#535766] hover:text-[#C21847]">
                 {product.category.nameEn}
               </Link>
             </span>
@@ -309,7 +309,7 @@ export default async function ProductDetailsPage({
             <>
             <p className="text-[15px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{product.seller.storeName}</p>
             <h1 className="mt-1 text-[19px] font-normal leading-[1.35] text-[#535766] sm:text-[21px]">{product.nameEn}</h1>
-            {product.nameBn ? <p className="mt-1 text-[13px] text-[#94969F]">{product.nameBn}</p> : null}
+            {product.nameBn ? <p className="mt-1 text-[13px] text-[#5F636E]">{product.nameBn}</p> : null}
 
             <a href="#reviews-heading" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#535766]">
               {product.rating.total ? (
@@ -317,20 +317,20 @@ export default async function ProductDetailsPage({
                   <span className="inline-flex items-center gap-1 rounded-[3px] bg-[#03A685] px-1.5 py-0.5 text-[11px] font-bold text-white">
                     {product.rating.average.toFixed(1)} <Star size={10} className="fill-white" aria-hidden />
                   </span>
-                  <span className="text-[#94969F]">|</span>
+                  <span className="text-[#5F636E]">|</span>
                   <span className="font-bold">{product.rating.total.toLocaleString("en-BD")} Ratings</span>
                 </>
               ) : (
-                <span className="text-[#94969F]">No ratings yet · verified buyers can review after delivery</span>
+                <span className="text-[#5F636E]">No ratings yet · verified buyers can review after delivery</span>
               )}
             </a>
 
             <div className="mt-3 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <span className="text-[22px] font-bold text-[#282C3F]">{formatTaka(product.pricePaisa)}</span>
               {product.compareAtPricePaisa ? (
-                <span className="text-[14px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
+                <span className="text-[14px] text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</span>
               ) : null}
-              {discount !== null ? <span className="text-[13px] font-bold text-[#FF905A]">({discount}% OFF)</span> : null}
+              {discount !== null ? <span className="text-[13px] font-bold text-[#B33E00]">({discount}% OFF)</span> : null}
             </div>
             <p className="mt-0.5 text-[11px] text-[#03A685]">inclusive of all taxes</p>
 
@@ -338,7 +338,7 @@ export default async function ProductDetailsPage({
 
             <p
               className={`mt-2 inline-flex items-center gap-1.5 text-[12px] font-bold ${
-                outOfStock ? "text-[#FF5722]" : lowStock ? "text-[#FF905A]" : "text-[#03A685]"
+                outOfStock ? "text-[#FF5722]" : lowStock ? "text-[#B33E00]" : "text-[#03A685]"
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${outOfStock ? "bg-[#FF5722]" : lowStock ? "bg-[#FF905A]" : "bg-[#03A685]"}`} aria-hidden />
@@ -362,7 +362,7 @@ export default async function ProductDetailsPage({
             {product.descriptionEn ? (
               <p className="mt-3 line-clamp-3 text-[13px] leading-6 text-[#535766]">{product.descriptionEn}</p>
             ) : (
-              <p className="mt-3 text-[13px] leading-6 text-[#94969F]">The seller has not added a description yet.</p>
+              <p className="mt-3 text-[13px] leading-6 text-[#5F636E]">The seller has not added a description yet.</p>
             )}
 
             <DeliveryPincodeCheck productName={product.nameEn} pricePaisa={product.pricePaisa} />
@@ -370,7 +370,7 @@ export default async function ProductDetailsPage({
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">
                 <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">
-                  <Truck size={14} className="text-[#FF3F6C]" aria-hidden /> Delivery
+                  <Truck size={14} className="text-[#C21847]" aria-hidden /> Delivery
                 </p>
                 <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
                   {codPolicy ? codPolicy.summary : "Cash on delivery across Bangladesh. Fee confirmed at checkout."}
@@ -378,7 +378,7 @@ export default async function ProductDetailsPage({
               </div>
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">
                 <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">
-                  <RotateCcw size={14} className="text-[#FF3F6C]" aria-hidden /> Returns
+                  <RotateCcw size={14} className="text-[#C21847]" aria-hidden /> Returns
                 </p>
                 <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
                   {returnsPolicy ? returnsPolicy.summary : "Request a return from your order after delivery, within the return window."}
@@ -391,15 +391,15 @@ export default async function ProductDetailsPage({
               className="mt-3 flex items-center justify-between gap-3 rounded-[4px] border border-[#EAEAEC] p-3 transition hover:border-[#D4D5D9]"
             >
               <span className="flex min-w-0 items-center gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFF0F4] text-[13px] font-bold text-[#FF3F6C]">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FFF0F4] text-[13px] font-bold text-[#C21847]">
                   {product.seller.storeName.trim().charAt(0).toUpperCase()}
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Sold and fulfilled by</span>
+                  <span className="block text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Sold and fulfilled by</span>
                   <span className="mt-0.5 block truncate text-[12.5px] font-bold text-[#282C3F]">{product.seller.storeName}</span>
                 </span>
               </span>
-              <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-[.04em] text-[#FF3F6C]">
+              <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-[.04em] text-[#C21847]">
                 <Store size={13} aria-hidden /> Visit
               </span>
             </Link>
@@ -416,11 +416,11 @@ export default async function ProductDetailsPage({
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
-                <ShieldCheck size={13} className={approvalPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#FF905A]"} aria-hidden />
+                <ShieldCheck size={13} className={approvalPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#B33E00]"} aria-hidden />
                 {approvalPolicy?.status === "LIVE" ? "Listing approved by ANAN" : `Listing review: ${approvalPolicy ? statusLabel[approvalPolicy.status] : "not verified"}`}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
-                <ShieldCheck size={13} className={verificationPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#94969F]"} aria-hidden />
+                <ShieldCheck size={13} className={verificationPolicy?.status === "LIVE" ? "text-[#03A685]" : "text-[#5F636E]"} aria-hidden />
                 {verificationPolicy?.status === "LIVE" ? "Seller verified by ANAN" : `Seller verification: ${verificationPolicy ? statusLabel[verificationPolicy.status] : "not started"}`}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-[4px] bg-[#F5F5F6] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#535766]">
@@ -434,12 +434,12 @@ export default async function ProductDetailsPage({
             <dl className="mt-2 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
               {specs.map((spec) => (
                 <div key={spec.label} className="border-b border-[#EAEAEC] py-2.5">
-                  <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#94969F]">{spec.label}</dt>
+                  <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#5F636E]">{spec.label}</dt>
                   <dd className="mt-0.5 break-words text-[12px] font-semibold text-[#282C3F]">{spec.value}</dd>
                 </div>
               ))}
             </dl>
-            <p className="mt-2.5 text-[10.5px] leading-4 text-[#94969F]">
+            <p className="mt-2.5 text-[10.5px] leading-4 text-[#5F636E]">
               {product.variants?.length
                 ? `Offered in ${new Set(product.variants.map((variant) => variant.colorName)).size} colour${new Set(product.variants.map((variant) => variant.colorName)).size === 1 ? "" : "s"} and ${new Set(product.variants.map((variant) => variant.size)).size} size${new Set(product.variants.map((variant) => variant.size)).size === 1 ? "" : "s"}; pick both above for the exact SKU.`
                 : "Colour, size and other variants are not offered by this seller in the current catalogue."}
@@ -450,7 +450,7 @@ export default async function ProductDetailsPage({
                 <dl className="mt-1 grid grid-cols-1 gap-x-5 sm:grid-cols-2">
                   {[...(product.attributes ?? []), ...(product.categoryAttributes ?? []).map((attribute) => ({ label: attribute.label, value: attribute.value }))].map((attribute) => (
                     <div key={`${attribute.label}-${attribute.value}`} className="border-b border-[#EAEAEC] py-2">
-                      <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#94969F]">{attribute.label}</dt>
+                      <dt className="text-[10.5px] uppercase tracking-[.06em] text-[#5F636E]">{attribute.label}</dt>
                       <dd className="mt-0.5 break-words text-[12px] font-semibold text-[#282C3F]">
                         {attribute.value.startsWith("#") && /^#[0-9a-fA-F]{6}$/.test(attribute.value) ? (
                           <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full border border-[#D4D5D9]" style={{ backgroundColor: attribute.value }} />{attribute.value}</span>
@@ -469,7 +469,7 @@ export default async function ProductDetailsPage({
             <details>
               <summary className="flex cursor-pointer items-center justify-between gap-3 text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">
                 <span className="inline-flex items-center gap-2">Size chart</span>
-                <span className="text-[10px] font-semibold uppercase tracking-[.06em] text-[#FF3F6C]">Measurements in {product.sizeChart.unit}</span>
+                <span className="text-[10px] font-semibold uppercase tracking-[.06em] text-[#C21847]">Measurements in {product.sizeChart.unit}</span>
               </summary>
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[320px] border-collapse text-left text-[11.5px]">
@@ -493,7 +493,7 @@ export default async function ProductDetailsPage({
                   </tbody>
                 </table>
               </div>
-              <p className="mt-2 text-[10.5px] leading-4 text-[#94969F]">
+              <p className="mt-2 text-[10.5px] leading-4 text-[#5F636E]">
                 Provided by the seller and checked during ANAN listing review. Measure yourself and compare before ordering;
                 sizes can vary by style.
               </p>
@@ -505,11 +505,11 @@ export default async function ProductDetailsPage({
           <section aria-labelledby="creator-content-heading" className="mt-4 rounded-[4px] border border-[#EAEAEC] p-4 sm:p-5">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#FF3F6C]">Real creator discoveries</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#C21847]">Real creator discoveries</p>
                 <h2 id="creator-content-heading" className="mt-1 text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">See this product in action</h2>
-                <p className="mt-1 text-[11.5px] leading-5 text-[#94969F]">Creator posts linked to this exact product and approved by ANAN moderation.</p>
+                <p className="mt-1 text-[11.5px] leading-5 text-[#5F636E]">Creator posts linked to this exact product and approved by ANAN moderation.</p>
               </div>
-              <Link href="/social" className="text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline">Explore Social Studio</Link>
+              <Link href="/social" className="text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline">Explore Social Studio</Link>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {product.creatorPosts.map((post) => (
@@ -518,7 +518,7 @@ export default async function ProductDetailsPage({
                     {post.mediaType === "IMAGE" ? <img src={post.mediaUrl} alt={post.caption || "Creator product demonstration"} className="h-full w-full object-cover" loading="lazy" /> : <video src={post.mediaUrl} controls playsInline preload="metadata" className="h-full w-full object-cover" />}
                   </div>
                   <div className="p-3">
-                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-bold text-[#FF3F6C] hover:underline">{post.creator.displayName} · @{post.creator.handle}</Link>
+                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-xs font-bold text-[#C21847] hover:underline">{post.creator.displayName} · @{post.creator.handle}</Link>
                     {post.caption ? <p className="mt-1 line-clamp-3 text-xs leading-5 text-[#535766]">{post.caption}</p> : null}
                   </div>
                 </article>
@@ -534,7 +534,7 @@ export default async function ProductDetailsPage({
               <ShieldCheck size={11} aria-hidden /> Verified purchases only
             </span>
           </div>
-          <p className="mt-2 text-[11.5px] leading-5 text-[#94969F]">
+          <p className="mt-2 text-[11.5px] leading-5 text-[#5F636E]">
             A review can only be written by a customer whose order of this product was delivered. ANAN never invents ratings
             or review counts.
           </p>

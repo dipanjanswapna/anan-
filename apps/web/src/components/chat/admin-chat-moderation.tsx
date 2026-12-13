@@ -196,7 +196,7 @@ export function AdminChatModeration() {
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Trust &amp; safety</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#C21847]">Trust &amp; safety</p>
           <h1 className="mt-0.5 text-[22px] font-extrabold tracking-[-.03em] text-[#282C3F]">Chat moderation</h1>
           <p className="mt-1 max-w-[640px] text-[11.5px] leading-5 text-[#535766]">
             Review reported conversations only. Every opened report is audit-logged; moderators cannot browse private chats without a report.
@@ -209,7 +209,7 @@ export function AdminChatModeration() {
 
       <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {[
-          { label: "Open reports", value: openCount, icon: Flag, tone: "text-[#FF3F6C] bg-[#FFF0F4]" },
+          { label: "Open reports", value: openCount, icon: Flag, tone: "text-[#C21847] bg-[#FFF0F4]" },
           { label: "Under review", value: reviewCount, icon: MessageSquareWarning, tone: "text-[#B35C1E] bg-[#FFF8EC]" },
           { label: "Resolved", value: stats?.resolved ?? 0, icon: CheckCircle2, tone: "text-[#087A65] bg-[#F2FBF7]" },
           { label: "Chat-restricted users", value: stats?.blocked ?? 0, icon: ShieldAlert, tone: "text-[#B4233C] bg-[#FFF7F9]" },
@@ -218,7 +218,7 @@ export function AdminChatModeration() {
           <div key={item.label} className="rounded-[4px] border border-[#EAEAEC] bg-white p-3 shadow-[0_2px_8px_rgba(40,44,63,.03)]">
             <span className={`grid h-7 w-7 place-items-center rounded-[4px] ${item.tone}`}><item.icon size={14} aria-hidden /></span>
             <p className="mt-2 text-[20px] font-extrabold leading-none text-[#282C3F]">{item.value}</p>
-            <p className="mt-1 text-[9.5px] font-semibold uppercase tracking-[.05em] text-[#94969F]">{item.label}</p>
+            <p className="mt-1 text-[9.5px] font-semibold uppercase tracking-[.05em] text-[#5F636E]">{item.label}</p>
           </div>
         ))}
       </div>
@@ -235,7 +235,7 @@ export function AdminChatModeration() {
                   key={item}
                   type="button"
                   onClick={() => { setStatus(item); setSelected(""); setDetail(null); }}
-                  className={`h-7 flex-1 rounded-[3px] text-[9px] font-bold uppercase tracking-[.04em] transition ${status === item ? "bg-white text-[#282C3F] shadow-sm" : "text-[#94969F] hover:text-[#535766]"}`}
+                  className={`h-7 flex-1 rounded-[3px] text-[9px] font-bold uppercase tracking-[.04em] transition ${status === item ? "bg-white text-[#282C3F] shadow-sm" : "text-[#5F636E] hover:text-[#535766]"}`}
                 >
                   {item === "UNDER_REVIEW" ? "Review" : item === "ALL" ? "All" : statusLabel[item]}
                 </button>
@@ -255,14 +255,14 @@ export function AdminChatModeration() {
                   onClick={() => setSelected(report.id)}
                   className={`relative block w-full border-b border-[#F2F2F4] px-3 py-3 text-left transition ${selected === report.id ? "bg-[#FFF0F4]" : "bg-white hover:bg-[#FAFAFB]"}`}
                 >
-                  {selected === report.id ? <span className="absolute inset-y-0 left-0 w-[3px] bg-[#FF3F6C]" aria-hidden /> : null}
+                  {selected === report.id ? <span className="absolute inset-y-0 left-0 w-[3px] bg-[#D61C4E] hover:bg-[#C21847]" aria-hidden /> : null}
                   <div className="flex items-start justify-between gap-2">
                     <span className={`rounded-full border px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-[.04em] ${statusTone[report.status]}`}>{statusLabel[report.status]}</span>
-                    <span className="text-[9px] text-[#94969F]">{formatDateTime(report.createdAt)}</span>
+                    <span className="text-[9px] text-[#5F636E]">{formatDateTime(report.createdAt)}</span>
                   </div>
-                  <p className="mt-1.5 flex items-center gap-1 text-[11.5px] font-bold text-[#282C3F]"><Flag size={11} className="text-[#FF3F6C]" aria-hidden /> {reasonLabel(report.reason)}</p>
+                  <p className="mt-1.5 flex items-center gap-1 text-[11.5px] font-bold text-[#282C3F]"><Flag size={11} className="text-[#C21847]" aria-hidden /> {reasonLabel(report.reason)}</p>
                   <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-[#535766]">{report.message?.body || report.details || "Reported conversation"}</p>
-                  <p className="mt-1.5 flex items-center gap-1 truncate text-[9.5px] text-[#94969F]">
+                  <p className="mt-1.5 flex items-center gap-1 truncate text-[9.5px] text-[#5F636E]">
                     <Store size={10} aria-hidden /> {report.conversation.seller.storeName}
                     <ArrowRight size={9} aria-hidden /> {report.reported.name || "Customer"}
                   </p>
@@ -272,7 +272,7 @@ export function AdminChatModeration() {
               <div className="px-5 py-12 text-center">
                 <CheckCircle2 size={24} className="mx-auto text-[#03A685]" aria-hidden />
                 <p className="mt-2 text-[12px] font-bold text-[#282C3F]">No reports in this queue</p>
-                <p className="mt-1 text-[10.5px] text-[#94969F]">Safety reports from buyers and sellers will appear here.</p>
+                <p className="mt-1 text-[10.5px] text-[#5F636E]">Safety reports from buyers and sellers will appear here.</p>
               </div>
             )}
           </div>
@@ -280,15 +280,15 @@ export function AdminChatModeration() {
 
         <section className="min-h-0 overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white shadow-[0_4px_12px_rgba(40,44,63,.04)]">
           {selected && loadingDetail ? (
-            <div className="flex min-h-[520px] items-center justify-center"><LoaderCircle size={24} className="animate-spin text-[#FF3F6C]" aria-hidden /></div>
+            <div className="flex min-h-[520px] items-center justify-center"><LoaderCircle size={24} className="animate-spin text-[#C21847]" aria-hidden /></div>
           ) : detail ? (
             <div className="flex max-h-[calc(100dvh-270px)] min-h-[560px] flex-col">
               <div className="border-b border-[#EAEAEC] px-4 py-3.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[.14em] text-[#FF3F6C]"><ShieldAlert size={12} aria-hidden /> Reported conversation</p>
+                    <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[.14em] text-[#C21847]"><ShieldAlert size={12} aria-hidden /> Reported conversation</p>
                     <h2 className="mt-1 text-[15px] font-extrabold text-[#282C3F]">{reasonLabel(detail.report.reason)}</h2>
-                    <p className="mt-0.5 text-[10px] text-[#94969F]">Report {detail.report.id} · filed {formatDateTime(detail.report.createdAt)}</p>
+                    <p className="mt-0.5 text-[10px] text-[#5F636E]">Report {detail.report.id} · filed {formatDateTime(detail.report.createdAt)}</p>
                   </div>
                   <span className={`rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.04em] ${statusTone[detail.report.status]}`}>{statusLabel[detail.report.status]}</span>
                 </div>
@@ -300,38 +300,38 @@ export function AdminChatModeration() {
               <div className="soft-scrollbar min-h-0 flex-1 overflow-y-auto">
                 <div className="grid gap-2 border-b border-[#EAEAEC] px-4 py-3 sm:grid-cols-3">
                   <div>
-                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Product</p>
-                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Package size={11} className="mt-0.5 shrink-0 text-[#FF3F6C]" aria-hidden /> {detail.conversation.product.nameEn}</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Product</p>
+                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Package size={11} className="mt-0.5 shrink-0 text-[#C21847]" aria-hidden /> {detail.conversation.product.nameEn}</p>
                   </div>
                   <div>
-                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Seller</p>
-                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Store size={11} className="mt-0.5 shrink-0 text-[#FF3F6C]" aria-hidden /> {detail.conversation.provider}</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Seller</p>
+                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Store size={11} className="mt-0.5 shrink-0 text-[#C21847]" aria-hidden /> {detail.conversation.provider}</p>
                   </div>
                   <div>
-                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">People</p>
-                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Users size={11} className="mt-0.5 shrink-0 text-[#FF3F6C]" aria-hidden /> {detail.report.reporter.name || "Buyer"} → {detail.report.reported.name || "Seller"}</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">People</p>
+                    <p className="mt-0.5 flex items-start gap-1 text-[10.5px] font-semibold text-[#282C3F]"><Users size={11} className="mt-0.5 shrink-0 text-[#C21847]" aria-hidden /> {detail.report.reporter.name || "Buyer"} → {detail.report.reported.name || "Seller"}</p>
                   </div>
                 </div>
 
                 {detail.report.details ? (
                   <div className="border-b border-[#EAEAEC] px-4 py-3">
-                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Reporter&apos;s note</p>
+                    <p className="text-[8.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Reporter&apos;s note</p>
                     <p className="mt-1 whitespace-pre-wrap text-[10.5px] leading-5 text-[#535766]">{detail.report.details}</p>
                   </div>
                 ) : null}
 
                 <div className="space-y-2 px-4 py-4">
-                  <p className="text-[8.5px] font-bold uppercase tracking-[.12em] text-[#94969F]">Conversation transcript · latest {detail.messages.length} messages</p>
+                  <p className="text-[8.5px] font-bold uppercase tracking-[.12em] text-[#5F636E]">Conversation transcript · latest {detail.messages.length} messages</p>
                   {detail.messages.map((message) => (
                     <div key={message.id} className={`rounded-[4px] border px-3 py-2 ${message.reported ? "border-[#FFD6DE] bg-[#FFF7F9]" : "border-[#EAEAEC] bg-white"}`}>
                       <div className="flex flex-wrap items-center justify-between gap-1">
                         <p className="text-[9.5px] font-bold text-[#282C3F]">
-                          {message.sender.name || "ANAN user"} <span className="font-normal text-[#94969F]">· {message.sender.role.toLowerCase()}</span>
-                          {message.reported ? <span className="ml-1.5 rounded-full bg-[#FF3F6C] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">Reported</span> : null}
+                          {message.sender.name || "ANAN user"} <span className="font-normal text-[#5F636E]">· {message.sender.role.toLowerCase()}</span>
+                          {message.reported ? <span className="ml-1.5 rounded-full bg-[#D61C4E] hover:bg-[#C21847] px-1.5 py-0.5 text-[8px] font-bold uppercase text-white">Reported</span> : null}
                         </p>
-                        <p className="text-[8.5px] text-[#94969F]">{formatDateTime(message.createdAt)}</p>
+                        <p className="text-[8.5px] text-[#5F636E]">{formatDateTime(message.createdAt)}</p>
                       </div>
-                      {message.body ? <p className={`mt-1 whitespace-pre-wrap text-[10.5px] leading-4 ${message.body ? "text-[#535766]" : "italic text-[#94969F]"}`}>{message.body}</p> : null}
+                      {message.body ? <p className={`mt-1 whitespace-pre-wrap text-[10.5px] leading-4 ${message.body ? "text-[#535766]" : "italic text-[#5F636E]"}`}>{message.body}</p> : null}
                       {message.attachments.length ? (
                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                           {message.attachments.map((attachment) => (
@@ -347,7 +347,7 @@ export function AdminChatModeration() {
               </div>
 
               <div className="border-t border-[#EAEAEC] bg-[#FAFAFB] p-3.5">
-                <p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#94969F]">Moderation decision</p>
+                <p className="text-[9px] font-bold uppercase tracking-[.12em] text-[#5F636E]">Moderation decision</p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   <label className="block">
                     <span className="field-label">Status</span>
@@ -370,7 +370,7 @@ export function AdminChatModeration() {
                   <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} maxLength={2000} placeholder="What did you find and why is this the right decision?" className="field-input resize-none text-[11px]" />
                 </label>
                 <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-[9px] text-[#94969F]">Saving writes a ChatAuditLog entry with your admin id.</p>
+                  <p className="text-[9px] text-[#5F636E]">Saving writes a ChatAuditLog entry with your admin id.</p>
                   <button type="button" onClick={() => void saveDecision()} disabled={saving} className="cta-primary h-9 px-4 text-[10.5px]">
                     {saving ? <LoaderCircle size={13} className="animate-spin" /> : <ShieldCheck size={13} />} {saving ? "Saving" : "Save decision"}
                   </button>
@@ -380,13 +380,13 @@ export function AdminChatModeration() {
           ) : (
             <div className="grid min-h-[560px] place-items-center px-6 text-center">
               <div>
-                <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#FFF0F4] text-[#FF3F6C]"><MessageSquareWarning size={24} aria-hidden /></span>
+                <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-[#FFF0F4] text-[#C21847]"><MessageSquareWarning size={24} aria-hidden /></span>
                 <h2 className="mt-3 text-[15px] font-extrabold text-[#282C3F]">Select a report to review</h2>
-                <p className="mx-auto mt-1 max-w-[340px] text-[10.5px] leading-5 text-[#94969F]">
+                <p className="mx-auto mt-1 max-w-[340px] text-[10.5px] leading-5 text-[#5F636E]">
                   The conversation transcript opens only for a filed report. Each open is captured in the audit log for privacy accountability.
                 </p>
                 <div className="mx-auto mt-3 flex max-w-[330px] items-start gap-2 rounded-[4px] border border-[#EAEAEC] bg-[#FAFAFB] px-3 py-2 text-left text-[9.5px] leading-4 text-[#535766]">
-                  <XCircle size={13} className="mt-0.5 shrink-0 text-[#94969F]" aria-hidden />
+                  <XCircle size={13} className="mt-0.5 shrink-0 text-[#5F636E]" aria-hidden />
                   Indiscriminate private-chat reading is not available in this console.
                 </div>
               </div>
@@ -395,7 +395,7 @@ export function AdminChatModeration() {
         </section>
       </div>
 
-      <p className="mt-3 flex items-center gap-1.5 text-[9.5px] text-[#94969F]">
+      <p className="mt-3 flex items-center gap-1.5 text-[9.5px] text-[#5F636E]">
         <ShieldCheck size={11} aria-hidden /> Moderation policy: review only reported messages, record a reason, and use the least restrictive action that resolves the harm.
       </p>
       <p className="sr-only">{prettyStatus(status)} queue</p>

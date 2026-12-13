@@ -25,11 +25,11 @@ export default async function DigitalOrdersPage() {
       <div className="mx-auto max-w-[860px] px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <Link href="/digital" className="text-[11.5px] font-bold text-[#535766] hover:text-[#FF3F6C]">← ANAN Digital</Link>
+            <Link href="/digital" className="text-[11.5px] font-bold text-[#535766] hover:text-[#C21847]">← ANAN Digital</Link>
             <h1 className="mt-2 text-2xl font-extrabold tracking-[-.02em] text-[#282C3F]">My digital orders</h1>
-            <p className="mt-1 text-xs text-[#94969F]">Codes, downloads and operator deliveries linked to your account.</p>
+            <p className="mt-1 text-xs text-[#5F636E]">Codes, downloads and operator deliveries linked to your account.</p>
           </div>
-          <Link href="/digital/subscriptions" className="text-[11.5px] font-extrabold text-[#FF3F6C] hover:underline">Subscriptions →</Link>
+          <Link href="/digital/subscriptions" className="text-[11.5px] font-extrabold text-[#C21847] hover:underline">Subscriptions →</Link>
         </div>
 
         {orders === null ? (
@@ -39,7 +39,7 @@ export default async function DigitalOrdersPage() {
             <p className="text-3xl">🧾</p>
             <p className="mt-3 font-extrabold text-[#282C3F]">No digital orders yet</p>
             <p className="mt-1 text-sm text-[#535766]">Gift cards, top-ups and downloads you buy will appear here.</p>
-            <Link href="/digital" className="mt-5 inline-flex h-10 items-center rounded-[4px] bg-[#FF3F6C] px-5 text-sm font-extrabold text-white">Browse digital products</Link>
+            <Link href="/digital" className="mt-5 inline-flex h-10 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-sm font-extrabold text-white">Browse digital products</Link>
           </div>
         ) : (
           <div className="mt-5 space-y-3">
@@ -48,7 +48,7 @@ export default async function DigitalOrdersPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-extrabold text-[#282C3F]">{order.orderNumber}</p>
-                    <p className="mt-0.5 text-[11.5px] text-[#94969F]">{formatDateTime(order.createdAt)}</p>
+                    <p className="mt-0.5 text-[11.5px] text-[#5F636E]">{formatDateTime(order.createdAt)}</p>
                   </div>
                   <span className="rounded-full bg-[#F5F5F6] px-3 py-1 text-[10px] font-extrabold uppercase tracking-[.05em] text-[#535766]">{order.status.replaceAll("_", " ")}</span>
                 </div>
@@ -56,7 +56,7 @@ export default async function DigitalOrdersPage() {
                   {order.items.map((item) => `${item.productName} · ${item.planName} × ${item.quantity}`).join(" | ")}
                 </p>
                 <div className="mt-2 flex items-center justify-between">
-                  <span className="text-[11px] text-[#94969F]">{order.items.every((item) => item.fulfillmentStatus === "SUCCEEDED") ? "All items delivered" : "Delivery in progress"}</span>
+                  <span className="text-[11px] text-[#5F636E]">{order.items.every((item) => item.fulfillmentStatus === "SUCCEEDED") ? "All items delivered" : "Delivery in progress"}</span>
                   <span className="text-sm font-extrabold text-[#282C3F]">{formatTaka(order.totalPaisa)}</span>
                 </div>
               </Link>

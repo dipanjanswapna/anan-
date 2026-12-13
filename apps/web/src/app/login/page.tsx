@@ -40,7 +40,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <>
           <CustomerAuthForm mode="signin" nextPath={safeNext(params.next)} />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href={`/login?next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href={`/login?next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#C21847] hover:underline">
               Use a password instead
             </Link>
           </p>
@@ -49,7 +49,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <>
           <PasswordAuthForm mode="signin" nextPath={safeNext(params.next)} />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href={`/login?code=1&next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href={`/login?code=1&next=${encodeURIComponent(safeNext(params.next))}`} className="font-bold text-[#C21847] hover:underline">
               Sign in with a one-time SMS code
             </Link>
           </p>

@@ -45,7 +45,7 @@ type GeoData = {
   postcodes: Postcode[];
 };
 
-const field = "mt-1 h-11 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100 disabled:bg-[#f7f4fb] disabled:text-[#94969F]";
+const field = "mt-1 h-11 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100 disabled:bg-[#f7f4fb] disabled:text-[#5F636E]";
 const label = "block text-[11px] font-bold text-[#5e526d]";
 
 const EMPTY: GeoData = { divisions: [], districts: [], upazilas: [], unions: [], cities: [], postcodes: [] };
@@ -348,7 +348,7 @@ export function BangladeshAddressPicker({
       <div className="overflow-hidden rounded-xl border border-[#EAEAEC]">
         <iframe title="Delivery location map" src={mapSrc} className="h-48 w-full" loading="lazy" referrerPolicy="no-referrer-when-downgrade" />
       </div>
-      <p className="text-[10px] leading-4 text-[#94969F]">Map data © OpenStreetMap contributors. The pin shows the selected post office, upazila or your device location; write the exact house address below.</p>
+      <p className="text-[10px] leading-4 text-[#5F636E]">Map data © OpenStreetMap contributors. The pin shows the selected post office, upazila or your device location; write the exact house address below.</p>
     </div>
   );
 }

@@ -48,7 +48,7 @@ export default async function BlogPage() {
       <section className="container-shell py-8">
         <h1 className="text-[20px] font-bold text-[#282C3F] mb-6">Blog</h1>
         {items.length === 0 ? (
-          <p className="text-[12px] text-[#94969F]">
+          <p className="text-[12px] text-[#5F636E]">
             No blog posts found. Check back later for new stories.
           </p>
         ) : (
@@ -70,7 +70,7 @@ export default async function BlogPage() {
                     />
                   ) : (
                     <div
-                      className="flex items-center justify-center h-full text-[#94969F]"
+                      className="flex items-center justify-center h-full text-[#5F636E]"
                     >
                       <ChevronRight size={24} aria-hidden />
                     </div>
@@ -80,7 +80,7 @@ export default async function BlogPage() {
                   <h2 className="text-[14px] font-medium text-[#282C3F] line-clamp-2">
                     <Link
                       href={`/blog/${post.slug}`}
-                      className="hover:text-[#FF3F6C] transition"
+                      className="hover:text-[#C21847] transition"
                     >
                       {post.titleEn}
                     </Link>
@@ -88,7 +88,7 @@ export default async function BlogPage() {
                   <p className="mt-1 text-[11px] text-[#535766] line-clamp-2">
                     {post.excerptEn ?? ""}
                   </p>
-                  <div className="mt-2 flex items-center gap-2 text-[11px] text-[#94969F]">
+                  <div className="mt-2 flex items-center gap-2 text-[11px] text-[#5F636E]">
                     <span>{post.readingMinutes} min read</span>
                     <span>/</span>
                     <span>{post.viewCount} views</span>

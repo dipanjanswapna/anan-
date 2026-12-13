@@ -35,7 +35,7 @@ const statusStyles: Record<ProductStatus, string> = {
   PENDING_APPROVAL: "bg-amber-50 text-amber-700",
   APPROVED: "bg-emerald-50 text-emerald-700",
   REJECTED: "bg-rose-50 text-rose-700",
-  ARCHIVED: "bg-[#F5F5F6] text-[#94969F]",
+  ARCHIVED: "bg-[#F5F5F6] text-[#5F636E]",
 };
 const filters: Array<{ value: string; label: string }> = [
   { value: "ALL", label: "All products" },
@@ -172,7 +172,7 @@ export function SellerProducts() {
           onSubmit={(event) => { event.preventDefault(); void load(filter, search); }}
           className="flex h-11 items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white px-3 lg:w-72"
         >
-          <Search size={15} className="text-[#94969F]" aria-hidden />
+          <Search size={15} className="text-[#5F636E]" aria-hidden />
           <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label="Search your products" placeholder="Search products" className="w-full bg-transparent text-sm outline-none" />
         </form>
       </div>
@@ -205,8 +205,8 @@ export function SellerProducts() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`badge ${statusStyles[product.status]}`}>{prettyStatus(product.status)}</span>
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#94969F]">{product.category.nameEn}</span>
-                      <span className="text-[10px] text-[#94969F]">· {product._count.images} {product._count.images === 1 ? "image" : "images"}</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5F636E]">{product.category.nameEn}</span>
+                      <span className="text-[10px] text-[#5F636E]">· {product._count.images} {product._count.images === 1 ? "image" : "images"}</span>
                     </div>
                     <h2 className="mt-1.5 truncate text-sm font-extrabold text-[#282C3F] sm:text-base">{product.nameEn}</h2>
                     {product.nameBn && <p className="mt-0.5 text-xs text-[#535766]">{product.nameBn}</p>}
@@ -227,7 +227,7 @@ export function SellerProducts() {
                       </button>
                     )}
                     {product.status !== "ARCHIVED" && product.status !== "PENDING_APPROVAL" && (
-                      <button disabled={busy === product.id} onClick={() => void act(product, "archive")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#94969F] hover:border-rose-200 hover:text-rose-700 disabled:opacity-50"><Archive size={13} aria-hidden /> Archive</button>
+                      <button disabled={busy === product.id} onClick={() => void act(product, "archive")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#5F636E] hover:border-rose-200 hover:text-rose-700 disabled:opacity-50"><Archive size={13} aria-hidden /> Archive</button>
                     )}
                     {product.status === "ARCHIVED" && (
                       <button disabled={busy === product.id} onClick={() => void act(product, "restore")} className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300 disabled:opacity-50"><RotateCcw size={13} aria-hidden /> Restore</button>

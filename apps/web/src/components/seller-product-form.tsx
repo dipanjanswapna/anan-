@@ -30,7 +30,7 @@ const statusStyles: Record<ProductStatus, string> = {
   CHANGES_REQUESTED: "bg-amber-50 text-amber-800",
   REJECTED: "bg-rose-50 text-rose-700",
   SUSPENDED: "bg-rose-50 text-rose-700",
-  ARCHIVED: "bg-[#F5F5F6] text-[#94969F]",
+  ARCHIVED: "bg-[#F5F5F6] text-[#5F636E]",
 };
 
 async function api(path: string, init?: RequestInit) {
@@ -105,7 +105,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
       ) : (
         <>
           <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
-          {busy && <p className="mt-2 text-[11px] text-[#94969F]">Saving the draft and its pre-order settings…</p>}
+          {busy && <p className="mt-2 text-[11px] text-[#5F636E]">Saving the draft and its pre-order settings…</p>}
           <p className="mt-4 rounded-xl border border-dashed border-[#E5E8EF] bg-[#FCFCFD] px-4 py-3 text-[11.5px] leading-5 text-[#8C92A0]">After you save the draft, the picture uploader opens here. Each picture is matched to a colour and its SKU — no separate page.</p>
           <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
         </>
@@ -243,7 +243,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
               </button>
             )}
             {product.status !== "ARCHIVED" && product.status !== "PENDING_APPROVAL" && product.status !== "SUSPENDED" && (
-              <button onClick={() => void lifecycle("archive")} disabled={lifecycleBusy !== ""} className="inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#94969F] hover:border-rose-200 hover:text-rose-700 disabled:opacity-50">
+              <button onClick={() => void lifecycle("archive")} disabled={lifecycleBusy !== ""} className="inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#5F636E] hover:border-rose-200 hover:text-rose-700 disabled:opacity-50">
                 <Archive size={14} aria-hidden /> Archive listing
               </button>
             )}
@@ -252,14 +252,14 @@ export function SellerProductEditor({ productId, categories, created = false }: 
                 <RotateCcw size={14} aria-hidden /> Restore as draft
               </button>
             )}
-            {canSubmit && imageCount < 1 && <p className="text-[11px] text-[#94969F]">Add at least one image before submitting.</p>}
+            {canSubmit && imageCount < 1 && <p className="text-[11px] text-[#5F636E]">Add at least one image before submitting.</p>}
           </div>
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#282C3F]">Images</h2>
-            <span className="text-[10px] font-bold text-[#94969F]">{imageCount}/8</span>
+            <span className="text-[10px] font-bold text-[#5F636E]">{imageCount}/8</span>
           </div>
           <div className="mt-3 flex gap-2">
             {product.images.length ? product.images.slice(0, 4).map((image) => (
@@ -270,22 +270,22 @@ export function SellerProductEditor({ productId, categories, created = false }: 
               </div>
             )) : <p className="text-[11px] text-[#535766]">No images yet. Images need Admin approval before they appear publicly.</p>}
           </div>
-          <p className="mt-3 text-[10.5px] leading-4 text-[#94969F]">Add or replace pictures in the uploader below. They are live at once.</p>
+          <p className="mt-3 text-[10.5px] leading-4 text-[#5F636E]">Add or replace pictures in the uploader below. They are live at once.</p>
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Product code</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Product code</p>
           <p className="mt-1 font-mono text-sm font-bold text-[#282C3F]">{product.productCode}</p>
-          <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Variants</p>
+          <p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Variants</p>
           <p className="mt-1 text-[11px] text-[#535766]">
             {product.variants.length ? `${product.variants.length} colour × size combinations` : "None — single stock listing"}
           </p>
-          {product.variants[0] && <p className="mt-2 break-all font-mono text-[10px] text-[#94969F]">First SKU {product.variants[0].sku}</p>}
+          {product.variants[0] && <p className="mt-2 break-all font-mono text-[10px] text-[#5F636E]">First SKU {product.variants[0].sku}</p>}
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex items-center gap-2">
-            <Clock3 size={14} className="text-[#94969F]" aria-hidden />
+            <Clock3 size={14} className="text-[#5F636E]" aria-hidden />
             <h2 className="text-sm font-extrabold text-[#282C3F">Revision history</h2>
           </div>
           {logs.length ? (
@@ -294,7 +294,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
                 <li key={log.id} className="border-l-2 border-[#EAEAEC] pl-3">
                   <p className="text-[11px] font-bold text-[#282C3F]">{prettyStatus(log.action)}</p>
                   <p className="mt-0.5 text-[11px] leading-5 text-[#535766]">{log.summary}</p>
-                  <p className="mt-0.5 text-[10px] text-[#94969F]">{formatDateTime(log.createdAt)} · {prettyStatus(log.actorRole)}</p>
+                  <p className="mt-0.5 text-[10px] text-[#5F636E]">{formatDateTime(log.createdAt)} · {prettyStatus(log.actorRole)}</p>
                 </li>
               ))}
             </ol>
@@ -308,7 +308,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
           {product.status === "APPROVED" ? (
             <Link href={`/products/${encodeURIComponent(product.slug)}`} className="mt-1.5 block break-all text-[11px] font-bold text-brand-700 underline">/products/{product.slug}</Link>
           ) : (
-            <p className="mt-1.5 break-all text-[11px] text-[#7a6a90]">/products/{product.slug}<br /><span className="text-[#94969F]">Available after approval.</span></p>
+            <p className="mt-1.5 break-all text-[11px] text-[#7a6a90]">/products/{product.slug}<br /><span className="text-[#5F636E]">Available after approval.</span></p>
           )}
         </section>
       </aside>

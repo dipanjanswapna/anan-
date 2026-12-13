@@ -146,7 +146,7 @@ export function AdminDelivery() {
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${draft.enabled ? "left-[22px]" : "left-0.5"}`} />
                 </button>
               </div>
-              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#94969F]"}`}>
+              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#5F636E]"}`}>
                 {draft.enabled ? "On · sellers can book" : "Off · hidden from sellers"}
               </p>
               <p className={`mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${courier.hasCredentials ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>

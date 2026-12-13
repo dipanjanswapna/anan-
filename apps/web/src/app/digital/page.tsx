@@ -64,7 +64,7 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
       <section className="border-b border-[#EAEAEC] bg-gradient-to-r from-[#FFF0F4] via-white to-[#F7F1FF]">
         <div className="mx-auto grid max-w-[1180px] gap-6 px-4 py-10 sm:px-6 md:grid-cols-[1.15fr_.85fr] md:items-center">
           <div>
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#FF3F6C]/25 bg-white px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#FF3F6C]">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[#FF3F6C]/25 bg-white px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#C21847]">
               ANAN Digital
             </span>
             <h1 className="mt-3 text-[32px] font-extrabold leading-[1.05] tracking-[-.03em] text-[#282C3F] sm:text-[42px]">
@@ -81,7 +81,7 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
             </div>
           </div>
           <div className="rounded-[6px] border border-[#EAEAEC] bg-white p-5 shadow-[0_14px_40px_rgba(40,44,63,.06)]">
-            <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">How delivery works</p>
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">How delivery works</p>
             <ol className="mt-3 space-y-3 text-sm text-[#535766]">
               {[
                 "Choose a plan and fill the fields the product needs, such as Player ID or region.",
@@ -89,7 +89,7 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
                 "The fulfilment engine issues a code, download link or operator delivery in your order page.",
               ].map((step, index) => (
                 <li key={step} className="flex gap-3">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF0F4] text-[11px] font-extrabold text-[#FF3F6C]">{index + 1}</span>
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF0F4] text-[11px] font-extrabold text-[#C21847]">{index + 1}</span>
                   <span className="leading-6">{step}</span>
                 </li>
               ))}
@@ -100,14 +100,14 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
 
       <div className="mx-auto max-w-[1180px] px-4 py-8 sm:px-6">
         <div className="flex flex-wrap items-center gap-2">
-          <Link href="/digital" className={`rounded-full border px-4 py-2 text-xs font-extrabold ${!type ? "border-[#FF3F6C] bg-[#FF3F6C] text-white" : "border-[#EAEAEC] bg-white text-[#535766] hover:border-[#FF3F6C]"}`}>
+          <Link href="/digital" className={`rounded-full border px-4 py-2 text-xs font-extrabold ${!type ? "border-[#FF3F6C] bg-[#D61C4E] hover:bg-[#C21847] text-white" : "border-[#EAEAEC] bg-white text-[#535766] hover:border-[#FF3F6C]"}`}>
             All digital
           </Link>
           {types.map((row) => (
             <Link
               key={row.id}
               href={`/digital?type=${row.code}`}
-              className={`rounded-full border px-4 py-2 text-xs font-extrabold ${type === row.code ? "border-[#FF3F6C] bg-[#FF3F6C] text-white" : "border-[#EAEAEC] bg-white text-[#535766] hover:border-[#FF3F6C]"}`}
+              className={`rounded-full border px-4 py-2 text-xs font-extrabold ${type === row.code ? "border-[#FF3F6C] bg-[#D61C4E] hover:bg-[#C21847] text-white" : "border-[#EAEAEC] bg-white text-[#535766] hover:border-[#FF3F6C]"}`}
             >
               {typeIcon[row.code] ?? "✦"} {row.nameEn} <span className="ml-1 opacity-60">{row.count}</span>
             </Link>
@@ -117,7 +117,7 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
         <div className="mt-6 flex items-end justify-between gap-4">
           <div>
             <h2 className="text-xl font-extrabold tracking-[-.02em] text-[#282C3F]">{activeType ? activeType.nameEn : "All digital products"}</h2>
-            <p className="mt-1 text-xs text-[#94969F]">{total} product{total === 1 ? "" : "s"} available{activeType?.description ? ` · ${activeType.description}` : ""}</p>
+            <p className="mt-1 text-xs text-[#5F636E]">{total} product{total === 1 ? "" : "s"} available{activeType?.description ? ` · ${activeType.description}` : ""}</p>
           </div>
           <span className="hidden text-[11px] font-bold text-[#03A685] sm:block">● Approved catalogue only</span>
         </div>
@@ -135,16 +135,16 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
                     {product.imageUrl ? <img src={product.imageUrl} alt={product.nameEn} className="h-full w-full object-cover" /> : (typeIcon[product.type.code] ?? "✦")}
                   </div>
                   <div className="p-4">
-                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.1em] text-[#FF3F6C]">
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.1em] text-[#C21847]">
                       <span>{product.type.nameEn}</span>
                       {discount > 0 && <span className="rounded bg-[#FFF0F4] px-1.5 py-0.5">{discount}% off</span>}
                     </div>
-                    <h3 className="mt-1.5 line-clamp-2 text-sm font-extrabold leading-5 text-[#282C3F] group-hover:text-[#FF3F6C]">{product.nameEn}</h3>
+                    <h3 className="mt-1.5 line-clamp-2 text-sm font-extrabold leading-5 text-[#282C3F] group-hover:text-[#C21847]">{product.nameEn}</h3>
                     <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#535766]">{product.shortDescription}</p>
                     <div className="mt-3 flex items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-extrabold text-[#282C3F]">{formatTaka(from)}</p>
-                        {product.compareAtPricePaisa && <p className="text-[11px] text-[#94969F] line-through">{formatTaka(product.compareAtPricePaisa)}</p>}
+                        {product.compareAtPricePaisa && <p className="text-[11px] text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</p>}
                       </div>
                       <span className="rounded-[3px] bg-[#F5F5F6] px-2 py-1 text-[10px] font-extrabold text-[#535766]">{deliveryLabel[product.deliveryMode]}</span>
                     </div>

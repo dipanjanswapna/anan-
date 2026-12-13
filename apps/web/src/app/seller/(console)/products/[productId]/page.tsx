@@ -29,11 +29,11 @@ export default async function EditSellerProductPage({ params, searchParams }: Co
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/seller/products" className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C]">
+        <Link href="/seller/products" className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#C21847]">
           <ArrowLeft size={13} aria-hidden /> Your products
         </Link>
         <header className="mt-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Edit listing</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Edit listing</p>
           <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Product details</h1>
           <p className="mt-1.5 max-w-2xl text-[12.5px] leading-5 text-[#535766]">Stock, low-stock alerts and warehouse changes apply instantly. Changing name, price, description, images, variants or other shopper-facing details on a live product pauses the listing and sends it back to Admin for review.</p>
         </header>

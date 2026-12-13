@@ -40,7 +40,7 @@ type CheckResult = {
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-start justify-between gap-3">
-      <span className="shrink-0 text-[#94969F]">{label}</span>
+      <span className="shrink-0 text-[#5F636E]">{label}</span>
       <span className="text-right font-semibold text-[#282C3F]">{value}</span>
     </div>
   );
@@ -117,7 +117,7 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
   return (
     <div className="mt-5 rounded-[4px] border border-[#EAEAEC] p-3.5">
       <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
-        <MapPin size={13} className="text-[#FF3F6C]" aria-hidden /> Delivery options
+        <MapPin size={13} className="text-[#C21847]" aria-hidden /> Delivery options
       </p>
       <form onSubmit={onSubmit} className="mt-2.5 flex items-center gap-2">
         <label className="flex h-10 flex-1 items-center gap-2 rounded-[4px] border border-[#D4D5D9] px-2.5 focus-within:border-[#FF3F6C]">
@@ -128,13 +128,13 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
             inputMode="numeric"
             maxLength={4}
             placeholder="Enter postcode"
-            className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#94969F]"
+            className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#5F636E]"
           />
         </label>
         <button
           type="submit"
           disabled={loading}
-          className="flex h-10 shrink-0 items-center gap-1.5 px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:bg-[#FFF0F4] disabled:opacity-60"
+          className="flex h-10 shrink-0 items-center gap-1.5 px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:bg-[#FFF0F4] disabled:opacity-60"
         >
           {loading ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
           Check
@@ -171,13 +171,13 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
                 {activeCourierLabels ? (
                   <Row label="Courier" value={activeCourierLabels} />
                 ) : (
-                  <p className="flex items-start gap-1.5 pt-0.5 text-[#94969F]">
+                  <p className="flex items-start gap-1.5 pt-0.5 text-[#5F636E]">
                     <Truck size={12} className="mt-0.5 shrink-0" aria-hidden />
                     <span>{productName} ships after the seller confirms your order; the courier name and date are shared on tracking.</span>
                   </p>
                 )}
                 {result.freeAboveSubtotalPaisa ? (
-                  <p className="pt-0.5 text-[#94969F]">
+                  <p className="pt-0.5 text-[#5F636E]">
                     Free delivery on orders of {formatTaka(result.freeAboveSubtotalPaisa)} or more to this division.
                   </p>
                 ) : null}
@@ -193,7 +193,7 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
           )}
         </div>
       ) : (
-        <p className="mt-2 text-[11px] leading-5 text-[#94969F]">
+        <p className="mt-2 text-[11px] leading-5 text-[#5F636E]">
           Enter a postcode to see the delivery charge and time for your area.
         </p>
       )}

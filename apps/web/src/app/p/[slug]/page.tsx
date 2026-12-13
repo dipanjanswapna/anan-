@@ -59,7 +59,7 @@ export default async function CmsSlugPage({ params }: Context) {
         {page.ctaText && page.ctaUrl ? (
           <a
             href={page.ctaUrl}
-            className="mt-6 inline-flex h-10 items-center rounded-[4px] bg-[#FF3F6C] px-5 text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
+            className="mt-6 inline-flex h-10 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
           >
             {page.ctaText}
           </a>

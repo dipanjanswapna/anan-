@@ -126,7 +126,7 @@ export function MfsPaymentPanel({ orderId, totalPaisa }: { orderId: string; tota
           </p>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-[#faf7ff] p-3">
             <div>
-              <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">{state.label} number</p>
+              <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">{state.label} number</p>
               <p className="mt-0.5 font-mono text-base font-extrabold tracking-wide text-[#282C3F]">
                 {state.accountNumber || "Not published"}
               </p>

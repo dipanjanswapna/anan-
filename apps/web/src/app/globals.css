@@ -115,15 +115,17 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
    White canvas, vibrant pink/magenta accent, charcoal text. Product photos
    stay the loudest thing on the page; chrome stays quiet. */
 :root {
-  /* Brand */
-  --color-brand-primary: #FF3F6C;
-  --color-brand-hover: #E6325C;
+  /* Brand — the solid button shade is darker than the decorative pink so
+     white button text passes WCAG AA (4.5:1); #FF3F6C stays for fills,
+     gradients and large graphics where 3:1 is enough. */
+  --color-brand-primary: #D61C4E;
+  --color-brand-hover: #C21847;
   --color-brand-tint: #FFF0F4;
 
   /* Text */
   --color-text-main: #282C3F;
   --color-text-sub: #535766;
-  --color-text-muted: #94969F;
+  --color-text-muted: #5F636E;
 
   /* Semantic */
   --color-offer: #FF905A;
@@ -207,7 +209,7 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
 .social-scope .border-white { border-color: var(--social-surface-2) !important; }
 .social-scope .text-\[\#282C3F\] { color: var(--social-ink) !important; }
 .social-scope .text-\[\#535766\] { color: var(--social-muted) !important; }
-.social-scope .text-\[\#94969F\] { color: var(--social-muted) !important; }
+.social-scope .text-\[\#5F636E\] { color: var(--social-muted) !important; }
 .social-scope .border-b-\[\#F5F5F6\] { border-color: var(--social-border) !important; }
 .social-scope .backdrop-blur-fallback { backdrop-filter: blur(12px); }
 .social-scope .backdrop-blur-xl { backdrop-filter: blur(12px); }
@@ -222,7 +224,7 @@ body { background: var(--anan-canvas); color: var(--anan-ink); }
 .social-scope .focus-visible\:outline { outline: 2px solid #ff3f6c; }
 .social-scope .btn-primary { background-color: var(--social-ink) !important; color: var(--social-card) !important; }
 .social-scope .btn-primary:not([data-ink-on-dark]) { background-color: var(--social-ink) !important; }
-.social-scope .placeholder\:text-\[\#94969F\] { color: var(--social-muted) !important; }
+.social-scope .placeholder\:text-\[\#5F636E\] { color: var(--social-muted) !important; }
 .social-scope .hover\:bg-\[\#F5F5F6\] { background-color: var(--social-card-hover) !important; }
 .social-scope .hover\:bg-white { background-color: var(--social-card-hover) !important; }
 .social-scope .hover\:bg-\[transparent\] { background-color: transparent !important; }

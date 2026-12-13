@@ -20,7 +20,7 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const fieldClass =
-  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 const errorTextClass = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
 
@@ -139,21 +139,21 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
       <div className="flex items-center gap-2" aria-hidden>
         <span
           className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
-            step === "details" ? "bg-[#FF3F6C] text-white" : "bg-[#FFF0F4] text-[#E6325C]"
+            step === "details" ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#FFF0F4] text-[#C21847]"
           }`}
         >
           {step === "code" ? <Check size={12} /> : "1"}
         </span>
-        <span className={`h-px flex-1 ${step === "code" ? "bg-[#FF3F6C]" : "bg-[#EAEAEC]"}`} />
+        <span className={`h-px flex-1 ${step === "code" ? "bg-[#D61C4E] hover:bg-[#C21847]" : "bg-[#EAEAEC]"}`} />
         <span
           className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
-            step === "code" ? "bg-[#FF3F6C] text-white" : "bg-[#F5F5F6] text-[#94969F]"
+            step === "code" ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#F5F5F6] text-[#5F636E]"
           }`}
         >
           2
         </span>
       </div>
-      <p className="mt-2 text-[10px] font-bold uppercase tracking-[.14em] text-[#94969F]">
+      <p className="mt-2 text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">
         {step === "details" ? "Mobile verification" : "Enter your code"}
       </p>
 
@@ -219,7 +219,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
             {fieldErrors.phone ? (
               <p id="auth-phone-error" className={errorTextClass}>{fieldErrors.phone}</p>
             ) : (
-              <p id="auth-phone-hint" className="mt-1.5 text-[10.5px] leading-4 text-[#94969F]">
+              <p id="auth-phone-hint" className="mt-1.5 text-[10.5px] leading-4 text-[#5F636E]">
                 Bangladeshi numbers only. We will text a 6-digit code — no password needed.
               </p>
             )}
@@ -237,7 +237,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
                 />
                 <span>
                   I agree to ANAN’s{" "}
-                  <Link href="/help#privacy" className="font-bold text-[#FF3F6C] underline decoration-[#FFD9E2] underline-offset-2">
+                  <Link href="/help#privacy" className="font-bold text-[#C21847] underline decoration-[#FFD9E2] underline-offset-2">
                     terms and privacy notice
                   </Link>{" "}
                   and to receive my verification code by SMS.
@@ -265,11 +265,11 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
 
           <p className="pt-1 text-center text-[11.5px] text-[#535766]">
             {mode === "signin" ? (
-              <>New to ANAN? <Link href="/signup" className="font-bold text-[#FF3F6C] hover:underline">Create an account</Link></>
+              <>New to ANAN? <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Create an account</Link></>
             ) : mode === "signup" ? (
-              <>Already have an account? <Link href="/login" className="font-bold text-[#FF3F6C] hover:underline">Sign in</Link></>
+              <>Already have an account? <Link href="/login" className="font-bold text-[#C21847] hover:underline">Sign in</Link></>
             ) : (
-              <>Approved seller? <Link href="/seller/login" className="font-bold text-[#FF3F6C] hover:underline">Seller sign in</Link></>
+              <>Approved seller? <Link href="/seller/login" className="font-bold text-[#C21847] hover:underline">Seller sign in</Link></>
             )}
           </p>
         </form>
@@ -321,7 +321,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
                 setError("");
                 setNotice("");
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#535766] hover:text-[#FF3F6C]"
+              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#535766] hover:text-[#C21847]"
             >
               <ArrowLeft size={13} aria-hidden /> Change number
             </button>
@@ -329,7 +329,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
               type="button"
               disabled={resendIn > 0 || busy}
               onClick={() => void requestCode()}
-              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C] disabled:text-[#94969F]"
+              className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#C21847] disabled:text-[#5F636E]"
             >
               <RefreshCw size={12} aria-hidden />
               {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
@@ -338,7 +338,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
         </form>
       )}
 
-      <p className="mt-5 flex items-start gap-2 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#94969F]">
+      <p className="mt-5 flex items-start gap-2 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#5F636E]">
         <ShieldCheck size={13} className="mt-px shrink-0 text-[#03A685]" aria-hidden />
         Codes expire after 5 minutes. Requests are rate-limited to protect your number.
       </p>

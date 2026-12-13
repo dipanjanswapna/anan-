@@ -77,8 +77,8 @@ export function CouponMultiSelect({
     <div className="rounded-[4px] border border-[#EAEAEC] p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#94969F]">{label}</p>
-          <p className="mt-1 max-w-[560px] text-[10.5px] leading-4 text-[#94969F]">{hint}</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-[.08em] text-[#5F636E]">{label}</p>
+          <p className="mt-1 max-w-[560px] text-[10.5px] leading-4 text-[#5F636E]">{hint}</p>
         </div>
         {selectedIds.length > 0 && (
           <span className="rounded-full bg-[#EEF4FF] px-2 py-0.5 text-[10.5px] font-bold text-[#3155a6]">
@@ -95,12 +95,12 @@ export function CouponMultiSelect({
               <button type="button" aria-label={`Remove ${itemLabel(id)}`} onClick={() => onToggle(id, false)} className="shrink-0 rounded-full px-1 text-[#d92c52]">×</button>
             </span>
           ))}
-          <button type="button" onClick={onClear} className="text-[10.5px] font-bold text-[#FF3F6C] underline">Clear all</button>
+          <button type="button" onClick={onClear} className="text-[10.5px] font-bold text-[#C21847] underline">Clear all</button>
         </div>
       )}
 
       <input value={query} onChange={(event) => setQuery(event.target.value)} className="field-input mt-2" placeholder={placeholder} aria-label={`Search ${label}`} />
-      <span className="mt-1 block text-[10px] text-[#94969F]">
+      <span className="mt-1 block text-[10px] text-[#5F636E]">
         {matches.length} match{matches.length === 1 ? "" : "es"} · showing {visible.length}
       </span>
 
@@ -117,16 +117,16 @@ export function CouponMultiSelect({
               />
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{item.label}</span>
-                {item.sub && <span className="block truncate text-[10px] text-[#94969F]">{item.sub}</span>}
+                {item.sub && <span className="block truncate text-[10px] text-[#5F636E]">{item.sub}</span>}
               </span>
             </label>
           );
         })}
-        {!visible.length && <p className="px-1 py-2 text-[11px] text-[#94969F]">{needle ? "No match for this search." : emptyText}</p>}
+        {!visible.length && <p className="px-1 py-2 text-[11px] text-[#5F636E]">{needle ? "No match for this search." : emptyText}</p>}
       </div>
 
       {hiddenCount > 0 && (
-        <button type="button" onClick={() => setShowAll(true)} className="mt-1 text-[11px] font-bold text-[#FF3F6C] underline">
+        <button type="button" onClick={() => setShowAll(true)} className="mt-1 text-[11px] font-bold text-[#C21847] underline">
           Show {hiddenCount} more
         </button>
       )}

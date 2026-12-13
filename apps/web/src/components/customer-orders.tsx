@@ -130,14 +130,14 @@ export function CustomerOrders() {
               <article key={order.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[9.5px] font-bold uppercase tracking-[.12em] text-[#94969F]">Order reference</p>
+                    <p className="text-[9.5px] font-bold uppercase tracking-[.12em] text-[#5F636E]">Order reference</p>
                     <p className="mt-0.5 truncate font-mono text-[12px] font-bold text-[#282C3F]">{order.id}</p>
-                    <p className="mt-1 text-[10.5px] text-[#94969F]">Placed {formatDate(order.createdAt)} · {itemCount} item{itemCount === 1 ? "" : "s"}</p>
+                    <p className="mt-1 text-[10.5px] text-[#5F636E]">Placed {formatDate(order.createdAt)} · {itemCount} item{itemCount === 1 ? "" : "s"}</p>
                   </div>
                   <div className="flex flex-col items-end gap-1.5">
                     <span className={`rounded-full px-2.5 py-1 text-[9.5px] font-extrabold ${tone(order.status)}`}>{prettyStatus(order.status)}</span>
                     <span className="text-[15px] font-extrabold text-[#282C3F]">{formatTaka(order.totalPaisa)}</span>
-                    <span className="text-[9.5px] text-[#94969F]">{methodLabel(order.paymentMethod)} · {order.paymentMethod === "CASH_ON_DELIVERY" && order.paymentStatus !== "PAID" ? `Cash due ${formatTaka(order.totalPaisa)}` : paymentLabel(order.paymentMethod, order.paymentStatus)}</span>
+                    <span className="text-[9.5px] text-[#5F636E]">{methodLabel(order.paymentMethod)} · {order.paymentMethod === "CASH_ON_DELIVERY" && order.paymentStatus !== "PAID" ? `Cash due ${formatTaka(order.totalPaisa)}` : paymentLabel(order.paymentMethod, order.paymentStatus)}</span>
                   </div>
                 </div>
 
@@ -164,7 +164,7 @@ export function CustomerOrders() {
                           <Link
                             key={item.id}
                             href={`/chat?product=${encodeURIComponent(item.productId)}&order=${encodeURIComponent(order.id)}`}
-                            className="inline-flex items-center gap-1 rounded-full border border-[#EAEAEC] px-2.5 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+                            className="inline-flex items-center gap-1 rounded-full border border-[#EAEAEC] px-2.5 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#C21847]"
                           >
                             <MessageCircle size={10} aria-hidden /> Chat · {item.productNameEn}
                           </Link>

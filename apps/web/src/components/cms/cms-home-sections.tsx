@@ -68,7 +68,7 @@ export async function CmsHomeSections() {
                       ))}
                     </div>
                   ) : (
-                    <p className="py-8 text-center text-[12px] text-[#94969F]">No products yet.</p>
+                    <p className="py-8 text-center text-[12px] text-[#5F636E]">No products yet.</p>
                   )}
                 </div>
               );
@@ -95,16 +95,16 @@ export async function CmsHomeSections() {
                             {store.storeName}
                           </div>
                           {store.tagline ? (
-                            <div className="mt-0.5 text-[11px] text-[#94969F]">{store.tagline}</div>
+                            <div className="mt-0.5 text-[11px] text-[#5F636E]">{store.tagline}</div>
                           ) : null}
-                          <div className="mt-1 text-[11px] text-[#94969F]">
+                          <div className="mt-1 text-[11px] text-[#5F636E]">
                             {store.city ?? "Anywhere in Bangladesh"} · {store.productCount} products
                           </div>
                         </a>
                       ))}
                     </div>
                   ) : (
-                    <p className="py-8 text-center text-[12px] text-[#94969F]">No stores featured yet.</p>
+                    <p className="py-8 text-center text-[12px] text-[#5F636E]">No stores featured yet.</p>
                   )}
                 </div>
               );
@@ -127,15 +127,15 @@ export async function CmsHomeSections() {
                               {post.creator.displayName}
                             </div>
                             {post.caption ? (
-                              <div className="text-[11px] text-[#94969F] line-clamp-2">{post.caption}</div>
+                              <div className="text-[11px] text-[#5F636E] line-clamp-2">{post.caption}</div>
                             ) : null}
-                            <div className="text-[10px] text-[#94969F]">{post.viewCount} views</div>
+                            <div className="text-[10px] text-[#5F636E]">{post.viewCount} views</div>
                           </div>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="py-8 text-center text-[12px] text-[#94969F]">No social posts yet.</p>
+                    <p className="py-8 text-center text-[12px] text-[#5F636E]">No social posts yet.</p>
                   )}
                 </div>
               );
@@ -160,20 +160,20 @@ export async function CmsHomeSections() {
                               className="h-40 w-full object-cover"
                             />
                           ) : (
-                            <div className="h-40 w-full bg-[#F5F5F6] flex items-center justify-center text-[#94969F]">
+                            <div className="h-40 w-full bg-[#F5F5F6] flex items-center justify-center text-[#5F636E]">
                               Blog
                             </div>
                           )}
                           <div className="p-3">
-                            <div className="text-[13px] font-semibold text-[#282C3F] group-hover:text-[#FF3F6C]">
+                            <div className="text-[13px] font-semibold text-[#282C3F] group-hover:text-[#C21847]">
                               {post.titleEn}
                             </div>
                             {post.excerptEn ? (
-                              <div className="mt-1 text-[11px] text-[#94969F] line-clamp-2">
+                              <div className="mt-1 text-[11px] text-[#5F636E] line-clamp-2">
                                 {post.excerptEn}
                               </div>
                             ) : null}
-                            <div className="mt-2 text-[10px] text-[#94969F]">
+                            <div className="mt-2 text-[10px] text-[#5F636E]">
                               {post.readingMinutes} min read
                             </div>
                           </div>
@@ -181,13 +181,13 @@ export async function CmsHomeSections() {
                       ))}
                     </div>
                   ) : (
-                    <p className="py-8 text-center text-[12px] text-[#94969F]">No stories yet.</p>
+                    <p className="py-8 text-center text-[12px] text-[#5F636E]">No stories yet.</p>
                   )}
                 </div>
               );
             default:
               return (
-                <div key={section.id} className="py-8 text-center text-[12px] text-[#94969F]">
+                <div key={section.id} className="py-8 text-center text-[12px] text-[#5F636E]">
                   Section {section.headingEn ?? section.sectionType} is not configured yet.
                 </div>
               );

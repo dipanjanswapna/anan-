@@ -18,7 +18,7 @@ function inline(value: string, keyPrefix: string): ReactNode[] {
           <a
             key={`${keyPrefix}-a-${index}`}
             href={href}
-            className="font-semibold text-[#FF3F6C] underline decoration-[#FF3F6C]/30 underline-offset-2 hover:decoration-[#FF3F6C]"
+            className="font-semibold text-[#C21847] underline decoration-[#FF3F6C]/30 underline-offset-2 hover:decoration-[#FF3F6C]"
             {...(href.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}
           >
             {link[1]}

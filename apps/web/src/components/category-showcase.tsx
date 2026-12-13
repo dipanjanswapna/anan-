@@ -149,7 +149,7 @@ export function CategoryShowcase({
       {showHeading && href ? (
         <Link
           href={href}
-          className="hidden items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:gap-2 sm:flex"
+          className="hidden items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:gap-2 sm:flex"
         >
           {linkLabel} <ArrowRight size={15} aria-hidden />
         </Link>
@@ -184,7 +184,7 @@ export function CategoryShowcase({
       {showHeading ? (
         <div className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
           <div className="min-w-0">
-            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Shop by category</p>
+            <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">Shop by category</p>
             <h2 className="text-[20px] font-bold tracking-[.01em] text-[#282C3F] sm:text-[24px]">{title}</h2>
             <p className="mt-1 text-[12px] text-[#535766] sm:text-[13px]">{detail}</p>
           </div>
@@ -223,7 +223,7 @@ export function CategoryShowcase({
                     />
                   ) : (
                     <span
-                      className="flex h-full w-full items-center justify-center text-2xl font-bold text-[#FF3F6C]"
+                      className="flex h-full w-full items-center justify-center text-2xl font-bold text-[#C21847]"
                       style={{ backgroundColor: fallbackTint(category.slug) }}
                     >
                       {category.nameEn.charAt(0)}
@@ -234,10 +234,10 @@ export function CategoryShowcase({
                   </span>
                 </span>
                 <span className="block px-2 py-2.5 text-center">
-                  <span className="block truncate text-[12px] font-bold uppercase tracking-[.03em] text-[#282C3F] group-hover:text-[#FF3F6C] sm:text-[13px]">
+                  <span className="block truncate text-[12px] font-bold uppercase tracking-[.03em] text-[#282C3F] group-hover:text-[#C21847] sm:text-[13px]">
                     {category.nameEn}
                   </span>
-                  <span className="mt-0.5 block truncate text-[10px] text-[#94969F]">
+                  <span className="mt-0.5 block truncate text-[10px] text-[#5F636E]">
                     {childNames.length ? childNames.join(" · ") : category.nameBn ?? `${category.productCount} items`}
                   </span>
                 </span>
@@ -250,7 +250,7 @@ export function CategoryShowcase({
       {href ? (
         <Link
           href={href}
-          className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] sm:hidden"
+          className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] sm:hidden"
         >
           {linkLabel} <ArrowRight size={14} aria-hidden />
         </Link>

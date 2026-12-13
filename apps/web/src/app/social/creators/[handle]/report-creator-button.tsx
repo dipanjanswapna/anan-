@@ -36,10 +36,10 @@ export default function ReportCreatorButton({ handle }: { handle: string }) {
           </select>
           <textarea value={details} onChange={(event) => setDetails(event.target.value)} rows={2} maxLength={1000} placeholder="What happened?" className="mt-2 w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[11px]" />
           <button type="button" disabled={busy} onClick={() => void submit()} className="mt-2 w-full rounded-[4px] bg-brand-600 py-2 text-[11px] font-bold text-white disabled:opacity-50">{busy ? "Sending…" : "Send report"}</button>
-          {message ? <p className="mt-1 text-[10px] text-[#94969F]">{message}</p> : null}
+          {message ? <p className="mt-1 text-[10px] text-[#5F636E]">{message}</p> : null}
         </div>
       ) : null}
-      {!open && message ? <span className="ml-2 text-[10px] text-[#94969F]">{message}</span> : null}
+      {!open && message ? <span className="ml-2 text-[10px] text-[#5F636E]">{message}</span> : null}
     </span>
   );
 }

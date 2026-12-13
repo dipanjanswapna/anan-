@@ -92,17 +92,17 @@ export function StaffAuthLayout({
               <span className="text-[18px] font-extrabold uppercase leading-none tracking-[.02em] text-[#282C3F]">ANAN</span>
             </Link>
             <div className="flex items-center gap-4 text-[10.5px] font-bold uppercase tracking-[.06em]">
-              <Link href={admin ? "/seller/login" : "/admin/login"} className="text-[#535766] transition hover:text-[#FF3F6C]">
+              <Link href={admin ? "/seller/login" : "/admin/login"} className="text-[#535766] transition hover:text-[#C21847]">
                 {admin ? "Seller sign in" : "Admin sign in"}
               </Link>
-              <Link href="/" className="text-[#282C3F] transition hover:text-[#FF3F6C]">Storefront →</Link>
+              <Link href="/" className="text-[#282C3F] transition hover:text-[#C21847]">Storefront →</Link>
             </div>
           </header>
 
           <div className="flex flex-1 items-center justify-center px-4 py-10 sm:px-6">
             <div className="w-full max-w-[420px]">
               <div className="mb-6">
-                <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">{config.suffix}</p>
+                <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">{config.suffix}</p>
                 <h2 className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[27px]">{heading}</h2>
                 <p className="mt-1.5 text-[12.5px] leading-6 text-[#535766]">{subheading}</p>
               </div>
@@ -111,11 +111,11 @@ export function StaffAuthLayout({
             </div>
           </div>
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEC] px-4 py-4 text-[10.5px] text-[#94969F] sm:px-6">
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEC] px-4 py-4 text-[10.5px] text-[#5F636E] sm:px-6">
             <span>© 2026 ANAN · {config.suffix}</span>
             <span className="flex items-center gap-4">
-              <Link href="/help" className="hover:text-[#FF3F6C]">Help</Link>
-              <Link href="/help#privacy" className="hover:text-[#FF3F6C]">Privacy</Link>
+              <Link href="/help" className="hover:text-[#C21847]">Help</Link>
+              <Link href="/help#privacy" className="hover:text-[#C21847]">Privacy</Link>
             </span>
           </footer>
         </section>

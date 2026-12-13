@@ -179,10 +179,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
 
       <section className="border-b border-[#EAEAEC]">
         <div className="container-shell py-4 sm:py-5">
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[11px] text-[#94969F]">
-            <Link href="/" className="hover:text-[#FF3F6C]">Home</Link>
+          <nav aria-label="Breadcrumb" className="flex items-center gap-1 text-[11px] text-[#5F636E]">
+            <Link href="/" className="hover:text-[#C21847]">Home</Link>
             <span aria-hidden>/</span>
-            <Link href="/categories" className="hover:text-[#FF3F6C]">Categories</Link>
+            <Link href="/categories" className="hover:text-[#C21847]">Categories</Link>
             <span aria-hidden>/</span>
             <span className="text-[#282C3F]">{activeCategory ? activeCategory.nameEn : "All products"}</span>
           </nav>
@@ -208,7 +208,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                   aria-current={category === item.slug ? "true" : undefined}
                   className={`inline-flex shrink-0 whitespace-nowrap rounded-[4px] border px-2.5 py-1.5 text-[11px] font-semibold leading-4 transition ${
                     category === item.slug
-                      ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#FF3F6C]"
+                      ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#C21847]"
                       : "border-[#EAEAEC] text-[#535766] hover:border-[#D4D5D9] hover:text-[#282C3F]"
                   }`}
                 >
@@ -225,11 +225,11 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           <div className="rounded-[4px] border border-[#EAEAEC] p-4">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#FF3F6C]">Creator commerce</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[#C21847]">Creator commerce</p>
                 <h2 className="mt-0.5 text-[14px] font-bold text-[#282C3F]">Discover products through creators</h2>
-                <p className="mt-0.5 text-[11.5px] leading-5 text-[#94969F]">Real creator posts connected to approved ANAN products. Organic recommendations, not paid placements.</p>
+                <p className="mt-0.5 text-[11.5px] leading-5 text-[#5F636E]">Real creator posts connected to approved ANAN products. Organic recommendations, not paid placements.</p>
               </div>
-              <Link href="/social" className="text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline">Open Social Studio →</Link>
+              <Link href="/social" className="text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline">Open Social Studio →</Link>
             </div>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {creatorPicks.slice(0, 6).map((post) => (
@@ -242,13 +242,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                     )}
                   </div>
                   <div className="p-3">
-                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-[11.5px] font-bold text-[#FF3F6C]">
+                    <Link href={`/social/creators/${encodeURIComponent(post.creator.handle)}`} className="text-[11.5px] font-bold text-[#C21847]">
                       {post.creator.displayName} · @{post.creator.handle}
                     </Link>
                     {post.caption ? <p className="mt-1 line-clamp-2 text-[11.5px] leading-5 text-[#535766]">{post.caption}</p> : null}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {post.products.slice(0, 3).map(({ product }) => (
-                        <Link key={product.id} href={`/products/${product.slug}`} className="rounded-[4px] bg-[#FFF0F4] px-2 py-1 text-[10px] font-bold text-[#FF3F6C]">
+                        <Link key={product.id} href={`/products/${product.slug}`} className="rounded-[4px] bg-[#FFF0F4] px-2 py-1 text-[10px] font-bold text-[#C21847]">
                           Shop: {product.nameEn}
                         </Link>
                       ))}
@@ -268,7 +268,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
               <div className="flex items-center justify-between border-b border-[#EAEAEC] pb-2.5">
                 <h2 className="text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Filters</h2>
                 {hasFilters ? (
-                  <Link href="/products" className="text-[11px] font-bold uppercase tracking-[.04em] text-[#FF3F6C] hover:underline">
+                  <Link href="/products" className="text-[11px] font-bold uppercase tracking-[.04em] text-[#C21847] hover:underline">
                     Clear all
                   </Link>
                 ) : null}
@@ -304,7 +304,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                       <span className="sr-only">Minimum price</span>
                       <input name="min" defaultValue={min} inputMode="numeric" placeholder="Min" className="h-9 w-full rounded-[4px] border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]" />
                     </label>
-                    <span className="text-[#94969F]" aria-hidden>–</span>
+                    <span className="text-[#5F636E]" aria-hidden>–</span>
                     <label className="flex-1">
                       <span className="sr-only">Maximum price</span>
                       <input name="max" defaultValue={max} inputMode="numeric" placeholder="Max" className="h-9 w-full rounded-[4px] border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]" />
@@ -329,7 +329,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
 
                 <fieldset className="border-b border-[#EAEAEC] py-3">
                   <legend className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">Seller rating</legend>
-                  <select name="rating" defaultValue={sellerRating} className="mt-2 h-9 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]">
+                  <select name="rating" aria-label="Seller rating" defaultValue={sellerRating} className="mt-2 h-9 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[12px] text-[#282C3F] outline-none focus:border-[#FF3F6C]">
                     <option value="">Any rating</option>
                     <option value="4">4 stars and above</option>
                     <option value="3">3 stars and above</option>
@@ -362,13 +362,13 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
               <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
                 <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
                 <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">The catalogue is getting ready</h2>
-                <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#94969F]">The product service is not reachable yet. Start PostgreSQL and the ANAN API, then refresh this page.</p>
+                <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#5F636E]">The product service is not reachable yet. Start PostgreSQL and the ANAN API, then refresh this page.</p>
               </div>
             ) : !data.items.length ? (
               <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
                 <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
                 <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">No products match these filters</h2>
-                <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#94969F]">Try a different keyword, widen the price range or clear a filter.</p>
+                <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#5F636E]">Try a different keyword, widen the price range or clear a filter.</p>
                 <Link href="/products" className="cta-outline mt-4">Clear filters</Link>
               </div>
             ) : (
@@ -385,7 +385,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                         <ChevronLeft size={14} aria-hidden /> Previous
                       </Link>
                     ) : (
-                      <span aria-hidden className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#94969F]">
+                      <span aria-hidden className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#5F636E]">
                         <ChevronLeft size={14} /> Previous
                       </span>
                     )}
@@ -395,7 +395,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                         Next <ChevronRight size={14} aria-hidden />
                       </Link>
                     ) : (
-                      <span aria-hidden className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#94969F]">
+                      <span aria-hidden className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#5F636E]">
                         Next <ChevronRight size={14} />
                       </span>
                     )}

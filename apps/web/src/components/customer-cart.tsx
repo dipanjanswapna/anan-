@@ -161,15 +161,15 @@ export function CustomerCart() {
     <div className="container-shell max-w-6xl py-7 sm:py-11">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Your shopping bag</p>
+          <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#C21847]">Your shopping bag</p>
           <h1 className="mt-1.5 text-[28px] font-extrabold tracking-[-1px] text-[#282C3F] sm:text-[34px]">
-            Cart {cart?.itemCount ? <span className="text-[#94969F]">({cart.itemCount})</span> : null}
+            Cart {cart?.itemCount ? <span className="text-[#5F636E]">({cart.itemCount})</span> : null}
           </h1>
           <p className="mt-1 text-[12.5px] text-[#535766]">
             {items.length ? "Review quantities before checking out — stock is revalidated when you order." : "Your saved picks will appear here."}
           </p>
         </div>
-        <Link href="/products" className="text-[11.5px] font-bold text-[#E6325C] hover:underline">
+        <Link href="/products" className="text-[11.5px] font-bold text-[#C21847] hover:underline">
           Continue shopping →
         </Link>
       </header>
@@ -178,7 +178,7 @@ export function CustomerCart() {
 
       {!items.length ? (
         <div className="mt-7 rounded-[4px] border border-[#EAEAEC] bg-white px-6 py-14 text-center sm:py-20">
-          <span className="mx-auto grid h-16 w-16 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#FF3F6C]">
+          <span className="mx-auto grid h-16 w-16 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847]">
             <ShoppingBag size={28} aria-hidden />
           </span>
           <h2 className="mt-5 text-xl font-extrabold text-[#282C3F]">Your cart is empty</h2>
@@ -186,7 +186,7 @@ export function CustomerCart() {
             Explore the catalogue, save what you love and come back when you are ready.
           </p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-            <Link href="/products" className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-xs font-extrabold text-white hover:bg-[#E6325C]">
+            <Link href="/products" className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-xs font-extrabold text-white hover:bg-[#E6325C]">
               Explore products <ArrowRight size={15} aria-hidden />
             </Link>
             <Link href="/wishlist" className="inline-flex h-11 items-center gap-2 rounded-full border border-[#EAEAEC] bg-white px-5 text-xs font-bold text-[#4b3a60] hover:border-[#FF89A9]">
@@ -222,25 +222,25 @@ export function CustomerCart() {
                       <div className="min-w-0">
                         <Link
                           href={`/products/${encodeURIComponent(item.product.slug)}`}
-                          className="line-clamp-2 text-[12.5px] font-bold leading-5 text-[#282C3F] hover:text-[#E6325C] sm:text-[13.5px]"
+                          className="line-clamp-2 text-[12.5px] font-bold leading-5 text-[#282C3F] hover:text-[#C21847] sm:text-[13.5px]"
                         >
                           {item.product.nameEn}
                         </Link>
-                        {item.product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#94969F]">{item.product.nameBn}</p> : null}
+                        {item.product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#5F636E]">{item.product.nameBn}</p> : null}
                         {item.variant ? (
                           <p className="mt-1 text-[10.5px] font-semibold text-[#535766]">
                             {item.variant.colorName} · Size {item.variant.size} · SKU {item.variant.sku}
                           </p>
                         ) : null}
                         {item.product.freeDelivery ? <p className="mt-1 inline-flex rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">FREE DELIVERY</p> : null}
-                        <p className="mt-1 text-[10.5px] text-[#94969F]">Sold by {item.product.seller.storeName}</p>
+                        <p className="mt-1 text-[10.5px] text-[#5F636E]">Sold by {item.product.seller.storeName}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => void removeItem(item.product.id, item.variant?.id ?? null, item.product.nameEn)}
                         disabled={busy === item.product.id}
                         aria-label={`Remove ${item.product.nameEn} from cart`}
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#94969F] transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-[#5F636E] transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
                       >
                         <Trash2 size={15} aria-hidden />
                       </button>
@@ -251,7 +251,7 @@ export function CustomerCart() {
                         <div className="flex flex-wrap items-baseline gap-2">
                           <span className="text-[14px] font-extrabold text-[#282C3F]">{formatTaka(item.product.pricePaisa)}</span>
                           {item.product.compareAtPricePaisa ? (
-                            <span className="text-[11px] text-[#94969F] line-through">{formatTaka(item.product.compareAtPricePaisa)}</span>
+                            <span className="text-[11px] text-[#5F636E] line-through">{formatTaka(item.product.compareAtPricePaisa)}</span>
                           ) : null}
                         </div>
                         <p className={`mt-0.5 text-[10px] font-semibold ${item.available ? "text-emerald-700" : "text-rose-600"}`}>
@@ -287,7 +287,7 @@ export function CustomerCart() {
                         </div>
                         <span className="min-w-[70px] text-right text-[13px] font-extrabold text-[#282C3F]">
                           {busy === item.product.id ? (
-                            <LoaderCircle size={14} className="ml-auto animate-spin text-[#FF3F6C]" aria-label="Updating" />
+                            <LoaderCircle size={14} className="ml-auto animate-spin text-[#C21847]" aria-label="Updating" />
                           ) : (
                             formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))
                           )}
@@ -302,11 +302,11 @@ export function CustomerCart() {
                     type="button"
                     onClick={() => void moveToWishlist(item.product.id, item.variant?.id ?? null, item.product.nameEn)}
                     disabled={busy === item.product.id}
-                    className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#535766] transition hover:text-[#E6325C] disabled:opacity-40"
+                    className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-[#535766] transition hover:text-[#C21847] disabled:opacity-40"
                   >
                     <Heart size={12} aria-hidden /> Move to wishlist
                   </button>
-                  <Link href={`/products/${encodeURIComponent(item.product.slug)}`} className="text-[10.5px] font-bold text-[#94969F] hover:text-[#E6325C]">
+                  <Link href={`/products/${encodeURIComponent(item.product.slug)}`} className="text-[10.5px] font-bold text-[#5F636E] hover:text-[#C21847]">
                     View product
                   </Link>
                 </div>
@@ -315,10 +315,10 @@ export function CustomerCart() {
 
             <div className="grid gap-2.5 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-4 sm:grid-cols-2">
               <p className="flex items-center gap-2 text-[11px] font-semibold text-[#535766]">
-                <Truck size={14} className="text-[#FF3F6C]" aria-hidden /> {paymentText}
+                <Truck size={14} className="text-[#C21847]" aria-hidden /> {paymentText}
               </p>
               <p className="flex items-center gap-2 text-[11px] font-semibold text-[#535766]">
-                <ShieldCheck size={14} className="text-[#FF3F6C]" aria-hidden /> Stock revalidated at checkout
+                <ShieldCheck size={14} className="text-[#C21847]" aria-hidden /> Stock revalidated at checkout
               </p>
             </div>
           </div>
@@ -356,12 +356,12 @@ export function CustomerCart() {
                   if (hasIssue) event.preventDefault();
                 }}
                 className={`mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[4px] text-[13px] font-extrabold text-white transition ${
-                  hasIssue ? "cursor-not-allowed bg-[#EAEAEC]" : "bg-[#FF3F6C] hover:bg-[#E6325C]"
+                  hasIssue ? "cursor-not-allowed bg-[#EAEAEC]" : "bg-[#D61C4E] hover:bg-[#C21847] hover:bg-[#E6325C]"
                 }`}
               >
                 Proceed to checkout <ArrowRight size={15} aria-hidden />
               </Link>
-              <p className="mt-3 text-center text-[10px] leading-4 text-[#94969F]">
+              <p className="mt-3 text-center text-[10px] leading-4 text-[#5F636E]">
                 {paymentText} Delivery charges are confirmed before you place the order.
               </p>
             </div>

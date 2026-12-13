@@ -161,7 +161,7 @@ export function RiderDashboard() {
         {finishedJobs.length ? finishedJobs.map(renderJob) : <p className="text-sm text-[#535766]">No finished jobs yet.</p>}
       </div>
 
-      <p className="mt-8 flex items-center gap-1.5 text-xs text-[#94969F]"><PhoneCall size={13} /> Call the customer from the number above before you start. Mark Delivered only after the parcel is handed over.</p>
+      <p className="mt-8 flex items-center gap-1.5 text-xs text-[#5F636E]"><PhoneCall size={13} /> Call the customer from the number above before you start. Mark Delivered only after the parcel is handed over.</p>
     </section>
   );
 }

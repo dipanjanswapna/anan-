@@ -131,7 +131,7 @@ export function ProductFilterBar({
                       href={buildHref(current, { sort: option.value })}
                       onClick={() => setSheet(null)}
                       className={`block px-4 py-3 text-[13px] ${
-                        current.sort === option.value ? "font-bold text-[#FF3F6C]" : "text-[#282C3F]"
+                        current.sort === option.value ? "font-bold text-[#C21847]" : "text-[#282C3F]"
                       }`}
                     >
                       {option.label}
@@ -143,15 +143,15 @@ export function ProductFilterBar({
               <form action="/products" className="px-4 py-4">
                 {current.q ? <input type="hidden" name="q" value={current.q} /> : null}
                 {current.sort !== "newest" ? <input type="hidden" name="sort" value={current.sort} /> : null}
-                <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">
+                <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">
                   {resultCount} {resultCount === 1 ? "product" : "products"}
                 </p>
                 <div className="mt-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">Category</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Category</p>
                   <CategoryCascade categories={categories} value={current.category} idPrefix="sheet" />
                 </div>
                 {attributes.map((attribute) => (
-                  <label key={attribute.id} className="mt-3 block text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">
+                  <label key={attribute.id} className="mt-3 block text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">
                     {attribute.labelEn}
                     <select
                       name={`attr_${attribute.id}`}
@@ -175,7 +175,7 @@ export function ProductFilterBar({
                     <input name="max" defaultValue={current.max} inputMode="numeric" className="mt-1.5 h-10 w-full rounded-[4px] border border-[#D4D5D9] px-2 text-[13px] font-normal" />
                   </label>
                 </div>
-                <label className="mt-3 block text-[10px] font-bold uppercase tracking-[.1em] text-[#94969F]">
+                <label className="mt-3 block text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">
                   Seller rating
                   <select name="rating" defaultValue={current.rating} className="mt-1.5 h-10 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-2 text-[13px] font-normal normal-case tracking-normal text-[#282C3F]">
                     <option value="">Any rating</option>

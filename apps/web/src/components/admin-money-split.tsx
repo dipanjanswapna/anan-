@@ -163,11 +163,11 @@ export function AdminMoneySplit() {
   return (
     <div className="space-y-5">
       <section>
-        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Finance operations</p>
+        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">Finance operations</p>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#282C3F]">Money split</h1>
-            <p className="mt-1 text-xs text-[#94969F]">
+            <p className="mt-1 text-xs text-[#5F636E]">
               Who gets what on each delivered order: the seller, ANAN and the delivery partner. All times are Dhaka.
             </p>
           </div>
@@ -189,11 +189,11 @@ export function AdminMoneySplit() {
         ].map(([label, value, help, Icon]) => (
           <div key={String(label)} className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
             <div className="flex items-center justify-between">
-              <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#94969F]">{String(label)}</p>
+              <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#5F636E]">{String(label)}</p>
               <Icon size={15} className="text-[#D4D5D9]" />
             </div>
             <p className="mt-1.5 text-xl font-extrabold text-[#282C3F]">{formatTaka(String(value))}</p>
-            <p className="mt-0.5 text-[10px] text-[#94969F]">{String(help)}</p>
+            <p className="mt-0.5 text-[10px] text-[#5F636E]">{String(help)}</p>
           </div>
         ))}
       </section>
@@ -217,7 +217,7 @@ export function AdminMoneySplit() {
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
         <div className="border-b border-[#EAEAEC] p-4">
           <h2 className="text-sm font-extrabold text-[#282C3F]">Courier payable</h2>
-          <p className="mt-0.5 text-[11px] text-[#94969F]">Known courier charges grouped by courier. Journal payable is what the payment proof froze — the two should match.</p>
+          <p className="mt-0.5 text-[11px] text-[#5F636E]">Known courier charges grouped by courier. Journal payable is what the payment proof froze — the two should match.</p>
           {courierPayable ? (
             <>
               <p className="mt-2 text-[11px] font-bold text-[#535766]">
@@ -228,13 +228,13 @@ export function AdminMoneySplit() {
               {courierPayable.rows.length ? (
                 <div className="mt-3 overflow-x-auto soft-scrollbar">
                   <table className="w-full min-w-[520px] text-left text-xs">
-                    <thead className="bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#94969F]">
+                    <thead className="bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#5F636E]">
                       <tr><th className="px-3 py-2 font-bold">Courier</th><th className="px-3 py-2 font-bold">Shipments</th><th className="px-3 py-2 font-bold">Known payable</th><th className="px-3 py-2 font-bold">Journal payable</th></tr>
                     </thead>
                     <tbody>
                       {courierPayable.rows.map((row) => (
                         <tr key={`${row.provider ?? ""}-${row.courierName}`} className="border-t border-[#F4F2F6]">
-                          <td className="px-3 py-2 font-semibold text-[#282C3F]">{row.courierName}{row.provider ? <span className="text-[10px] text-[#94969F]"> · {prettyStatus(row.provider)}</span> : null}</td>
+                          <td className="px-3 py-2 font-semibold text-[#282C3F]">{row.courierName}{row.provider ? <span className="text-[10px] text-[#5F636E]"> · {prettyStatus(row.provider)}</span> : null}</td>
                           <td className="px-3 py-2 text-[#535766]">{row.shipments}</td>
                           <td className="px-3 py-2 font-semibold text-[#282C3F]">{formatTaka(row.knownPayablePaisa)}</td>
                           <td className="px-3 py-2">
@@ -246,9 +246,9 @@ export function AdminMoneySplit() {
                     </tbody>
                   </table>
                 </div>
-              ) : <p className="mt-2 text-[11px] text-[#94969F]">No known courier charge yet.</p>}
+              ) : <p className="mt-2 text-[11px] text-[#5F636E]">No known courier charge yet.</p>}
             </>
-          ) : <p className="mt-2 text-[11px] text-[#94969F]">Loading courier payable…</p>}
+          ) : <p className="mt-2 text-[11px] text-[#5F636E]">Loading courier payable…</p>}
         </div>
       </section>
 
@@ -256,7 +256,7 @@ export function AdminMoneySplit() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-1.5 text-sm font-extrabold text-[#282C3F]"><Wrench size={14} /> Ledger repair</h2>
-            <p className="mt-0.5 text-[11px] text-[#94969F]">Scan first. Apply only posts missing ledger and proof rows — frozen rows are never edited, and every apply is written to the audit log.</p>
+            <p className="mt-0.5 text-[11px] text-[#5F636E]">Scan first. Apply only posts missing ledger and proof rows — frozen rows are never edited, and every apply is written to the audit log.</p>
           </div>
           <span className="flex gap-2">
             <button type="button" onClick={() => void runRepair(false)} disabled={repairBusy !== ""} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
@@ -271,7 +271,7 @@ export function AdminMoneySplit() {
           <p className="mt-3 text-[11px] leading-5 text-[#535766]">
             <b>{repair.mode}</b>: scanned {repair.scanned} · missing ledger {repair.missingLedgerOrders} · missing proof {repair.missingProofOrders} · drifted {repair.driftedOrders} · refund orders {repair.refundOrders}
             {repair.mode === "apply" ? ` · posted ledger ${repair.ledgerPosted}, proofs ${repair.proofsPosted}, refund proofs ${repair.refundProofsPosted} · remaining drifted ${repair.remainingDrifted}` : ""}
-            <span className="block text-[#94969F]">{repair.note}</span>
+            <span className="block text-[#5F636E]">{repair.note}</span>
           </p>
         ) : null}
       </section>
@@ -279,7 +279,7 @@ export function AdminMoneySplit() {
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
         <div className="border-b border-[#EAEAEC] p-4">
           <h2 className="text-sm font-extrabold text-[#282C3F]">Delivered seller orders</h2>
-          <p className="mt-0.5 text-[11px] text-[#94969F]">Newest first. One row per seller; an order with two sellers has two rows.</p>
+          <p className="mt-0.5 text-[11px] text-[#5F636E]">Newest first. One row per seller; an order with two sellers has two rows.</p>
           <p className="mt-2 text-[11px] font-bold text-[#535766]">
             Payment proof: {(data?.rows ?? []).filter((row) => row.proof?.posted && !row.proof.drifted && row.proof.balanced).length} checked
             {totals?.proofDrifted ? ` · ${totals.proofDrifted} differ` : ""}
@@ -288,11 +288,11 @@ export function AdminMoneySplit() {
           </p>
         </div>
         {!data?.rows.length ? (
-          <p className="p-6 text-xs text-[#94969F]">No delivered seller order yet.</p>
+          <p className="p-6 text-xs text-[#5F636E]">No delivered seller order yet.</p>
         ) : (
           <div className="overflow-x-auto soft-scrollbar">
             <table className="w-full min-w-[1080px] text-left text-xs">
-              <thead className="bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#94969F]">
+              <thead className="bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#5F636E]">
                 <tr>
                   <th className="px-4 py-2 font-bold">Order / store</th>
                   <th className="px-4 py-2 font-bold">Customer paid</th>
@@ -309,8 +309,8 @@ export function AdminMoneySplit() {
                   <tr key={row.sellerOrderId} className="border-t border-[#F4F2F6] align-top">
                     <td className="px-4 py-2.5">
                       <p className="font-bold text-[#282C3F]">{row.storeName}</p>
-                      <p className="text-[10px] text-[#94969F]">#{row.orderId.slice(-8)} · {dhakaTime(row.deliveredAt)}</p>
-                      <p className="mt-0.5 text-[10px] text-[#94969F]">{prettyStatus(row.paymentMethod)} · {prettyStatus(row.paymentStatus)}</p>
+                      <p className="text-[10px] text-[#5F636E]">#{row.orderId.slice(-8)} · {dhakaTime(row.deliveredAt)}</p>
+                      <p className="mt-0.5 text-[10px] text-[#5F636E]">{prettyStatus(row.paymentMethod)} · {prettyStatus(row.paymentStatus)}</p>
                       {row.proof?.posted ? (
                         row.proof.drifted || !row.proof.balanced ? (
                           <p className="mt-0.5 text-[10px] font-bold text-rose-700">
@@ -325,17 +325,17 @@ export function AdminMoneySplit() {
                     <td className="px-4 py-2.5">
                       <p className="font-semibold text-[#282C3F]">{formatTaka(row.sellerNetPaisa)}</p>
                       {row.refundsPaisa !== "0" || row.adjustmentsPaisa !== "0" ? (
-                        <p className="text-[10px] text-[#94969F]">
+                        <p className="text-[10px] text-[#5F636E]">
                           {formatTaka(row.sellerPayoutPaisa)} − refunds {formatTaka(row.refundsPaisa)}
                           {row.adjustmentsPaisa !== "0" ? ` + adj ${formatTaka(row.adjustmentsPaisa)}` : ""}
                         </p>
                       ) : null}
-                      {row.sellerDeliverySharePaisa !== "0" ? <p className="text-[10px] text-[#94969F]">+ delivery share {formatTaka(row.sellerDeliverySharePaisa)}</p> : null}
+                      {row.sellerDeliverySharePaisa !== "0" ? <p className="text-[10px] text-[#5F636E]">+ delivery share {formatTaka(row.sellerDeliverySharePaisa)}</p> : null}
                       {!row.ledgerPosted ? <p className="text-[10px] text-amber-700">Not in the ledger yet</p> : null}
                     </td>
                     <td className="px-4 py-2.5">
                       <p className="font-semibold text-[#282C3F]">{formatTaka(row.commissionPaisa)}</p>
-                      <p className="text-[10px] text-[#94969F]">{(row.commissionRateBps / 100).toFixed(2)}%</p>
+                      <p className="text-[10px] text-[#5F636E]">{(row.commissionRateBps / 100).toFixed(2)}%</p>
                       {row.commissionReversedPaisa && row.commissionReversedPaisa !== "0" ? (
                         <p className="mt-0.5 text-[10px] font-bold text-[#03A685]">− {formatTaka(row.commissionReversedPaisa)} returned</p>
                       ) : null}
@@ -355,12 +355,12 @@ export function AdminMoneySplit() {
                           <button type="button" onClick={() => setEditingCost(row.sellerOrderId)} className="rounded-[4px] border border-[#EAEAEC] px-1 py-0.5 text-[9px] font-bold text-[#535766] hover:border-[#282C3F]">Change</button>
                         </p>
                       )}
-                      <p className="mt-0.5 text-[10px] text-[#94969F]">
+                      <p className="mt-0.5 text-[10px] text-[#5F636E]">
                         {row.courierProvider ? prettyStatus(row.courierProvider) : row.courierName ?? "Manual"}
                         {row.courierCostSource === "manual" ? " · typed by Admin" : row.courierCostSource === "booking" ? " · from booking" : ""}
                       </p>
                       {row.courierChanges.length ? (
-                        <details className="mt-0.5 text-[10px] text-[#94969F]">
+                        <details className="mt-0.5 text-[10px] text-[#5F636E]">
                           <summary className="cursor-pointer font-bold">Edited {row.courierChanges.length}×</summary>
                           <ul className="mt-1 space-y-0.5">
                             {row.courierChanges.map((change) => (
@@ -374,7 +374,7 @@ export function AdminMoneySplit() {
                     </td>
                     <td className="px-4 py-2.5">
                       <p className="text-[#535766]">{formatTaka(row.platformDiscountPaisa)}</p>
-                      <p className="text-[10px] text-[#94969F]">{row.loyaltyPointsSpent ? `${row.loyaltyPointsSpent} points` : "No points"}</p>
+                      <p className="text-[10px] text-[#5F636E]">{row.loyaltyPointsSpent ? `${row.loyaltyPointsSpent} points` : "No points"}</p>
                     </td>
                     <td className="px-4 py-2.5">
                       <p className={`font-bold ${BigInt(row.platformNetPaisa) < 0n ? "text-rose-700" : "text-[#03A685]"}`}>{formatTaka(row.platformNetPaisa)}</p>

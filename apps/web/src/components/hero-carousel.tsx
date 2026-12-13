@@ -164,7 +164,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                 aria-label={`Go to banner ${slideIndex + 1}: ${slide.label}`}
                 aria-current={active ? "true" : undefined}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
-                  active ? "w-4 bg-[#FF3F6C]" : "w-1.5 bg-[#D4D5D9] hover:bg-[#94969F]"
+                  active ? "w-4 bg-[#D61C4E] hover:bg-[#C21847]" : "w-1.5 bg-[#D4D5D9] hover:bg-[#5F636E]"
                 }`}
               >
                 <span className="sr-only">Banner {slideIndex + 1}</span>

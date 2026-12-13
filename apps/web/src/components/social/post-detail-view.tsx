@@ -71,7 +71,7 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
 
           {post.products.length ? (
             <div className="rounded-[4px] border border-[#F5F5F6] bg-white p-4">
-              <p className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">
+              <p className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">
                 <ShoppingBag size={13} aria-hidden /> Shop this post
               </p>
               <ul className="mt-3 space-y-2">
@@ -84,17 +84,17 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-[10px] leading-4 text-[#94969F]">Sold by ANAN-approved sellers. Payment and delivery options are confirmed at checkout.</p>
+              <p className="mt-2 text-[10px] leading-4 text-[#5F636E]">Sold by ANAN-approved sellers. Payment and delivery options are confirmed at checkout.</p>
             </div>
           ) : null}
 
           <div className="rounded-[4px] border border-[#F5F5F6] bg-white p-4">
-            <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">Post details</p>
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">Post details</p>
             <dl className="mt-2 divide-y divide-[#F5F5F6] text-[11.5px]">
-              <div className="flex items-center justify-between py-2"><dt className="text-[#94969F]">Published</dt><dd className="font-semibold text-[#535766]">{new Date(post.createdAt).toLocaleDateString("en-BD", { day: "numeric", month: "short", year: "numeric" })}</dd></div>
-              <div className="flex items-center justify-between py-2"><dt className="text-[#94969F]">Plays</dt><dd className="font-semibold text-[#535766]">{post.viewCount}</dd></div>
-              <div className="flex items-center justify-between py-2"><dt className="text-[#94969F]">Shares</dt><dd className="font-semibold text-[#535766]">{post.shareCount}</dd></div>
-              <div className="flex items-center justify-between py-2"><dt className="text-[#94969F]">Moderation</dt><dd className="font-semibold text-emerald-700">Approved</dd></div>
+              <div className="flex items-center justify-between py-2"><dt className="text-[#5F636E]">Published</dt><dd className="font-semibold text-[#535766]">{new Date(post.createdAt).toLocaleDateString("en-BD", { day: "numeric", month: "short", year: "numeric" })}</dd></div>
+              <div className="flex items-center justify-between py-2"><dt className="text-[#5F636E]">Plays</dt><dd className="font-semibold text-[#535766]">{post.viewCount}</dd></div>
+              <div className="flex items-center justify-between py-2"><dt className="text-[#5F636E]">Shares</dt><dd className="font-semibold text-[#535766]">{post.shareCount}</dd></div>
+              <div className="flex items-center justify-between py-2"><dt className="text-[#5F636E]">Moderation</dt><dd className="font-semibold text-emerald-700">Approved</dd></div>
             </dl>
           </div>
 
@@ -122,11 +122,11 @@ export function PostDetailView({ post: initialPost }: { post: DetailPost }) {
                 type="button"
                 onClick={() => void report()}
                 disabled={reporting}
-                className="h-9 w-full rounded-[4px] bg-[#F5F5F6] text-[11px] font-extrabold text-[#E6325C] disabled:opacity-50"
+                className="h-9 w-full rounded-[4px] bg-[#F5F5F6] text-[11px] font-extrabold text-[#C21847] disabled:opacity-50"
               >
                 {reporting ? "Sending…" : "Send report"}
               </button>
-              {reportState ? <p role="status" className="text-[10.5px] leading-4 text-[#94969F]">{reportState}</p> : null}
+              {reportState ? <p role="status" className="text-[10.5px] leading-4 text-[#5F636E]">{reportState}</p> : null}
             </div>
           </details>
         </aside>

@@ -29,7 +29,7 @@ export default async function SellerLoginPage({ searchParams }: { searchParams: 
         <>
           <SellerOtpForm />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/seller/login" className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href="/seller/login" className="font-bold text-[#C21847] hover:underline">
               Use a password instead
             </Link>
           </p>
@@ -38,7 +38,7 @@ export default async function SellerLoginPage({ searchParams }: { searchParams: 
         <>
           <PasswordAuthForm mode="signin" workspace="SELLER" nextPath="/seller/dashboard" />
           <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/seller/login?code=1" className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href="/seller/login?code=1" className="font-bold text-[#C21847] hover:underline">
               Sign in with a one-time SMS code
             </Link>
           </p>

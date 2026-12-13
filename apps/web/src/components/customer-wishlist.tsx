@@ -143,14 +143,14 @@ export function CustomerWishlist() {
                   <Link href={`/products/${encodeURIComponent(item.product.slug)}`} className="line-clamp-2 text-[12.5px] font-bold leading-5 text-[#282C3F] hover:text-brand-700">
                     {item.product.nameEn}
                   </Link>
-                  {item.product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#94969F]">{item.product.nameBn}</p> : null}
+                  {item.product.nameBn ? <p className="mt-0.5 line-clamp-1 text-[10.5px] text-[#5F636E]">{item.product.nameBn}</p> : null}
                   <div className="mt-1.5 flex flex-wrap items-baseline gap-2">
                     <span className="text-[14px] font-extrabold text-[#27183e]">{formatTaka(item.product.pricePaisa)}</span>
                     {item.product.compareAtPricePaisa ? (
                       <span className="text-[10.5px] text-[#aaa2b3] line-through">{formatTaka(item.product.compareAtPricePaisa)}</span>
                     ) : null}
                   </div>
-                  <p className="mt-1 text-[10px] text-[#94969F]">{item.product.seller.storeName}</p>
+                  <p className="mt-1 text-[10px] text-[#5F636E]">{item.product.seller.storeName}</p>
                   <p className={`mt-1 text-[10px] font-bold ${outOfStock ? "text-rose-600" : "text-emerald-700"}`}>
                     {outOfStock ? "Out of stock" : `${item.product.stockOnHand} in stock`}
                   </p>
@@ -169,7 +169,7 @@ export function CustomerWishlist() {
                       onClick={() => void remove(item.product.id, item.product.nameEn)}
                       disabled={busy === item.product.id}
                       aria-label={`Remove ${item.product.nameEn} from wishlist`}
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#EAEAEC] text-[#94969F] transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#EAEAEC] text-[#5F636E] transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
                     >
                       <Trash2 size={14} aria-hidden />
                     </button>

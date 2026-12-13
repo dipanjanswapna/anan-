@@ -77,7 +77,7 @@ export function CustomerPreOrders() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="flex items-center gap-2 text-[20px] font-extrabold text-[#282C3F]"><CalendarClock size={19} className="text-[#FF3F6C]" /> My pre-orders</h1>
+        <h1 className="flex items-center gap-2 text-[20px] font-extrabold text-[#282C3F]"><CalendarClock size={19} className="text-[#C21847]" /> My pre-orders</h1>
         <p className="mt-1 text-[12px] text-[#535766]">Every reservation, the advance you paid and what is still due.</p>
       </div>
 
@@ -88,7 +88,7 @@ export function CustomerPreOrders() {
         <div className="rounded-xl border border-dashed border-[#D4D5D9] bg-white p-8 text-center">
           <p className="text-[13px] font-bold text-[#282C3F]">No pre-order yet</p>
           <p className="mt-1 text-[12px] text-[#535766]">Open a product that shows “Pre-order” and reserve it there.</p>
-          <Link href="/products?preorder=true" className="mt-3 inline-block text-[11.5px] font-bold text-[#FF3F6C] underline">Browse open pre-orders</Link>
+          <Link href="/products?preorder=true" className="mt-3 inline-block text-[11.5px] font-bold text-[#C21847] underline">Browse open pre-orders</Link>
         </div>
       )}
 
@@ -112,7 +112,7 @@ export function CustomerPreOrders() {
           </div>
 
           {row.expectedDeliveryFrom ? (
-            <p className="mt-1 text-[11px] text-[#94969F]">Expected delivery {formatDateTime(row.expectedDeliveryFrom)}{row.expectedDeliveryTo ? ` – ${formatDateTime(row.expectedDeliveryTo)}` : ""} · balance due {row.campaign.balanceDueTiming === "ON_DELIVERY" ? "on delivery" : row.campaign.balanceDueTiming === "BEFORE_SHIPMENT" ? "before shipment" : "when stock arrives"}</p>
+            <p className="mt-1 text-[11px] text-[#5F636E]">Expected delivery {formatDateTime(row.expectedDeliveryFrom)}{row.expectedDeliveryTo ? ` – ${formatDateTime(row.expectedDeliveryTo)}` : ""} · balance due {row.campaign.balanceDueTiming === "ON_DELIVERY" ? "on delivery" : row.campaign.balanceDueTiming === "BEFORE_SHIPMENT" ? "before shipment" : "when stock arrives"}</p>
           ) : null}
           {row.payments.length ? <p className="mt-1 text-[11px] text-[#03A685]">Advance recorded: {row.payments.map((payment) => `${formatTaka(payment.amountPaisa)} on ${formatDateTime(payment.createdAt)}`).join(" · ")}</p> : null}
           {row.cancelledReason ? <p className="mt-1 text-[11px] text-rose-700">{row.cancelledReason}</p> : null}

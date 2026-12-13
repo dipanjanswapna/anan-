@@ -110,7 +110,7 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
     <div ref={wrapRef} className="relative w-full max-w-md">
       <form action="/products" role="search" onSubmit={submit} className="flex w-full gap-2">
         <label className="flex h-10 flex-1 items-center gap-2 rounded-[4px] bg-[#F5F5F6] px-3 focus-within:bg-white focus-within:ring-1 focus-within:ring-[#EAEAEC]">
-          <Search size={15} className="text-[#94969F]" aria-hidden />
+          <Search size={15} className="text-[#5F636E]" aria-hidden />
           <input
             name="q"
             value={value}
@@ -127,10 +127,10 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
             aria-controls="search-suggestions"
             aria-autocomplete="list"
             placeholder="Search name, brand, SKU or বাংলা"
-            className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#94969F]"
+            className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#5F636E]"
           />
           {value ? (
-            <button type="button" aria-label="Clear search" onClick={() => { setValue(""); setData(empty); }} className="text-[#94969F] hover:text-[#282C3F]">
+            <button type="button" aria-label="Clear search" onClick={() => { setValue(""); setData(empty); }} className="text-[#5F636E] hover:text-[#282C3F]">
               <X size={14} aria-hidden />
             </button>
           ) : null}
@@ -142,10 +142,10 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
       {open && value.trim().length >= 2 ? (
         <div id="search-suggestions" role="listbox" className="absolute left-0 right-0 top-[46px] z-40 max-h-[70vh] overflow-y-auto rounded-[4px] border border-[#EAEAEC] bg-white shadow-[0_12px_32px_rgba(40,44,63,.14)]">
           {loading && !hasSuggestions ? (
-            <p className="flex items-center gap-2 px-3 py-3 text-[12px] text-[#94969F]"><LoaderCircle size={13} className="animate-spin" aria-hidden /> Searching…</p>
+            <p className="flex items-center gap-2 px-3 py-3 text-[12px] text-[#5F636E]"><LoaderCircle size={13} className="animate-spin" aria-hidden /> Searching…</p>
           ) : null}
           {!loading && !hasSuggestions ? (
-            <p className="px-3 py-3 text-[12px] text-[#94969F]">No match yet. Try another word or a brand name.</p>
+            <p className="px-3 py-3 text-[12px] text-[#5F636E]">No match yet. Try another word or a brand name.</p>
           ) : null}
 
           {items.length ? (
@@ -164,7 +164,7 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[12.5px] font-semibold text-[#282C3F]">{item.nameEn}</span>
-                      <span className="block truncate text-[10.5px] text-[#94969F]">
+                      <span className="block truncate text-[10.5px] text-[#5F636E]">
                         {item.brand ? `${item.brand} · ` : ""}{item.inStock ? "In stock" : "Pre-order / out of stock"}
                       </span>
                     </span>
@@ -177,7 +177,7 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
 
           {data.brands.length ? (
             <div className="border-t border-[#F5F5F6] px-3 py-2">
-              <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#94969F]">Brands</p>
+              <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#5F636E]">Brands</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {data.brands.map((brand) => (
                   <Link key={brand} href={`/products?brand=${encodeURIComponent(brand)}`} onClick={() => setOpen(false)} className="rounded-[4px] border border-[#EAEAEC] px-2 py-1 text-[11px] font-semibold text-[#535766] hover:border-[#FF3F6C]">
@@ -190,10 +190,10 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
 
           {data.categories.length ? (
             <div className="border-t border-[#F5F5F6] px-3 py-2">
-              <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#94969F]">Categories</p>
+              <p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#5F636E]">Categories</p>
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {data.categories.map((categoryRow) => (
-                  <Link key={categoryRow.slug} href={`/products?category=${encodeURIComponent(categoryRow.slug)}`} onClick={() => setOpen(false)} className="rounded-[4px] bg-[#FFF0F4] px-2 py-1 text-[11px] font-semibold text-[#FF3F6C]">
+                  <Link key={categoryRow.slug} href={`/products?category=${encodeURIComponent(categoryRow.slug)}`} onClick={() => setOpen(false)} className="rounded-[4px] bg-[#FFF0F4] px-2 py-1 text-[11px] font-semibold text-[#C21847]">
                     {categoryRow.nameEn}
                   </Link>
                 ))}
@@ -207,7 +207,7 @@ export function SearchBox({ initialQuery = "", category = "" }: { initialQuery?:
               setOpen(false);
               router.push(`/products?q=${encodeURIComponent(value.trim())}`);
             }}
-            className="block w-full border-t border-[#F5F5F6] px-3 py-2.5 text-left text-[11.5px] font-bold text-[#FF3F6C] hover:bg-[#FAFAFB]"
+            className="block w-full border-t border-[#F5F5F6] px-3 py-2.5 text-left text-[11.5px] font-bold text-[#C21847] hover:bg-[#FAFAFB]"
           >
             See all results for “{value.trim()}”
           </button>

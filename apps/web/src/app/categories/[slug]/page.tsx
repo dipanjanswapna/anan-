@@ -60,7 +60,7 @@ export default async function CategoryPage({ params }: Context) {
             <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
               <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
               <h1 className="mt-3 text-[16px] font-bold text-[#282C3F]">Catalogue is getting ready</h1>
-              <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#94969F]">The product service is not reachable yet.</p>
+              <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#5F636E]">The product service is not reachable yet.</p>
               <Link href="/categories" className="cta-primary mt-4">Back to categories</Link>
             </div>
           </section>
@@ -86,17 +86,17 @@ export default async function CategoryPage({ params }: Context) {
 
       <section className="border-b border-[#EAEAEC]">
         <div className="container-shell py-4 sm:py-5">
-          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#94969F]">
-            <Link href="/" className="hover:text-[#FF3F6C]">Home</Link>
+          <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1 text-[11px] text-[#5F636E]">
+            <Link href="/" className="hover:text-[#C21847]">Home</Link>
             <span aria-hidden>/</span>
-            <Link href="/categories" className="hover:text-[#FF3F6C]">Categories</Link>
+            <Link href="/categories" className="hover:text-[#C21847]">Categories</Link>
             {trail.map((node) => (
               <span key={node.id} className="flex items-center gap-1">
                 <span aria-hidden>/</span>
                 {node.slug === category.slug ? (
                   <span className="text-[#282C3F]">{node.nameEn}</span>
                 ) : (
-                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#FF3F6C]">
+                  <Link href={`/categories/${encodeURIComponent(node.slug)}`} className="hover:text-[#C21847]">
                     {node.nameEn}
                   </Link>
                 )}
@@ -107,7 +107,7 @@ export default async function CategoryPage({ params }: Context) {
           <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
             <div>
               <h1 className="text-[20px] font-bold text-[#282C3F] sm:text-[24px]">{category.nameEn}</h1>
-              {category.nameBn ? <p className="mt-0.5 text-[13px] text-[#94969F]">{category.nameBn}</p> : null}
+              {category.nameBn ? <p className="mt-0.5 text-[13px] text-[#5F636E]">{category.nameBn}</p> : null}
               <p className="mt-1 text-[12px] text-[#535766]">
                 {category.productCount} approved {category.productCount === 1 ? "product" : "products"}
                 {children.length ? " · includes subcategories" : ""}
@@ -127,10 +127,10 @@ export default async function CategoryPage({ params }: Context) {
                 <Link
                   key={child.id}
                   href={`/categories/${encodeURIComponent(child.slug)}`}
-                  className="shrink-0 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-semibold text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]"
+                  className="shrink-0 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-semibold text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#C21847]"
                 >
                   {child.nameEn}
-                  <span className="ml-1 text-[10px] text-[#94969F]">({child.productCount})</span>
+                  <span className="ml-1 text-[10px] text-[#5F636E]">({child.productCount})</span>
                 </Link>
               ))}
             </div>
@@ -143,7 +143,7 @@ export default async function CategoryPage({ params }: Context) {
           <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
             <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
             <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">This category is getting ready</h2>
-            <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#94969F]">The catalogue service is not reachable right now.</p>
+            <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#5F636E]">The catalogue service is not reachable right now.</p>
           </div>
         ) : products.items.length ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 xl:grid-cols-4">
@@ -155,7 +155,7 @@ export default async function CategoryPage({ params }: Context) {
           <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-6 py-14 text-center">
             <PackageSearch className="mx-auto text-[#BFC0C6]" size={30} aria-hidden />
             <h2 className="mt-3 text-[14px] font-bold text-[#282C3F]">Nothing here just yet</h2>
-            <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#94969F]">
+            <p className="mx-auto mt-1.5 max-w-sm text-[12px] leading-5 text-[#5F636E]">
               No approved products in this category. Explore the full marketplace in the meantime.
             </p>
             <Link href="/products" className="cta-primary mt-4">Browse all products</Link>
@@ -170,7 +170,7 @@ export default async function CategoryPage({ params }: Context) {
                 <Link
                   key={child.id}
                   href={`/categories/${encodeURIComponent(child.slug)}`}
-                  className="inline-flex items-center gap-1 rounded-[4px] bg-[#F5F5F6] px-3 py-2 text-[12px] font-semibold text-[#282C3F] transition hover:bg-[#FFF0F4] hover:text-[#FF3F6C]"
+                  className="inline-flex items-center gap-1 rounded-[4px] bg-[#F5F5F6] px-3 py-2 text-[12px] font-semibold text-[#282C3F] transition hover:bg-[#FFF0F4] hover:text-[#C21847]"
                 >
                   {child.nameEn} <ChevronRight size={12} aria-hidden />
                 </Link>

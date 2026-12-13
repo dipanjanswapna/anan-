@@ -72,9 +72,9 @@ export async function SiteFooter() {
             {footerSettings.aboutText ||
               "A happier way to shop. Thoughtful finds from approved sellers, honest prices and delivery across Bangladesh."}
           </p>
-          <p className="mt-3 max-w-[260px] text-[11.5px] leading-5 text-[#94969F]">{paymentSummary(commerce)}</p>
-          <p className="mt-1.5 max-w-[260px] text-[11.5px] leading-5 text-[#94969F]">{deliverySummary(commerce)}</p>
-          <p className="mt-4 text-[11px] text-[#94969F]">Made with care in Bangladesh ♡</p>
+          <p className="mt-3 max-w-[260px] text-[11.5px] leading-5 text-[#5F636E]">{paymentSummary(commerce)}</p>
+          <p className="mt-1.5 max-w-[260px] text-[11.5px] leading-5 text-[#5F636E]">{deliverySummary(commerce)}</p>
+          <p className="mt-4 text-[11px] text-[#5F636E]">Made with care in Bangladesh ♡</p>
         </div>
 
         {groups.map((group) => (
@@ -82,12 +82,12 @@ export async function SiteFooter() {
             <details open>
               <summary className="flex min-h-11 items-center justify-between text-[11px] font-bold uppercase tracking-[.1em] text-[#282C3F] sm:pointer-events-none sm:min-h-0">
                 {group.title}
-                <span className="text-[#94969F] sm:hidden" aria-hidden>+</span>
+                <span className="text-[#5F636E] sm:hidden" aria-hidden>+</span>
               </summary>
               <ul className="mb-3 mt-1 space-y-2 sm:mb-0 sm:mt-4">
                 {group.links.map((link) => (
                   <li key={link.label}>
-                    <Link href={link.href} className="text-[12px] text-[#535766] transition hover:text-[#FF3F6C]">
+                    <Link href={link.href} className="text-[12px] text-[#535766] transition hover:text-[#C21847]">
                       {link.label}
                     </Link>
                   </li>
@@ -99,14 +99,14 @@ export async function SiteFooter() {
 
         <div className="border-b border-[#EAEAEC] pb-4 sm:border-0 sm:pb-0">
           <h2 className="text-[11px] font-bold uppercase tracking-[.1em] text-[#282C3F]">Experience ANAN</h2>
-          <p className="mt-3 text-[11.5px] leading-5 text-[#94969F]">
+          <p className="mt-3 text-[11.5px] leading-5 text-[#5F636E]">
             The mobile app is not published yet. Shopping works in any browser today.
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Link href="/social" aria-label="ANAN Social Studio" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#D4D5D9] bg-white text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]">
+            <Link href="/social" aria-label="ANAN Social Studio" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#D4D5D9] bg-white text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#C21847]">
               <Instagram size={16} aria-hidden />
             </Link>
-            <Link href="/social/reels" aria-label="ANAN reels" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#D4D5D9] bg-white text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]">
+            <Link href="/social/reels" aria-label="ANAN reels" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#D4D5D9] bg-white text-[#535766] transition hover:border-[#FF3F6C] hover:text-[#C21847]">
               <Youtube size={16} aria-hidden />
             </Link>
           </div>
@@ -118,7 +118,7 @@ export async function SiteFooter() {
                   <item.icon size={15} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />
                   <span>
                     <span className="block text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F]">{item.title}</span>
-                    <span className="mt-0.5 block text-[11px] leading-4 text-[#94969F]">{detail}</span>
+                    <span className="mt-0.5 block text-[11px] leading-4 text-[#5F636E]">{detail}</span>
                   </span>
                 </p>
               );
@@ -139,7 +139,7 @@ export async function SiteFooter() {
                       <Link
                         href={item.href}
                         {...(item.openInNewTab ? { target: "_blank", rel: "noreferrer" } : {})}
-                        className="text-[12px] text-[#535766] transition hover:text-[#FF3F6C]"
+                        className="text-[12px] text-[#535766] transition hover:text-[#C21847]"
                       >
                         {item.labelEn}
                       </Link>
@@ -154,7 +154,7 @@ export async function SiteFooter() {
                 <ul className="mt-2.5 space-y-2">
                   {navigation?.footerLegal.map((item) => (
                     <li key={item.id}>
-                      <Link href={item.href} className="text-[12px] text-[#535766] transition hover:text-[#FF3F6C]">
+                      <Link href={item.href} className="text-[12px] text-[#535766] transition hover:text-[#C21847]">
                         {item.labelEn}
                       </Link>
                     </li>
@@ -167,7 +167,7 @@ export async function SiteFooter() {
       ) : null}
 
       <div className="border-t border-[#EAEAEC]">
-        <div className="container-shell flex flex-col gap-2 py-4 text-[10.5px] text-[#94969F] sm:flex-row sm:items-center sm:justify-between">
+        <div className="container-shell flex flex-col gap-2 py-4 text-[10.5px] text-[#5F636E] sm:flex-row sm:items-center sm:justify-between">
           <span>{footerSettings.copyright || "© 2026 ANAN. All rights reserved."}</span>
           <span>Bangladesh · BDT ৳ · English / বাংলা</span>
         </div>

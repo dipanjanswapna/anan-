@@ -101,7 +101,7 @@ export default function AdminHomePage() {
     <div className="space-y-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Operations</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Operations</p>
           <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">
             Marketplace control centre
           </h1>
@@ -131,7 +131,7 @@ export default function AdminHomePage() {
           <div className="flex flex-col gap-2 sm:flex-row">
             <Link
               href="/admin/products"
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
             >
               Product review <ArrowRight size={14} aria-hidden />
             </Link>
@@ -174,14 +174,14 @@ export default function AdminHomePage() {
               className="group flex min-h-[148px] flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-5 transition hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]"
             >
               <div className="flex items-start justify-between">
-                <span className="grid h-10 w-10 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#FF3F6C]">
+                <span className="grid h-10 w-10 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847]">
                   <item.icon size={18} aria-hidden />
                 </span>
-                <ArrowRight size={16} className="text-[#D4D5D9] transition group-hover:translate-x-0.5 group-hover:text-[#FF3F6C]" aria-hidden />
+                <ArrowRight size={16} className="text-[#D4D5D9] transition group-hover:translate-x-0.5 group-hover:text-[#C21847]" aria-hidden />
               </div>
               <h3 className="mt-3.5 text-[13.5px] font-extrabold text-[#282C3F]">{item.title}</h3>
               <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">{item.detail}</p>
-              <span className="mt-auto pt-3 text-[10px] font-bold uppercase tracking-[.08em] text-[#FF3F6C]">{item.action}</span>
+              <span className="mt-auto pt-3 text-[10px] font-bold uppercase tracking-[.08em] text-[#C21847]">{item.action}</span>
             </Link>
           ))}
         </div>
@@ -199,7 +199,7 @@ export default function AdminHomePage() {
               href={item.href}
               className="group flex flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]"
             >
-              <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#F5F5F6] text-[#282C3F] transition group-hover:bg-[#FFF0F4] group-hover:text-[#FF3F6C]">
+              <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#F5F5F6] text-[#282C3F] transition group-hover:bg-[#FFF0F4] group-hover:text-[#C21847]">
                 <item.icon size={15} aria-hidden />
               </span>
               <h3 className="mt-3 text-[12.5px] font-extrabold text-[#282C3F]">{item.title}</h3>
@@ -221,7 +221,7 @@ export default function AdminHomePage() {
               href={item.href}
               className="group flex flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]"
             >
-              <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#F5F5F6] text-[#282C3F] transition group-hover:bg-[#FFF0F4] group-hover:text-[#FF3F6C]">
+              <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#F5F5F6] text-[#282C3F] transition group-hover:bg-[#FFF0F4] group-hover:text-[#C21847]">
                 <item.icon size={15} aria-hidden />
               </span>
               <h3 className="mt-3 text-[12.5px] font-extrabold text-[#282C3F]">{item.title}</h3>
@@ -235,7 +235,7 @@ export default function AdminHomePage() {
         <ShieldCheck size={14} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />
         Access is verified on every request by the API using your session cookie. If a page reports a sign-in error,
         your session may have expired —{" "}
-        <Link href="/admin/login" className="font-bold text-[#FF3F6C] underline underline-offset-2">sign in again</Link>.
+        <Link href="/admin/login" className="font-bold text-[#C21847] underline underline-offset-2">sign in again</Link>.
       </p>
     </div>
   );

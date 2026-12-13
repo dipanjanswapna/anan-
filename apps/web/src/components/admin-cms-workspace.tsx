@@ -275,7 +275,7 @@ export function AdminCmsWorkspace() {
     <main className="min-h-screen bg-white">
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
         <h1 className="text-[20px] font-bold text-[#282C3F]">Content management</h1>
-        <p className="mt-1 text-[12px] text-[#94969F]">
+        <p className="mt-1 text-[12px] text-[#5F636E]">
           Publish and manage the storefront content: hero slides, banners, pages, sections, blog posts, navigation and announcements.
         </p>
 
@@ -292,7 +292,7 @@ export function AdminCmsWorkspace() {
                 onClick={() => { setEntity(item.key); startNew(); }}
                 className={`rounded-lg border p-3 text-left transition ${entity === item.key ? "border-[#FF3F6C] bg-[#FFF0F4]" : "border-[#EAEAEC] hover:border-[#FF3F6C]"}`}
               >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#94969F]">{item.label}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5F636E]">{item.label}</div>
                 <div className="mt-1 text-[22px] font-bold text-[#282C3F]">{count?.total ?? 0}</div>
                 <div className="mt-1 flex gap-2 text-[11px]">
                   <span className="text-emerald-700">{count?.statuses.PUBLISHED ?? 0} live</span>
@@ -329,7 +329,7 @@ export function AdminCmsWorkspace() {
             </div>
 
             {rows.length === 0 ? (
-              <p className="mt-6 rounded-lg border border-dashed border-[#D4D5D9] p-6 text-center text-[12px] text-[#94969F]">
+              <p className="mt-6 rounded-lg border border-dashed border-[#D4D5D9] p-6 text-center text-[12px] text-[#5F636E]">
                 Nothing here yet. Create the first {ENTITIES.find((item) => item.key === entity)?.label.toLowerCase()} on the right.
               </p>
             ) : (
@@ -338,7 +338,7 @@ export function AdminCmsWorkspace() {
                   <article key={row.id} className="flex flex-wrap items-center gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-semibold text-[#282C3F]">{titleOf(row)}</p>
-                      <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#94969F]">
+                      <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#5F636E]">
                         <span className={`rounded-full px-2 py-0.5 font-semibold ${statusSwatch(String(row.status ?? "DRAFT"))}`}>{String(row.status ?? "DRAFT")}</span>
                         <span>Updated {row.updatedAt ? formatDateTime(row.updatedAt) : "—"}</span>
                       </p>
@@ -359,7 +359,7 @@ export function AdminCmsWorkspace() {
 
             <section className="mt-8">
               <h3 className="text-[14px] font-bold text-[#282C3F]">Media library</h3>
-              <p className="mt-1 text-[11px] text-[#94969F]">{overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB. Upload from the same form by pasting a media URL into an image field after upload via the API, or use an external image URL.</p>
+              <p className="mt-1 text-[11px] text-[#5F636E]">{overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB. Upload from the same form by pasting a media URL into an image field after upload via the API, or use an external image URL.</p>
               {media.length ? (
                 <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {media.slice(0, 12).map((asset) => (
@@ -368,7 +368,7 @@ export function AdminCmsWorkspace() {
                         
                         <img src={asset.url} alt={asset.altText ?? asset.fileName} className="h-20 w-full object-cover" />
                       ) : (
-                        <div className="flex h-20 items-center justify-center bg-[#F5F5F6] text-[10px] font-bold uppercase text-[#94969F]">{asset.kind}</div>
+                        <div className="flex h-20 items-center justify-center bg-[#F5F5F6] text-[10px] font-bold uppercase text-[#5F636E]">{asset.kind}</div>
                       )}
                       <figcaption className="truncate px-2 py-1 text-[10px] text-[#535766]">{asset.fileName}</figcaption>
                     </figure>
@@ -430,7 +430,7 @@ export function AdminCmsWorkspace() {
                 ))}
               </div>
               <div className="mt-4 flex gap-2">
-                <button type="submit" disabled={busy === "save"} className="rounded-[4px] bg-[#FF3F6C] px-4 py-2 text-[12px] font-bold text-white disabled:opacity-50">
+                <button type="submit" disabled={busy === "save"} className="rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 py-2 text-[12px] font-bold text-white disabled:opacity-50">
                   {busy === "save" ? "Saving…" : editingId ? "Save changes" : "Create draft"}
                 </button>
                 {editingId ? (
@@ -439,7 +439,7 @@ export function AdminCmsWorkspace() {
                   </button>
                 ) : null}
               </div>
-              <p className="mt-3 text-[11px] leading-5 text-[#94969F]">
+              <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">
                 New items start as drafts. Submit → approve → publish makes them live. Schedule sets a future start time.
               </p>
             </form>

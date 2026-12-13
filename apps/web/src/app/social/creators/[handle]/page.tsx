@@ -92,7 +92,7 @@ export default async function CreatorPublicPage({ params }: Context) {
         <div className="mx-auto max-w-lg px-5 py-24 text-center">
           <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-brand-600">Creator profile</p>
           <h1 className="mt-2 text-2xl font-extrabold text-[#282C3F]">Creator not found</h1>
-          <p className="mt-2 text-[12.5px] leading-5 text-[#94969F]">This handle is not active on ANAN Social, or the creator has been blocked.</p>
+          <p className="mt-2 text-[12.5px] leading-5 text-[#5F636E]">This handle is not active on ANAN Social, or the creator has been blocked.</p>
           <Link href="/social" className="mt-5 inline-flex rounded-[4px] bg-brand-600 px-4 py-2.5 text-xs font-bold text-white">Back to feed</Link>
         </div>
       </SocialShell>
@@ -127,15 +127,15 @@ export default async function CreatorPublicPage({ params }: Context) {
           <div className="mt-4 grid grid-cols-3 divide-x divide-[#F5F5F6] rounded-[4px] border border-[#F5F5F6] bg-white py-3 text-center sm:max-w-md">
             <div>
               <p className="text-[15px] font-extrabold text-[#282C3F]">{creator.publishedPosts ?? posts.length}</p>
-              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#94969F]">Posts</p>
+              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#5F636E]">Posts</p>
             </div>
             <div>
               <p className="text-[15px] font-extrabold text-[#282C3F]">{compactNumber(creator.followers ?? 0)}</p>
-              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#94969F]">Followers</p>
+              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#5F636E]">Followers</p>
             </div>
             <div>
               <p className="text-[15px] font-extrabold text-[#282C3F]">{compactNumber(likes)}</p>
-              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#94969F]">Reach</p>
+              <p className="text-[10.5px] font-semibold uppercase tracking-[.1em] text-[#5F636E]">Reach</p>
             </div>
           </div>
 
@@ -151,11 +151,11 @@ export default async function CreatorPublicPage({ params }: Context) {
               <Grid3X3 size={14} aria-hidden /> Posts
             </span>
             {reels.length ? (
-              <Link href="/social/reels" className="inline-flex items-center gap-1.5 pb-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[#94969F]">
+              <Link href="/social/reels" className="inline-flex items-center gap-1.5 pb-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[#5F636E]">
                 <Clapperboard size={14} aria-hidden /> Reels
               </Link>
             ) : null}
-            <span className="ml-auto text-[10.5px] font-semibold text-[#94969F]">{posts.length} published</span>
+            <span className="ml-auto text-[10.5px] font-semibold text-[#5F636E]">{posts.length} published</span>
           </div>
 
           {reels.length ? (
@@ -174,7 +174,7 @@ export default async function CreatorPublicPage({ params }: Context) {
           {posts.length === 0 ? (
             <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-16 text-center">
               <p className="text-sm font-extrabold text-[#282C3F]">No published posts yet</p>
-              <p className="mt-1.5 text-[12px] text-[#94969F]">This creator is still working on their first discovery.</p>
+              <p className="mt-1.5 text-[12px] text-[#5F636E]">This creator is still working on their first discovery.</p>
             </div>
           ) : (
             <div className="mt-3 grid grid-cols-3 gap-1 pb-8 sm:gap-2">

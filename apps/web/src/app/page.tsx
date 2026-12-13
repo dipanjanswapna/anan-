@@ -67,13 +67,13 @@ function SectionHeading({
   return (
     <div className="mb-5 flex items-end justify-between gap-4 sm:mb-7">
       <div className="min-w-0">
-        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">{eyebrow}</p>
+        <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">{eyebrow}</p>
         <h2 className="text-[20px] font-bold tracking-[.01em] text-[#282C3F] sm:text-[24px]">{title}</h2>
         <p className="mt-1 text-[12px] text-[#535766] sm:text-[13px]">{detail}</p>
       </div>
       <Link
         href={href}
-        className="flex shrink-0 items-center gap-1 pb-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:gap-2"
+        className="flex shrink-0 items-center gap-1 pb-1 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:gap-2"
       >
         {linkLabel} <ArrowRight size={15} aria-hidden />
       </Link>
@@ -128,12 +128,12 @@ export default async function HomePage() {
         <div className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-[#EAEAEC] py-4 sm:grid-cols-4 sm:gap-3">
           {trust.map((item) => (
             <div key={item.title} className="flex items-start gap-2.5">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#FF3F6C]">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847]">
                 <item.icon size={17} aria-hidden />
               </span>
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[.03em] leading-tight text-[#282C3F] sm:text-xs">{item.title}</p>
-                <p className="mt-1 text-[10.5px] leading-4 text-[#94969F]">{item.detail}</p>
+                <p className="mt-1 text-[10.5px] leading-4 text-[#5F636E]">{item.detail}</p>
               </div>
             </div>
           ))}
@@ -225,13 +225,13 @@ export default async function HomePage() {
                 </h2>
                 <Link
                   href="/sell"
-                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C]"
                 >
                   Apply to sell <ArrowRight size={14} aria-hidden />
                 </Link>
               </div>
               <div className="relative isolate overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#FFF0F4] px-6 py-7 sm:px-8 sm:py-9">
-                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Need a hand?</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">Need a hand?</p>
                 <h2 className="mt-2 max-w-[300px] text-[20px] font-bold leading-tight text-[#282C3F] sm:text-[22px]">
                   Delivery, payments and returns — answered plainly.
                 </h2>
@@ -263,7 +263,7 @@ export default async function HomePage() {
       ) : (
         <section className="container-shell py-10 sm:py-14">
           <div className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-[#FAFBFC] px-6 py-12 text-center sm:py-16">
-            <Sparkles className="mx-auto text-[#FF3F6C]" size={30} aria-hidden />
+            <Sparkles className="mx-auto text-[#C21847]" size={30} aria-hidden />
             <h2 className="mt-4 text-xl font-extrabold text-[#282C3F] sm:text-2xl">The catalogue is being prepared</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#535766]">
               Products appear here as soon as approved sellers publish them. Browse categories or apply to become one of
@@ -272,7 +272,7 @@ export default async function HomePage() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
               <Link
                 href="/products"
-                className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#FF3F6C] px-5 text-xs font-extrabold uppercase tracking-[.06em] text-white hover:bg-[#E6325C]"
+                className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-xs font-extrabold uppercase tracking-[.06em] text-white hover:bg-[#E6325C]"
               >
                 Browse products <ArrowRight size={15} aria-hidden />
               </Link>
@@ -304,14 +304,14 @@ export default async function HomePage() {
                   href={`/stores/${encodeURIComponent(store.storeSlug)}`}
                   className="group flex flex-col items-start gap-2.5 rounded-[4px] border border-[#EAEAEC] bg-white p-3.5 transition hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:flex-row sm:items-center sm:gap-3 sm:p-4"
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-base font-black text-[#E6325C] sm:h-11 sm:w-11">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-base font-black text-[#C21847] sm:h-11 sm:w-11">
                     {store.storeName.trim().charAt(0).toUpperCase()}
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[12px] font-bold leading-4 text-[#282C3F] group-hover:text-[#E6325C] sm:text-[12.5px] sm:leading-5">
+                    <span className="block text-[12px] font-bold leading-4 text-[#282C3F] group-hover:text-[#C21847] sm:text-[12.5px] sm:leading-5">
                       {store.storeName}
                     </span>
-                    <span className="mt-0.5 block text-[10px] text-[#94969F] sm:text-[10.5px]">
+                    <span className="mt-0.5 block text-[10px] text-[#5F636E] sm:text-[10.5px]">
                       {store.productCount} {store.productCount === 1 ? "product" : "products"}
                     </span>
                   </span>
@@ -326,7 +326,7 @@ export default async function HomePage() {
       <section className="container-shell py-10 sm:py-14">
         <div className="flex flex-col items-start justify-between gap-4 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] px-5 py-6 sm:flex-row sm:items-center sm:px-8">
           <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-white text-[#FF3F6C] shadow-sm">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-white text-[#C21847] shadow-sm">
               <BookOpen size={18} aria-hidden />
             </span>
             <div>
@@ -337,7 +337,7 @@ export default async function HomePage() {
               </p>
             </div>
           </div>
-          <Link href="/help" className="shrink-0 text-xs font-bold text-[#E6325C] hover:underline">
+          <Link href="/help" className="shrink-0 text-xs font-bold text-[#C21847] hover:underline">
             Read the buyer guide →
           </Link>
         </div>

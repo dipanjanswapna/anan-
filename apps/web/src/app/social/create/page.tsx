@@ -273,21 +273,21 @@ export default function SocialCreatePage() {
               <ArrowLeft size={14} aria-hidden /> Back to feed
             </Link>
             <h1 className="mt-1.5 text-[22px] font-extrabold tracking-[-.4px] text-[#282C3F] sm:text-2xl">Create</h1>
-            <p className="mt-0.5 text-[12px] text-[#94969F]">Every post and reel carries a product tag, so the look is one tap away from checkout.</p>
+            <p className="mt-0.5 text-[12px] text-[#5F636E]">Every post and reel carries a product tag, so the look is one tap away from checkout.</p>
           </div>
           {authState === "ready" && profile ? (
             <div className="hidden items-center gap-2 sm:flex">
               <Avatar src={profile.avatarUrl} name={profile.displayName} size={34} />
               <div className="leading-tight">
                 <p className="text-[12px] font-extrabold text-[#282C3F]">{profile.displayName}</p>
-                <p className="text-[10.5px] text-[#94969F]">@{profile.handle}</p>
+                <p className="text-[10.5px] text-[#5F636E]">@{profile.handle}</p>
               </div>
             </div>
           ) : null}
         </div>
 
         {authState === "checking" ? (
-          <div className="mt-6 grid place-items-center rounded-[6px] border border-[#EAEAEC] bg-white py-20 text-[12px] text-[#94969F]">
+          <div className="mt-6 grid place-items-center rounded-[6px] border border-[#EAEAEC] bg-white py-20 text-[12px] text-[#5F636E]">
             <Loader2 size={20} className="animate-spin" aria-hidden />
           </div>
         ) : authState !== "ready" ? (
@@ -296,7 +296,7 @@ export default function SocialCreatePage() {
               <UserRound size={22} aria-hidden />
             </span>
             <h2 className="mt-3 text-base font-extrabold text-[#282C3F]">Sign in to create</h2>
-            <p className="mt-1.5 text-[12px] leading-5 text-[#94969F]">
+            <p className="mt-1.5 text-[12px] leading-5 text-[#5F636E]">
               Every ANAN account is already a creator: sign in and your profile and handle exist automatically. Then upload media, tag a product and share the look.
             </p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -316,7 +316,7 @@ export default function SocialCreatePage() {
             <h2 className="mt-4 text-lg font-extrabold text-[#282C3F]">
               {mode === "STORY" ? "Story is live for 24 hours" : "Sent for moderation"}
             </h2>
-            <p className="mt-1.5 text-[12.5px] leading-5 text-[#94969F]">
+            <p className="mt-1.5 text-[12.5px] leading-5 text-[#5F636E]">
               {mode === "STORY"
                 ? "Your story appears in the tray now and disappears after 24 hours. Save it to Highlights from your profile."
                 : "ANAN reviews every post before it reaches the feed. You can follow the status on your profile."}
@@ -383,7 +383,7 @@ export default function SocialCreatePage() {
                       onClick={() => value < step && setStep(value)}
                       disabled={value > step}
                       className={`flex min-h-[34px] w-full items-center justify-center gap-1.5 rounded-[4px] px-2 ${
-                        active ? "bg-[#282C3F] text-white" : done ? "bg-[#FFF0F4] text-brand-700" : "bg-[#F5F5F6] text-[#94969F]"
+                        active ? "bg-[#282C3F] text-white" : done ? "bg-[#FFF0F4] text-brand-700" : "bg-[#F5F5F6] text-[#5F636E]"
                       }`}
                     >
                       <span className={`grid h-4 w-4 place-items-center rounded-full text-[9px] ${active ? "bg-white/20" : done ? "bg-brand-600 text-white" : "bg-white"}`}>
@@ -418,7 +418,7 @@ export default function SocialCreatePage() {
                     <p className="mt-3 text-[13px] font-extrabold text-[#282C3F]">
                       {mode === "REEL" ? "Drop a vertical video" : mode === "STORY" ? "Drop a photo or video" : "Drop photos or a video"}
                     </p>
-                    <p className="mt-1 text-[11px] text-[#94969F]">
+                    <p className="mt-1 text-[11px] text-[#5F636E]">
                       {mode === "POST"
                         ? `Up to ${MAX_POST_IMAGES} photos, or one MP4/WebM clip (max 11 MB locally).`
                         : mode === "REEL"
@@ -515,17 +515,17 @@ export default function SocialCreatePage() {
                           type="button"
                           onClick={() => fileInput.current?.click()}
                           aria-label="Add more photos"
-                          className="grid h-14 w-14 place-items-center rounded-[4px] border border-dashed border-[#D4D5D9] text-[#94969F] hover:border-brand-400 hover:text-brand-700"
+                          className="grid h-14 w-14 place-items-center rounded-[4px] border border-dashed border-[#D4D5D9] text-[#5F636E] hover:border-brand-400 hover:text-brand-700"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
                       ) : null}
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-3">
-                      <button type="button" onClick={resetMedia} className="text-[10.5px] font-bold text-[#94969F] underline underline-offset-2">
+                      <button type="button" onClick={resetMedia} className="text-[10.5px] font-bold text-[#5F636E] underline underline-offset-2">
                         Replace media
                       </button>
-                      <span className="text-[10.5px] text-[#94969F]">
+                      <span className="text-[10.5px] text-[#5F636E]">
                         {media.length} {media.length === 1 ? "item" : "items"} · compressed in your browser
                       </span>
                     </div>
@@ -542,7 +542,7 @@ export default function SocialCreatePage() {
                 {step === 1 ? (
                   <div className="rounded-[8px] border border-[#EAEAEC] bg-white p-4">
                     <h2 className="text-[13px] font-extrabold text-[#282C3F]">Media first</h2>
-                    <p className="mt-1 text-[11.5px] leading-5 text-[#94969F]">
+                    <p className="mt-1 text-[11.5px] leading-5 text-[#5F636E]">
                       Pick your best shot — it becomes the cover. Photos are resized to 1600px and reviewed by ANAN moderation before publishing.
                     </p>
                     <ul className="mt-3 space-y-2 text-[11.5px] text-[#535766]">
@@ -574,7 +574,7 @@ export default function SocialCreatePage() {
                           placeholder={mode === "STORY" ? "Say something about this story…" : "What is this look? #hashtags and @mentions work here"}
                           className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[12.5px] font-normal text-[#282C3F] outline-none transition focus:border-brand-400"
                         />
-                        <span className="mt-0.5 block text-right text-[10px] font-semibold text-[#94969F]">{caption.length}/3000</span>
+                        <span className="mt-0.5 block text-right text-[10px] font-semibold text-[#5F636E]">{caption.length}/3000</span>
                       </label>
 
                       {mode !== "STORY" ? (
@@ -608,7 +608,7 @@ export default function SocialCreatePage() {
                       <label className="block text-[11px] font-extrabold text-[#535766]">
                         Location
                         <span className="relative mt-1 block">
-                          <MapPin size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+                          <MapPin size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
                           <input
                             value={location}
                             onChange={(event) => setLocation(event.target.value.slice(0, 160))}
@@ -641,7 +641,7 @@ export default function SocialCreatePage() {
                                   {product.imageUrl ?? product.images?.[0]?.url ? (
                                     <img src={product.imageUrl ?? product.images?.[0]?.url ?? ""} alt="" className="h-full w-full object-cover" />
                                   ) : (
-                                    <ShoppingBag size={13} className="text-[#94969F]" aria-hidden />
+                                    <ShoppingBag size={13} className="text-[#5F636E]" aria-hidden />
                                   )}
                                 </span>
                                 <span className="min-w-0 flex-1 text-[11px] font-bold text-[#282C3F]">
@@ -685,13 +685,13 @@ export default function SocialCreatePage() {
                 )}
 
                 <aside className="rounded-[8px] border border-[#EAEAEC] bg-white p-4">
-                  <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-[#94969F]">How it works</p>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-[#5F636E]">How it works</p>
                   <ol className="mt-2 space-y-1.5 text-[11px] leading-5 text-[#535766]">
                     <li className="flex gap-2"><span className="font-extrabold text-brand-700">1</span> Pick a photo or video.</li>
                     <li className="flex gap-2"><span className="font-extrabold text-brand-700">2</span> Write a caption and tag the product you are wearing or using.</li>
                     <li className="flex gap-2"><span className="font-extrabold text-brand-700">3</span> ANAN moderation reviews it, then it reaches the feed.</li>
                   </ol>
-                  <p className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold text-[#94969F]">
+                  <p className="mt-2 flex items-center gap-1.5 text-[10px] font-semibold text-[#5F636E]">
                     <Search size={11} aria-hidden /> Tagged products link straight to the storefront.
                   </p>
                 </aside>

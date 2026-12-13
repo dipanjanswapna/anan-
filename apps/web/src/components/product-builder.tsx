@@ -488,7 +488,7 @@ export function ProductBuilder({
                   setAttributeValues({});
                 }}
                 aria-label="Category"
-                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#94969F]"
+                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#5F636E]"
               >
                 <option value="">2. Category</option>
                 {categories.filter((category) => category.parentId === motherId).map((category) => (
@@ -500,7 +500,7 @@ export function ProductBuilder({
                 disabled={!branchId}
                 onChange={(event) => setCategoryId(event.target.value)}
                 aria-label="Subcategory"
-                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#94969F]"
+                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#5F636E]"
               >
                 <option value="">3. Subcategory</option>
                 {branchId ? <option value={branchId}>Use this Category itself (no subcategory)</option> : null}
@@ -551,7 +551,7 @@ export function ProductBuilder({
 
       <Section step="A · 01b" title="Category fields" description="These fields come from the category that ANAN Admin set up. They load automatically after you choose a category, and they appear on the product page as specifications and filters. A field marked * is required, so the product cannot be saved until you fill it in.">
         {!categoryId ? (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">Choose a category above to load its product fields.</p>
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">Choose a category above to load its product fields.</p>
         ) : attributeState === "loading" ? (
           <p className="inline-flex items-center gap-2 text-[11.5px] text-[#535766]"><LoaderCircle size={14} className="animate-spin" aria-hidden /> Loading category fields…</p>
         ) : attributeState === "error" ? (
@@ -635,7 +635,7 @@ export function ProductBuilder({
             })}
           </div>
         ) : (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">This category has no extra fields. You can save the product now.</p>
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">This category has no extra fields. You can save the product now.</p>
         )}
       </Section>
 
@@ -657,11 +657,11 @@ export function ProductBuilder({
           </label>
         </div>
         <div className="rounded-[4px] border border-[#EAEAEC] bg-[#fcfbfe] p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#94969F]">Storefront preview</p>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Storefront preview</p>
           <p className="mt-1.5 flex flex-wrap items-baseline gap-2">
             <span className="text-lg font-extrabold text-[#282C3F]">{pricePaisa !== null ? formatTaka(pricePaisa) : "৳—"}</span>
-            {comparePaisa !== null && <span className="text-xs text-[#94969F] line-through">{formatTaka(comparePaisa)}</span>}
-            {discount !== null && <span className="text-xs font-bold text-[#FF905A]">({discount}% OFF)</span>}
+            {comparePaisa !== null && <span className="text-xs text-[#5F636E] line-through">{formatTaka(comparePaisa)}</span>}
+            {discount !== null && <span className="text-xs font-bold text-[#B33E00]">({discount}% OFF)</span>}
           </p>
         </div>
       </Section>
@@ -779,7 +779,7 @@ export function ProductBuilder({
           <div className="overflow-x-auto soft-scrollbar">
             <table className="w-full min-w-[720px] border-separate border-spacing-y-2 text-left text-xs">
               <thead>
-                <tr className="text-[10px] uppercase tracking-wider text-[#94969F]">
+                <tr className="text-[10px] uppercase tracking-wider text-[#5F636E]">
                   <th className="px-2 font-bold">Colour</th>
                   <th className="px-2 font-bold">Hex</th>
                   <th className="px-2 font-bold">Size</th>
@@ -806,7 +806,7 @@ export function ProductBuilder({
                     <td className="px-2"><input value={row.price} onChange={(event) => updateVariant(row.key, { price: event.target.value })} inputMode="decimal" aria-label="Variant price" placeholder="same" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
                     <td className="px-2"><input value={row.stock} onChange={(event) => updateVariant(row.key, { stock: event.target.value })} inputMode="numeric" aria-label="Variant stock" className="w-16 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
                     <td className="px-2">
-                      <button type="button" onClick={() => setVariantRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label={`Remove ${row.colorName} ${row.size}`} className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700">
+                      <button type="button" onClick={() => setVariantRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label={`Remove ${row.colorName} ${row.size}`} className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700">
                         <Trash2 size={13} aria-hidden />
                       </button>
                     </td>
@@ -816,7 +816,7 @@ export function ProductBuilder({
             </table>
           </div>
         ) : (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#94969F]">
+          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">
             No variants yet. A single-size product can use plain stock; a clothing or shoe listing should build a colour × size grid.
           </p>
         )}
@@ -830,7 +830,7 @@ export function ProductBuilder({
             <Plus size={13} aria-hidden /> Add one variant
           </button>
           {variantRows.length > 0 && (
-            <p className="text-[11px] text-[#94969F]">
+            <p className="text-[11px] text-[#5F636E]">
               {variantRows.length} combinations · {colourCount} colours · {sizeCount} sizes · {totalVariantStock} units
             </p>
           )}
@@ -857,7 +857,7 @@ export function ProductBuilder({
               <table className="w-full min-w-[520px] text-left text-xs">
                 <thead>
                   <tr>
-                    <th className="p-1.5 text-[10px] uppercase tracking-wider text-[#94969F]">Size</th>
+                    <th className="p-1.5 text-[10px] uppercase tracking-wider text-[#5F636E]">Size</th>
                     {chartHeaders.map((header, index) => (
                       <th key={index} className="p-1.5">
                         <input value={header} onChange={(event) => updateChartHeader(index, event.target.value)} maxLength={24} aria-label={`Measurement column ${index + 1}`} className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[11px]" />
@@ -882,7 +882,7 @@ export function ProductBuilder({
                         </td>
                       ))}
                       <td className="p-1.5">
-                        <button type="button" onClick={() => setChartRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove size row" className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
+                        <button type="button" onClick={() => setChartRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove size row" className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
                       </td>
                     </tr>
                   ))}
@@ -919,7 +919,7 @@ export function ProductBuilder({
             <div key={row.key} className="flex flex-wrap gap-2">
               <input value={row.label} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, label: event.target.value } : item)))} maxLength={60} aria-label="Specification label" placeholder="Fabric" className="w-40 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
               <input value={row.value} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, value: event.target.value } : item)))} maxLength={300} aria-label="Specification value" placeholder="100% cotton" className="min-w-[180px] flex-1 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
-              <button type="button" onClick={() => setAttributeRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove specification" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#94969F] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
+              <button type="button" onClick={() => setAttributeRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove specification" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
             </div>
           ))}
           <button type="button" onClick={() => setAttributeRows((rows) => [...rows, { key: nextKey(), label: "", value: "" }])} className="inline-flex w-fit items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"><Plus size={13} aria-hidden /> Add specification</button>
@@ -958,7 +958,7 @@ export function ProductBuilder({
             </select>
           </label>
         </div>
-        <p className="break-all text-[11px] text-[#94969F]">
+        <p className="break-all text-[11px] text-[#5F636E]">
           {editing && product ? `Product code ${product.productCode}` : "A unique 8-digit product code is generated when you save."}
           {" · URL slug: "}
           {(nameEn || "product").toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-") || "product"}

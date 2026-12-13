@@ -90,7 +90,7 @@ export function ConfirmDialogHost() {
               setRequest(null);
               settle(true);
             }}
-            className={`h-10 flex-1 rounded-[4px] text-[12px] font-extrabold text-white ${request.danger ? "bg-[#d92c52]" : "bg-[#FF3F6C]"}`}
+            className={`h-10 flex-1 rounded-[4px] text-[12px] font-extrabold text-white ${request.danger ? "bg-[#d92c52]" : "bg-[#D61C4E] hover:bg-[#C21847]"}`}
           >
             {request.confirmLabel ?? "Confirm"}
           </button>

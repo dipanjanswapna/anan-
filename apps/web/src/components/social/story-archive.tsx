@@ -145,13 +145,13 @@ export function StoryArchivePanel() {
                 )}
                 <span className="absolute left-1 top-1 rounded-full bg-black/60 px-1.5 py-0.5 text-[8.5px] font-bold text-white">{story.expired ? "Expired" : "Active"}</span>
               </span>
-              <span className="block px-1.5 py-1 text-[9px] text-[#94969F]">
+              <span className="block px-1.5 py-1 text-[9px] text-[#5F636E]">
                 {story._count?.views ?? 0} views{story.highlights?.length ? ` · ${story.highlights.length} highlight${story.highlights.length === 1 ? "" : "s"}` : ""}
               </span>
             </button>
           ))}
         </div>
-      ) : <p className="mt-3 text-[11.5px] text-[#94969F]">Your published stories appear here after the 24-hour window.</p>}
+      ) : <p className="mt-3 text-[11.5px] text-[#5F636E]">Your published stories appear here after the 24-hour window.</p>}
 
       <div className="mt-4 flex flex-wrap gap-2">
         {stories.slice(0, 6).map((story) => (
@@ -162,23 +162,23 @@ export function StoryArchivePanel() {
       </div>
       {viewers ? (
         <div className="mt-2 rounded-[4px] border border-[#EAEAEC] p-2">
-          <p className="text-[9.5px] font-bold uppercase tracking-[.06em] text-[#94969F]">Viewer list (owner only)</p>
+          <p className="text-[9.5px] font-bold uppercase tracking-[.06em] text-[#5F636E]">Viewer list (owner only)</p>
           {viewers.length ? (
             <ul className="mt-1 space-y-1">
               {viewers.map((viewer) => <li key={`${viewer.userId}-${viewer.viewedAt}`} className="text-[11px] text-[#535766]">{viewer.name || "ANAN member"}</li>)}
             </ul>
-          ) : <p className="mt-1 text-[11px] text-[#94969F]">No views recorded yet.</p>}
+          ) : <p className="mt-1 text-[11px] text-[#5F636E]">No views recorded yet.</p>}
           <button type="button" onClick={() => setViewers(null)} className="mt-1 text-[10px] font-bold text-brand-700">Close</button>
         </div>
       ) : null}
 
       {highlights.length ? (
         <div className="mt-4">
-          <p className="text-[9.5px] font-bold uppercase tracking-[.06em] text-[#94969F]">Your highlights</p>
+          <p className="text-[9.5px] font-bold uppercase tracking-[.06em] text-[#5F636E]">Your highlights</p>
           <ul className="mt-1 divide-y divide-[#F5F5F6]">
             {highlights.map((highlight) => (
               <li key={highlight.id} className="flex items-center justify-between gap-2 py-1.5 text-[11.5px] text-[#535766]">
-                <span className="truncate">{highlight.title} <span className="text-[10px] text-[#94969F]">({highlight._count?.items ?? 0})</span></span>
+                <span className="truncate">{highlight.title} <span className="text-[10px] text-[#5F636E]">({highlight._count?.items ?? 0})</span></span>
                 <button type="button" onClick={() => void removeHighlight(highlight.id)} aria-label={`Delete ${highlight.title}`} className="text-[#C7253E]"><Trash2 size={13} /></button>
               </li>
             ))}

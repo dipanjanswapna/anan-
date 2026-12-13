@@ -64,8 +64,8 @@ export default function CreatorFollowButton({ handle }: { handle: string }) {
       <a href="/products" className="inline-flex h-10 items-center rounded-[4px] border border-[#D4D5D9] px-4 text-xs font-extrabold text-[#535766]">
         Shop their picks
       </a>
-      {!signedIn && !message ? <p className="w-full text-[11px] font-semibold text-[#94969F]">Sign in to follow this creator.</p> : null}
-      {message ? <p role="status" className="w-full text-[11px] font-semibold text-[#E6325C]">{message}</p> : null}
+      {!signedIn && !message ? <p className="w-full text-[11px] font-semibold text-[#5F636E]">Sign in to follow this creator.</p> : null}
+      {message ? <p role="status" className="w-full text-[11px] font-semibold text-[#C21847]">{message}</p> : null}
     </div>
   );
 }

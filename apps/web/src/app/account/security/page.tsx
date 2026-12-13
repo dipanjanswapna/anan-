@@ -33,7 +33,7 @@ export default function AccountSecurityPage() {
 
   return (
     <main className="container-shell max-w-3xl py-8">
-      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#94969F]">Account security</p>
+      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">Account security</p>
       <h1 className="mt-1 text-[24px] font-extrabold tracking-[-.02em] text-[#282C3F]">Identity and verification</h1>
       <p className="mt-1.5 text-[12.5px] leading-6 text-[#535766]">
         One ANAN account works with both an email address and a mobile number. A verified mobile number is required before
@@ -70,7 +70,7 @@ export default function AccountSecurityPage() {
           <ChangePhoneForm currentPhone={profile?.phone} onSaved={() => void load()} />
 
           <p className="text-[11.5px] text-[#535766]">
-            <Link href="/account" className="font-bold text-[#FF3F6C] hover:underline">
+            <Link href="/account" className="font-bold text-[#C21847] hover:underline">
               Back to your account
             </Link>
           </p>

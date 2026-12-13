@@ -86,7 +86,7 @@ export function AdminReviews() {
     <div>
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">ANAN Admin Console</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">ANAN Admin Console</p>
           <h1 className="mt-1.5 flex items-center gap-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] text-[#282C3F]">
             <ShieldCheck size={22} /> Review moderation
           </h1>
@@ -147,10 +147,10 @@ export function AdminReviews() {
             <article key={review.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <p className="text-[11px] text-[#94969F]">Review · {review.id}</p>
+                  <p className="text-[11px] text-[#5F636E]">Review · {review.id}</p>
                   <h2 className="mt-1 font-extrabold text-[#282C3F]">{review.product.nameEn}</h2>
                   {review.product.seller && (
-                    <p className="text-[11px] text-[#94969F]">{review.product.seller.storeName}</p>
+                    <p className="text-[11px] text-[#5F636E]">{review.product.seller.storeName}</p>
                   )}
                 </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-bold ${review.status === "PUBLISHED" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
@@ -161,11 +161,11 @@ export function AdminReviews() {
               <div className="mt-3 flex items-center gap-2 text-xs text-[#535766]">
                 <span className="inline-flex items-center gap-0.5">
                   {[1, 2, 3, 4, 5].map((s) => (
-                    <Star key={s} size={12} className={s <= review.rating ? "fill-[#FF905A] text-[#FF905A]" : "text-[#D4D5D9]"} />
+                    <Star key={s} size={12} className={s <= review.rating ? "fill-[#FF905A] text-[#B33E00]" : "text-[#D4D5D9]"} />
                   ))}
                 </span>
                 <span className="font-bold">{review.user.name || "ANAN customer"}</span>
-                {review.user.phone && <span className="text-[#94969F]">· {review.user.phone}</span>}
+                {review.user.phone && <span className="text-[#5F636E]">· {review.user.phone}</span>}
               </div>
 
               {review.title && <p className="mt-2 text-sm font-bold text-[#282C3F]">{review.title}</p>}
@@ -173,12 +173,12 @@ export function AdminReviews() {
 
               {review.storeReply && (
                 <div className="mt-3 rounded-[4px] border-l-2 border-[#FF3F6C] bg-[#FFF5F8] p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#FF3F6C]">Seller reply</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#C21847]">Seller reply</p>
                   <p className="mt-1 whitespace-pre-line text-xs leading-5 text-[#535766]">{review.storeReply.body}</p>
                 </div>
               )}
 
-              <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-[#94969F]">
+              <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-[#5F636E]">
                 <p>Delivered: {new Date(review.verifiedPurchaseAt).toLocaleDateString("en-BD")}</p>
                 <p>Reviewed: {new Date(review.createdAt).toLocaleDateString("en-BD")}</p>
                 {review.adminNote && <p className="col-span-2">Note: {review.adminNote}</p>}

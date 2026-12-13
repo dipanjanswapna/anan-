@@ -9,7 +9,7 @@ export const couponFieldInput =
   "mt-1.5 h-10 w-full rounded-[6px] border border-[#D4D5D9] bg-white px-3 text-[13px] font-medium text-[#282C3F] outline-none transition placeholder:text-[#B6B8C2] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FF3F6C]/10";
 export const couponFieldStackInput =
   "mt-1.5 w-full rounded-[6px] border border-[#D4D5D9] bg-white px-3 py-2.5 text-[13px] font-medium text-[#282C3F] outline-none transition placeholder:text-[#B6B8C2] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FF3F6C]/10";
-export const couponHint = "mt-1 block text-[10.5px] leading-4 text-[#94969F]";
+export const couponHint = "mt-1 block text-[10.5px] leading-4 text-[#5F636E]";
 
 export function CouponFormSection({
   icon,
@@ -27,10 +27,10 @@ export function CouponFormSection({
   return (
     <section className={`rounded-[10px] border border-[#EAEAEC] bg-[#FCFCFD] p-4 ${className}`}>
       <div className="flex items-start gap-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#FFF0F4] text-[#E6325C]">{icon}</span>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[#FFF0F4] text-[#C21847]">{icon}</span>
         <div className="min-w-0">
           <h3 className="text-[12.5px] font-extrabold text-[#282C3F]">{title}</h3>
-          {description && <p className="mt-0.5 text-[11px] leading-4 text-[#94969F]">{description}</p>}
+          {description && <p className="mt-0.5 text-[11px] leading-4 text-[#5F636E]">{description}</p>}
         </div>
       </div>
       <div className="mt-3">{children}</div>
@@ -60,7 +60,7 @@ export function CouponRadioOption({
       <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-0.5 accent-[#FF3F6C]" />
       <span>
         <span className="block text-[12px] font-bold text-[#282C3F]">{label}</span>
-        {note && <span className="mt-0.5 block text-[10.5px] leading-4 text-[#94969F]">{note}</span>}
+        {note && <span className="mt-0.5 block text-[10.5px] leading-4 text-[#5F636E]">{note}</span>}
       </span>
     </label>
   );
@@ -87,9 +87,9 @@ export function CouponSwitch({
     >
       <span>
         <span className="block text-[12px] font-bold text-[#282C3F]">{label}</span>
-        {note && <span className="mt-0.5 block text-[10.5px] leading-4 text-[#94969F]">{note}</span>}
+        {note && <span className="mt-0.5 block text-[10.5px] leading-4 text-[#5F636E]">{note}</span>}
       </span>
-      <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${checked ? "bg-[#FF3F6C]" : "bg-[#D4D5D9]"}`}>
+      <span className={`relative h-6 w-11 shrink-0 rounded-full transition ${checked ? "bg-[#D61C4E] hover:bg-[#C21847]" : "bg-[#D4D5D9]"}`}>
         <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${checked ? "left-[22px]" : "left-0.5"}`} />
       </span>
     </button>
@@ -112,11 +112,11 @@ export function CouponLivePreview({ data }: { data: CouponPreviewData }) {
   return (
     <div className="rounded-[10px] border border-[#FFE1E9] bg-gradient-to-br from-[#FFF0F4] to-white p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#E6325C]">
+        <p className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[.1em] text-[#C21847]">
           <Sparkles size={13} aria-hidden /> Live preview
         </p>
         <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${data.active ? "bg-[#E9F8F3] text-[#0b6b56]" : "bg-[#F5F5F6] text-[#535766]"}`}>
-          <span className={`status-dot ${data.active ? "bg-[#03A685]" : "bg-[#94969F]"}`} />
+          <span className={`status-dot ${data.active ? "bg-[#03A685]" : "bg-[#5F636E]"}`} />
           {data.active ? "Active" : "Draft"}
         </span>
       </div>
@@ -124,14 +124,14 @@ export function CouponLivePreview({ data }: { data: CouponPreviewData }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate text-[13px] font-extrabold text-[#282C3F]">{data.name.trim() || "Your coupon name"}</p>
-            <p className="mt-0.5 font-mono text-[11.5px] font-bold tracking-wide text-[#E6325C]">{data.finalCode || "ANAN_YOURCODE"}</p>
+            <p className="mt-0.5 font-mono text-[11.5px] font-bold tracking-wide text-[#C21847]">{data.finalCode || "ANAN_YOURCODE"}</p>
           </div>
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFF0F4] text-[#E6325C]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFF0F4] text-[#C21847]">
             <TicketPercent size={18} aria-hidden />
           </span>
         </div>
         <p className="mt-2 text-[12px] font-bold text-[#535766]">{data.offer}</p>
-        {data.shippingNote && <p className="mt-0.5 text-[11px] text-[#94969F]">{data.shippingNote}</p>}
+        {data.shippingNote && <p className="mt-0.5 text-[11px] text-[#5F636E]">{data.shippingNote}</p>}
       </div>
       <dl className="mt-3 space-y-1.5 text-[11px] leading-4 text-[#535766]">
         <div className="flex gap-1.5"><dt className="shrink-0 font-bold text-[#282C3F]">When:</dt><dd>{data.dateNote}</dd></div>
@@ -194,9 +194,9 @@ export function CouponFormModal({
             {preview}
             <div className="rounded-[10px] border border-[#EAEAEC] bg-[#FCFCFD] p-3.5">
               <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#282C3F]">
-                <CalendarClock size={14} className="text-[#E6325C]" aria-hidden /> Before you save
+                <CalendarClock size={14} className="text-[#C21847]" aria-hidden /> Before you save
               </p>
-              <p className="mt-1 text-[11px] leading-4 text-[#94969F]">
+              <p className="mt-1 text-[11px] leading-4 text-[#5F636E]">
                 Check the code, dates and limits in the preview. Nothing goes live until you save.
               </p>
             </div>
@@ -204,13 +204,13 @@ export function CouponFormModal({
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-[#EAEAEC] bg-white/95 px-4 py-3 backdrop-blur sm:px-5">
-          <button type="submit" disabled={busy} className="h-11 rounded-[6px] bg-[#FF3F6C] px-6 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="submit" disabled={busy} className="h-11 rounded-[6px] bg-[#D61C4E] hover:bg-[#C21847] px-6 text-[12.5px] font-extrabold text-white shadow-sm transition hover:bg-[#E6325C] disabled:cursor-not-allowed disabled:opacity-60">
             {busy ? "Saving…" : submitLabel}
           </button>
           <button type="button" onClick={onClose} disabled={busy} className="h-11 rounded-[6px] border border-[#E4E5E9] bg-white px-5 text-[12.5px] font-bold text-[#535766] transition hover:border-[#D4D5D9] disabled:opacity-60">
             {cancelLabel}
           </button>
-          <p className="ml-auto hidden text-[11px] text-[#94969F] sm:block">You can pause a coupon any time. You can delete it if no order used it.</p>
+          <p className="ml-auto hidden text-[11px] text-[#5F636E] sm:block">You can pause a coupon any time. You can delete it if no order used it.</p>
         </div>
       </form>
     </div>

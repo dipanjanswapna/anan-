@@ -77,7 +77,7 @@ export default function SocialModerationPage() {
           <div className="rounded-[4px] bg-[#F5F5F6] p-3 text-brand-600"><ShieldCheck /></div>
           <div><p className="text-[9px] font-bold uppercase tracking-[.2em] text-brand-600">Trust & safety</p><h1 className="mt-1 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Social moderation</h1></div>
         </div>
-        <p className="mt-3 max-w-3xl text-sm text-[#94969F]">Review posts, comments, user reports, copyright complaints and appeals. Every decision is written to the Social moderation audit log; reports alone never issue a permanent ban.</p>
+        <p className="mt-3 max-w-3xl text-sm text-[#5F636E]">Review posts, comments, user reports, copyright complaints and appeals. Every decision is written to the Social moderation audit log; reports alone never issue a permanent ban.</p>
         {message ? <p role="status" className="mt-4 rounded-[4px] bg-white p-3 text-sm text-brand-700">{message}</p> : null}
 
         <div className="soft-scrollbar mt-6 flex gap-1 overflow-x-auto border-b border-[#EAEAEC] pb-2">
@@ -91,13 +91,13 @@ export default function SocialModerationPage() {
                 ["Pending posts", overview?.pendingPosts ?? 0], ["Post reports", overview?.openPostReports ?? 0],
                 ["Comment reports", overview?.openCommentReports ?? 0], ["User reports", overview?.openUserReports ?? 0],
                 ["Open appeals", overview?.openAppeals ?? 0], ["Unverified creators", overview?.unverifiedCreators ?? 0],
-              ].map(([label, value]) => <div key={String(label)} className={card}><p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">{label}</p><p className="mt-2 text-2xl font-black">{value}</p></div>)}
+              ].map(([label, value]) => <div key={String(label)} className={card}><p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">{label}</p><p className="mt-2 text-2xl font-black">{value}</p></div>)}
             </div>
             <section className={card}>
               <h2 className="flex items-center gap-2 font-extrabold"><ShieldAlert size={16} className="text-brand-600" /> Recent moderation actions</h2>
               <ul className="mt-3 divide-y divide-[#F5F5F6]">
-                {(overview?.recentActions ?? []).map((action) => <li key={action.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px]"><span className="font-bold text-[#282C3F]">{action.action}</span><span className="text-[#94969F]">{action.targetType} · {action.targetId.slice(0, 12)} · {new Date(action.createdAt).toLocaleString("en-BD")}</span>{action.notes ? <span className="w-full text-[10px] text-[#94969F]">{action.notes}</span> : null}</li>)}
-                {!overview?.recentActions.length ? <li className="py-6 text-center text-xs text-[#94969F]">No moderation actions yet.</li> : null}
+                {(overview?.recentActions ?? []).map((action) => <li key={action.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[11px]"><span className="font-bold text-[#282C3F]">{action.action}</span><span className="text-[#5F636E]">{action.targetType} · {action.targetId.slice(0, 12)} · {new Date(action.createdAt).toLocaleString("en-BD")}</span>{action.notes ? <span className="w-full text-[10px] text-[#5F636E]">{action.notes}</span> : null}</li>)}
+                {!overview?.recentActions.length ? <li className="py-6 text-center text-xs text-[#5F636E]">No moderation actions yet.</li> : null}
               </ul>
             </section>
           </div>
@@ -110,7 +110,7 @@ export default function SocialModerationPage() {
             <div>
               <p className="text-xs font-bold text-brand-600">@{post.creator.handle} · {post.creator.displayName}</p>
               <p className="mt-2 text-sm leading-6">{post.caption || "No caption"}</p>
-              <p className="mt-2 text-xs text-[#94969F]">{post.contentType ?? "IMAGE"} · {post.audience ?? "PUBLIC"} {post.location ? `· ${post.location}` : ""} · {post.status}</p>
+              <p className="mt-2 text-xs text-[#5F636E]">{post.contentType ?? "IMAGE"} · {post.audience ?? "PUBLIC"} {post.location ? `· ${post.location}` : ""} · {post.status}</p>
               {post.moderationNotes ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2 text-[11px] text-[#535766]">{post.moderationNotes}</p> : null}
               {post.mediaUrl.includes("/social/quarantine/") ? <p className="mt-2 rounded-[4px] bg-amber-50 p-2 text-xs text-amber-800">Media is quarantined. Process it before approval.</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">
@@ -120,55 +120,55 @@ export default function SocialModerationPage() {
               </div>
             </div>
           </article>)}
-          {posts.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-14 text-center text-sm text-[#94969F]">No posts are waiting for review.</p> : null}
+          {posts.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-14 text-center text-sm text-[#5F636E]">No posts are waiting for review.</p> : null}
         </div> : null}
 
         {tab === "Comments" ? <div className="mt-5 space-y-3">
           <label className="block text-xs font-bold">Decision note<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-sm" /></label>
           {comments.map((comment) => <article key={comment.id} className={card}>
             <p className="text-sm leading-6">{comment.body}</p>
-            <p className="mt-2 text-xs text-[#94969F]">{comment.user.name || "ANAN member"} · @{comment.post.creator.handle} · {comment.status ?? "PENDING_REVIEW"} · {comment.post.caption || "Post without caption"}</p>
+            <p className="mt-2 text-xs text-[#5F636E]">{comment.user.name || "ANAN member"} · @{comment.post.creator.handle} · {comment.status ?? "PENDING_REVIEW"} · {comment.post.caption || "Post without caption"}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "APPROVE", notes }, "Comment approved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button>
               <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "HIDE", notes }, "Comment hidden.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Hide</button>
               <button disabled={busyId === comment.id} onClick={() => void act(comment.id, `/api/social/admin/comments/${comment.id}`, "PATCH", { action: "REMOVE", notes }, "Comment removed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Remove</button>
             </div>
           </article>)}
-          {comments.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No comments in the queue.</p> : null}
+          {comments.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No comments in the queue.</p> : null}
         </div> : null}
 
         {tab === "Post reports" ? <div className="mt-5 space-y-4">
           {reports.map((report) => <article key={report.id} className={card}>
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-1 text-sm font-bold text-brand-700"><Flag size={14} /> {report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#94969F]">{report.status}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="flex items-center gap-1 text-sm font-bold text-brand-700"><Flag size={14} /> {report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#5F636E]">{report.status}</span></div>
             <p className="mt-2 text-xs text-brand-700">@{report.post.creator.handle} · {report.post.creator.displayName}</p>
             <p className="mt-2 text-sm">{report.post.caption || "No caption"}</p>
-            {report.details ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-3 text-sm text-[#94969F]">Reporter note: {report.details}</p> : null}
+            {report.details ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-3 text-sm text-[#5F636E]">Reporter note: {report.details}</p> : null}
             <div className="mt-4 flex flex-wrap gap-2">
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/reports/${report.id}`, "PATCH", { action: "HIDE_POST", notes }, "Post hidden and report resolved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">Hide post</button>
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "Report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
             </div>
           </article>)}
-          {reports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-12 text-center text-sm text-[#94969F]">No open post reports.</p> : null}
+          {reports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-12 text-center text-sm text-[#5F636E]">No open post reports.</p> : null}
         </div> : null}
 
         {tab === "Comment reports" ? <div className="mt-5 space-y-3">
           {commentReports.map((report) => <article key={report.id} className={card}>
             <p className="text-xs font-bold text-brand-700">{report.reason.replaceAll("_", " ")} · {report.comment.post.creator.handle}</p>
             <p className="mt-2 text-sm">{report.comment.body}</p>
-            {report.details ? <p className="mt-2 text-[11px] text-[#94969F]">Reporter: {report.details}</p> : null}
+            {report.details ? <p className="mt-2 text-[11px] text-[#5F636E]">Reporter: {report.details}</p> : null}
             <div className="mt-3 flex gap-2">
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/comment-reports/${report.id}`, "PATCH", { action: "HIDE_COMMENT", notes }, "Comment hidden.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Hide comment</button>
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/comment-reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "Report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
             </div>
           </article>)}
-          {commentReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open comment reports.</p> : null}
+          {commentReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No open comment reports.</p> : null}
         </div> : null}
 
         {tab === "Users" ? <div className="mt-5 space-y-3">
-          <p className="text-xs text-[#94969F]">User reports are reviewed individually. Suspension is reversible and logged; it is never automatic.</p>
+          <p className="text-xs text-[#5F636E]">User reports are reviewed individually. Suspension is reversible and logged; it is never automatic.</p>
           {userReports.map((report) => <article key={report.id} className={card}>
-            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-brand-700">{report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#94969F]">{report.status}</span></div>
-            <p className="mt-2 text-[11px] text-[#94969F]">Reported user: {report.reportedUserId} · Reporter: {report.reporterUserId}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-bold text-brand-700">{report.reason.replaceAll("_", " ")}</p><span className="text-xs text-[#5F636E]">{report.status}</span></div>
+            <p className="mt-2 text-[11px] text-[#5F636E]">Reported user: {report.reportedUserId} · Reporter: {report.reporterUserId}</p>
             {report.details ? <p className="mt-2 text-sm">{report.details}</p> : null}
             <div className="mt-3 flex flex-wrap gap-2">
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/user-reports/${report.id}`, "PATCH", { action: "DISMISS", notes }, "User report dismissed.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Dismiss</button>
@@ -176,33 +176,33 @@ export default function SocialModerationPage() {
               <button disabled={busyId === report.id} onClick={() => void act(report.id, `/api/social/admin/user-reports/${report.id}`, "PATCH", { action: "SUSPEND", notes }, "User suspended.")} className="rounded-[4px] bg-[#282C3F] px-4 py-2 text-xs font-bold text-white">Suspend</button>
             </div>
           </article>)}
-          {userReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open user reports.</p> : null}
+          {userReports.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No open user reports.</p> : null}
         </div> : null}
 
         {tab === "Appeals" ? <div className="mt-5 space-y-3">
           {appeals.map((appeal) => <article key={appeal.id} className={card}>
             <p className="text-xs font-bold text-brand-700">{appeal.targetType} appeal · {appeal.targetId}</p>
             <p className="mt-2 whitespace-pre-line text-sm">{appeal.message}</p>
-            <p className="mt-1 text-[10.5px] text-[#94969F]">{new Date(appeal.createdAt).toLocaleString("en-BD")}</p>
+            <p className="mt-1 text-[10.5px] text-[#5F636E]">{new Date(appeal.createdAt).toLocaleString("en-BD")}</p>
             <div className="mt-3 flex gap-2">
               <button disabled={busyId === appeal.id} onClick={() => void act(appeal.id, `/api/social/admin/appeals/${appeal.id}`, "PATCH", { action: "APPROVE", notes }, "Appeal approved.")} className="rounded-[4px] bg-brand-600 px-4 py-2 text-xs font-bold text-white">Approve</button>
               <button disabled={busyId === appeal.id} onClick={() => void act(appeal.id, `/api/social/admin/appeals/${appeal.id}`, "PATCH", { action: "REJECT", notes }, "Appeal rejected.")} className="rounded-[4px] border border-[#EAEAEC] px-4 py-2 text-xs font-bold text-brand-700">Reject</button>
             </div>
           </article>)}
-          {appeals.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No open appeals.</p> : null}
+          {appeals.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No open appeals.</p> : null}
         </div> : null}
 
         {tab === "Creators" ? <div className="mt-5 space-y-3">
           <label className="block text-xs font-bold">Verification note<input value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Optional audit note" className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-sm" /></label>
           {creators.map((creator) => <article key={creator.id} className="flex flex-wrap items-center gap-3 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
             <span className="grid h-10 w-10 place-items-center rounded-full bg-[#F5F5F6] text-sm font-black">{creator.displayName.charAt(0)}</span>
-            <div className="min-w-0 flex-1"><p className="flex items-center gap-1 text-sm font-extrabold">{creator.displayName}{creator.verifiedAt ? <BadgeCheck size={14} className="text-brand-600" /> : null}</p><p className="text-[10.5px] text-[#94969F]">@{creator.handle} · {creator._count.posts} posts · {creator._count.followers} followers · {creator.user.isActive ? "active" : "suspended"}</p></div>
+            <div className="min-w-0 flex-1"><p className="flex items-center gap-1 text-sm font-extrabold">{creator.displayName}{creator.verifiedAt ? <BadgeCheck size={14} className="text-brand-600" /> : null}</p><p className="text-[10.5px] text-[#5F636E]">@{creator.handle} · {creator._count.posts} posts · {creator._count.followers} followers · {creator.user.isActive ? "active" : "suspended"}</p></div>
             <div className="flex gap-2">
               <button disabled={busyId === creator.id} onClick={() => void act(creator.id, `/api/social/admin/creators/${creator.id}`, "PATCH", { verified: !creator.verifiedAt, notes }, creator.verifiedAt ? "Creator unverified." : "Creator verified.")} className={`rounded-[4px] px-3 py-2 text-[10px] font-bold ${creator.verifiedAt ? "border border-[#EAEAEC] text-brand-700" : "bg-brand-600 text-white"}`}>{creator.verifiedAt ? "Unverify" : "Verify"}</button>
               <button disabled={busyId === creator.id} onClick={() => void act(creator.id, `/api/social/admin/users/${creator.userId ?? ""}`, "PATCH", { suspended: creator.user.isActive, notes }, creator.user.isActive ? "User suspended." : "User reinstated.")} className="rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[10px] font-bold text-brand-700">{creator.user.isActive ? "Suspend" : "Reinstate"}</button>
             </div>
           </article>)}
-          {creators.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#94969F]">No creator profiles yet.</p> : null}
+          {creators.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No creator profiles yet.</p> : null}
         </div> : null}
       </section>
     </div>

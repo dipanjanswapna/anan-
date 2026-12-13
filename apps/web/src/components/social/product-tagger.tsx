@@ -89,14 +89,14 @@ export function ProductTagger({ value, onChange, required = true, max = 5, hint 
                 Required
               </span>
             ) : (
-              <span className="text-[10px] font-semibold text-[#94969F]">Optional</span>
+              <span className="text-[10px] font-semibold text-[#5F636E]">Optional</span>
             )}
           </p>
-          <p className="mt-0.5 text-[10.5px] leading-4 text-[#94969F]">
+          <p className="mt-0.5 text-[10.5px] leading-4 text-[#5F636E]">
             {hint ?? "Shoppers see a buy button on your post — tagged products come from the live ANAN catalogue."}
           </p>
         </div>
-        <span className="shrink-0 text-[10.5px] font-bold text-[#94969F]">
+        <span className="shrink-0 text-[10.5px] font-bold text-[#5F636E]">
           {value.length}/{max}
         </span>
       </div>
@@ -111,7 +111,7 @@ export function ProductTagger({ value, onChange, required = true, max = 5, hint 
                 type="button"
                 onClick={() => toggle(product)}
                 aria-label={`Remove ${product.nameEn}`}
-                className="grid h-5 w-5 place-items-center rounded-full text-[#94969F] transition hover:bg-white hover:text-brand-700"
+                className="grid h-5 w-5 place-items-center rounded-full text-[#5F636E] transition hover:bg-white hover:text-brand-700"
               >
                 <X size={11} aria-hidden />
               </button>
@@ -121,7 +121,7 @@ export function ProductTagger({ value, onChange, required = true, max = 5, hint 
       ) : null}
 
       <div className="relative mt-2.5">
-        <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+        <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -133,13 +133,13 @@ export function ProductTagger({ value, onChange, required = true, max = 5, hint 
 
       <div className="soft-scrollbar mt-2 max-h-[168px] space-y-1 overflow-y-auto">
         {loading ? (
-          <p className="flex items-center gap-1.5 px-1 py-3 text-[11px] text-[#94969F]">
+          <p className="flex items-center gap-1.5 px-1 py-3 text-[11px] text-[#5F636E]">
             <Loader2 size={12} className="animate-spin" aria-hidden /> Loading catalogue…
           </p>
         ) : error ? (
           <p className="px-1 py-3 text-[11px] font-semibold text-brand-700">{error}</p>
         ) : options.length === 0 ? (
-          <p className="px-1 py-3 text-[11px] text-[#94969F]">No approved product matches that search.</p>
+          <p className="px-1 py-3 text-[11px] text-[#5F636E]">No approved product matches that search.</p>
         ) : (
           options.map((product) => {
             const selected = selectedIds.has(product.id);
@@ -158,12 +158,12 @@ export function ProductTagger({ value, onChange, required = true, max = 5, hint 
                   {imageOf(product) ? (
                     <img src={imageOf(product) ?? ""} alt="" className="h-full w-full object-cover" loading="lazy" />
                   ) : (
-                    <ShoppingBag size={13} className="text-[#94969F]" aria-hidden />
+                    <ShoppingBag size={13} className="text-[#5F636E]" aria-hidden />
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[11.5px] font-bold text-[#282C3F]">{product.nameEn}</span>
-                  <span className="block truncate text-[10px] text-[#94969F]">
+                  <span className="block truncate text-[10px] text-[#5F636E]">
                     {product.seller?.storeName ? `${product.seller.storeName} · ` : ""}
                     {formatPaisa(product.pricePaisa)}
                   </span>

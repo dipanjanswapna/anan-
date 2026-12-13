@@ -98,7 +98,7 @@ export function AdminPaymentsReview() {
   return <div><div className="min-w-0">
     <header className="flex flex-wrap items-center justify-between gap-4">
       <div>
-        <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">ANAN Admin Console</p>
+        <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">ANAN Admin Console</p>
         <h1 className="mt-1.5 flex items-center gap-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] sm:text-[30px] text-[#282C3F]"><ShieldAlert size={22} /> Payment review</h1>
         <p className="mt-1 text-sm text-[#535766]">Payments the provider flagged as <b>review required</b>. Verify the money arrived (provider dashboard / bank tran id) before approving. Rejecting releases the unpaid order, its stock, coupon and loyalty points.</p>
       </div>
@@ -113,7 +113,7 @@ export function AdminPaymentsReview() {
         <article key={item.id} className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-[11px] text-[#94969F]">Tran {item.tranId}</p>
+              <p className="text-[11px] text-[#5F636E]">Tran {item.tranId}</p>
               <h2 className="mt-1 font-extrabold text-[#282C3F]">Order {item.orderId}</h2>
             </div>
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700"><Clock3 size={12} /> {money(item.amountPaisa)} {item.currency}</span>
@@ -137,12 +137,12 @@ export function AdminPaymentsReview() {
           </div>
         </article>
       ))}</div>}
-    <p className="mt-7 text-xs leading-5 text-[#94969F]">Approving marks the attempt and order PAID in one audited transaction and confirms any reserved coupon. Rejecting cancels the unpaid order and returns its stock, coupon and spent loyalty points exactly once. A payment that is no longer in review cannot be decided twice.</p>
+    <p className="mt-7 text-xs leading-5 text-[#5F636E]">Approving marks the attempt and order PAID in one audited transaction and confirms any reserved coupon. Rejecting cancels the unpaid order and returns its stock, coupon and spent loyalty points exactly once. A payment that is no longer in review cannot be decided twice.</p>
 
     <section className="mt-10 rounded-[4px] border border-[#EAEAEC] bg-white p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Gateway refunds</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Gateway refunds</p>
           <h2 className="mt-1.5 flex items-center gap-2 text-[20px] font-extrabold text-[#282C3F]"><ShieldAlert size={18} /> Refund review queue</h2>
           <p className="mt-1 max-w-2xl text-sm text-[#535766]">Refunds that timed out or could not be verified. “Verify with provider” only asks the provider. It never sends money again. “Mark completed” works only after the provider confirms completion.</p>
         </div>
@@ -152,7 +152,7 @@ export function AdminPaymentsReview() {
         <div className="mt-5 grid gap-4 lg:grid-cols-2">{refunds.map((item) => (
           <article key={item.id} className="rounded-[4px] border border-[#EAEAEC] bg-[#FAFAFB] p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
-              <div><p className="text-[11px] text-[#94969F]">Refund {item.id}</p><h3 className="mt-1 font-extrabold text-[#282C3F]">Order {item.orderId}</h3></div>
+              <div><p className="text-[11px] text-[#5F636E]">Refund {item.id}</p><h3 className="mt-1 font-extrabold text-[#282C3F]">Order {item.orderId}</h3></div>
               <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700">{label(item.status)}</span>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-[#535766]">
@@ -172,7 +172,7 @@ export function AdminPaymentsReview() {
           </article>
         ))}</div>
       )}
-      <p className="mt-4 text-xs leading-5 text-[#94969F]">A failed or stuck refund is never sent again from this screen. For a failed refund, ask the admin on the Returns screen to use the right path again with the same stable reference after the provider answer is clear.</p>
+      <p className="mt-4 text-xs leading-5 text-[#5F636E]">A failed or stuck refund is never sent again from this screen. For a failed refund, ask the admin on the Returns screen to use the right path again with the same stable reference after the provider answer is clear.</p>
     </section>
   </div></div>;
 }

@@ -163,7 +163,7 @@ export function AdminPayments() {
                   <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${draft.enabled ? "left-[22px]" : "left-0.5"}`} />
                 </button>
               </div>
-              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#94969F]"}`}>
+              <p className={`mt-1 text-[10px] font-bold uppercase tracking-[.1em] ${draft.enabled ? "text-emerald-700" : "text-[#5F636E]"}`}>
                 {draft.enabled ? "On · shown at checkout" : "Off · hidden at checkout"}
               </p>
               <div className="mt-3 space-y-2">
@@ -238,7 +238,7 @@ export function AdminPayments() {
         {data.payments.length ? (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[820px] text-left text-[11.5px]">
-              <thead className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">
+              <thead className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">
                 <tr>
                   <th className="pb-2">Platform</th>
                   <th className="pb-2">Order</th>
@@ -291,7 +291,7 @@ export function AdminPayments() {
                           </button>
                         </div>
                       ) : (
-                        <span className="text-[10px] text-[#94969F]">{payment.source}</span>
+                        <span className="text-[10px] text-[#5F636E]">{payment.source}</span>
                       )}
                     </td>
                   </tr>
@@ -314,7 +314,7 @@ export function AdminPayments() {
           <code className="rounded bg-[#f4f0fa] px-1 font-mono text-[10.5px]">MFS_WEBHOOK_SECRET</code>.
         </p>
         <div className="mt-2 rounded-lg border border-[#EAEAEC] bg-[#fcfbfe] px-3 py-2">
-          <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">POST endpoint</p>
+          <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">POST endpoint</p>
           <p className="break-all font-mono text-[11px] font-bold text-[#282C3F]">{webhookUrl}</p>
           <p className="mt-1 text-[10px] text-[#8b7f9b]">Header: <span className="font-mono">Authorization: Bearer &lt;secret&gt;</span></p>
         </div>

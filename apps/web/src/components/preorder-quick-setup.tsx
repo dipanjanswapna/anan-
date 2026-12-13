@@ -111,7 +111,7 @@ export function PreOrderQuickSetup({
                 className={`rounded-xl border p-3 text-left transition ${draft.advanceType === value ? "border-[#FFB7C9] bg-[#FFF6F9] shadow-[0_1px_2px_rgba(255,92,134,.08)]" : "border-[#EFF1F6] bg-white hover:border-[#F5D6DF]"}`}
               >
                 <p className="text-[12px] font-bold text-[#282C3F]">{title}</p>
-                <p className="text-[10.5px] text-[#94969F]">{detail}</p>
+                <p className="text-[10.5px] text-[#5F636E]">{detail}</p>
               </button>
             ))}
           </div>

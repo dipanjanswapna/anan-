@@ -22,11 +22,11 @@ export default async function AdminNewProductPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin/products" className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C]">
+        <Link href="/admin/products" className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#C21847]">
           <ArrowLeft size={13} aria-hidden /> Product review
         </Link>
         <header className="mt-3">
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">Admin authoring</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Admin authoring</p>
           <h1 className="mt-1.5 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">Create a product</h1>
           <p className="mt-1.5 max-w-2xl text-[12.5px] leading-5 text-[#535766]">
             Build a listing on behalf of an approved seller using the same engine as the Seller Centre: product code, variants,

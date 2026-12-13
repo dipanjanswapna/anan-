@@ -196,17 +196,17 @@ const sectionTitles: Record<Section, string> = {
 const field =
   "w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 py-2.5 text-[13px] text-[#282C3F] outline-none transition placeholder:text-[#BFC0C6] focus:border-[#FF3F6C]";
 const outlineButton =
-  "inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#FF3F6C]";
+  "inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#FF3F6C] hover:text-[#C21847]";
 const pinkButton =
-  "inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:opacity-60";
+  "inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[#E6325C] disabled:opacity-60";
 
 function orderBadge(status: string) {
   if (status === "DELIVERED") return { label: "Delivered", className: "border-[#03A685] text-[#03A685]" };
   if (status === "CANCELLED") return { label: "Cancelled", className: "border-[#FF5722] text-[#FF5722]" };
-  if (status === "SHIPPED") return { label: "In transit", className: "border-[#FF905A] text-[#FF905A]" };
-  if (status === "PROCESSING") return { label: "Processing", className: "border-[#FF905A] text-[#FF905A]" };
-  if (status === "PENDING_ADMIN_CONFIRMATION") return { label: "Awaiting confirmation", className: "border-[#94969F] text-[#535766]" };
-  return { label: "On the way", className: "border-[#FF905A] text-[#FF905A]" };
+  if (status === "SHIPPED") return { label: "In transit", className: "border-[#FF905A] text-[#B33E00]" };
+  if (status === "PROCESSING") return { label: "Processing", className: "border-[#FF905A] text-[#B33E00]" };
+  if (status === "PENDING_ADMIN_CONFIRMATION") return { label: "Awaiting confirmation", className: "border-[#5F636E] text-[#535766]" };
+  return { label: "On the way", className: "border-[#FF905A] text-[#B33E00]" };
 }
 
 const emptyAddress = {
@@ -421,7 +421,7 @@ export function AccountPortal() {
         </div>
         <Link
           href="/products"
-          className="shrink-0 text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:underline"
+          className="shrink-0 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:underline"
         >
           Continue shopping
         </Link>
@@ -432,7 +432,7 @@ export function AccountPortal() {
           <nav>
             {groups.map((group, groupIndex) => (
               <div key={group.label} className={groupIndex === 0 ? "" : "mt-4 border-t border-[#EAEAEC] pt-4"}>
-                <p className="px-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#94969F]">{group.label}</p>
+                <p className="px-2.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#5F636E]">{group.label}</p>
                 <ul className="mt-2 space-y-0.5">
                   {group.items.map((item) => {
                     const active = section === item.id;
@@ -444,12 +444,12 @@ export function AccountPortal() {
                           aria-current={active ? "page" : undefined}
                           className={`flex w-full items-center gap-2 rounded-[4px] px-2.5 py-2 text-left text-[13px] transition ${
                             active
-                              ? "bg-[#FFF0F4] font-bold text-[#FF3F6C]"
+                              ? "bg-[#FFF0F4] font-bold text-[#C21847]"
                               : "font-medium text-[#535766] hover:bg-[#F5F5F6] hover:text-[#282C3F]"
                           }`}
                         >
                           <span
-                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? "bg-[#FF3F6C]" : "bg-transparent"}`}
+                            className={`h-1.5 w-1.5 shrink-0 rounded-full ${active ? "bg-[#D61C4E] hover:bg-[#C21847]" : "bg-transparent"}`}
                             aria-hidden
                           />
                           {item.label}
@@ -548,7 +548,7 @@ function MobileOverview({
     <div>
       <div className="rounded-[4px] bg-[#F5F5F6] p-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full bg-white text-[20px] font-bold text-[#FF3F6C]">
+          <span className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full bg-white text-[20px] font-bold text-[#C21847]">
             {initials}
           </span>
           <div className="min-w-0">
@@ -565,7 +565,7 @@ function MobileOverview({
       <div className="mt-5 space-y-5">
         {groups.map((group) => (
           <div key={group.label}>
-            <p className="text-[11px] font-bold uppercase tracking-[.08em] text-[#94969F]">{group.label}</p>
+            <p className="text-[11px] font-bold uppercase tracking-[.08em] text-[#5F636E]">{group.label}</p>
             <ul className="mt-2 overflow-hidden rounded-[4px] border border-[#EAEAEC]">
               {group.items.map((item, index) => (
                 <li key={item.id} className={index === 0 ? "" : "border-t border-[#EAEAEC]"}>
@@ -575,7 +575,7 @@ function MobileOverview({
                     className="flex w-full items-center justify-between gap-3 bg-white px-3.5 py-3 text-left transition hover:bg-[#F5F5F6]"
                   >
                     <span className="text-[13px] font-medium text-[#282C3F]">{item.label}</span>
-                    <ChevronRight size={15} className="shrink-0 text-[#94969F]" aria-hidden />
+                    <ChevronRight size={15} className="shrink-0 text-[#5F636E]" aria-hidden />
                   </button>
                 </li>
               ))}
@@ -590,7 +590,7 @@ function MobileOverview({
         disabled={loggingOut}
         aria-busy={loggingOut}
         aria-label="Sign out of your ANAN account"
-        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:bg-[#FFF5F7] disabled:opacity-60"
+        className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:bg-[#FFF5F7] disabled:opacity-60"
       >
         <LogOut size={14} aria-hidden />
         {loggingOut ? "Signing out…" : "Logout"}
@@ -643,7 +643,7 @@ function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlist
     <div>
       <section className="rounded-[4px] bg-[#F5F5F6] p-4 sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <span className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full bg-white text-[22px] font-bold text-[#FF3F6C]">
+          <span className="grid h-[72px] w-[72px] shrink-0 place-items-center rounded-full bg-white text-[22px] font-bold text-[#C21847]">
             {displayInitials}
           </span>
           <div className="min-w-0 flex-1">
@@ -666,10 +666,10 @@ function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlist
             className="group rounded-[4px] border border-[#EAEAEC] bg-white p-4 text-left transition hover:shadow-[0_2px_12px_rgba(0,0,0,0.06)]"
           >
             <div className="flex items-start justify-between gap-2">
-              <p className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F] group-hover:text-[#FF3F6C]">
+              <p className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F] group-hover:text-[#C21847]">
                 {card.label}
               </p>
-              <ChevronRight size={14} className="shrink-0 text-[#94969F] transition group-hover:text-[#FF3F6C]" aria-hidden />
+              <ChevronRight size={14} className="shrink-0 text-[#5F636E] transition group-hover:text-[#C21847]" aria-hidden />
             </div>
             <p className="mt-2 line-clamp-2 text-[12px] leading-5 text-[#535766]">{card.detail}</p>
           </button>
@@ -680,7 +680,7 @@ function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlist
         <section className="mt-4 rounded-[4px] border border-[#EAEAEC] p-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">Latest order</h3>
-            <Link href={`/orders/${latest.id}`} className="text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] hover:underline">
+            <Link href={`/orders/${latest.id}`} className="text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline">
               Track order
             </Link>
           </div>
@@ -701,7 +701,7 @@ function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlist
       <button
         type="button"
         onClick={() => void logout()}
-        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:bg-[#FFF5F7]"
+        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:bg-[#FFF5F7]"
       >
         <LogOut size={14} aria-hidden /> Logout
       </button>
@@ -766,7 +766,7 @@ function OrdersSection({
     <div>
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#94969F]" aria-hidden />
+          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#5F636E]" aria-hidden />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -779,7 +779,7 @@ function OrdersSection({
           type="button"
           onClick={() => setShowFilters((value) => !value)}
           aria-expanded={showFilters}
-          className={`${outlineButton} shrink-0 ${showFilters || status !== "ALL" || period !== "ALL" ? "border-[#FF3F6C] text-[#FF3F6C]" : ""}`}
+          className={`${outlineButton} shrink-0 ${showFilters || status !== "ALL" || period !== "ALL" ? "border-[#FF3F6C] text-[#C21847]" : ""}`}
         >
           Filter
         </button>
@@ -787,7 +787,7 @@ function OrdersSection({
 
       {showFilters ? (
         <div className="mt-3 rounded-[4px] border border-[#EAEAEC] p-3.5">
-          <p className="text-[10.5px] font-bold uppercase tracking-[.08em] text-[#94969F]">Status</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Status</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {(
               [
@@ -804,14 +804,14 @@ function OrdersSection({
                 onClick={() => setStatus(value)}
                 aria-pressed={status === value}
                 className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
-                  status === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#FF3F6C]" : "border-[#D4D5D9] text-[#535766]"
+                  status === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#C21847]" : "border-[#D4D5D9] text-[#535766]"
                 }`}
               >
                 {label}
               </button>
             ))}
           </div>
-          <p className="mt-3 text-[10.5px] font-bold uppercase tracking-[.08em] text-[#94969F]">Time</p>
+          <p className="mt-3 text-[10.5px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Time</p>
           <div className="mt-2 flex flex-wrap gap-2">
             {(
               [
@@ -826,7 +826,7 @@ function OrdersSection({
                 onClick={() => setPeriod(value)}
                 aria-pressed={period === value}
                 className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
-                  period === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#FF3F6C]" : "border-[#D4D5D9] text-[#535766]"
+                  period === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#C21847]" : "border-[#D4D5D9] text-[#535766]"
                 }`}
               >
                 {label}
@@ -842,7 +842,7 @@ function OrdersSection({
           <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">
             {orders.length ? "No orders match this search or filter" : "You have not placed an order yet"}
           </p>
-          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#94969F]">
+          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
             {orders.length
               ? "Try clearing the search box or switching the status and time filters."
               : "When you place your first order it will appear here with live tracking."}
@@ -863,7 +863,7 @@ function OrdersSection({
                   <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[.05em] ${badge.className}`}>
                     {badge.label}
                   </span>
-                  <span className="text-[11px] text-[#94969F]">{formatDate(order.createdAt)}</span>
+                  <span className="text-[11px] text-[#5F636E]">{formatDate(order.createdAt)}</span>
                 </div>
                 <div className="divide-y divide-[#F2F2F4]">
                   {order.sellerOrders.map((seller) => (
@@ -883,7 +883,7 @@ function OrdersSection({
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[10.5px] font-bold uppercase tracking-[.06em] text-[#94969F]">
+                            <span className="block text-[10.5px] font-bold uppercase tracking-[.06em] text-[#5F636E]">
                               {seller.storeName ?? "ANAN seller"}
                             </span>
                             <span className="mt-0.5 block truncate text-[13px] font-medium text-[#282C3F]">
@@ -893,26 +893,26 @@ function OrdersSection({
                               Qty {item.quantity} · {formatTaka(item.lineTotalPaisa)}
                             </span>
                           </span>
-                          <ChevronRight size={17} className="shrink-0 text-[#94969F]" aria-hidden />
+                          <ChevronRight size={17} className="shrink-0 text-[#5F636E]" aria-hidden />
                         </button>
                       ))}
                     </div>
                   ))}
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t border-[#EAEAEC] px-3.5 py-2.5">
-                  <span className="font-mono text-[10.5px] text-[#94969F]">{order.id}</span>
+                  <span className="font-mono text-[10.5px] text-[#5F636E]">{order.id}</span>
                   <span className="text-[12.5px] font-bold text-[#282C3F]">{formatTaka(order.totalPaisa)}</span>
                 </div>
                 <div className="grid grid-cols-2 divide-x divide-[#EAEAEC] border-t border-[#EAEAEC]">
                   <Link
                     href={`/orders/${order.id}`}
-                    className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#FF3F6C]"
+                    className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
                   >
                     Exchange
                   </Link>
                   <Link
                     href={`/orders/${order.id}`}
-                    className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#FF3F6C]"
+                    className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
                   >
                     Return
                   </Link>
@@ -983,7 +983,7 @@ body{font-family:ui-sans-serif,system-ui,sans-serif;color:#282C3F;padding:32px;f
 h1{font-size:18px;margin:0 0 2px}p{margin:0 0 4px;color:#535766}
 table{width:100%;border-collapse:collapse;margin-top:18px}
 th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #EAEAEC;font-size:12px}
-th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
+th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#5F636E}
 .total{margin-top:16px;text-align:right;font-weight:700}
 </style></head><body>
 <h1>ANAN</h1>
@@ -1061,7 +1061,7 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                   className={`relative z-10 mt-1 h-3 w-3 shrink-0 rounded-full ${done ? "bg-[#03A685]" : "bg-[#D4D5D9]"}`}
                   aria-hidden
                 />
-                <span className={`text-[12.5px] ${done ? "font-bold text-[#282C3F]" : "text-[#94969F]"}`}>
+                <span className={`text-[12.5px] ${done ? "font-bold text-[#282C3F]" : "text-[#5F636E]"}`}>
                   {stepLabels[step]}
                 </span>
               </li>
@@ -1106,13 +1106,13 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
             </ul>
             {seller.shipment ? (
               <div className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">
+                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">
                   {seller.shipment.courierName ?? "Delivery"}{seller.shipment.trackingNumber ? ` · ${seller.shipment.trackingNumber}` : ""}
                   {seller.shipment.providerStatus ? ` · ${seller.shipment.providerStatus}` : ""}
                 </p>
                 {seller.shipment.trackingUrl ? (
                   <p className="mt-1 text-[11px]">
-                    <a href={seller.shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#FF3F6C] underline">Track with the courier</a>
+                    <a href={seller.shipment.trackingUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#C21847] underline">Track with the courier</a>
                   </p>
                 ) : null}
                 {seller.shipment.events?.length ? (
@@ -1129,7 +1129,7 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
             ) : null}
             {seller.paymentProof?.posted ? (
               <div className="mt-2 rounded-[4px] border border-[#EAEAEC] p-2.5">
-                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Payment receipt</p>
+                <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Payment receipt</p>
                 <dl className="mt-1 space-y-0.5 text-[11.5px] text-[#535766]">
                   <div className="flex justify-between"><dt>Paid for this store</dt><dd className="font-semibold text-[#282C3F]">{formatTaka(seller.paymentProof.paidPaisa)}</dd></div>
                   <div className="flex justify-between"><dt>Delivery fee inside it</dt><dd>{formatTaka(seller.paymentProof.deliveryFeePaisa)}</dd></div>
@@ -1143,7 +1143,7 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#94969F}
                     <div className="flex justify-between"><dt>Refunded</dt><dd className="font-semibold text-[#03A685]">{formatTaka(seller.paymentProof.refundedPaisa)}</dd></div>
                   ) : null}
                 </dl>
-                <p className="mt-1 text-[10.5px] text-[#94969F]">
+                <p className="mt-1 text-[10.5px] text-[#5F636E]">
                   {seller.paymentProof.checked ? "Checked: the amounts add up." : "This receipt is under review. Our team will contact you if a figure changes."}
                 </p>
               </div>
@@ -1223,7 +1223,7 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
         <div className="mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
           <BadgePercent className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
           <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">No coupons are active right now</p>
-          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#94969F]">
+          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
             New promotion codes appear here as soon as they go live.
           </p>
         </div>
@@ -1279,7 +1279,7 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
                   <button
                     type="button"
                     onClick={() => void copy(coupon.code)}
-                    className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:underline"
+                    className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:underline"
                   >
                     {copied === coupon.code ? <Check size={12} aria-hidden /> : <BadgePercent size={12} aria-hidden />}
                     {copied === coupon.code ? "Copied" : "Copy code"}
@@ -1293,13 +1293,13 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
 
       {wallet?.used?.length ? (
         <div className="mt-6">
-          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Used coupons</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Used coupons</p>
           <ul className="mt-2 divide-y divide-[#F2F2F4] rounded-[4px] border border-[#EAEAEC]">
             {wallet.used.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                 <span className="min-w-0">
                   <span className="block truncate font-mono text-[11.5px] font-bold text-[#282C3F]">{row.code ?? "Promotion"}</span>
-                  <span className="block text-[10px] text-[#94969F]">{row.label} · {formatDate(row.usedAt)}</span>
+                  <span className="block text-[10px] text-[#5F636E]">{row.label} · {formatDate(row.usedAt)}</span>
                 </span>
                 <span className="shrink-0 text-[11px] font-bold text-[#03A685]">−{formatTaka(row.discountPaisa)}</span>
               </li>
@@ -1310,12 +1310,12 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
 
       {wallet?.expired?.length ? (
         <div className="mt-6">
-          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#94969F]">Expired coupons</p>
+          <p className="text-[11px] font-extrabold uppercase tracking-[.1em] text-[#5F636E]">Expired coupons</p>
           <ul className="mt-2 divide-y divide-[#F2F2F4] rounded-[4px] border border-[#EAEAEC]">
             {wallet.expired.map((row) => (
               <li key={row.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <span className="font-mono text-[11.5px] font-bold text-[#94969F] line-through">{row.code}</span>
-                <span className="text-[10px] font-bold uppercase text-[#94969F]">{row.reason === "REVOKED" ? "Revoked" : "Expired"}</span>
+                <span className="font-mono text-[11.5px] font-bold text-[#5F636E] line-through">{row.code}</span>
+                <span className="text-[10px] font-bold uppercase text-[#5F636E]">{row.reason === "REVOKED" ? "Revoked" : "Expired"}</span>
               </li>
             ))}
           </ul>
@@ -1334,29 +1334,29 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
   return (
     <div>
       <section className="rounded-[4px] bg-[#F5F5F6] p-4 sm:p-5">
-        <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Available balance</p>
+        <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Available balance</p>
         <p className="mt-1 text-[28px] font-bold leading-none text-[#282C3F]">{formatTaka(wallet.balancePaisa)}</p>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-[#535766]">
           <span>
             Credited <span className="font-bold text-[#03A685]">{formatTaka(wallet.creditedPaisa)}</span>
           </span>
           <span>
-            Spent <span className="font-bold text-[#FF3F6C]">{formatTaka(wallet.debitedPaisa)}</span>
+            Spent <span className="font-bold text-[#C21847]">{formatTaka(wallet.debitedPaisa)}</span>
           </span>
         </div>
-        <p className="mt-2.5 text-[11px] leading-5 text-[#94969F]">{wallet.notice}</p>
+        <p className="mt-2.5 text-[11px] leading-5 text-[#5F636E]">{wallet.notice}</p>
       </section>
 
       <div className="mt-4 overflow-hidden rounded-[4px] border border-[#EAEAEC]">
         <div className="flex items-center justify-between gap-2 border-b border-[#EAEAEC] px-3.5 py-2.5">
           <h3 className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">Transactions</h3>
-          <span className="text-[10.5px] text-[#94969F]">{wallet.transactions.length}</span>
+          <span className="text-[10.5px] text-[#5F636E]">{wallet.transactions.length}</span>
         </div>
         {!wallet.transactions.length ? (
           <div className="px-5 py-10 text-center">
             <WalletIcon className="mx-auto text-[#BFC0C6]" size={22} aria-hidden />
             <p className="mt-2 text-[12.5px] font-bold text-[#282C3F]">No wallet activity yet</p>
-            <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#94969F]">
+            <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
               Refunds and credits will show up here with the amount and date.
             </p>
           </div>
@@ -1364,9 +1364,9 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
           <table className="w-full">
             <thead>
               <tr className="border-b border-[#EAEAEC] text-left">
-                <th className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-[.06em] text-[#94969F]">Date</th>
-                <th className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-[.06em] text-[#94969F]">Detail</th>
-                <th className="px-3.5 py-2 text-right text-[10px] font-bold uppercase tracking-[.06em] text-[#94969F]">Amount</th>
+                <th className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-[.06em] text-[#5F636E]">Date</th>
+                <th className="px-3.5 py-2 text-[10px] font-bold uppercase tracking-[.06em] text-[#5F636E]">Detail</th>
+                <th className="px-3.5 py-2 text-right text-[10px] font-bold uppercase tracking-[.06em] text-[#5F636E]">Amount</th>
               </tr>
             </thead>
             <tbody>
@@ -1376,7 +1376,7 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
                   <td className="px-3.5 py-2.5 text-[12px] text-[#282C3F]">{entry.description}</td>
                   <td
                     className={`whitespace-nowrap px-3.5 py-2.5 text-right text-[12px] font-bold ${
-                      entry.type === "CREDIT" ? "text-[#03A685]" : "text-[#FF3F6C]"
+                      entry.type === "CREDIT" ? "text-[#03A685]" : "text-[#C21847]"
                     }`}
                   >
                     {entry.type === "CREDIT" ? "+" : "−"}
@@ -1389,7 +1389,7 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
         )}
       </div>
 
-      <p className="mt-3 text-[11px] leading-5 text-[#94969F]">
+      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">
         Wallet top-ups and checkout payments from the wallet are not enabled in this release.
       </p>
     </div>
@@ -1407,7 +1407,7 @@ function LoyaltySection({ loyalty }: { loyalty: LoyaltyData | null }) {
       <section className="rounded-[4px] bg-[#F5F5F6] p-4 sm:p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#94969F]">Loyalty points</p>
+            <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Loyalty points</p>
             <p className="mt-1 text-[26px] font-bold leading-none text-[#282C3F]">{loyalty.membership.pointsBalance}</p>
           </div>
           <span className="rounded-full border border-[#03A685] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[.06em] text-[#03A685]">
@@ -1425,7 +1425,7 @@ function LoyaltySection({ loyalty }: { loyalty: LoyaltyData | null }) {
         ) : (
           <p className="mt-1 text-[11.5px] text-[#535766]">You are on the highest tier.</p>
         )}
-        <p className="mt-2 text-[11px] text-[#94969F]">Earning rule: {loyalty.membership.earnRule}.</p>
+        <p className="mt-2 text-[11px] text-[#5F636E]">Earning rule: {loyalty.membership.earnRule}.</p>
       </section>
 
       <div className="mt-4 rounded-[4px] border border-[#EAEAEC]">
@@ -1436,7 +1436,7 @@ function LoyaltySection({ loyalty }: { loyalty: LoyaltyData | null }) {
           <div className="px-5 py-10 text-center">
             <Sparkles className="mx-auto text-[#BFC0C6]" size={22} aria-hidden />
             <p className="mt-2 text-[12.5px] font-bold text-[#282C3F]">No points earned yet</p>
-            <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#94969F]">
+            <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
               Points are credited once a seller order is delivered.
             </p>
           </div>
@@ -1446,9 +1446,9 @@ function LoyaltySection({ loyalty }: { loyalty: LoyaltyData | null }) {
               <li key={entry.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                 <div className="min-w-0">
                   <p className="truncate text-[12px] font-medium text-[#282C3F]">{entry.description}</p>
-                  <p className="mt-0.5 text-[10.5px] text-[#94969F]">{formatDate(entry.createdAt)}</p>
+                  <p className="mt-0.5 text-[10.5px] text-[#5F636E]">{formatDate(entry.createdAt)}</p>
                 </div>
-                <span className={`shrink-0 text-[12px] font-bold ${entry.points >= 0 ? "text-[#03A685]" : "text-[#FF3F6C]"}`}>
+                <span className={`shrink-0 text-[12px] font-bold ${entry.points >= 0 ? "text-[#03A685]" : "text-[#C21847]"}`}>
                   {entry.points >= 0 ? "+" : ""}
                   {entry.points} pts
                 </span>
@@ -1462,7 +1462,7 @@ function LoyaltySection({ loyalty }: { loyalty: LoyaltyData | null }) {
         {loyalty.tierBenefits.map((tier) => (
           <div key={tier.tier} className="rounded-[4px] border border-[#EAEAEC] p-3">
             <p className="text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F]">{prettyStatus(tier.tier)}</p>
-            <p className="mt-0.5 text-[10.5px] text-[#94969F]">From {formatTaka(tier.minimumSpendPaisa)} lifetime spend</p>
+            <p className="mt-0.5 text-[10.5px] text-[#5F636E]">From {formatTaka(tier.minimumSpendPaisa)} lifetime spend</p>
             <ul className="mt-1.5 space-y-1">
               {tier.benefits.map((benefit) => (
                 <li key={benefit} className="flex gap-1.5 text-[11px] leading-4 text-[#535766]">
@@ -1537,7 +1537,7 @@ function ProfileSection({
             className={`flex items-start justify-between gap-3 px-3.5 py-3 ${index === 0 ? "" : "border-t border-[#EAEAEC]"}`}
           >
             <div className="min-w-0">
-              <dt className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">{row.label}</dt>
+              <dt className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">{row.label}</dt>
               <dd className="mt-0.5 break-words text-[12.5px] font-medium text-[#282C3F]">{row.value}</dd>
             </div>
             {row.verified ? (
@@ -1551,7 +1551,7 @@ function ProfileSection({
         <form onSubmit={save} className="mt-4 rounded-[4px] border border-[#EAEAEC] p-3.5">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Full name</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Full name</span>
               <input
                 required
                 minLength={2}
@@ -1562,7 +1562,7 @@ function ProfileSection({
               />
             </label>
             <label className="block">
-              <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Email address</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Email address</span>
               <input
                 type="email"
                 value={form.email}
@@ -1572,7 +1572,7 @@ function ProfileSection({
               />
             </label>
           </div>
-          <p className="mt-2 text-[10.5px] leading-4 text-[#94969F]">
+          <p className="mt-2 text-[10.5px] leading-4 text-[#5F636E]">
             Changing your mobile number needs a fresh OTP, so it stays locked. Adding a new email clears its verified
             status until it is verified again.
           </p>
@@ -1612,14 +1612,14 @@ function PaymentsSection() {
       <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
         <CreditCard className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
         <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">No saved cards yet</p>
-        <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#94969F]">
+        <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#5F636E]">
           {paymentText} ANAN never stores your card or wallet password. Gateway payments run on the provider&apos;s hosted
           page, and no card details are kept on your account.
         </p>
       </div>
       {available.length ? available.map((method) => (
         <div key={method.code} className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
-          <Truck size={16} className="shrink-0 text-[#FF3F6C]" aria-hidden />
+          <Truck size={16} className="shrink-0 text-[#C21847]" aria-hidden />
           <div>
             <p className="text-[12px] font-bold text-[#282C3F]">{method.label}{method.environment === "sandbox" ? " (test mode)" : method.environment === "live" ? " (live)" : ""}</p>
             <p className="mt-0.5 text-[11px] text-[#535766]">{method.summary}</p>
@@ -1627,7 +1627,7 @@ function PaymentsSection() {
         </div>
       )) : (
         <div className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
-          <Truck size={16} className="shrink-0 text-[#FF3F6C]" aria-hidden />
+          <Truck size={16} className="shrink-0 text-[#C21847]" aria-hidden />
           <div>
             <p className="text-[12px] font-bold text-[#282C3F]">Cash on delivery</p>
             <p className="mt-0.5 text-[11px] text-[#535766]">Pay the courier when your order arrives.</p>
@@ -1665,7 +1665,7 @@ function FloatingField({
         onChange={(event) => onChange(event.target.value)}
         className="peer w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 pb-2 pt-5 text-[13px] text-[#282C3F] outline-none transition focus:border-[#FF3F6C]"
       />
-      <span className="pointer-events-none absolute left-3 top-1.5 text-[9.5px] font-bold uppercase tracking-[.06em] text-[#94969F] transition-all peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:text-[12px] peer-placeholder-shown:font-normal peer-placeholder-shown:normal-case peer-placeholder-shown:tracking-normal peer-placeholder-shown:text-[#BFC0C6] peer-focus:top-1.5 peer-focus:translate-y-0 peer-focus:text-[9.5px] peer-focus:font-bold peer-focus:uppercase peer-focus:tracking-[.06em] peer-focus:text-[#FF3F6C]">
+      <span className="pointer-events-none absolute left-3 top-1.5 text-[9.5px] font-bold uppercase tracking-[.06em] text-[#5F636E] transition-all peer-placeholder-shown:top-1/2 peer-placeholder-shown:-translate-y-1/2 peer-placeholder-shown:text-[12px] peer-placeholder-shown:font-normal peer-placeholder-shown:normal-case peer-placeholder-shown:tracking-normal peer-placeholder-shown:text-[#BFC0C6] peer-focus:top-1.5 peer-focus:translate-y-0 peer-focus:text-[9.5px] peer-focus:font-bold peer-focus:uppercase peer-focus:tracking-[.06em] peer-focus:text-[#C21847]">
         {label}
       </span>
     </label>
@@ -1763,7 +1763,7 @@ function AddressesSection({
 
   return (
     <div>
-      <button type="button" onClick={openNew} className={`${outlineButton} w-full border-[#FF3F6C] text-[#FF3F6C]`}>
+      <button type="button" onClick={openNew} className={`${outlineButton} w-full border-[#FF3F6C] text-[#C21847]`}>
         <Plus size={14} aria-hidden /> Add new address
       </button>
 
@@ -1771,7 +1771,7 @@ function AddressesSection({
         <div className="mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
           <MapPin className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
           <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">No saved addresses</p>
-          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#94969F]">
+          <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
             Save an address to make checkout faster.
           </p>
         </div>
@@ -1783,7 +1783,7 @@ function AddressesSection({
                 <p className="text-[12.5px] font-bold text-[#282C3F]">
                   {address.recipientName}
                   {address.isDefault ? (
-                    <span className="ml-2 rounded-full bg-[#FFF0F4] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.06em] text-[#FF3F6C]">
+                    <span className="ml-2 rounded-full bg-[#FFF0F4] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.06em] text-[#C21847]">
                       Default
                     </span>
                   ) : null}
@@ -1801,14 +1801,14 @@ function AddressesSection({
                 <button
                   type="button"
                   onClick={() => openEdit(address)}
-                  className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#FF3F6C]"
+                  className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
                 >
                   Edit
                 </button>
                 <button
                   type="button"
                   onClick={() => void remove(address.id)}
-                  className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#FF3F6C]"
+                  className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
                 >
                   Remove
                 </button>
@@ -1823,20 +1823,20 @@ function AddressesSection({
           <div className="max-h-[92vh] w-full max-w-[480px] overflow-y-auto bg-white p-5 shadow-[0_2px_24px_rgba(0,0,0,0.12)]">
             <div className="flex items-start justify-between gap-3">
               <h3 className="text-[15px] font-bold text-[#282C3F]">{editingId ? "Edit address" : "Add new address"}</h3>
-              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="text-[#94969F] hover:text-[#282C3F]">
+              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="text-[#5F636E] hover:text-[#282C3F]">
                 <X size={18} aria-hidden />
               </button>
             </div>
 
             <form onSubmit={save} className="mt-4">
               <fieldset>
-                <legend className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Address type</legend>
+                <legend className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Address type</legend>
                 <div className="mt-1.5 grid grid-cols-2 gap-2">
                   {["Home", "Work"].map((option) => (
                     <label
                       key={option}
                       className={`flex cursor-pointer items-center justify-center gap-2 rounded-[4px] border px-3 py-2.5 text-[12px] font-bold transition ${
-                        form.label === option ? "border-[#FF3F6C] text-[#FF3F6C]" : "border-[#D4D5D9] text-[#535766]"
+                        form.label === option ? "border-[#FF3F6C] text-[#C21847]" : "border-[#D4D5D9] text-[#535766]"
                       }`}
                     >
                       <input
@@ -1911,24 +1911,24 @@ function DeleteSection({ logout, onClosed }: { logout: () => Promise<boolean>; o
     <div>
       <div className="rounded-[4px] border border-[#EAEAEC] p-4">
         <p className="flex items-center gap-2 text-[13px] font-bold text-[#282C3F]">
-          <ShieldCheck size={15} className="text-[#FF3F6C]" aria-hidden /> What closing your account does
+          <ShieldCheck size={15} className="text-[#C21847]" aria-hidden /> What closing your account does
         </p>
         <ul className="mt-2 space-y-1.5 text-[11.5px] leading-5 text-[#535766]">
           <li className="flex gap-1.5">
-            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#94969F]" aria-hidden />
+            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#5F636E]" aria-hidden />
             Your name, email and phone number are removed and you are signed out everywhere.
           </li>
           <li className="flex gap-1.5">
-            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#94969F]" aria-hidden />
+            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#5F636E]" aria-hidden />
             Saved addresses, cart and wishlist are cleared.
           </li>
           <li className="flex gap-1.5">
-            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#94969F]" aria-hidden />
+            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#5F636E]" aria-hidden />
             Order records stay on file for accounting without your contact details, so a paid or delivered order cannot be
             erased from history.
           </li>
           <li className="flex gap-1.5">
-            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#94969F]" aria-hidden />
+            <CircleSlash2 size={12} className="mt-1 shrink-0 text-[#5F636E]" aria-hidden />
             Orders still in progress block closure until they are delivered or cancelled.
           </li>
         </ul>
@@ -1957,15 +1957,15 @@ function DeleteSection({ logout, onClosed }: { logout: () => Promise<boolean>; o
         type="button"
         onClick={() => void removeAccount()}
         disabled={confirmation.trim().toUpperCase() !== "DELETE" || deleting}
-        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] transition hover:bg-[#FFF5F7] disabled:cursor-not-allowed disabled:border-[#D4D5D9] disabled:text-[#BFC0C6]"
+        className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-[4px] border border-[#FF3F6C] px-4 py-2.5 text-[12px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:bg-[#FFF5F7] disabled:cursor-not-allowed disabled:border-[#D4D5D9] disabled:text-[#BFC0C6]"
       >
         {deleting ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Trash2 size={14} aria-hidden />}
         {deleting ? "Closing account…" : "Close my account"}
       </button>
 
-      <p className="mt-2 text-[10.5px] leading-4 text-[#94969F]">
-        Need help instead? <Link href="/help" className="font-bold text-[#FF3F6C] hover:underline">Contact support</Link> or{" "}
-        <button type="button" onClick={() => void logout()} className="font-bold text-[#FF3F6C] hover:underline">
+      <p className="mt-2 text-[10.5px] leading-4 text-[#5F636E]">
+        Need help instead? <Link href="/help" className="font-bold text-[#C21847] hover:underline">Contact support</Link> or{" "}
+        <button type="button" onClick={() => void logout()} className="font-bold text-[#C21847] hover:underline">
           sign out
         </button>
         .

@@ -13,6 +13,8 @@ import {
   slugify,
   variantSku,
 } from "./product-studio";
+import { isValidGtin } from "../catalog/gtin";
+import { seoBlockers } from "../catalog/seo-validation";
 
 const productSelect = {
   id: true,
@@ -287,6 +289,7 @@ export class SellerProductsService {
       let barcode = variant.barcode?.trim() || barcodeForSku(sku);
       if (variant.barcode?.trim()) {
         if (!/^\d{8,14}$/.test(barcode)) throw new ConflictException("A barcode must be 8 to 14 digits.");
+        if (!isValidGtin(barcode)) throw new ConflictException(`Barcode ${barcode} fails the GTIN check digit. Check the digits and try again.`);
         const found = await this.prisma.productVariant.findUnique({ where: { barcode }, select: { id: true, productId: true } });
         const clash = usedBarcodes.has(barcode) || (found !== null && found.productId !== productId);
         if (clash) throw new ConflictException(`Barcode ${barcode} is already used.`);
@@ -685,13 +688,30 @@ export class SellerProductsService {
     const { seller, userId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
-      select: { id: true, status: true, _count: { select: { images: true } } },
+      select: {
+        id: true,
+        status: true,
+        nameEn: true,
+        seoTitle: true,
+        seoDescription: true,
+        shortDescriptionEn: true,
+        descriptionEn: true,
+        images: { select: { altText: true } },
+        _count: { select: { images: true } },
+      },
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status !== "DRAFT" && product.status !== "REJECTED" && product.status !== "CHANGES_REQUESTED") {
       throw new ConflictException("Only draft, changes-requested or rejected products can be submitted for review.");
     }
     if (product._count.images < 1) throw new ConflictException("Add at least one product image before submitting for review.");
+    // SEO + media text checks: search results and screen readers read these,
+    // so a listing without them cannot be approved as-is.
+    const problems = seoBlockers(product);
+    if (product.images.some((image) => !image.altText?.trim())) {
+      problems.push("Every product image needs alt text before submission.");
+    }
+    if (problems.length) throw new ConflictException(problems.join(" "));
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.product.update({
         where: { id: productId },

@@ -4,7 +4,7 @@ import { Check, LoaderCircle, RefreshCw, ShieldCheck, Smartphone } from "lucide-
 import { useEffect, useState, type FormEvent } from "react";
 
 const field =
-  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 const errorText = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
 
@@ -86,7 +86,7 @@ export function PhoneVerificationPanel({
 
   return (
     <section className="rounded-[4px] border border-[#ffe0e8] bg-white p-4 sm:p-5">
-      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#E6325C]">
+      <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
         <ShieldCheck size={12} aria-hidden /> Phone verification
       </p>
       <h2 className="mt-1.5 text-[14px] font-extrabold text-[#282C3F]">{title}</h2>
@@ -129,7 +129,7 @@ export function PhoneVerificationPanel({
             type="button"
             disabled={resendIn > 0 || busy}
             onClick={() => void send()}
-            className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C] disabled:text-[#94969F]"
+            className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#C21847] disabled:text-[#5F636E]"
           >
             <RefreshCw size={12} aria-hidden /> {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
           </button>

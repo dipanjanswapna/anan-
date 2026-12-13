@@ -181,7 +181,7 @@ export function AdminMetaAds() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-16 text-sm text-[#94969F]">
+      <div className="flex items-center gap-2 py-16 text-sm text-[#5F636E]">
         <LoaderCircle className="animate-spin" size={18} /> Loading Meta Ads…
       </div>
     );
@@ -192,7 +192,7 @@ export function AdminMetaAds() {
       <div>
         <p className="text-[11px] font-extrabold uppercase tracking-[.2em] text-brand-600">Meta Ads Center</p>
         <h1 className="mt-1 text-2xl font-black tracking-tight text-[#282C3F]">Advertising control</h1>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-[#94969F]">
+        <p className="mt-1 max-w-2xl text-sm leading-6 text-[#5F636E]">
           Seller campaigns charge the seller&apos;s own Meta ad account. Company campaigns charge ANAN&apos;s account. Review seller
           campaigns here, watch spend and results, and pause anything that needs attention.
         </p>
@@ -207,7 +207,7 @@ export function AdminMetaAds() {
             ["Company accounts", String(stats.companyAccounts)],
           ].map(([label, value]) => (
             <div key={label} className="rounded-2xl border border-[#EAEAEC] bg-white p-4">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-[#94969F]">{label}</p>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-[#5F636E]">{label}</p>
               <p className="mt-1 text-xl font-black text-[#282C3F]">{value}</p>
             </div>
           ))}
@@ -218,7 +218,7 @@ export function AdminMetaAds() {
         <h2 className="flex items-center gap-2 text-base font-extrabold text-[#282C3F]">
           <ShieldCheck size={18} className="text-brand-600" /> ANAN company Meta account
         </h2>
-        <p className="mt-1 text-[12.5px] leading-5 text-[#94969F]">
+        <p className="mt-1 text-[12.5px] leading-5 text-[#5F636E]">
           {companyAccount
             ? `Connected: ${String(companyAccount.displayName ?? companyAccount.adAccountRef ?? "ANAN Company")} · ${String(companyAccount.connectionStatus ?? "")}`
             + (companyAccount.tokenStatus === "EXPIRING_SOON" || companyAccount.tokenStatus === "EXPIRED" ? ` · ⚠ Token ${companyAccount.tokenStatus === "EXPIRED" ? "expired" : "expires"} ${String(companyAccount.tokenExpiresAt ?? "").slice(0, 10)} — reconnect soon` : companyAccount.tokenExpiresAt ? ` · Token ends ${String(companyAccount.tokenExpiresAt).slice(0, 10)}` : "")
@@ -301,14 +301,14 @@ export function AdminMetaAds() {
         </div>
         <div className="mt-4 space-y-3">
           {visible.length === 0 ? (
-            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#94969F]">No campaigns in this view.</p>
+            <p className="rounded-lg bg-[#F5F5F6] px-3 py-3 text-[12.5px] text-[#5F636E]">No campaigns in this view.</p>
           ) : (
             visible.map((c) => (
               <div key={c.id} className="rounded-xl border border-[#EAEAEC] px-3.5 py-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold text-[#282C3F]">{c.name}</p>
-                    <p className="text-[11.5px] text-[#94969F]">
+                    <p className="text-[11.5px] text-[#5F636E]">
                       {c.ownerType === "COMPANY" ? "ANAN Company" : `Seller · ${c.storeName ?? "—"}`}
                       {c.productName ? ` · ${c.productName}` : ""} · {taka(c.dailyBudgetPaisa)}/day · {c.approvalStatus} · {c.status} · {c.adAccountRef}
                       {c.spendCapPaisa ? ` · spent ${taka(c.lastSpendPaisa)} of ${taka(c.spendCapPaisa)} cap` : ` · spent ${taka(c.lastSpendPaisa)}`}
@@ -357,7 +357,7 @@ export function AdminMetaAds() {
 
       <section className="rounded-2xl border border-[#EAEAEC] bg-white p-5">
         <h2 className="text-base font-extrabold text-[#282C3F]">Spend report (ROAS)</h2>
-        <p className="mt-1 text-[12.5px] text-[#94969F]">ROAS = purchase value from Meta ÷ ad spend. 2.00x means ৳2 of purchases for every ৳1 spent.</p>
+        <p className="mt-1 text-[12.5px] text-[#5F636E]">ROAS = purchase value from Meta ÷ ad spend. 2.00x means ৳2 of purchases for every ৳1 spent.</p>
         {roasReport ? (
           <div className="mt-3">
             <p className="text-[12px] font-bold text-[#282C3F]">
@@ -366,7 +366,7 @@ export function AdminMetaAds() {
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-[12px]">
                 <thead>
-                  <tr className="border-b border-[#EAEAEC] text-[#94969F]">
+                  <tr className="border-b border-[#EAEAEC] text-[#5F636E]">
                     <th className="py-2 pr-3 font-bold">Campaign</th>
                     <th className="py-2 pr-3 font-bold">Owner</th>
                     <th className="py-2 pr-3 font-bold">Spend</th>
@@ -376,7 +376,7 @@ export function AdminMetaAds() {
                 </thead>
                 <tbody>
                   {roasReport.campaigns.length === 0 ? (
-                    <tr><td colSpan={5} className="py-4 text-[#94969F]">No spend synced yet. ROAS appears after the first insights sync with purchases.</td></tr>
+                    <tr><td colSpan={5} className="py-4 text-[#5F636E]">No spend synced yet. ROAS appears after the first insights sync with purchases.</td></tr>
                   ) : (
                     roasReport.campaigns.map((r) => (
                       <tr key={r.id} className="border-b border-[#F0F0F1]">
@@ -393,7 +393,7 @@ export function AdminMetaAds() {
             </div>
           </div>
         ) : (
-          <p className="mt-3 text-[12.5px] text-[#94969F]">Spend report could not be loaded.</p>
+          <p className="mt-3 text-[12.5px] text-[#5F636E]">Spend report could not be loaded.</p>
         )}
       </section>
 
@@ -402,7 +402,7 @@ export function AdminMetaAds() {
         <div className="mt-3 overflow-x-auto">
           <table className="w-full text-left text-[12px]">
             <thead>
-              <tr className="border-b border-[#EAEAEC] text-[#94969F]">
+              <tr className="border-b border-[#EAEAEC] text-[#5F636E]">
                 <th className="py-2 pr-3 font-bold">Campaign</th>
                 <th className="py-2 pr-3 font-bold">Impressions</th>
                 <th className="py-2 pr-3 font-bold">Clicks</th>
@@ -413,7 +413,7 @@ export function AdminMetaAds() {
             </thead>
             <tbody>
               {snapshots.length === 0 ? (
-                <tr><td colSpan={6} className="py-4 text-[#94969F]">No synced Insights yet. Use “Sync insights” on a live campaign.</td></tr>
+                <tr><td colSpan={6} className="py-4 text-[#5F636E]">No synced Insights yet. Use “Sync insights” on a live campaign.</td></tr>
               ) : (
                 snapshots.slice(0, 25).map((s) => (
                   <tr key={s.id} className="border-b border-[#F0F0F1]">
@@ -422,7 +422,7 @@ export function AdminMetaAds() {
                     <td className="py-2 pr-3">{Number(s.clicks).toLocaleString("en-BD")}</td>
                     <td className="py-2 pr-3">{taka(s.spendPaisa)} {s.currency}</td>
                     <td className="py-2 pr-3">{s.purchases}</td>
-                    <td className="py-2 text-[#94969F]">{new Date(s.syncedAt).toLocaleString("en-BD")}</td>
+                    <td className="py-2 text-[#5F636E]">{new Date(s.syncedAt).toLocaleString("en-BD")}</td>
                   </tr>
                 ))
               )}

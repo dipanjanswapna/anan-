@@ -163,10 +163,10 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
           </div>
 
           <div className="mt-3 grid gap-2 rounded-xl bg-[#FAFAFB] p-3 text-[12px] sm:grid-cols-2 lg:grid-cols-4">
-            <p><span className="block text-[10px] uppercase text-[#94969F]">Reservations</span><b>{campaign.stats.reservations}</b> · {campaign.stats.reservedQuantity} units</p>
-            <p><span className="block text-[10px] uppercase text-[#94969F]">Advance collected</span><b>{formatTaka(campaign.stats.advanceCollectedPaisa)}</b></p>
-            <p><span className="block text-[10px] uppercase text-[#94969F]">Remaining value</span><b>{formatTaka(campaign.stats.remainingPaisa)}</b></p>
-            <p><span className="block text-[10px] uppercase text-[#94969F]">Target</span><b>{campaign.stats.reservedQuantity}{campaign.targetQuantity ? ` / ${campaign.targetQuantity}` : ""}</b> units</p>
+            <p><span className="block text-[10px] uppercase text-[#5F636E]">Reservations</span><b>{campaign.stats.reservations}</b> · {campaign.stats.reservedQuantity} units</p>
+            <p><span className="block text-[10px] uppercase text-[#5F636E]">Advance collected</span><b>{formatTaka(campaign.stats.advanceCollectedPaisa)}</b></p>
+            <p><span className="block text-[10px] uppercase text-[#5F636E]">Remaining value</span><b>{formatTaka(campaign.stats.remainingPaisa)}</b></p>
+            <p><span className="block text-[10px] uppercase text-[#5F636E]">Target</span><b>{campaign.stats.reservedQuantity}{campaign.targetQuantity ? ` / ${campaign.targetQuantity}` : ""}</b> units</p>
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -195,13 +195,13 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
 
           {dateOpen === campaign.id && (
             <div className="mt-2 grid gap-2 rounded-xl border border-[#EAEAEC] bg-[#FAFAFB] p-3 sm:grid-cols-[auto_auto_1fr_auto]">
-              <label className="text-[10px] font-bold uppercase text-[#94969F]">New start
+              <label className="text-[10px] font-bold uppercase text-[#5F636E]">New start
                 <input type="date" value={dateForm.startAt} onChange={(e) => setDateForm((c) => ({ ...c, startAt: e.target.value }))} className="mt-1 block h-9 rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
               </label>
-              <label className="text-[10px] font-bold uppercase text-[#94969F]">New end
+              <label className="text-[10px] font-bold uppercase text-[#5F636E]">New end
                 <input type="date" value={dateForm.endAt} onChange={(e) => setDateForm((c) => ({ ...c, endAt: e.target.value }))} className="mt-1 block h-9 rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
               </label>
-              <label className="text-[10px] font-bold uppercase text-[#94969F]">Reason for Admin
+              <label className="text-[10px] font-bold uppercase text-[#5F636E]">Reason for Admin
                 <input value={dateForm.reason} onChange={(e) => setDateForm((c) => ({ ...c, reason: e.target.value }))} placeholder="e.g. supplier delayed the shipment" className="mt-1 block h-9 w-full rounded-lg border border-[#D4D5D9] px-2 text-[12px] text-[#282C3F]" />
               </label>
               <button type="button" onClick={() => void requestDateChange(campaign.id)} disabled={!!busy} className="mt-4 h-9 rounded-lg bg-[#282C3F] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Send request</button>
@@ -211,13 +211,13 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
           {campaign.customers.length ? (
             <div className="mt-3 overflow-x-auto">
               <table className="w-full min-w-[720px] text-left text-[12px]">
-                <thead><tr className="text-[10px] uppercase text-[#94969F]"><th className="py-1.5 pr-2">Customer</th><th className="pr-2">Qty</th><th className="pr-2">Advance</th><th className="pr-2">Paid</th><th className="pr-2">Outstanding</th><th className="pr-2">Status</th><th>Record advance</th></tr></thead>
+                <thead><tr className="text-[10px] uppercase text-[#5F636E]"><th className="py-1.5 pr-2">Customer</th><th className="pr-2">Qty</th><th className="pr-2">Advance</th><th className="pr-2">Paid</th><th className="pr-2">Outstanding</th><th className="pr-2">Status</th><th>Record advance</th></tr></thead>
                 <tbody>
                   {campaign.customers.map((row) => (
                     <tr key={row.id} className="border-t border-[#F5F5F6]">
                       <td className="py-2 pr-2">
                         <b>{row.customer.name}</b>
-                        <span className="block text-[10.5px] text-[#94969F]">{row.customer.phone ?? "—"} · {row.reservationCode}</span>
+                        <span className="block text-[10.5px] text-[#5F636E]">{row.customer.phone ?? "—"} · {row.reservationCode}</span>
                         <span className="mt-1 block"><ContactActions phone={row.customer.phone} name={row.customer.name} orderRef={row.reservationCode} size="xs" /></span>
                       </td>
                       <td className="pr-2">{row.quantity}</td>
@@ -237,14 +237,14 @@ try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : "Actio
                           </span>
                         ) : row.status === "ALLOCATED" ? (
                           <button type="button" onClick={() => void fulfilReservation(row.id)} disabled={!!busy} className="h-8 rounded-lg bg-[#03A685] px-2 text-[11px] font-bold text-white disabled:opacity-50">Mark fulfilled</button>
-                        ) : <span className="text-[#94969F]">—</span>}
+                        ) : <span className="text-[#5F636E]">—</span>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          ) : <p className="mt-2 text-[11.5px] text-[#94969F]">No reservations yet.</p>}
+          ) : <p className="mt-2 text-[11.5px] text-[#5F636E]">No reservations yet.</p>}
         </section>
       ))}
     </div>

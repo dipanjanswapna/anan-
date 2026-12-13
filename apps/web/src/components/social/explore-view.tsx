@@ -37,7 +37,7 @@ export function ExploreView() {
             <Flame size={13} aria-hidden /> Trending on ANAN
           </p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-[-.8px] text-[#282C3F] sm:text-[28px]">Explore</h1>
-          <p className="mt-1 text-[12px] leading-5 text-[#94969F]">Ranked by real likes, comments, saves and plays from the last 30 days.</p>
+          <p className="mt-1 text-[12px] leading-5 text-[#5F636E]">Ranked by real likes, comments, saves and plays from the last 30 days.</p>
         </div>
         <Link href="/social/reels" className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F6] px-3.5 py-2 text-[11.5px] font-extrabold text-brand-700">
           <Clapperboard size={15} aria-hidden /> Watch reels
@@ -61,7 +61,7 @@ export function ExploreView() {
 
       {tags.length ? (
         <div className="mt-3 flex flex-wrap gap-1.5">
-          {tags.map((tag) => <Link key={tag.id} href={`/social/search?q=${encodeURIComponent(`#${tag.tag}`)}`} className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F6] px-2.5 py-1 text-[10.5px] font-extrabold text-[#535766]"><Hash size={10} /> {tag.tag} <span className="text-[#94969F]">{tag.postCount}</span></Link>)}
+          {tags.map((tag) => <Link key={tag.id} href={`/social/search?q=${encodeURIComponent(`#${tag.tag}`)}`} className="inline-flex items-center gap-1 rounded-full bg-[#F5F5F6] px-2.5 py-1 text-[10.5px] font-extrabold text-[#535766]"><Hash size={10} /> {tag.tag} <span className="text-[#5F636E]">{tag.postCount}</span></Link>)}
         </div>
       ) : null}
 
@@ -74,7 +74,7 @@ export function ExploreView() {
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-brand-600">Most watched reel</p>
             <p className="mt-0.5 truncate text-[12.5px] font-extrabold text-[#282C3F]">{topReel.creator.displayName} · @{topReel.creator.handle}</p>
-            <p className="mt-0.5 truncate text-[11px] text-[#94969F]">{compactNumber(topReel.viewCount)} plays · {compactNumber(topReel.likeCount)} likes</p>
+            <p className="mt-0.5 truncate text-[11px] text-[#5F636E]">{compactNumber(topReel.viewCount)} plays · {compactNumber(topReel.likeCount)} likes</p>
           </div>
           <span className="shrink-0 rounded-full bg-[#F5F5F6] px-3 py-1.5 text-[10.5px] font-extrabold text-brand-700 group-hover:bg-[#FFE1E9]">Watch</span>
         </Link>
@@ -89,12 +89,12 @@ export function ExploreView() {
       ) : error ? (
         <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
           <p className="text-sm font-extrabold text-[#282C3F]">Explore could not be loaded</p>
-          <p className="mt-1.5 text-[12px] text-[#94969F]">Check that the ANAN API is running, then refresh.</p>
+          <p className="mt-1.5 text-[12px] text-[#5F636E]">Check that the ANAN API is running, then refresh.</p>
         </div>
       ) : posts.length === 0 ? (
         <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
           <p className="text-sm font-extrabold text-[#282C3F]">No trending posts yet</p>
-          <p className="mt-1.5 text-[12px] text-[#94969F]">Published creator posts from the last 30 days show up here.</p>
+          <p className="mt-1.5 text-[12px] text-[#5F636E]">Published creator posts from the last 30 days show up here.</p>
         </div>
       ) : (
         <div className="mt-3 grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 xl:grid-cols-5">

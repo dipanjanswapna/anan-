@@ -34,7 +34,7 @@ export function CreatorLine({ handle, displayName, avatarUrl, subtitle, verified
           <span className="truncate">{displayName}</span>
           {verified ? <BadgeCheck size={13} className="shrink-0 text-brand-600" aria-label="Verified ANAN creator" /> : null}
         </span>
-        <span className="block truncate text-[11px] text-[#94969F]">{subtitle ?? `@${handle}`}</span>
+        <span className="block truncate text-[11px] text-[#5F636E]">{subtitle ?? `@${handle}`}</span>
       </span>
     </Link>
   );
@@ -54,8 +54,8 @@ export function ProductChips({ products, postId }: { products: FeedPost["product
           className="inline-flex items-center gap-1 rounded-[4px] bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 ring-1 ring-brand-100 transition hover:bg-brand-100"
         >
           <span className="max-w-[140px] truncate">{product.nameEn}</span>
-          <span className="text-[#E6325C]">· {formatPaisa(product.pricePaisa)}</span>
-          {typeof product.stockOnHand === "number" && product.stockOnHand <= 0 ? <span className="text-[9px] uppercase text-[#94969F]">Out</span> : null}
+          <span className="text-[#C21847]">· {formatPaisa(product.pricePaisa)}</span>
+          {typeof product.stockOnHand === "number" && product.stockOnHand <= 0 ? <span className="text-[9px] uppercase text-[#5F636E]">Out</span> : null}
         </Link>
       ))}
     </div>

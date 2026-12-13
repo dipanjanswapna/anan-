@@ -22,7 +22,7 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const field =
-  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 const errorText = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
 const noticeClass = "rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#282C3F]";
@@ -173,7 +173,7 @@ export function PasswordAuthForm({
 
   return (
     <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
-      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#94969F]">{heading}</p>
+      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
 
       {step === "code" ? (
         <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
@@ -214,7 +214,7 @@ export function PasswordAuthForm({
                 setBusy(false);
               }
             }}
-            className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#FF3F6C]"
+            className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#C21847]"
           >
             Send a new code
           </button>
@@ -332,19 +332,19 @@ export function PasswordAuthForm({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#535766]">
             {mode === "signin" ? (
               <>
-                <Link href="/signup" className="font-bold text-[#FF3F6C] hover:underline">Create an account</Link>
-                <Link href="/login/reset" className="font-bold text-[#FF3F6C] hover:underline">Forgot password?</Link>
+                <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Create an account</Link>
+                <Link href="/login/reset" className="font-bold text-[#C21847] hover:underline">Forgot password?</Link>
               </>
             ) : mode === "signup" ? (
-              <Link href="/login" className="font-bold text-[#FF3F6C] hover:underline">Already have an account? Sign in</Link>
+              <Link href="/login" className="font-bold text-[#C21847] hover:underline">Already have an account? Sign in</Link>
             ) : (
-              <Link href="/login" className="font-bold text-[#FF3F6C] hover:underline">Back to sign in</Link>
+              <Link href="/login" className="font-bold text-[#C21847] hover:underline">Back to sign in</Link>
             )}
           </div>
         </form>
       )}
 
-      <p className="mt-5 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#94969F]">
+      <p className="mt-5 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#5F636E]">
         One account works with both email and mobile number. A verified mobile number is required before your first purchase.
       </p>
     </div>

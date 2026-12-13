@@ -128,9 +128,9 @@ export function AdminCommission() {
   return (
     <div className="space-y-5">
       <section>
-        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Finance operations</p>
+        <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">Finance operations</p>
         <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#282C3F]">Commission</h1>
-        <p className="mt-1 text-xs text-[#94969F]">
+        <p className="mt-1 text-xs text-[#5F636E]">
           ANAN&apos;s share of each delivered sale. Seller-funded coupons lower the base; platform-funded discounts do not.
         </p>
       </section>
@@ -144,9 +144,9 @@ export function AdminCommission() {
           ["Stores", String(data?.stores.length ?? 0), "With their own saved rate"],
         ].map(([label, value, help]) => (
           <div key={label} className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
-            <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#94969F]">{label}</p>
+            <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#5F636E]">{label}</p>
             <p className="mt-1.5 text-xl font-extrabold text-[#282C3F]">{value}</p>
-            <p className="mt-0.5 text-[10px] text-[#94969F]">{help}</p>
+            <p className="mt-0.5 text-[10px] text-[#5F636E]">{help}</p>
           </div>
         ))}
       </section>
@@ -155,11 +155,11 @@ export function AdminCommission() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-extrabold text-[#282C3F]">Default commission</h2>
-            <p className="mt-0.5 text-[11px] text-[#94969F]">
+            <p className="mt-0.5 text-[11px] text-[#5F636E]">
               Used when a seller application is approved. Last changed {data ? dhakaTime(data.policy.updatedAt) : "—"}.
             </p>
           </div>
-          <BadgePercent size={18} className="text-[#FF3F6C]" />
+          <BadgePercent size={18} className="text-[#C21847]" />
         </div>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <label className="text-[10px] font-bold text-[#535766]">Rate %
@@ -183,23 +183,23 @@ export function AdminCommission() {
             {busy === "default" ? <LoaderCircle size={13} className="animate-spin" /> : <Save size={13} />} Save default
           </button>
         </div>
-        <p className="mt-2 text-[10px] text-[#94969F]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification, and the email goes out when it is configured. A future date becomes a scheduled change. All times are Dhaka (UTC+6).</p>
+        <p className="mt-2 text-[10px] text-[#5F636E]">A delivered order keeps the rate it was charged with. Changing a rate never rewrites past earnings. Every moved store gets a seller notification, and the email goes out when it is configured. A future date becomes a scheduled change. All times are Dhaka (UTC+6).</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => void testEmail()} disabled={testing} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-1.5 text-[10px] font-bold text-[#535766] hover:border-[#282C3F] disabled:opacity-60">
             {testing ? <LoaderCircle size={12} className="animate-spin" /> : null} Send test email
           </button>
-          {testResult ? <p className="text-[10px] text-[#94969F]">{testResult}</p> : null}
+          {testResult ? <p className="text-[10px] text-[#5F636E]">{testResult}</p> : null}
         </div>
       </section>
 
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white">
         <div className="border-b border-[#EAEAEC] p-4">
           <h2 className="text-sm font-extrabold text-[#282C3F]">Store rates</h2>
-          <p className="mt-0.5 text-[11px] text-[#94969F]">Each store can differ. Save sets the rate for future checkouts only.</p>
+          <p className="mt-0.5 text-[11px] text-[#5F636E]">Each store can differ. Save sets the rate for future checkouts only.</p>
         </div>
         <div className="max-h-[420px] overflow-auto soft-scrollbar">
           <table className="w-full min-w-[720px] text-left text-xs">
-            <thead className="sticky top-0 bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#94969F]">
+            <thead className="sticky top-0 bg-[#FAFAFB] text-[10px] uppercase tracking-wider text-[#5F636E]">
               <tr>
                 <th className="px-4 py-2 font-bold">Store</th>
                 <th className="px-4 py-2 font-bold">Status</th>
@@ -215,7 +215,7 @@ export function AdminCommission() {
                 <tr key={store.id} className="border-t border-[#F4F2F6]">
                   <td className="px-4 py-2">
                     <p className="font-bold text-[#282C3F]">{store.storeName}</p>
-                    <p className="text-[10px] text-[#94969F]">{store.storeSlug}</p>
+                    <p className="text-[10px] text-[#5F636E]">{store.storeSlug}</p>
                   </td>
                   <td className="px-4 py-2 text-[#535766]">{prettyStatus(store.status)}</td>
                   <td className="px-4 py-2 text-[#535766]">{store.products}</td>
@@ -246,17 +246,17 @@ export function AdminCommission() {
       {data?.scheduled?.length ? (
         <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
           <h2 className="text-sm font-extrabold text-[#282C3F]">Scheduled changes</h2>
-          <p className="mt-0.5 text-[11px] text-[#94969F]">The API applies these at the stated time, then notifies the seller.</p>
+          <p className="mt-0.5 text-[11px] text-[#5F636E]">The API applies these at the stated time, then notifies the seller.</p>
           <ul className="mt-3 divide-y divide-[#F4F2F6] text-xs">
             {data.scheduled.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div>
                   <p className="font-bold text-[#282C3F]">{row.storeName}</p>
-                  <p className="text-[10px] text-[#94969F]">{row.scope === "DEFAULT" ? "Platform default" : "Store rate"} → {percent(row.rateBps)}{row.reason ? ` · ${row.reason}` : ""}</p>
+                  <p className="text-[10px] text-[#5F636E]">{row.scope === "DEFAULT" ? "Platform default" : "Store rate"} → {percent(row.rateBps)}{row.reason ? ` · ${row.reason}` : ""}</p>
                   {row.reminderFailed ? (
                     <p className="mt-0.5 text-[10px] font-bold text-rose-700">Reminder email failed {row.reminderAttempts} times. Tell the seller directly.</p>
                   ) : row.reminderAttempts ? (
-                    <p className="mt-0.5 text-[10px] text-[#94969F]">Reminder retry {row.reminderAttempts} of 3.</p>
+                    <p className="mt-0.5 text-[10px] text-[#5F636E]">Reminder retry {row.reminderAttempts} of 3.</p>
                   ) : null}
                 </div>
                 <span className="flex items-center gap-2">
@@ -274,19 +274,19 @@ export function AdminCommission() {
       <section className="rounded-[10px] border border-[#EAEAEC] bg-white p-4">
         <h2 className="text-sm font-extrabold text-[#282C3F]">Recent changes</h2>
         {!data?.changes.length ? (
-          <p className="mt-2 text-[11px] text-[#94969F]">No commission change has been recorded yet.</p>
+          <p className="mt-2 text-[11px] text-[#5F636E]">No commission change has been recorded yet.</p>
         ) : (
           <ul className="mt-3 divide-y divide-[#F4F2F6] text-xs">
             {data.changes.map((change) => (
               <li key={change.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                 <div>
                   <p className="font-bold text-[#282C3F]">{change.storeName}</p>
-                  <p className="text-[10px] text-[#94969F]">
+                  <p className="text-[10px] text-[#5F636E]">
                     {change.scope === "DEFAULT" ? "Platform default" : "Store rate"} · {percent(change.oldRateBps)} → {percent(change.newRateBps)}
                     {change.reason ? ` · ${change.reason}` : ""}
                   </p>
                 </div>
-                <span className="text-[10px] text-[#94969F]">{dhakaTime(change.createdAt)}</span>
+                <span className="text-[10px] text-[#5F636E]">{dhakaTime(change.createdAt)}</span>
               </li>
             ))}
           </ul>

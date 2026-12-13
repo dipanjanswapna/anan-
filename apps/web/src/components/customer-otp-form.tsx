@@ -70,7 +70,7 @@ export function CustomerOtpForm() {
         </button>
         {step === "code" && <button type="button" onClick={() => { setStep("phone"); setCode(""); setNotice(""); setError(""); }} className="w-full text-xs font-semibold text-brand-700">Change mobile number</button>}
       </form>
-      <p className="mt-6 text-[11px] leading-5 text-[#94969F]">A verification code expires after 5 minutes. Up to 3 codes can be requested per 15 minutes, with a 60-second resend wait.</p>
+      <p className="mt-6 text-[11px] leading-5 text-[#5F636E]">A verification code expires after 5 minutes. Up to 3 codes can be requested per 15 minutes, with a 60-second resend wait.</p>
     </div>
   );
 }

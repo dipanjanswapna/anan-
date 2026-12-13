@@ -13,7 +13,7 @@ type TotpStatus = {
 };
 
 const fieldClass =
-  "h-11 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-11 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
 const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 const alertClass =
   "rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]";
@@ -162,7 +162,7 @@ export function AdminTotp() {
     <div className="min-w-0">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#FF3F6C]">ANAN Admin Console</p>
+          <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">ANAN Admin Console</p>
           <h1 className="mt-2 text-[26px] font-extrabold leading-tight tracking-[-.02em] text-[#282C3F] sm:text-[30px]">
             Two-step sign-in
           </h1>
@@ -194,7 +194,7 @@ export function AdminTotp() {
               {enabled ? (
                 <ShieldCheck size={18} className="text-emerald-600" aria-hidden />
               ) : (
-                <ShieldOff size={18} className="text-[#94969F]" aria-hidden />
+                <ShieldOff size={18} className="text-[#5F636E]" aria-hidden />
               )}
               <h2 className="text-sm font-extrabold text-[#282C3F]">
                 {enabled ? "Two-step sign-in is on" : "Two-step sign-in is off"}
@@ -244,7 +244,7 @@ export function AdminTotp() {
                 {uri ? (
                   <div>
                     <p className={labelClass}>Or open this link on the phone with the app</p>
-                    <a href={uri} className="break-all text-[11px] text-[#E6325C] underline">
+                    <a href={uri} className="break-all text-[11px] text-[#C21847] underline">
                       {uri}
                     </a>
                   </div>
@@ -330,7 +330,7 @@ export function AdminTotp() {
                     <ShieldOff size={14} aria-hidden /> Turn off
                   </button>
                 </div>
-                <p className="text-[11px] leading-4 text-[#94969F]">
+                <p className="text-[11px] leading-4 text-[#5F636E]">
                   To turn off, enter your password above and a current code (or an unused recovery code), then press Turn off.
                 </p>
               </form>

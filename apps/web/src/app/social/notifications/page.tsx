@@ -78,18 +78,18 @@ export default function SocialNotificationsPage() {
         ) : items.length === 0 ? (
           <div className="mt-6 rounded-[4px] border border-dashed border-[#D4D5D9] bg-white px-6 py-14 text-center">
             <p className="text-sm font-extrabold text-[#282C3F]">You are all caught up</p>
-            <p className="mt-1.5 text-[12px] text-[#94969F]">Likes, comments and follows on your posts will show up here.</p>
+            <p className="mt-1.5 text-[12px] text-[#5F636E]">Likes, comments and follows on your posts will show up here.</p>
           </div>
         ) : (
           <ul className="mt-4 divide-y divide-[#F5F5F6] overflow-hidden rounded-[4px] border border-[#F5F5F6] bg-white">
             {items.map((item) => (
               <li key={item.id} className={`flex items-center gap-3 px-4 py-3 ${item.readAt ? "opacity-70" : ""}`}>
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${item.readAt ? "bg-[#F5F5F6] text-[#94969F]" : "bg-[#F5F5F6] text-brand-700"}`}>
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${item.readAt ? "bg-[#F5F5F6] text-[#5F636E]" : "bg-[#F5F5F6] text-brand-700"}`}>
                   <Bell size={16} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-[12.5px] font-semibold leading-5 text-[#282C3F]">{item.message}</p>
-                  <p className="text-[10.5px] font-semibold text-[#94969F]">{timeAgo(item.createdAt)}</p>
+                  <p className="text-[10.5px] font-semibold text-[#5F636E]">{timeAgo(item.createdAt)}</p>
                 </div>
                 {item.post ? (
                   <Link href={`/social/p/${item.post.id}`} className="shrink-0 text-[11px] font-extrabold text-brand-700">View</Link>

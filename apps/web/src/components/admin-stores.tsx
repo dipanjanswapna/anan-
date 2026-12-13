@@ -150,8 +150,8 @@ export function AdminStores() {
 
       <div className="grid gap-4 xl:grid-cols-[1.05fr_.95fr]">
         <section className="space-y-2">
-          {loading ? <div className="grid min-h-40 place-items-center rounded-[4px] border border-[#EAEAEC] bg-white text-sm text-[#94969F]"><LoaderCircle className="animate-spin" /></div> : null}
-          {!loading && list?.stores.length === 0 ? <div className="rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-10 text-center text-xs text-[#94969F]">No stores match these filters.</div> : null}
+          {loading ? <div className="grid min-h-40 place-items-center rounded-[4px] border border-[#EAEAEC] bg-white text-sm text-[#5F636E]"><LoaderCircle className="animate-spin" /></div> : null}
+          {!loading && list?.stores.length === 0 ? <div className="rounded-[4px] border border-dashed border-[#D4D5D9] bg-white p-10 text-center text-xs text-[#5F636E]">No stores match these filters.</div> : null}
           {list?.stores.map((store) => (
             <button key={store.id} type="button" onClick={() => void openStore(store.id)} className={`flex w-full items-center gap-3 rounded-[4px] border bg-white p-4 text-left transition ${selected === store.id ? "border-brand-300 ring-2 ring-brand-100" : "border-[#EAEAEC] hover:border-[#D4D5D9]"}`}>
               <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-[4px] bg-[#F5F5F6] text-sm font-black text-brand-700">
@@ -175,8 +175,8 @@ export function AdminStores() {
         </section>
 
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white">
-          {busy === "detail" ? <div className="grid min-h-60 place-items-center text-sm text-[#94969F]"><LoaderCircle className="animate-spin" /></div> : null}
-          {!detail && busy !== "detail" ? <div className="grid min-h-60 place-items-center p-8 text-center text-xs text-[#94969F]"><span><Store className="mx-auto mb-2 text-[#c5b8d4]" size={28} /> Select a store to review it.</span></div> : null}
+          {busy === "detail" ? <div className="grid min-h-60 place-items-center text-sm text-[#5F636E]"><LoaderCircle className="animate-spin" /></div> : null}
+          {!detail && busy !== "detail" ? <div className="grid min-h-60 place-items-center p-8 text-center text-xs text-[#5F636E]"><span><Store className="mx-auto mb-2 text-[#c5b8d4]" size={28} /> Select a store to review it.</span></div> : null}
           {detail && busy !== "detail" ? (
             <div className="max-h-[1150px] overflow-y-auto p-5">
               <div className="flex items-start justify-between gap-3">
@@ -192,7 +192,7 @@ export function AdminStores() {
                   [detail.store._count.followers, "Followers"],
                   [detail.stats.deliveredOrders, "Delivered"],
                   [formatTaka(detail.stats.deliveredRevenuePaisa), "Revenue"],
-                ].map(([value, label]) => <div key={String(label)} className="rounded-[4px] bg-[#FAFBFC] px-2 py-2"><p className="text-sm font-extrabold text-[#282C3F]">{value}</p><p className="text-[9px] text-[#94969F]">{label}</p></div>)}
+                ].map(([value, label]) => <div key={String(label)} className="rounded-[4px] bg-[#FAFBFC] px-2 py-2"><p className="text-sm font-extrabold text-[#282C3F]">{value}</p><p className="text-[9px] text-[#5F636E]">{label}</p></div>)}
               </div>
               <p className="mt-2 flex items-center justify-center gap-1 text-[10px] text-[#7b7089]"><Star size={11} className="fill-[#f5a623] text-[#f5a623]" /> {detail.stats.rating.average || "—"} ({detail.stats.rating.count} reviews) · {detail.followers} followers · {detail.collections} collections</p>
 
@@ -218,7 +218,7 @@ export function AdminStores() {
                       </div>
                     ) : null}
                   </div>
-                ) : <p className="mt-2 rounded-[4px] bg-[#FAFBFC] px-3 py-2 text-[10px] text-[#94969F]">No verification request submitted yet.</p>}
+                ) : <p className="mt-2 rounded-[4px] bg-[#FAFBFC] px-3 py-2 text-[10px] text-[#5F636E]">No verification request submitted yet.</p>}
                 <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Decision / moderation note (seller-visible on rejection)" className="mt-2 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[10px] outline-none" />
               </div>
 

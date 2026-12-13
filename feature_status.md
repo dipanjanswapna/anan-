@@ -433,3 +433,27 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   `next build` 0; live TOTP flow pass (see above).
 - **Not verified here:** GitHub CI on the pushed branch, real production
   deployment, backup/restore rehearsal, real SMS/email providers.
+
+## Phase 2 — product & storefront hardening (2026-12-13, branch `main`)
+
+- **EAN/GTIN check digit:** new `apps/api/src/modules/catalog/gtin.ts`
+  (8/12/13/14-digit validation). Generated barcodes now end with the real
+  check digit instead of a hash digit, and seller-typed barcodes must pass
+  the check digit or the save is refused. `gtin.spec.ts` covers all lengths.
+- **Variant identity audited:** cart, order, stock decrement and seller edits
+  all key on the same `ProductVariant.id`; order lines snapshot SKU/colour/
+  size, and variants used in orders cannot be deleted. No change needed.
+- **Approval lifecycle audited:** DRAFT → PENDING_APPROVAL → APPROVED /
+  CHANGES_REQUESTED / REJECTED / SUSPENDED with re-approval on live edits,
+  image required before submit and before approve. No change needed.
+- **SEO validation at submit:** title ≤70 chars, description 70–320 chars,
+  image alt text required (`seo-validation.ts` + submit gate).
+- **Accessibility audit:** new `apps/web/e2e/accessibility.spec.ts` (axe,
+  WCAG 2 AA) found real contrast failures. Fixed: muted grey text
+  `#94969F` → `#5F636E` (114 files), brand pink text → `#C21847`, solid
+  button pink → `#D61C4E`/`#C21847`, plus a missing select label. Axe now
+  passes on home, listing, categories, login and product pages (5/5).
+- **Evidence:** API Jest 44 suites / 419 tests pass; web build pass; Playwright
+  accessibility 5/5 pass.
+- **Not verified here:** GitHub CI on the pushed branch, manual screen-reader
+  pass, real barcode scanner test.

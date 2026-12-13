@@ -52,7 +52,7 @@ export function DemoSignIn({
 
   return (
     <section aria-label="Development demo sign-in" className="rounded-[4px] border border-dashed border-[#FFD9E2] bg-[#FFF7F9] p-4">
-      <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#E6325C]">
+      <p className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
         <Sparkles size={12} aria-hidden /> Development demo login
       </p>
       <p className="mt-1 text-[11px] leading-4 text-[#535766]">
@@ -69,12 +69,12 @@ export function DemoSignIn({
           >
             <span className="min-w-0">
               <span className="block text-[11.5px] font-bold text-[#282C3F]">{roleCopy[role].label}</span>
-              <span className="block text-[10px] text-[#94969F]">{roleCopy[role].hint}</span>
+              <span className="block text-[10px] text-[#5F636E]">{roleCopy[role].hint}</span>
             </span>
             {busy === role ? (
-              <LoaderCircle size={14} className="animate-spin text-[#FF3F6C]" aria-hidden />
+              <LoaderCircle size={14} className="animate-spin text-[#C21847]" aria-hidden />
             ) : (
-              <span className="text-[10px] font-bold uppercase tracking-[.06em] text-[#FF3F6C]">Enter</span>
+              <span className="text-[10px] font-bold uppercase tracking-[.06em] text-[#C21847]">Enter</span>
             )}
           </button>
         ))}

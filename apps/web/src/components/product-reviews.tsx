@@ -41,7 +41,7 @@ function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
           key={star}
           size={size}
           aria-hidden
-          className={star <= Math.round(rating) ? "fill-[#FF905A] text-[#FF905A]" : "fill-transparent text-[#D4D5D9]"}
+          className={star <= Math.round(rating) ? "fill-[#FF905A] text-[#B33E00]" : "fill-transparent text-[#D4D5D9]"}
         />
       ))}
     </span>
@@ -203,18 +203,18 @@ export function ProductReviews({
         <div className="rounded-[4px] border border-[#EAEAEC] p-4 text-center">
           <p className="text-[40px] font-extrabold leading-none text-[#282C3F]">{summary.total ? summary.average.toFixed(1) : "—"}</p>
           <div className="mt-2 flex justify-center"><Stars rating={summary.average} size={16} /></div>
-          <p className="mt-1.5 text-[11.5px] text-[#94969F]">
+          <p className="mt-1.5 text-[11.5px] text-[#5F636E]">
             {summary.total ? `${summary.total} verified rating${summary.total === 1 ? "" : "s"}` : "No ratings yet"}
           </p>
           <div className="mt-3 grid gap-1.5">
             {summary.distribution.map((row) => (
               <div key={row.rating} className="flex items-center gap-2 text-[10.5px] text-[#535766]">
                 <span className="w-3 text-right font-bold">{row.rating}</span>
-                <Star size={10} className="fill-[#FF905A] text-[#FF905A]" aria-hidden />
+                <Star size={10} className="fill-[#FF905A] text-[#B33E00]" aria-hidden />
                 <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#F5F5F6]">
                   <span className="block h-full rounded-full bg-[#03A685]" style={{ width: `${Math.round((row.count / distributionMax) * 100)}%` }} />
                 </span>
-                <span className="w-6 text-right text-[#94969F]">{row.count}</span>
+                <span className="w-6 text-right text-[#5F636E]">{row.count}</span>
               </div>
             ))}
           </div>
@@ -223,7 +223,7 @@ export function ProductReviews({
         <div className="mt-3 rounded-[4px] border border-[#EAEAEC] p-4">
           <p className="text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">Write a review</p>
           {!eligibility ? (
-            <p className="mt-2 text-[11.5px] leading-5 text-[#94969F]">Checking your purchase…</p>
+            <p className="mt-2 text-[11.5px] leading-5 text-[#5F636E]">Checking your purchase…</p>
           ) : eligibility.eligible ? (
             <form onSubmit={submit} className="mt-2 grid gap-2.5">
               <div className="flex items-center gap-1" role="radiogroup" aria-label="Your rating">
@@ -237,7 +237,7 @@ export function ProductReviews({
                     onClick={() => setRating(value)}
                     className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC]"
                   >
-                    <Star size={16} className={value <= rating ? "fill-[#FF905A] text-[#FF905A]" : "text-[#D4D5D9]"} aria-hidden />
+                    <Star size={16} className={value <= rating ? "fill-[#FF905A] text-[#B33E00]" : "text-[#D4D5D9]"} aria-hidden />
                   </button>
                 ))}
               </div>
@@ -245,7 +245,7 @@ export function ProductReviews({
               <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={3} maxLength={2000} placeholder="How is the fit, fabric and finish?" className="w-full resize-y rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs outline-none focus:border-brand-400" />
               {error && <p role="alert" className="text-[11px] text-rose-700">{error}</p>}
               {message && <p role="status" className="text-[11px] text-emerald-700">{message}</p>}
-              <button disabled={busy} className="inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#FF3F6C] px-3 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white disabled:opacity-50">
+              <button disabled={busy} className="inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white disabled:opacity-50">
                 {busy ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null} Post review
               </button>
             </form>
@@ -295,8 +295,8 @@ export function ProductReviews({
 
         {loading ? (
           <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-10 text-center">
-            <LoaderCircle size={18} className="mx-auto animate-spin text-[#94969F]" />
-            <p className="mt-2 text-[11.5px] text-[#94969F]">Loading reviews…</p>
+            <LoaderCircle size={18} className="mx-auto animate-spin text-[#5F636E]" />
+            <p className="mt-2 text-[11.5px] text-[#5F636E]">Loading reviews…</p>
           </div>
         ) : reviews.length ? (
           <ul className="grid gap-3">
@@ -312,12 +312,12 @@ export function ProductReviews({
                 {review.body && <p className="mt-2 whitespace-pre-line text-[12.5px] leading-6 text-[#535766]">{review.body}</p>}
                 {review.reply && (
                   <div className="mt-3 rounded-[4px] border-l-2 border-[#FF3F6C] bg-[#FFF5F8] p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#FF3F6C]">Seller reply</p>
+                    <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#C21847]">Seller reply</p>
                     <p className="mt-1 whitespace-pre-line text-[12px] leading-5 text-[#535766]">{review.reply.body}</p>
-                    <p className="mt-1 text-[10px] text-[#94969F]">{formatDate(review.reply.createdAt)}</p>
+                    <p className="mt-1 text-[10px] text-[#5F636E]">{formatDate(review.reply.createdAt)}</p>
                   </div>
                 )}
-                <p className="mt-2 text-[10.5px] text-[#94969F]">
+                <p className="mt-2 text-[10.5px] text-[#5F636E]">
                   {review.author} · delivered {formatDate(review.verifiedPurchaseAt)} · reviewed {formatDate(review.createdAt)}
                 </p>
               </li>
@@ -326,7 +326,7 @@ export function ProductReviews({
         ) : (
           <div className="rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-10 text-center">
             <p className="text-[13px] font-bold text-[#282C3F]">No reviews yet</p>
-            <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#94969F]">
+            <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#5F636E]">
               This product has not been reviewed yet. Only buyers with a delivered order can post the first review, and ANAN
               never publishes invented ratings.
             </p>

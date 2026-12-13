@@ -123,7 +123,7 @@ export function ProductGallery({
                 aria-label={`Photo ${index + 1}`}
                 onClick={() => goTo(index)}
                 className={`h-1.5 rounded-pill transition-all ${
-                  index === active ? "w-4 bg-[#FF3F6C]" : "w-1.5 bg-[#D4D5D9]"
+                  index === active ? "w-4 bg-[#D61C4E] hover:bg-[#C21847]" : "w-1.5 bg-[#D4D5D9]"
                 }`}
               />
             ))}

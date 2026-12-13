@@ -65,7 +65,7 @@ const method = (value: string) =>
   value === "CASH_ON_DELIVERY" ? "Cash on delivery" : value === "SSLCOMMERZ" ? "Card / online (SSLCommerz)" : value;
 
 function AddressBlock({ address }: { address: Address }) {
-  if (!address) return <p className="text-[11px] text-[#94969F]">No delivery address on file.</p>;
+  if (!address) return <p className="text-[11px] text-[#5F636E]">No delivery address on file.</p>;
   return (
     <div className="text-[11.5px] leading-5 text-[#535766]">
       <p className="font-bold text-[#282C3F]">{address.recipientName || "Customer"}</p>
@@ -79,7 +79,7 @@ function LinesTable({ lines }: { lines: Line[] }) {
   return (
     <table className="mt-3 w-full border-collapse text-left text-[11.5px]">
       <thead>
-        <tr className="border-y border-[#EAEAEC] text-[9px] font-bold uppercase tracking-[.08em] text-[#94969F]">
+        <tr className="border-y border-[#EAEAEC] text-[9px] font-bold uppercase tracking-[.08em] text-[#5F636E]">
           <th className="py-2 pr-2">Item</th>
           <th className="py-2 pr-2 text-right">Qty</th>
           <th className="py-2 pr-2 text-right">Unit price</th>
@@ -91,9 +91,9 @@ function LinesTable({ lines }: { lines: Line[] }) {
           <tr key={line.id} className="border-b border-[#F0F0F1] align-top">
             <td className="py-2 pr-2">
               <span className="font-semibold text-[#282C3F]">{line.productNameEn}</span>
-              {line.productNameBn ? <span className="block text-[10.5px] text-[#94969F]">{line.productNameBn}</span> : null}
+              {line.productNameBn ? <span className="block text-[10.5px] text-[#5F636E]">{line.productNameBn}</span> : null}
               {line.variantColorName || line.variantSize || line.variantSku ? (
-                <span className="block text-[10.5px] text-[#94969F]">
+                <span className="block text-[10.5px] text-[#5F636E]">
                   {[line.variantColorName, line.variantSize ? `Size ${line.variantSize}` : null, line.variantSku].filter(Boolean).join(" · ")}
                 </span>
               ) : null}
@@ -140,7 +140,7 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
     return (
       <div className="mx-auto max-w-xl px-6 py-16">
         <p role="alert" className="rounded-[4px] border border-[#FFD4C7] bg-[#FFF4F0] p-4 text-[12px] text-[#B23A18]">{error || "Invoice not available."}</p>
-        <Link href={backHref} className="mt-4 inline-flex text-[11px] font-bold uppercase tracking-[.06em] text-[#FF3F6C] underline">Go back</Link>
+        <Link href={backHref} className="mt-4 inline-flex text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] underline">Go back</Link>
       </div>
     );
   }
@@ -167,11 +167,11 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
         <header className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAEAEC] pb-5">
           <div>
             <p className="text-[20px] font-extrabold tracking-[-.02em] text-[#282C3F]">ANAN</p>
-            <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#FF3F6C]">Bangladesh marketplace</p>
+            <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[.18em] text-[#C21847]">Bangladesh marketplace</p>
             <p className="mt-2 text-[11px] text-[#535766]">{documentTitle}</p>
           </div>
           <div className="text-right">
-            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Invoice no.</p>
+            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Invoice no.</p>
             <p className="text-[14px] font-extrabold text-[#282C3F]">{invoice.number}</p>
             <p className="mt-1 text-[10.5px] text-[#535766]">Issued {when(invoice.issuedAt)}</p>
             <p className="text-[10.5px] text-[#535766]">Order placed {when(invoice.order.createdAt)}</p>
@@ -180,16 +180,16 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
 
         <section className="mt-5 grid gap-5 sm:grid-cols-2">
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Deliver to</p>
+            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Deliver to</p>
             <div className="mt-1.5">
               <AddressBlock address={invoice.address} />
               {(invoice.customer?.name || invoice.customer?.phone) && (
-                <p className="mt-1 text-[10.5px] text-[#94969F]">Account: {[invoice.customer?.name, invoice.customer?.phone].filter(Boolean).join(" · ")}</p>
+                <p className="mt-1 text-[10.5px] text-[#5F636E]">Account: {[invoice.customer?.name, invoice.customer?.phone].filter(Boolean).join(" · ")}</p>
               )}
             </div>
           </div>
           <div>
-            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#94969F]">Payment</p>
+            <p className="text-[9px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Payment</p>
             <p className="mt-1.5 text-[11.5px] font-semibold text-[#282C3F]">{method(invoice.order.paymentMethod)}</p>
             <p className="text-[11px] text-[#535766]">Status: {pretty(invoice.order.paymentStatus)}</p>
             {admin?.payments.length ? (
@@ -204,7 +204,7 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
             {seller?.shipment ? (
               <p className="mt-1.5 text-[10.5px] text-[#535766]">Courier: {seller.shipment.courierName}{seller.shipment.trackingNumber ? ` · ${seller.shipment.trackingNumber}` : ""}</p>
             ) : null}
-            <p className="mt-1.5 text-[10.5px] text-[#94969F]">Order status: {pretty(invoice.order.status)}</p>
+            <p className="mt-1.5 text-[10.5px] text-[#5F636E]">Order status: {pretty(invoice.order.status)}</p>
           </div>
         </section>
 
@@ -214,7 +214,7 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
               <section key={block.id} className="mt-6">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="text-[12px] font-extrabold text-[#282C3F]">{block.storeName}</p>
-                  <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Seller order {block.id.slice(-8).toUpperCase()} · {pretty(block.status)}</p>
+                  <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Seller order {block.id.slice(-8).toUpperCase()} · {pretty(block.status)}</p>
                 </div>
                 <LinesTable lines={block.items} />
                 <p className="mt-2 text-right text-[10.5px] text-[#535766]">
@@ -235,7 +235,7 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
           <>
             <section className="mt-6">
               <p className="text-[12px] font-extrabold text-[#282C3F]">{seller!.seller.storeName}</p>
-              <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#94969F]">Seller order {seller!.sellerOrder.id.slice(-8).toUpperCase()} · {pretty(seller!.sellerOrder.status)}</p>
+              <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Seller order {seller!.sellerOrder.id.slice(-8).toUpperCase()} · {pretty(seller!.sellerOrder.status)}</p>
               <LinesTable lines={seller!.items} />
             </section>
             <section className="mt-4 ml-auto max-w-xs text-[11.5px]">
@@ -246,7 +246,7 @@ export function InvoiceView({ source, id }: { source: "admin" | "seller"; id: st
           </>
         )}
 
-        <footer className="mt-8 border-t border-[#EAEAEC] pt-3 text-[10px] text-[#94969F]">
+        <footer className="mt-8 border-t border-[#EAEAEC] pt-3 text-[10px] text-[#5F636E]">
           <p>This is a computer-generated invoice from ANAN. No signature is required.</p>
           <p className="mt-0.5">Keep this copy for delivery, return and settlement checks.</p>
         </footer>
