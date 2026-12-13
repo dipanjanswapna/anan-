@@ -1381,17 +1381,32 @@ export class PromotionsService {
     return { id, status, message: `Campaign ${status.toLowerCase()}.` };
   }
 
-  async runDuePromotions(): Promise<{ expiredCampaigns: number; expiredCodes: number }> {
+  /**
+   * Closes every promotion whose window has passed.
+   *
+   * A code used to stay `isActive` when only its campaign expired (its own
+   * `endsAt` was null), so the Admin list showed a usable-looking code that
+   * checkout refused. Such a code is now switched off too. A PAUSED campaign
+   * whose end passed is expired as well, so it cannot be resumed later.
+   */
+  async runDuePromotions(): Promise<{ expiredCampaigns: number; expiredCodes: number; codesFromExpiredCampaigns: number }> {
     const now = new Date();
     const campaigns = await this.prisma.discountCampaign.updateMany({
-      where: { status: "ACTIVE", endsAt: { not: null, lte: now } },
+      where: { status: { in: ["ACTIVE", "PAUSED"] }, endsAt: { not: null, lte: now } },
       data: { status: "EXPIRED" },
     });
     const codes = await this.prisma.promoCode.updateMany({
       where: { isActive: true, endsAt: { not: null, lte: now } },
       data: { isActive: false },
     });
-    return { expiredCampaigns: campaigns.count, expiredCodes: codes.count };
+    const orphaned = await this.prisma.promoCode.updateMany({
+      where: {
+        isActive: true,
+        campaign: { OR: [{ endsAt: { not: null, lte: now } }, { status: "EXPIRED" }] },
+      },
+      data: { isActive: false },
+    });
+    return { expiredCampaigns: campaigns.count, expiredCodes: codes.count, codesFromExpiredCampaigns: orphaned.count };
   }
 
   private randomCode(length: number, prefix: string): string {

@@ -135,8 +135,16 @@ export class PlatformService {
     return { ...overview, counts };
   }
 
+  /**
+   * Live work queues for the Admin overview. The outbox and digital rows matter
+   * as much as the catalogue ones: a growing PENDING outbox or a digital item
+   * left in MANUAL_REVIEW is work that no customer request will clear.
+   */
   private async queueCounts() {
-    const [products, images, applications, returns, orders, notifications, sellers] = await Promise.all([
+    const [
+      products, images, applications, returns, orders, notifications, sellers,
+      outboxPending, outboxDeadLetter, oldestOutboxPendingAt, digitalReview,
+    ] = await Promise.all([
       this.prisma.product.count({ where: { status: "PENDING_APPROVAL" } }),
       this.prisma.productImage.count({ where: { status: "PENDING" } }),
       this.prisma.sellerApplication.count({ where: { status: { in: ["PENDING", "UNDER_REVIEW"] } } }),
@@ -144,8 +152,24 @@ export class PlatformService {
       this.prisma.order.count({ where: { status: "PENDING_SELLER_ACCEPTANCE" } }),
       this.prisma.adminNotification.count({ where: { readAt: null } }),
       this.prisma.sellerProfile.count({ where: { status: "APPROVED" } }),
+      this.prisma.outboxEvent.count({ where: { status: "PENDING" } }),
+      this.prisma.outboxEvent.count({ where: { status: "DEAD_LETTER" } }),
+      this.prisma.outboxEvent.findFirst({
+        where: { status: "PENDING" },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      }),
+      this.prisma.digitalOrderItem.count({ where: { fulfillmentStatus: "MANUAL_REVIEW" } }),
     ]);
-    return { products, images, applications, returns, orders, notifications, sellers };
+    return {
+      products, images, applications, returns, orders, notifications, sellers,
+      outboxPending,
+      outboxDeadLetter,
+      oldestOutboxPendingSeconds: oldestOutboxPendingAt
+        ? Math.max(0, Math.floor((Date.now() - oldestOutboxPendingAt.createdAt.getTime()) / 1000))
+        : 0,
+      digitalReview,
+    };
   }
 
   /**

@@ -11,6 +11,23 @@
 
 ## Open risks
 
+### P2 — Notifications exist only inside the Admin console
+- **Evidence:** every notification is an `AdminNotification` row (`ORDER_PLACED`,
+  `PAYMENT_CONFIRMED`, courier failure, acceptance timeout, chat) with a stable
+  dedupe key. There is no email, SMS or push channel, so nobody is told while
+  the console is closed, and sellers and customers get no notification at all.
+- **Action:** choose a provider, send from the outbox with a `notification:<id>`
+  dedupe key, and add a bounce/failure path.
+- **State:** Open.
+
+### P3 — New operations surfaces are typechecked, not viewed
+- **Evidence:** `/admin/platform` gained outbox and digital queue cards plus a
+  warning banner; the API response was checked live, but the page was not
+  opened in a browser.
+- **Action:** open `/admin/platform` with an Admin session and look at the cards
+  and the banner.
+- **State:** Open.
+
 ### P3 — Digital recovery rules are unit and E2E tested, not proven under a real crash
 - **Evidence:** `digital-advanced.e2e.mjs` (29 checks), `digital-recovery.e2e.mjs`
   (18) and `test/outbox-postgres.mjs` (9) pass against a freshly migrated and

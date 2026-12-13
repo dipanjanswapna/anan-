@@ -540,3 +540,40 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   database; API Jest 452/452; web typecheck and lint pass.
 - **Not verified:** a real supplier API call (no credential), and the new CI
   job itself (it runs only on GitHub).
+
+## Phase 7 — CMS, promotions and platform operations (2026-12-13)
+
+- **CMS schedule sweep no longer hides failures.** It wrapped seven tables in one
+  `Promise.all(...).catch(() => undefined)`, so one broken table stopped the rest
+  and a failed sweep looked like nothing due. Each table now runs on its own; the
+  sweep returns counts and failed entity names, and the worker logs them.
+- **Missed windows are archived.** A `SCHEDULED` row whose `endAt` passed was
+  never published and never archived; it is now archived like a published row.
+- **CMS worker is tunable.** `CMS_SCHEDULE_INTERVAL_MS` (10 s – 15 min) and
+  `CMS_SCHEDULE_WORKER=false`.
+- **Promotion expiry gap closed.** A code whose own `endsAt` was null stayed
+  `isActive` after its campaign ended: the Admin list showed a usable code that
+  checkout refused. Such codes are now switched off, and a `PAUSED` campaign
+  past its end expires too.
+- **Capability registry gap closed.** Digital commerce had no rows, so a shipped
+  paid feature could not be described from the ledger. Added
+  `digital.fulfilment`, `digital.subscriptions` (LIVE) and
+  `digital.supplier_api` (PARTIAL, no live supplier proven). Seed total 29.
+- **Queue monitoring.** `/admin/platform` counts now include queued and
+  dead-letter outbox events, the age of the oldest queued event, and digital
+  items in review, with a warning banner when dead letters exist or the queue is
+  older than 15 minutes.
+- **Watchdog alerting.** `scripts/watchdog.mjs` posts `{ text, level, at }` to
+  `WATCHDOG_ALERT_WEBHOOK` (cooldown `WATCHDOG_ALERT_COOLDOWN_MS`), stops
+  restarting after `WATCHDOG_MAX_RESTARTS_PER_HOUR` and sends a critical alert
+  instead of looping.
+- **New tests:** `cms-schedule.spec.ts` (4), `promotion-expiry.spec.ts` (3),
+  `scripts/watchdog.test.mjs` (4, added to CI). API Jest 459/459.
+- **Verified on real PostgreSQL:** 11 checks — due page published, future page
+  untouched, published and never-published ended rows archived, active campaign
+  expired, its code deactivated, a live campaign and code untouched.
+- **Verified watchdog:** two webhook alerts received; a killed API process was
+  restarted and healthy again in 1 s.
+- **New docs:** `docs/operations/runbooks.md`.
+- **Not verified:** the admin readiness page was typechecked and linted, not
+  opened in a browser. No notification is delivered outside the app.

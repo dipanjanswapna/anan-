@@ -1,5 +1,5 @@
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -148,6 +148,8 @@ function collectMediaIds(value: unknown, ids = new Set<string>()): Set<string> {
 
 @Injectable()
 export class CmsService {
+  private readonly logger = new Logger(CmsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
@@ -895,17 +897,40 @@ export class CmsService {
     return undefined;
   }
 
-  async flushSchedules() {
+  /**
+   * Applies every due publication and expiry window. Each entity is handled on
+   * its own so one broken table cannot stop the others, and a failure is
+   * reported instead of being swallowed: previously a failed sweep looked
+   * exactly like a sweep with nothing due, so scheduled content could stay
+   * unpublished with no signal at all.
+   */
+  async flushSchedules(): Promise<{ published: number; archived: number; failed: CmsEntity[] }> {
     const now = new Date();
+    // Navigation links have no schedule columns.
     const entities: CmsEntity[] = ["hero", "banners", "pages", "sections", "campaigns", "blog", "announcements"];
-    await Promise.all(entities.flatMap((entity) => {
-      const model = this.model(entity);
-      const publishData: AnyRecord = entity === "navigation" ? { status: "PUBLISHED" } : { status: "PUBLISHED", publishedAt: now };
-      return [
-        model.updateMany({ where: { status: "SCHEDULED", OR: [{ startAt: null }, { startAt: { lte: now } }] }, data: publishData }),
-        model.updateMany({ where: { status: "PUBLISHED", endAt: { lt: now } }, data: { status: "ARCHIVED" } }),
-      ];
-    })).catch(() => undefined);
+    const result = { published: 0, archived: 0, failed: [] as CmsEntity[] };
+    for (const entity of entities) {
+      try {
+        const model = this.model(entity);
+        const publishData: AnyRecord = { status: "PUBLISHED", publishedAt: now };
+        const [published, archived] = await Promise.all([
+          model.updateMany({ where: { status: "SCHEDULED", OR: [{ startAt: null }, { startAt: { lte: now } }] }, data: publishData }),
+          model.updateMany({
+            where: { OR: [{ status: "PUBLISHED", endAt: { lt: now } }, { status: "SCHEDULED", endAt: { lt: now } }] },
+            data: { status: "ARCHIVED" },
+          }),
+        ]);
+        result.published += published.count;
+        result.archived += archived.count;
+      } catch (error) {
+        result.failed.push(entity);
+        this.logger.error(
+          `CMS schedule sweep failed for ${entity}; the next poll retries it.`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+    return result;
   }
 
   private async localizedRows<T extends { id: string }>(entity: CmsEntity, rows: T[], locale: string, fields: string[]): Promise<Array<T & { translations: Record<string, string> }>> {

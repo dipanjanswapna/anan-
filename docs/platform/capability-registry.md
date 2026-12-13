@@ -28,7 +28,7 @@ the affected row is consumed.
 - `LaunchPhase` — private test → beta → public, with
   `PENDING | IN_PROGRESS | DONE`.
 
-Seed (`apps/api/prisma/seed.ts`, `seedPlatformPolicies`) writes 25 capabilities
+Seed (`apps/api/prisma/seed.ts`, `seedPlatformPolicies`) writes 29 capabilities (the three digital rows were added in Phase 7)
 across trust, payments, orders, fulfilment, returns, seller earnings, catalogue,
 growth, Social Studio, security/legal and support/launch. Re-running the seed
 refreshes copy and ordering but **does not overwrite a status chosen in the
@@ -78,10 +78,12 @@ Only these rows have a consumer in the current codebase:
 | Checkout | every `payment.*` row (live options and the planned list) |
 | Seller Centre dashboard | `catalogue.product_approval`, `trust.seller_verification`, `orders.acceptance_deadline`, `seller.earnings_release`, `seller.revenue_model` |
 | Admin readiness | every capability, plus `SupportSlaTarget` and `LaunchPhase` tables and live queue counts |
+| Nothing yet | `digital.fulfilment`, `digital.subscriptions`, `digital.supplier_api` |
 
 These rows are seeded and visible in the Admin/public API, but no storefront or
 seller surface reads them yet: `trust.seller_application`, `orders.parent_child`,
-`fulfilment.seller_managed`, `fulfilment.tracking_manual`,
+`fulfilment.seller_managed`, `fulfilment.tracking_manual`, `digital.fulfilment`,
+`digital.subscriptions`, `digital.supplier_api`,
 `growth.loyalty_earn`, `growth.loyalty_redemption`, `growth.coupons`,
 `social.one_media`, `social.commerce`, `social.age_gate`,
 `security.staff_2fa`, `legal.documents`, `support.sla` and `launch.path`.
@@ -121,6 +123,10 @@ with the seed today, but an Admin status change will not reach them:
   an outage never turns a planned feature into a claimed one.
 - Editing launch phases and support targets is seed-driven today; only
   capabilities are editable in the UI.
+- Digital commerce was missing from the ledger until Phase 7, so a shipped paid
+  feature could not be described from it at all. It now has three rows (delivery
+  LIVE, subscriptions LIVE, supplier API PARTIAL because no live supplier is
+  proven). No storefront page reads them yet.
 - Close the gaps in the coverage map before describing the registry as the
   single source of truth: either read the listed keys on the help centre,
   membership and Social Studio surfaces, or remove the uncovered rows from the

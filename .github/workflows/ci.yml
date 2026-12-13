@@ -106,6 +106,8 @@ jobs:
         # pattern, matches nothing, and --passWithNoTests would turn that into a
         # green run with zero tests executed.
         run: pnpm --filter @anan/api exec jest --runInBand
+      - name: Test the deployment watchdog
+        run: node --test scripts/watchdog.test.mjs
       - name: Typecheck API
         run: pnpm --filter @anan/api typecheck
       - name: Build API

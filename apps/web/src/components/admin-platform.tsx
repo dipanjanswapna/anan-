@@ -5,7 +5,7 @@ import { toast } from "@/components/toast";
 import Link from "next/link";
 import {
   AlertCircle, Bell, Clock3, LoaderCircle, PackageCheck,
-  RotateCcw, Save, ShoppingBag, Store,
+  RotateCcw, Save, ShoppingBag, Store, Timer,
 } from "lucide-react";
 
 type CapabilityStatus = "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
@@ -23,6 +23,8 @@ type Payload = {
   counts: {
     products: number; images: number; applications: number; returns: number;
     orders: number; notifications: number; sellers: number;
+    outboxPending: number; outboxDeadLetter: number; oldestOutboxPendingSeconds: number;
+    digitalReview: number;
   };
 };
 
@@ -42,6 +44,9 @@ const queueCards = [
   { key: "returns" as const, label: "Returns to action", href: "/admin/returns", icon: RotateCcw },
   { key: "orders" as const, label: "Orders awaiting sellers", href: "/admin/orders", icon: ShoppingBag },
   { key: "notifications" as const, label: "Unread alerts", href: "/admin/notifications", icon: Bell },
+  { key: "outboxPending" as const, label: "Queued outbox events", href: "/admin/platform", icon: Timer },
+  { key: "outboxDeadLetter" as const, label: "Dead-letter events", href: "/admin/platform", icon: AlertCircle },
+  { key: "digitalReview" as const, label: "Digital items in review", href: "/admin/digital", icon: PackageCheck },
 ];
 
 export function AdminPlatform() {
@@ -125,6 +130,14 @@ export function AdminPlatform() {
             </Link>
           ))}
         </div>
+        {data && (data.counts.outboxDeadLetter > 0 || data.counts.oldestOutboxPendingSeconds > 900) ? (
+          <p role="status" className="mt-3 flex items-start gap-2 rounded-[4px] border border-[#FFE2B8] bg-[#FFFBF2] p-3 text-[11.5px] leading-5 text-[#8A5A00]">
+            <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
+            {data.counts.outboxDeadLetter > 0
+              ? `${data.counts.outboxDeadLetter} outbox event(s) are dead-lettered and will not retry until an operator replays them.`
+              : `The oldest queued outbox event has waited ${Math.round(data.counts.oldestOutboxPendingSeconds / 60)} minutes. Check that the dispatcher is running.`}
+          </p>
+        ) : null}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
