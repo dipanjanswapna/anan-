@@ -14,7 +14,7 @@ type Rider = { id: string; name: string; phone: string; vehicleType: string; veh
 type SellerCourierAccount = { id: string; sellerId: string; storeName: string; provider: string; label: string; isActive: boolean; isDefault: boolean; connectionStatus: string; lastTestedAt: string | null; lastTestError: string | null; hasCredentials: boolean; updatedAt: string };
 type SellerCouriersData = { accounts: SellerCourierAccount[]; shipmentStats: Array<{ provider: string; status: string; count: number }> };
 type CodSettlement = { id: string; sellerOrderId: string; storeName: string | null; status: string; expectedAmountPaisa: string; collectedAmountPaisa: string | null; remittedAmountPaisa: string | null; sellerPayablePaisa: string | null; commissionPaisa: string | null; adjustmentPaisa: string; discrepancyNote: string | null; settledAt: string | null };
-type ExceptionsData = { failedShipments: Array<{ id: string; sellerOrderId: string; storeName: string; courierName: string; trackingNumber: string; failureReason: string | null; failedAttemptCount: number }>; returnShipments: Array<{ id: string; returnRequestId: string; sellerOrderId: string; status: string; courierName: string | null; trackingNumber: string | null }> };
+type ExceptionsData = { failedShipments: Array<{ id: string; sellerOrderId: string; storeName: string; courierName: string; trackingNumber: string; failureReason: string | null; failedAttemptCount: number }>; returnShipments: Array<{ id: string; returnRequestId: string; sellerOrderId: string; status: string; courierName: string | null; trackingNumber: string | null }>; failedRiderDeliveries?: Array<{ id: string; sellerOrderId: string; storeName: string; riderName: string; riderPhone: string; failureReason: string | null; attemptNumber: number }>; disputedCodReturns?: Array<{ id: string; sellerOrderId: string; storeName: string; discrepancyNote: string | null }> };
 
 type Report = {
   totals: Record<string, string | number>;
@@ -282,6 +282,7 @@ export function AdminDeliveryOps() {
                 <p className="text-[#5e526d]">Expected {money(c.expectedAmountPaisa)} · Collected {money(c.collectedAmountPaisa ?? null)} · Remitted {money(c.remittedAmountPaisa ?? null)}{c.sellerPayablePaisa ? ` · Seller gets ${money(c.sellerPayablePaisa)} (commission ${money(c.commissionPaisa ?? null)})` : ""}</p>
               </div>
               {c.discrepancyNote && <p className="mt-1 text-[11.5px] text-rose-600">{c.discrepancyNote}</p>}
+              {c.status === "SETTLED" && <div className="mt-2"><button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "FLAG_RETURN")} className="h-8 rounded-lg border border-rose-200 bg-white px-3 text-[11.5px] font-bold text-rose-700 disabled:opacity-50">Flag return (refund offset)</button></div>}
               {c.status !== "SETTLED" && c.status !== "NOT_APPLICABLE" && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {c.status === "EXPECTED" && <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "MARK_COLLECTED")} className="h-8 rounded-lg bg-[#282C3F] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Mark collected</button>}
@@ -309,7 +310,25 @@ export function AdminDeliveryOps() {
               {(exceptions?.failedShipments ?? []).map((s) => (
                 <p key={s.id} className="rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-2.5 text-[12.5px] text-[#282C3F]"><b>{s.storeName}</b> · {s.courierName} · {s.trackingNumber} · {s.failureReason ? label(s.failureReason) : "no reason yet"} · {s.failedAttemptCount} attempt{s.failedAttemptCount === 1 ? "" : "s"}</p>
               ))}
-              {exceptions && !exceptions.failedShipments.length && <p className="text-[12.5px] text-[#535766]">No failed deliveries.</p>}
+              {exceptions && !exceptions.failedShipments.length && <p className="text-[12.5px] text-[#535766]">No failed courier deliveries.</p>}
+            </div>
+          </div>
+          <div>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-[#282C3F]"><AlertTriangle size={14} className="text-amber-600" /> ANAN rider failed deliveries</h3>
+            <div className="mt-2 space-y-2">
+              {(exceptions?.failedRiderDeliveries ?? []).map((a) => (
+                <p key={a.id} className="rounded-xl border border-amber-100 bg-amber-50/60 px-4 py-2.5 text-[12.5px] text-[#282C3F]"><b>{a.storeName}</b> · Rider {a.riderName} ({a.riderPhone}) · attempt {a.attemptNumber} · {a.failureReason ?? "no reason yet"} · order {a.sellerOrderId.slice(-8)}</p>
+              ))}
+              {exceptions && !exceptions.failedRiderDeliveries?.length && <p className="text-[12.5px] text-[#535766]">No ANAN rider failures.</p>}
+            </div>
+          </div>
+          <div>
+            <h3 className="flex items-center gap-1.5 text-[13px] font-bold text-[#282C3F]"><AlertTriangle size={14} className="text-rose-600" /> COD returns on hold</h3>
+            <div className="mt-2 space-y-2">
+              {(exceptions?.disputedCodReturns ?? []).map((c) => (
+                <p key={c.id} className="rounded-xl border border-rose-100 bg-rose-50/60 px-4 py-2.5 text-[12.5px] text-[#282C3F]"><b>{c.storeName}</b> · order {c.sellerOrderId.slice(-8)} · {c.discrepancyNote ?? "Disputed"}</p>
+              ))}
+              {exceptions && !exceptions.disputedCodReturns?.length && <p className="text-[12.5px] text-[#535766]">No COD returns on hold.</p>}
             </div>
           </div>
           <div>

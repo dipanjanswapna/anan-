@@ -235,6 +235,14 @@ export class AdminNotificationsService {
         void itemCap;
         status = "REFUNDED";
         await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
+        // COD return: if cash was collected/settled for this parcel, flag
+        // the COD row DISPUTED so Admin offsets the seller payable. The
+        // seller ledger REFUND row above already debits the seller; this
+        // only stops the COD record looking clean. No-op when no COD row.
+        await tx.codSettlement.updateMany({
+          where: { sellerOrderId: request.sellerOrder.id, status: { in: ["SETTLED", "REMITTED", "COLLECTED", "RECONCILIATION_REQUIRED"] } },
+          data: { status: "DISPUTED", discrepancyNote: "Buyer return refunded after COD: hold for refund offset review." },
+        });
         // Loyalty clawback: refunded spend stops earning points. Floored at
         // the current balance so a customer who already spent points never
         // goes negative; the ledger row is keyed to this return request.

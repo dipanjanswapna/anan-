@@ -97,6 +97,18 @@ describe("COD reconciliation", () => {
     expect(row.discrepancyNote).toContain("differs from expected");
   });
 
+  it("flags a settled COD record for return refund offset", async () => {
+    const { service, row } = makeCodService("SETTLED", 125000n, 125000n);
+    await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "FLAG_RETURN" });
+    expect(row.status).toBe("DISPUTED");
+    expect(row.discrepancyNote).toContain("return");
+  });
+
+  it("refuses plain dispute on a settled record and points to Flag return", async () => {
+    const { service } = makeCodService("SETTLED", 125000n, 125000n);
+    await expect(service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "FLAG_DISPUTE" })).rejects.toThrow("Flag return");
+  });
+
   it("marks matching remittance as REMITTED", async () => {
     const { service, row } = makeCodService("COLLECTED", 125000n, null);
     await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "MARK_REMITTED", remittedAmountPaisa: "125000" });

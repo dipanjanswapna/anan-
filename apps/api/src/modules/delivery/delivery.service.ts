@@ -16,6 +16,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
 import { SellerFinanceService } from "../finance/seller-finance.service";
+import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
@@ -308,7 +309,7 @@ export class DeliveryService {
     const { userId, rider } = await this.riderContext(authorization);
     if (!["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"].includes(statusInput)) throw new BadRequestException("Unsupported delivery status.");
     return withSerializableRetry(this.prisma, async (tx) => {
-      const assignment = await tx.deliveryAssignment.findFirst({ where: { id: assignmentId, riderId: rider.id }, include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, status: true } } } });
+      const assignment = await tx.deliveryAssignment.findFirst({ where: { id: assignmentId, riderId: rider.id }, include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, status: true, sellerId: true, deliveryFeePaisa: true, platformFundedDiscountPaisa: true, order: { select: { totalPaisa: true, codDuePaisa: true, paymentMethod: true, subtotalPaisa: true, deliveryFeePaisa: true, discountPaisa: true } } } } } });
       if (!assignment) throw new NotFoundException("Assignment not found.");
       if (["DELIVERED", "FAILED", "CANCELLED"].includes(assignment.status)) throw new ConflictException("This delivery is already finished.");
       const now = new Date();
@@ -335,21 +336,43 @@ export class DeliveryService {
         // The rider collected cash in person, so the COD row moves to
         // COLLECTED with the verified rider amount. It is still not SETTLED
         // until Admin reconciliation confirms it.
-        const collected = typeof data.codCollectedPaisa === "bigint" ? (data.codCollectedPaisa as bigint) : null;
-        if (collected !== null) {
-          const sellerRow = await tx.sellerOrder.findUnique({ where: { id: assignment.sellerOrderId }, select: { sellerId: true } });
+        // Catch missing COD row: a COD order delivered by an ANAN rider must
+        // always have a CodSettlement row, even if the rider typed no amount.
+        // Expected amount comes from the order total; if all seller orders
+        // delivered, the cash due is the order total, else this part.
+        const so: any = assignment.sellerOrder;
+        const isCod = so?.order?.paymentMethod === "CASH_ON_DELIVERY";
+        if (isCod) {
+          const typed = typeof data.codCollectedPaisa === "bigint" ? (data.codCollectedPaisa as bigint) : null;
+          // Multi-seller order: cash due per parcel is this parcel's paid
+          // share, not the whole order total (that would double-count).
+          const siblingCount = await tx.sellerOrder.count({ where: { orderId: so.orderId } });
+          const parcelAmount = (so.subtotalPaisa as bigint) + ((so.platformFundedDiscountPaisa ?? 0n) as bigint) + (so.deliveryFeePaisa as bigint);
+          const expectedAmount = siblingCount > 1 ? parcelAmount : ((so.order.codDuePaisa ?? so.order.totalPaisa) as bigint);
+          const collectedAmount = typed ?? expectedAmount;
+          const mismatch = typed !== null && typed !== expectedAmount;
           await tx.codSettlement.upsert({
             where: { sellerOrderId: assignment.sellerOrderId },
             create: {
               sellerOrderId: assignment.sellerOrderId,
-              sellerId: sellerRow?.sellerId ?? "",
-              status: "COLLECTED",
-              expectedAmountPaisa: collected,
-              collectedAmountPaisa: collected,
+              sellerId: so.sellerId ?? "",
+              status: mismatch ? "RECONCILIATION_REQUIRED" : "COLLECTED",
+              expectedAmountPaisa: expectedAmount,
+              collectedAmountPaisa: collectedAmount,
               collectedAt: now,
+              ...(mismatch ? { discrepancyNote: "Rider amount differs from order total." } : {}),
             },
-            update: { status: "COLLECTED", collectedAmountPaisa: collected, collectedAt: now },
-          }).catch(() => undefined);
+            update: {
+              status: mismatch ? "RECONCILIATION_REQUIRED" : "COLLECTED",
+              collectedAmountPaisa: collectedAmount,
+              collectedAt: now,
+              ...(mismatch ? { discrepancyNote: "Rider amount differs from order total." } : {}),
+            },
+          });
+          // keep assignment amount in sync when rider typed nothing
+          if (typed === null) {
+            await tx.deliveryAssignment.update({ where: { id: assignmentId }, data: { codCollectedPaisa: expectedAmount, codReceivedAt: now } });
+          }
         }
       } else if (statusInput === "FAILED") {
         await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: "SHIPPED" }, data: { status: "PROCESSING" } });
@@ -1946,7 +1969,7 @@ export class DeliveryService {
   async reconcileCod(authorization: string | undefined, settlementId: string, input: { action: string; remittedAmountPaisa?: string; adjustmentPaisa?: string; note?: string }) {
     const actor = await this.staffContext(authorization);
     const action = input.action;
-    if (!["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE"].includes(action)) {
+    if (!["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE", "FLAG_RETURN"].includes(action)) {
       throw new BadRequestException("Choose a reconciliation action.");
     }
     const note = input.note?.trim().slice(0, 500) || null;
@@ -1983,6 +2006,10 @@ export class DeliveryService {
         const adjustment = input.adjustmentPaisa && /^\d{1,12}$/.test(input.adjustmentPaisa.trim()) ? BigInt(input.adjustmentPaisa.trim()) : 0n;
         // The seller is paid from the ledger, so the settlement must match it.
         // Falls back to the goods value when no ledger row exists yet.
+        // Commission journal: make sure the ANAN earnings proof exists
+        // before settling, so COD payouts reconcile with commission journal.
+        // Idempotent (entryKey skipDuplicates); no-op if already posted.
+        await postDeliveryProof(tx, row.sellerOrderId).catch(() => false);
         const ledger = await tx.sellerLedgerEntry.aggregate({ where: { sellerOrderId: row.sellerOrderId }, _sum: { amountPaisa: true } });
         const ledgerNet = ledger._sum.amountPaisa ?? commissionBase - commission;
         const sellerPayable = ledgerNet - adjustment;
@@ -1993,8 +2020,19 @@ export class DeliveryService {
         data.adjustmentPaisa = adjustment;
         if (note) data.discrepancyNote = note;
         ledgerNote = `COD settled: remitted ${row.remittedAmountPaisa!.toString()} paisa, commission ${commission.toString()} paisa, adjustment ${adjustment.toString()} paisa, seller payable ${data.sellerPayablePaisa!.toString()} paisa.`;
+      } else if (action === "FLAG_RETURN") {
+        // Buyer returned the parcel after (or before) COD settlement. The
+        // cash record must stop looking clean: mark it DISPUTED so Admin
+        // offsets the seller payable against the refund (seller ledger
+        // REFUND row already debits the seller in reviewReturn). We do NOT
+        // un-settle or rewrite amounts here - audit keeps the history.
+        if (!["SETTLED", "REMITTED", "COLLECTED", "RECONCILIATION_REQUIRED"].includes(row.status)) {
+          throw new ConflictException("Only a collected, remitted or settled COD record can be flagged for a return.");
+        }
+        data.status = "DISPUTED";
+        data.discrepancyNote = note ?? "Buyer return after COD: hold for refund offset review.";
       } else {
-        if (row.status === "SETTLED") throw new ConflictException("A settled COD record cannot be disputed here.");
+        if (row.status === "SETTLED") throw new ConflictException("A settled COD record cannot be disputed here. Use Flag return so the refund offset is tracked.");
         data.status = "DISPUTED";
         data.discrepancyNote = note ?? "Flagged for dispute review by Admin.";
       }
@@ -2126,7 +2164,7 @@ export class DeliveryService {
   /** Admin: failed shipments and return shipments needing attention. */
   async adminDeliveryExceptions(authorization?: string) {
     await this.staffContext(authorization);
-    const [failed, returns] = await Promise.all([
+    const [failed, returns, riderFailed, settledCodReturns] = await Promise.all([
       this.prisma.courierShipment.findMany({
         where: { status: "DELIVERY_FAILED" },
         orderBy: { updatedAt: "desc" }, take: 100,
@@ -2136,6 +2174,16 @@ export class DeliveryService {
         orderBy: { updatedAt: "desc" }, take: 100,
         include: { returnRequest: { select: { sellerOrderId: true, status: true } } },
       }),
+      this.prisma.deliveryAssignment.findMany({
+        where: { status: "FAILED" },
+        orderBy: { failedAt: "desc" }, take: 100,
+        include: { rider: { select: { name: true, phone: true } }, sellerOrder: { select: { orderId: true, seller: { select: { storeName: true } } } } },
+      }),
+      this.prisma.codSettlement.findMany({
+        where: { status: "DISPUTED" },
+        orderBy: { updatedAt: "desc" }, take: 100,
+        include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequest: { select: { id: true, status: true } } } } },
+      }),
     ]);
     return {
       failedShipments: failed.map((s) => ({
@@ -2144,6 +2192,23 @@ export class DeliveryService {
         failureReason: s.failureReason, failedAttemptCount: s.failedAttemptCount,
         lastFailedAttemptAt: s.lastFailedAttemptAt?.toISOString() ?? null,
         updatedAt: s.updatedAt.toISOString(),
+      })),
+      failedRiderDeliveries: riderFailed.map((a) => ({
+        id: a.id, sellerOrderId: a.sellerOrderId, orderId: a.sellerOrder.orderId,
+        storeName: a.sellerOrder.seller.storeName,
+        riderName: a.rider.name, riderPhone: a.rider.phone,
+        failureReason: a.failureReason, attemptNumber: a.attemptNumber ?? 1,
+        failedAt: a.failedAt?.toISOString() ?? null,
+        updatedAt: a.updatedAt.toISOString(),
+      })),
+      disputedCodReturns: settledCodReturns.map((c) => ({
+        id: c.id, sellerOrderId: c.sellerOrderId, storeName: c.sellerOrder.seller.storeName,
+        status: c.status, discrepancyNote: c.discrepancyNote,
+        expectedAmountPaisa: c.expectedAmountPaisa.toString(),
+        collectedAmountPaisa: c.collectedAmountPaisa?.toString() ?? null,
+        sellerPayablePaisa: c.sellerPayablePaisa?.toString() ?? null,
+        returnRequest: c.sellerOrder.returnRequest ? { id: c.sellerOrder.returnRequest.id, status: c.sellerOrder.returnRequest.status } : null,
+        updatedAt: c.updatedAt.toISOString(),
       })),
       returnShipments: returns.map((r) => ({
         id: r.id, returnRequestId: r.returnRequestId, sellerOrderId: r.returnRequest.sellerOrderId,
