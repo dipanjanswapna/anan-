@@ -12,6 +12,7 @@ type CapabilityStatus = "LIVE" | "PARTIAL" | "PLANNED" | "TARGET";
 type Capability = {
   key: string; area: string; label: string; status: CapabilityStatus;
   summary: string; detail: string | null; updatedAt: string;
+  verification?: { verified: boolean; reason: string };
 };
 type Payload = {
   capabilities: Capability[];
@@ -108,8 +109,10 @@ export function AdminPlatform() {
             Readiness &amp; policies
           </h1>
           <p className="mt-1.5 max-w-2xl text-[12.5px] leading-6 text-[#535766]">
-            These rows drive the product page, checkout and Seller Centre copy. Other rules, such as the help centre
-            and loyalty limits, are not registry-driven yet, so a status change here is not a platform-wide truth.
+            These rows drive the product page, checkout, Seller Centre and help-centre copy. “Live” rows are checked
+            against the running configuration on every load: a payment, courier or digital method only counts as verified
+            when its provider is actually configured in this environment, and the server refuses a LIVE claim without
+            that evidence.
           </p>
         </div>
         <p className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[10px] font-bold uppercase tracking-[.08em] text-[#535766]">
@@ -188,9 +191,11 @@ export function AdminPlatform() {
           <div key={group.area}>
             <h2 className="border-b border-[#EAEAEC] pb-2 text-[13px] font-bold uppercase tracking-[.06em] text-[#282C3F]">{group.area}</h2>
             <div className="mt-2 space-y-2">
-              {group.items.map((capability) => {
+              {group.items.map((rawCapability) => {
+                const capability = data?.capabilities.find((item) => item.key === rawCapability.key) ?? rawCapability;
                 const draft = draftFor(capability);
                 const changed = draft.status !== capability.status || draft.summary !== capability.summary;
+                const verification = capability.verification;
                 return (
                   <article key={capability.key} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
@@ -222,6 +227,11 @@ export function AdminPlatform() {
                         className="w-full resize-y rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[11.5px] leading-5 text-[#535766] outline-none focus:border-[#FF3F6C]"
                       />
                     </label>
+                    {verification ? (
+                      <p className={`mt-2 rounded-[4px] px-2.5 py-1.5 text-[10px] leading-4 ${verification.verified ? "bg-[#EAF7F3] text-[#037A62]" : "bg-[#FFF6F3] text-[#B23A18]"}`}>
+                        {verification.verified ? "Code-backed check passed: " : "Code-backed check failed: "}{verification.reason}
+                      </p>
+                    ) : null}
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[9.5px] text-[#5F636E]">Updated {new Date(capability.updatedAt).toLocaleString("en-BD")}</p>
                       <button

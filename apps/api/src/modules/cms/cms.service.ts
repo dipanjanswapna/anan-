@@ -6,6 +6,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { withSerializableRetry } from "../../database/serializable-retry";
 import { CatalogQueryDto } from "../catalog/dto/catalog-query.dto";
 import { CatalogService } from "../catalog/catalog.service";
 import { CmsMediaStorageService } from "./cms-media-storage.service";
@@ -191,22 +192,22 @@ export class CmsService {
     }
   }
 
-  private async audit(actorUserId: string | null, action: string, entityType: string, entityId: string, metadata?: AnyRecord) {
-    await this.prisma.cmsAuditLog.create({
+  private async audit(actorUserId: string | null, action: string, entityType: string, entityId: string, metadata?: AnyRecord, client: any = this.prisma) {
+    await client.cmsAuditLog.create({
       data: { actorId: actorUserId ?? undefined, action, entityType, entityId, metadata: (metadata ?? undefined) as Prisma.InputJsonValue | undefined },
     }).catch(() => undefined);
   }
 
-  private model(entity: CmsEntity) {
+  private model(entity: CmsEntity, client: any = this.prisma) {
     const models: Record<CmsEntity, unknown> = {
-      hero: this.prisma.cmsHeroSlide,
-      banners: this.prisma.cmsBanner,
-      pages: this.prisma.cmsPage,
-      sections: this.prisma.cmsPageSection,
-      campaigns: this.prisma.cmsCampaign,
-      blog: this.prisma.cmsBlogPost,
-      navigation: this.prisma.cmsNavigation,
-      announcements: this.prisma.cmsAnnouncement,
+      hero: client.cmsHeroSlide,
+      banners: client.cmsBanner,
+      pages: client.cmsPage,
+      sections: client.cmsPageSection,
+      campaigns: client.cmsCampaign,
+      blog: client.cmsBlogPost,
+      navigation: client.cmsNavigation,
+      announcements: client.cmsAnnouncement,
     };
     return models[entity] as {
       findMany: (args?: unknown) => Promise<AnyRecord[]>;
@@ -456,7 +457,7 @@ export class CmsService {
     ]);
     return {
       counts,
-      media: { assets: media._count.id, bytes: media._sum.sizeBytes ?? 0 },
+      media: { assets: media._count.id, bytes: media._sum.sizeBytes ?? 0, pendingApproval: analytics.mediaPendingApproval ?? 0 },
       recentAudit,
       analytics,
     };
@@ -505,10 +506,14 @@ export class CmsService {
     Object.assign(data, this.publicationFields(entity, status, context.userId));
     assertWindow(data.startAt as Date | null | undefined, data.endAt as Date | null | undefined);
     if (entity === "sections" && data.surface === "PAGE" && !data.pageId) throw new BadRequestException("Page sections need a page.");
-    const record = await this.model(entity).create({ data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
-    await this.syncUsage(entity, String(record.id), data);
-    await this.syncTranslations(entity, String(record.id), input);
-    await this.audit(context.userId, "CMS_CREATE", ENTITY_TYPE[entity], String(record.id), { status });
+    const record = await withSerializableRetry(this.prisma, async (tx) => {
+      const created = await this.model(entity, tx).create({ data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
+      await this.snapshotInTx(tx, entity, String(created.id), created, context.userId, "Created");
+      await this.syncUsage(entity, String(created.id), data, tx);
+      await this.syncTranslations(entity, String(created.id), input, tx);
+      await this.audit(context.userId, "CMS_CREATE", ENTITY_TYPE[entity], String(created.id), { status }, tx);
+      return created;
+    });
     return record;
   }
 
@@ -527,11 +532,14 @@ export class CmsService {
       (data.startAt as Date | null | undefined) ?? (existing.startAt as Date | null | undefined),
       (data.endAt as Date | null | undefined) ?? (existing.endAt as Date | null | undefined),
     );
-    await this.snapshot(entity, id, existing, context.userId, "Before edit");
-    const record = await this.model(entity).update({ where: { id }, data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
-    await this.syncUsage(entity, id, data);
-    await this.syncTranslations(entity, id, input);
-    await this.audit(context.userId, "CMS_UPDATE", ENTITY_TYPE[entity], id, { fields: Object.keys(data) });
+    const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.snapshotInTx(tx, entity, id, existing, context.userId, "Before edit");
+      const updated = await this.model(entity, tx).update({ where: { id }, data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
+      await this.syncUsage(entity, id, data, tx);
+      await this.syncTranslations(entity, id, input, tx);
+      await this.audit(context.userId, "CMS_UPDATE", ENTITY_TYPE[entity], id, { fields: Object.keys(data) }, tx);
+      return updated;
+    });
     return record;
   }
 
@@ -549,9 +557,11 @@ export class CmsService {
       return { deleted: true };
     }
     this.assertStatusPermission("ARCHIVED", context);
-    await this.snapshot(entity, id, existing, context.userId, "Before archive");
-    await this.model(entity).update({ where: { id }, data: { status: "ARCHIVED" } });
-    await this.audit(context.userId, "CMS_ARCHIVE", ENTITY_TYPE[entity], id);
+    await withSerializableRetry(this.prisma, async (tx) => {
+      await this.snapshotInTx(tx, entity, id, existing, context.userId, "Before archive");
+      await this.model(entity, tx).update({ where: { id }, data: { status: "ARCHIVED" } });
+      await this.audit(context.userId, "CMS_ARCHIVE", ENTITY_TYPE[entity], id, undefined, tx);
+    });
     return { archived: true };
   }
 
@@ -569,13 +579,16 @@ export class CmsService {
     if (!status) throw new BadRequestException("Unknown workflow action.");
     this.assertStatusPermission(status, context);
     if (action === "schedule" && !(input.startAt ?? existing.startAt)) throw new BadRequestException("Pick the start date to schedule this content.");
-    await this.snapshot(entity, id, existing, context.userId, `Before ${action}`);
     const data: AnyRecord = this.publicationFields(entity, status, context.userId);
     if (data.publishedAt && existing.publishedAt) data.publishedAt = existing.publishedAt;
     if (action === "schedule") data.startAt = dateValue(input, "startAt") ?? existing.startAt;
     if (status !== "PUBLISHED" && status !== "SCHEDULED") delete data.publishedAt;
-    const record = await this.model(entity).update({ where: { id }, data: data as never });
-    await this.audit(context.userId, `CMS_${action.toUpperCase()}`, ENTITY_TYPE[entity], id, { notes: clean(input.notes, 500) });
+    const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.snapshotInTx(tx, entity, id, existing, context.userId, `Before ${action}`);
+      const updated = await this.model(entity, tx).update({ where: { id }, data: data as never });
+      await this.audit(context.userId, `CMS_${action.toUpperCase()}`, ENTITY_TYPE[entity], id, { notes: clean(input.notes, 500) }, tx);
+      return updated;
+    });
     return record;
   }
 
@@ -601,7 +614,7 @@ export class CmsService {
     const snapshot = target.snapshot as AnyRecord;
     const data: AnyRecord = {};
     for (const [key, value] of Object.entries(snapshot)) {
-      if (["id", "createdAt", "updatedAt", "publishedAt", "approvedByUserId", "approvedById"].includes(key)) continue;
+      if (["id", "createdAt", "updatedAt", "publishedAt", "approvedByUserId", "approvedById", "viewCount", "clickCount"].includes(key)) continue;
       if (value === null || typeof value !== "object" || Array.isArray(value)) data[key] = value;
     }
     if (entity === "navigation") {
@@ -609,19 +622,35 @@ export class CmsService {
     } else {
       data.status = "DRAFT";
     }
-    await this.snapshot(entity, id, existing, context.userId, `Before restoring revision ${revision}`);
-    const record = await this.model(entity).update({ where: { id }, data: data as never });
-    await this.syncUsage(entity, id, data);
-    await this.audit(context.userId, "CMS_RESTORE_REVISION", ENTITY_TYPE[entity], id, { revision });
+    const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.snapshotInTx(tx, entity, id, existing, context.userId, `Before restoring revision ${revision}`);
+      const updated = await this.model(entity, tx).update({ where: { id }, data: data as never });
+      await this.syncUsage(entity, id, data, tx);
+      await this.audit(context.userId, "CMS_RESTORE_REVISION", ENTITY_TYPE[entity], id, { revision }, tx);
+      return updated;
+    });
     return record;
   }
 
   private async snapshot(entity: CmsEntity, id: string, record: AnyRecord, actorUserId: string, note: string) {
-    const latest = await this.prisma.cmsRevision.findFirst({
+    await this.snapshotInTx(this.prisma, entity, id, record, actorUserId, note);
+  }
+
+  /**
+   * Writes the next revision inside the caller's transaction. The revision
+   * number is read inside the same SERIALIZABLE transaction as the content
+   * write (see withSerializableRetry), so two concurrent editors cannot both
+   * claim revision N+1: one retries and takes the next number, instead of
+   * failing on the unique constraint or silently losing a snapshot.
+   * Create writes revision 1 ("Created") so a new item is restorable from
+   * day one.
+   */
+  private async snapshotInTx(client: any, entity: CmsEntity, id: string, record: AnyRecord, actorUserId: string, note: string) {
+    const latest = await client.cmsRevision.findFirst({
       where: { entityType: ENTITY_TYPE[entity], entityId: id },
       orderBy: { revision: "desc" }, select: { revision: true },
     });
-    await this.prisma.cmsRevision.create({
+    await client.cmsRevision.create({
       data: {
         entityType: ENTITY_TYPE[entity], entityId: id, revision: (latest?.revision ?? 0) + 1,
         snapshot: JSON.parse(JSON.stringify(record)) as Prisma.InputJsonValue, actorId: actorUserId, note,
@@ -636,21 +665,21 @@ export class CmsService {
     throw error;
   }
 
-  private async syncUsage(entity: CmsEntity, entityId: string, data: AnyRecord) {
+  private async syncUsage(entity: CmsEntity, entityId: string, data: AnyRecord, client: any = this.prisma) {
     const entityType = ENTITY_TYPE[entity];
     const ids = [...collectMediaIds(data)];
-    await this.prisma.cmsMediaUsage.deleteMany({ where: { entityType, entityId } });
+    await client.cmsMediaUsage.deleteMany({ where: { entityType, entityId } });
     if (!ids.length) return;
-    const assets = await this.prisma.cmsMediaAsset.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true } });
+    const assets = await client.cmsMediaAsset.findMany({ where: { id: { in: ids }, archivedAt: null }, select: { id: true } });
     if (assets.length) {
-      await this.prisma.cmsMediaUsage.createMany({
-        data: assets.map((asset) => ({ assetId: asset.id, entityType, entityId, field: "content" })),
+      await client.cmsMediaUsage.createMany({
+        data: assets.map((asset: { id: string }) => ({ assetId: asset.id, entityType, entityId, field: "content" })),
         skipDuplicates: true,
       }).catch(() => undefined);
     }
   }
 
-  private async syncTranslations(entity: CmsEntity, entityId: string, input: AnyRecord) {
+  private async syncTranslations(entity: CmsEntity, entityId: string, input: AnyRecord, client: any = this.prisma) {
     if (!has(input, "translations")) return;
     const entityType = ENTITY_TYPE[entity];
     const allowed = new Set(TRANSLATION_FIELDS[entity]);
@@ -662,9 +691,9 @@ export class CmsService {
         value: String(row.value ?? "").trim().slice(0, 60000),
       }))
       .filter((row) => allowed.has(row.field) && ["en", "bn"].includes(row.locale) && row.value);
-    await this.prisma.cmsTranslation.deleteMany({ where: { entityType, entityId } });
+    await client.cmsTranslation.deleteMany({ where: { entityType, entityId } });
     if (!rows.length) return;
-    await this.prisma.cmsTranslation.createMany({
+    await client.cmsTranslation.createMany({
       data: [...new Map(rows.map((row) => [`${row.field}:${row.locale}`, { ...row, entityType, entityId }])).values()],
     });
   }
@@ -673,9 +702,10 @@ export class CmsService {
   // Media library
   // -------------------------------------------------------------------------
 
-  async listMedia(authorization: string | undefined, query: { q?: string; kind?: string; folderId?: string } = {}) {
+  async listMedia(authorization: string | undefined, query: { q?: string; kind?: string; folderId?: string; approvalStatus?: string } = {}) {
     await this.adminContext(authorization);
     const where: AnyRecord = { archivedAt: null };
+    if (query.approvalStatus && query.approvalStatus !== "ALL") where.approvalStatus = query.approvalStatus.toUpperCase();
     if (query.kind && query.kind !== "ALL") where.kind = query.kind.toUpperCase();
     if (query.folderId) where.folderId = query.folderId;
     if (query.q?.trim()) {
@@ -739,6 +769,7 @@ export class CmsService {
       data: {
         kind: stored.kind, storageKey: stored.storageKey, contentType: stored.contentType,
         sizeBytes: stored.sizeBytes, checksum: stored.checksum,
+        approvalStatus: "PENDING", approvedById: null, approvedByAt: null,
         fileName: this.storage.originalName(clean(input.fileName, 200) ?? existing.fileName),
       },
     });
@@ -758,6 +789,32 @@ export class CmsService {
     await this.prisma.cmsMediaAsset.update({ where: { id }, data: { archivedAt: new Date() } });
     await this.audit(context.userId, "CMS_MEDIA_ARCHIVE", "MEDIA_ASSET", id);
     return { archived: true };
+  }
+
+  /**
+   * Media approval workflow: a fresh upload (or a replacement) starts
+   * PENDING and is not served publicly until an admin approves it here.
+   * REJECTED assets stay hidden; the uploader can replace the file to
+   * resubmit (replace resets to PENDING). Every decision is audit-logged.
+   */
+  async reviewMedia(authorization: string | undefined, id: string, input: AnyRecord) {
+    const context = await this.adminContext(authorization);
+    this.assertCanEdit(context);
+    const existing = await this.prisma.cmsMediaAsset.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException("Media asset not found.");
+    const decision = String(input.decision ?? "").toUpperCase();
+    if (!["APPROVE", "APPROVED", "REJECT", "REJECTED"].includes(decision)) {
+      throw new BadRequestException('decision must be "APPROVE" or "REJECT".');
+    }
+    const approved = decision.startsWith("APPROVE");
+    const record = await this.prisma.cmsMediaAsset.update({
+      where: { id },
+      data: approved
+        ? { approvalStatus: "APPROVED", approvedById: context.userId, approvedByAt: new Date() }
+        : { approvalStatus: "REJECTED", approvedById: context.userId, approvedByAt: new Date() },
+    });
+    await this.audit(context.userId, approved ? "CMS_MEDIA_APPROVE" : "CMS_MEDIA_REJECT", "MEDIA_ASSET", id, { fileName: existing.fileName });
+    return record;
   }
 
   async createFolder(authorization: string | undefined, input: AnyRecord) {
@@ -855,10 +912,24 @@ export class CmsService {
       this.prisma.cmsPage.findMany({ where: { status: "PUBLISHED" }, orderBy: { viewCount: "desc" }, take: 5, select: { id: true, titleEn: true, slug: true, viewCount: true } }),
       this.prisma.cmsBlogPost.findMany({ where: { status: "PUBLISHED" }, orderBy: { viewCount: "desc" }, take: 5, select: { id: true, titleEn: true, slug: true, viewCount: true } }),
     ]);
+    const topOf = async (entity: CmsEntity) => this.model(entity).findMany({ where: { status: "PUBLISHED" }, orderBy: { viewCount: "desc" }, take: 5 });
+    const [topHeroes, topBanners, topSections, topCampaigns, topAnnouncements, pendingMedia] = await Promise.all([
+      topOf("hero").catch(() => []), topOf("banners").catch(() => []), topOf("sections").catch(() => []),
+      topOf("campaigns").catch(() => []), topOf("announcements").catch(() => []),
+      this.prisma.cmsMediaAsset.count({ where: { archivedAt: null, approvalStatus: "PENDING" } }).catch(() => 0),
+    ]);
+    const pick = (rows: AnyRecord[]) => rows.map((r) => ({
+      id: r.id, label: String(r.title ?? r.name ?? r.titleEn ?? r.headingEn ?? r.slug ?? r.id),
+      viewCount: r.viewCount ?? 0, clickCount: r.clickCount ?? 0,
+    }));
     return {
       days,
       events: grouped.map((row) => ({ entityType: row.entityType, event: row.event, count: row._count.id })),
+      totalEvents: grouped.reduce((sum, row) => sum + row._count.id, 0),
       topPages, topPosts,
+      topHeroes: pick(topHeroes), topBanners: pick(topBanners), topSections: pick(topSections),
+      topCampaigns: pick(topCampaigns), topAnnouncements: pick(topAnnouncements),
+      mediaPendingApproval: pendingMedia,
     };
   }
 
@@ -969,6 +1040,12 @@ export class CmsService {
       Promise.all(sectionRows.map((section) => this.resolveSection(section))),
     ]);
     const announcements = await this.localizedRows("announcements", announcement ? [announcement] : [], locale, TRANSLATION_FIELDS.announcements);
+    // Impression audit: every item actually returned to a visitor is recorded
+    // once per response. Fire-and-forget with logging; lists are already bounded.
+    for (const row of heroSlides) void this.recordEventSafe("hero", row.id, "VIEW", "/");
+    for (const row of banners) void this.recordEventSafe("banner", row.id, "VIEW", "/");
+    for (const row of sectionRows) void this.recordEventSafe("section", row.id, "VIEW", "/");
+    if (announcement) void this.recordEventSafe("announcement", announcement.id, "VIEW", "/");
     return {
       heroSlides: localizedHero,
       banners,
@@ -1067,7 +1144,8 @@ export class CmsService {
       },
     });
     if (!page) throw new NotFoundException("Page not found.");
-    void this.recordEvent("page", page.id, "VIEW").catch(() => undefined);
+    void this.recordEventSafe("page", page.id, "VIEW");
+    for (const section of page.sections) void this.recordEventSafe("section", section.id, "VIEW");
     const [localized] = await this.localizedRows("pages", [page], locale, TRANSLATION_FIELDS.pages);
     const sections = await Promise.all(page.sections.map((section) => this.resolveSection(section)));
     const localizedSections = await this.localizedRows("sections", page.sections, locale, TRANSLATION_FIELDS.sections);
@@ -1103,7 +1181,7 @@ export class CmsService {
     await this.flushSchedules();
     const post = await this.prisma.cmsBlogPost.findFirst({ where: { slug, status: "PUBLISHED", isVisible: true, ...this.nowWindow() } });
     if (!post) throw new NotFoundException("Article not found.");
-    void this.recordEvent("blog", post.id, "VIEW").catch(() => undefined);
+    void this.recordEventSafe("blog", post.id, "VIEW");
     const [localized] = await this.localizedRows("blog", [post], locale, TRANSLATION_FIELDS.blog);
     return localized;
   }
@@ -1151,9 +1229,13 @@ export class CmsService {
     const normalizedEntity = entityType.toLowerCase();
     const normalizedEvent = event.toUpperCase() === "CLICK" ? "CLICK" : "VIEW";
     if (!allowed.includes(normalizedEntity) || !entityId || entityId.length > 64) throw new BadRequestException("Unknown content reference.");
+    // No silent swallow: a lost analytics row is logged with its reference
+    // and the direct caller (POST /cms/public/events) sees the failure.
+    // Fire-and-forget callers use recordEventSafe below, which logs instead
+    // of propagating into an already-built public response.
     await this.prisma.cmsContentEvent.create({
       data: { entityType: normalizedEntity, entityId, event: normalizedEvent, path: clean(path, 300) },
-    }).catch(() => undefined);
+    });
     const counters: Record<string, { view?: string; click?: string }> = {
       hero: { view: "viewCount", click: "clickCount" },
       banner: { view: "viewCount", click: "clickCount" },
@@ -1161,19 +1243,33 @@ export class CmsService {
       announcement: { view: "viewCount", click: "clickCount" },
       page: { view: "viewCount" },
       blog: { view: "viewCount" },
+      section: { view: "viewCount", click: "clickCount" },
     };
     const field = counters[normalizedEntity]?.[normalizedEvent === "CLICK" ? "click" : "view"];
     if (!field) return { recorded: true };
     const models: Record<string, { updateMany: (args: unknown) => Promise<{ count: number }> }> = {
       hero: this.prisma.cmsHeroSlide, banner: this.prisma.cmsBanner, page: this.prisma.cmsPage,
       campaign: this.prisma.cmsCampaign, blog: this.prisma.cmsBlogPost, announcement: this.prisma.cmsAnnouncement,
+      section: this.prisma.cmsPageSection,
     };
-    await models[normalizedEntity].updateMany({ where: { id: entityId }, data: { [field]: { increment: 1 } } }).catch(() => undefined);
+    await models[normalizedEntity].updateMany({ where: { id: entityId }, data: { [field]: { increment: 1 } } });
     return { recorded: true };
   }
 
+  /** Fire-and-forget variant for public delivery: logs, never throws into the response. */
+  async recordEventSafe(entityType: string, entityId: string, event: string, path?: string | null) {
+    try {
+      await this.recordEvent(entityType, entityId, event, path);
+    } catch (error) {
+      this.logger.error(
+        `CMS content event lost (${entityType}:${entityId} ${event}).`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
   async readPublicMedia(id: string) {
-    const asset = await this.prisma.cmsMediaAsset.findFirst({ where: { id, archivedAt: null } });
+    const asset = await this.prisma.cmsMediaAsset.findFirst({ where: { id, archivedAt: null, approvalStatus: "APPROVED" } });
     if (!asset) throw new NotFoundException("Media not found.");
     const buffer = await this.storage.read(asset.storageKey);
     if (!buffer) throw new NotFoundException("Media file is unavailable.");

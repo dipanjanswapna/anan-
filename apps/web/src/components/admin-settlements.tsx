@@ -28,10 +28,21 @@ type Revenue = {
   topSellers: { sellerId: string; storeName: string; storeSlug: string; commissionRateBps: number; commissionPaisa: string }[];
 };
 const STATUSES = ["", "REQUESTED", "APPROVED", "PAID", "REJECTED"] as const;
+type BusinessAnalytics = {
+  range: { from: string; to: string };
+  totals: { orders: number; deliveredOrders: number; grossSalesPaisa: string; commissionPaisa: string; refundsPaisa: string; adjustmentsPaisa: string; netSellerEarningsPaisa: string };
+  ordersByStatus: Record<string, { count: number; grossPaisa: string }>;
+  monthly: { month: string; grossPaisa: string; commissionPaisa: string; refundsPaisa: string }[];
+  topSellers: { sellerId: string; storeName: string; storeSlug: string; commissionPaisa: string }[];
+};
 
 export function AdminSettlements() {
   const [data, setData] = useState<Payload | null>(null);
   const [revenue, setRevenue] = useState<Revenue | null>(null);
+  const [business, setBusiness] = useState<BusinessAnalytics | null>(null);
+  const [bizFrom, setBizFrom] = useState(() => new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10));
+  const [bizTo, setBizTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [bizBusy, setBizBusy] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -67,6 +78,24 @@ export function AdminSettlements() {
   }
 
   useEffect(() => { void load(); }, []);
+
+  async function loadBusiness() {
+    setBizBusy(true);
+    try {
+      const query = new URLSearchParams();
+      if (bizFrom) query.set("from", bizFrom);
+      if (bizTo) query.set("to", bizTo);
+      const response = await fetch(`/api/admin/settlements/business-analytics?${query.toString()}`, { cache: "no-store" });
+      if (response.status === 401) { window.location.assign("/admin/login"); return; }
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to load the business report.");
+      setBusiness(payload as BusinessAnalytics);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to load the business report.");
+    } finally { setBizBusy(false); }
+  }
+
+  useEffect(() => { void loadBusiness(); }, []);
 
   async function act(action: "APPROVE" | "REJECT" | "PAID") {
     if (!selected) return;
@@ -121,6 +150,67 @@ export function AdminSettlements() {
             <p className="text-[10px] text-[#5F636E]">{data?.summary[key]?.count ?? 0} request(s)</p>
           </div>
         ))}
+      </section>
+
+      <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#282C3F]">Business report</h2>
+            <p className="mt-0.5 text-[11px] text-[#5F636E]">Orders, revenue and top sellers for a date range, from the same ledger as the totals above. Maximum range: 12 months.</p>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">From
+              <input type="date" value={bizFrom} onChange={(event) => setBizFrom(event.target.value)} className="mt-1 block rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs text-[#282C3F]" />
+            </label>
+            <label className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">To
+              <input type="date" value={bizTo} onChange={(event) => setBizTo(event.target.value)} className="mt-1 block rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs text-[#282C3F]" />
+            </label>
+            <button type="button" onClick={() => void loadBusiness()} disabled={bizBusy} className="rounded-[4px] bg-[#282C3F] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{bizBusy ? "Loading…" : "Run report"}</button>
+          </div>
+        </div>
+        {business ? (
+          <div className="mt-4 space-y-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                ["Orders placed in range", String(business.totals.orders)],
+                ["Delivered orders", String(business.totals.deliveredOrders)],
+                ["Gross sales (ledger)", formatTaka(business.totals.grossSalesPaisa)],
+                ["Commission in range", formatTaka(business.totals.commissionPaisa)],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-[4px] bg-[#FAFAFB] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#5F636E]">{String(label)}</p>
+                  <p className="mt-1 text-lg font-extrabold text-[#282C3F]">{String(value)}</p>
+                </div>
+              ))}
+            </div>
+            {business.topSellers.length ? (
+              <div>
+                <p className="text-[11px] font-bold text-[#282C3F]">Top sellers by commission in range</p>
+                <ul className="mt-2 divide-y divide-[#EAEAEC] text-xs">
+                  {business.topSellers.map((seller) => (
+                    <li key={seller.sellerId} className="flex items-center justify-between py-2">
+                      <span className="font-semibold text-[#282C3F]">{seller.storeName} <span className="font-normal text-[#5F636E]">({seller.storeSlug})</span></span>
+                      <span className="font-bold text-[#282C3F]">{formatTaka(seller.commissionPaisa)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : <p className="text-[11px] text-[#5F636E]">No commission was charged in this range.</p>}
+            {business.monthly.length ? (
+              <div>
+                <p className="text-[11px] font-bold text-[#282C3F]">Monthly ledger trend</p>
+                <ul className="mt-2 divide-y divide-[#EAEAEC] text-xs">
+                  {business.monthly.map((row) => (
+                    <li key={row.month} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="font-semibold text-[#282C3F]">{row.month}</span>
+                      <span className="text-[#535766]">Gross {formatTaka(row.grossPaisa)} · Commission {formatTaka(row.commissionPaisa)} · Refunds {formatTaka(row.refundsPaisa)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : <p className="mt-3 text-[11px] text-[#5F636E]">Run the report to see orders, revenue and top sellers for the chosen dates.</p>}
       </section>
 
       <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">

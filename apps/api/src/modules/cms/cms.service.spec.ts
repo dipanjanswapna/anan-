@@ -42,3 +42,67 @@ describe("CmsService publication fields", () => {
     expect(publicationFields("pages", "ARCHIVED", "u_1")).toEqual({ status: "ARCHIVED" });
   });
 });
+
+describe("CmsService media approval and event audit", () => {
+  const prisma: any = {
+    cmsMediaAsset: { findUnique: jest.fn(), update: jest.fn(), findFirst: jest.fn() },
+    cmsAuditLog: { create: jest.fn() },
+    cmsContentEvent: { create: jest.fn() },
+    cmsPageSection: { updateMany: jest.fn() },
+  };
+  const access: any = { anyOf: jest.fn().mockResolvedValue({ id: "admin-1", role: "ADMIN" }) };
+  const service = new CmsService(prisma, undefined as never, undefined as never, access as never);
+  const reviewMedia = (service as any).reviewMedia.bind(service);
+  const recordEvent = (service as any).recordEvent.bind(service);
+  const readPublicMedia = (service as any).readPublicMedia.bind(service);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.cmsAuditLog.create.mockResolvedValue({ id: "audit-1" });
+    access.anyOf.mockResolvedValue({ id: "admin-1", role: "ADMIN" });
+  });
+
+  it("approves media, stamps the approver, and writes an audit row", async () => {
+    prisma.cmsMediaAsset.findUnique.mockResolvedValue({ id: "m1", fileName: "hero.png", approvalStatus: "PENDING" });
+    prisma.cmsMediaAsset.update.mockResolvedValue({ id: "m1", approvalStatus: "APPROVED" });
+
+    const result = await reviewMedia("Bearer admin", "m1", { decision: "APPROVE" });
+    expect(result.approvalStatus).toBe("APPROVED");
+    expect(prisma.cmsMediaAsset.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "m1" },
+      data: expect.objectContaining({ approvalStatus: "APPROVED", approvedById: "admin-1", approvedByAt: expect.any(Date) }),
+    }));
+    expect(prisma.cmsAuditLog.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: "CMS_MEDIA_APPROVE", entityType: "MEDIA_ASSET", entityId: "m1" }),
+    }));
+  });
+
+  it("rejects media and refuses unknown decisions", async () => {
+    prisma.cmsMediaAsset.findUnique.mockResolvedValue({ id: "m1", fileName: "x.png" });
+    prisma.cmsMediaAsset.update.mockResolvedValue({ id: "m1", approvalStatus: "REJECTED" });
+    const out = await reviewMedia("Bearer admin", "m1", { decision: "REJECT" });
+    expect(out.approvalStatus).toBe("REJECTED");
+    await expect(reviewMedia("Bearer admin", "m1", { decision: "MAYBE" })).rejects.toThrow('decision must be "APPROVE" or "REJECT"');
+  });
+
+  it("serves public media only when APPROVED", async () => {
+    prisma.cmsMediaAsset.findFirst.mockResolvedValue(null);
+    await expect(readPublicMedia("m1")).rejects.toThrow("Media not found.");
+    expect(prisma.cmsMediaAsset.findFirst).toHaveBeenCalledWith({
+      where: { id: "m1", archivedAt: null, approvalStatus: "APPROVED" },
+    });
+  });
+
+  it("propagates event write failures instead of swallowing them, and counts section views", async () => {
+    prisma.cmsContentEvent.create.mockRejectedValue(new Error("db down"));
+    await expect(recordEvent("page", "p1", "VIEW")).rejects.toThrow("db down");
+
+    prisma.cmsContentEvent.create.mockResolvedValue({ id: "e1" });
+    prisma.cmsPageSection.updateMany.mockResolvedValue({ count: 1 });
+    const result = await recordEvent("section", "s1", "VIEW");
+    expect(result.recorded).toBe(true);
+    expect(prisma.cmsPageSection.updateMany).toHaveBeenCalledWith({
+      where: { id: "s1" }, data: { viewCount: { increment: 1 } },
+    });
+  });
+});

@@ -101,8 +101,18 @@ export class OtpDeliveryService {
     return this.mockInbox.get(phone);
   }
 
-  async send(phone: string, code: string): Promise<void> {
-    const message = `Your ANAN verification code is ${code}. It expires in 5 minutes.`;
+  /**
+   * Sends an arbitrary transactional text (for example an order confirmation)
+   * through the same provider as OTPs. `send()` is this with the OTP message
+   * built in, so both paths share provider selection, endpoint safety checks
+   * and audit logging. Throws ServiceUnavailableException when no provider is
+   * configured; callers that must not fail (outbox handlers) catch and record
+   * SKIPPED instead of dead-lettering.
+   */
+  async sendText(phone: string, message: string): Promise<void> {
+    if (!phone || !phone.trim()) throw new ServiceUnavailableException("No phone number to send the SMS to.");
+    const text = String(message ?? "").trim();
+    if (!text) throw new ServiceUnavailableException("SMS text must not be empty.");
     switch (this.provider) {
       case "mock":
         return this.sendMock(phone, message);
@@ -113,6 +123,10 @@ export class OtpDeliveryService {
       default:
         throw new ServiceUnavailableException("Phone verification is not configured yet.");
     }
+  }
+
+  async send(phone: string, code: string): Promise<void> {
+    await this.sendText(phone, `Your ANAN verification code is ${code}. It expires in 5 minutes.`);
   }
 
   private sendMock(phone: string, message: string): void {

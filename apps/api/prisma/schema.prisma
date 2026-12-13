@@ -203,6 +203,8 @@ model User {
   cmsCampaigns           CmsCampaign[]             @relation("CmsCampaignApprovedBy")
   cmsBlogPosts           CmsBlogPost[]             @relation("CmsBlogPostApprovedBy")
   cmsAnnouncements       CmsAnnouncement[]         @relation("CmsAnnouncementApprovedBy")
+  cmsMediaApproved       CmsMediaAsset[]           @relation("CmsMediaApprovedBy")
+  customerNotifications  CustomerNotification[]
   cmsRevisions           CmsRevision[]             @relation("CmsRevisionActor")
   paymentAttempts        PaymentAttempt[]
   cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
@@ -1045,20 +1047,20 @@ model WishlistItem {
 }
 
 model Order {
-  id                   String               @id @default(cuid())
+  id                   String                 @id @default(cuid())
   userId               String
   idempotencyKey       String
-  status               OrderStatus          @default(PENDING_SELLER_ACCEPTANCE)
-  paymentMethod        PaymentMethod        @default(CASH_ON_DELIVERY)
-  paymentStatus        PaymentStatus        @default(UNPAID)
+  status               OrderStatus            @default(PENDING_SELLER_ACCEPTANCE)
+  paymentMethod        PaymentMethod          @default(CASH_ON_DELIVERY)
+  paymentStatus        PaymentStatus          @default(UNPAID)
   subtotalPaisa        BigInt
-  discountPaisa        BigInt               @default(0)
+  discountPaisa        BigInt                 @default(0)
   /// Loyalty points spent on this order and their paisa value, written at
   /// checkout inside the order transaction. Null/0 means no points spent.
-  loyaltyPointsSpent   Int                  @default(0)
-  loyaltyDiscountPaisa BigInt               @default(0)
+  loyaltyPointsSpent   Int                    @default(0)
+  loyaltyDiscountPaisa BigInt                 @default(0)
   promoCode            String?
-  deliveryFeePaisa     BigInt               @default(0)
+  deliveryFeePaisa     BigInt                 @default(0)
   totalPaisa           BigInt
   /// Cash the courier must still collect. A pre-order that already took an
   /// advance keeps only the outstanding balance here; normal COD leaves it null
@@ -1071,9 +1073,9 @@ model Order {
   codConfirmedAt       DateTime?
   codConfirmedByUserId String?
   codDeclinedReason    String?
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
-  user                 User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  user                 User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   sellerOrders         SellerOrder[]
   items                OrderItem[]
   events               OrderEvent[]
@@ -1083,9 +1085,37 @@ model Order {
   orderDiscounts       OrderDiscount[]
   paymentAttempts      PaymentAttempt[]
   mfsPayments          MfsPayment[]
+  notifications        CustomerNotification[]
 
   @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// One transactional customer notification attempt (SMS or email).
+/// Written by the outbox handler with a stable dedupe key per order+channel,
+/// so at-least-once redelivery cannot send twice. Recipient phone/email are
+/// snapshots from the order at order time; no OTP or secret is ever stored.
+model CustomerNotification {
+  id        String                      @id @default(cuid())
+  userId    String
+  orderId   String?
+  channel   CustomerNotificationChannel
+  status    CustomerNotificationStatus  @default(PENDING)
+  dedupeKey String                      @unique
+  recipient String
+  subject   String?
+  body      String
+  provider  String?
+  error     String?
+  sentAt    DateTime?
+  createdAt DateTime                    @default(now())
+  updatedAt DateTime                    @updatedAt
+  user      User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order     Order?                      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([orderId, channel])
   @@index([status, createdAt])
 }
 
@@ -3023,6 +3053,24 @@ enum CmsStatus {
   ARCHIVED
 }
 
+enum CmsMediaApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum CustomerNotificationChannel {
+  SMS
+  EMAIL
+}
+
+enum CustomerNotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
 /// A single CMS-managed carousel slide, rendered by the CMS hero component.
 /// Localisation is explicit so the hero can render per-locale copy without a
 /// separate translation surface for the hero itself.
@@ -3153,6 +3201,8 @@ model CmsPageSection {
   publishedAt  DateTime?
   approvedById String?
   approvedBy   User?     @relation("CmsPageSectionApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  viewCount    Int       @default(0)
+  clickCount   Int       @default(0)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   page         CmsPage?  @relation(fields: [pageId], references: [id], onDelete: Cascade)
@@ -3191,29 +3241,34 @@ model CmsMediaFolder {
 }
 
 model CmsMediaAsset {
-  id           String          @id @default(cuid())
-  folderId     String?
-  kind         String          @default("IMAGE")
-  storageKey   String          @unique
-  url          String
-  thumbnailUrl String?
-  fileName     String
-  contentType  String
-  sizeBytes    Int
-  width        Int?
-  height       Int?
-  altText      String?
-  caption      String?
-  copyright    String?
-  checksum     String?
-  archivedAt   DateTime?
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  folder       CmsMediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
-  usages       CmsMediaUsage[]
+  id             String                 @id @default(cuid())
+  folderId       String?
+  kind           String                 @default("IMAGE")
+  storageKey     String                 @unique
+  url            String
+  thumbnailUrl   String?
+  fileName       String
+  contentType    String
+  sizeBytes      Int
+  width          Int?
+  height         Int?
+  altText        String?
+  caption        String?
+  copyright      String?
+  checksum       String?
+  approvalStatus CmsMediaApprovalStatus @default(PENDING)
+  approvedById   String?
+  approvedByAt   DateTime?
+  approvedBy     User?                  @relation("CmsMediaApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  archivedAt     DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  folder         CmsMediaFolder?        @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  usages         CmsMediaUsage[]
 
   @@index([folderId, createdAt])
   @@index([kind, archivedAt])
+  @@index([approvalStatus, createdAt])
 }
 
 model CmsMediaUsage {
@@ -4480,60 +4535,60 @@ model MetaAdAccount {
 /// successful push. A campaign is created PAUSED at Meta and becomes ACTIVE
 /// only through an explicit activate step.
 model MetaAdCampaign {
-  id                  String                  @id @default(cuid())
-  ownerType           MetaAdOwnerType
-  sellerId            String?
-  accountId           String
-  adAccountRef        String
-  productId           String?
-  name                String
-  objective           String                  @default("OUTCOME_SALES")
-  dailyBudgetPaisa    BigInt?
-  lifetimeBudgetPaisa BigInt?
+  id                     String                  @id @default(cuid())
+  ownerType              MetaAdOwnerType
+  sellerId               String?
+  accountId              String
+  adAccountRef           String
+  productId              String?
+  name                   String
+  objective              String                  @default("OUTCOME_SALES")
+  dailyBudgetPaisa       BigInt?
+  lifetimeBudgetPaisa    BigInt?
   /// Total spend limit in paisa for this campaign (the spend cap). When the
   /// spend Meta reports at sync reaches it, the campaign is auto-paused.
   /// Null means no cap. This is an Anan-side guard, separate from Meta's
   /// own daily/lifetime budgets, and it works for seller and company alike.
-  spendCapPaisa       BigInt?
+  spendCapPaisa          BigInt?
   /// Lifetime spend in paisa reported by Meta at the last insights sync.
-  lastSpendPaisa      BigInt                @default(0)
+  lastSpendPaisa         BigInt                  @default(0)
   /// Purchase value in paisa reported by Meta at the last insights sync.
   /// ROAS (return on ad spend) = this / lastSpendPaisa.
-  lastPurchaseValuePaisa BigInt             @default(0)
+  lastPurchaseValuePaisa BigInt                  @default(0)
   /// Set when the spend cap paused this campaign, cleared on manual reactivation.
-  capPausedAt         DateTime?
+  capPausedAt            DateTime?
   /// Set once per cap when spend crosses 80% of the cap, so the owner gets
   /// one early warning. Cleared when the cap is raised/removed or spend resets.
-  capWarnedAt         DateTime?
+  capWarnedAt            DateTime?
   /// Consecutive insights sync failures (reset on success). At 3 the owner
   /// gets one alert; further failures stay silent until a sync succeeds.
-  syncFailCount       Int                   @default(0)
-  currency            String                  @default("BDT")
-  headline            String?
-  primaryText         String                  @default("")
-  description         String?
-  destinationUrl      String?
-  imageUrl            String?
-  ageMin              Int?
-  metaCampaignId      String?
-  metaAdSetId         String?
-  metaCreativeId      String?
-  metaAdId            String?
-  status              MetaAdStatus            @default(DRAFT)
-  approvalStatus      MetaAdApprovalStatus    @default(PENDING)
-  reviewNote          String?
-  reviewedByUserId    String?
-  reviewedAt          DateTime?
-  createdByUserId     String
-  lastSyncAt          DateTime?
-  lastSyncError       String?
-  deletedAt           DateTime?
-  createdAt           DateTime                @default(now())
-  updatedAt           DateTime                @updatedAt
-  seller              SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
-  account             MetaAdAccount           @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  product             Product?                @relation(fields: [productId], references: [id], onDelete: SetNull)
-  insights            MetaAdInsightSnapshot[]
+  syncFailCount          Int                     @default(0)
+  currency               String                  @default("BDT")
+  headline               String?
+  primaryText            String                  @default("")
+  description            String?
+  destinationUrl         String?
+  imageUrl               String?
+  ageMin                 Int?
+  metaCampaignId         String?
+  metaAdSetId            String?
+  metaCreativeId         String?
+  metaAdId               String?
+  status                 MetaAdStatus            @default(DRAFT)
+  approvalStatus         MetaAdApprovalStatus    @default(PENDING)
+  reviewNote             String?
+  reviewedByUserId       String?
+  reviewedAt             DateTime?
+  createdByUserId        String
+  lastSyncAt             DateTime?
+  lastSyncError          String?
+  deletedAt              DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  seller                 SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  account                MetaAdAccount           @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  product                Product?                @relation(fields: [productId], references: [id], onDelete: SetNull)
+  insights               MetaAdInsightSnapshot[]
 
   @@index([ownerType, createdAt])
   @@index([sellerId, createdAt])

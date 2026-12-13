@@ -833,6 +833,102 @@ export class AdminFinanceService {
    * ar journal COURIER row er sathe milano. Ekhon report-only — kono payment
    * path khole na, kono notun model lagbe na.
    */
+  /**
+   * Unified business report for a date range: orders placed, gross sales,
+   * commission, refunds and top sellers, all from the same ledger rows the
+   * settlement page sums. Range is bounded (max 366 days) and the top-seller
+   * list is capped, so an Admin can never turn this into an unbounded scan.
+   */
+  async businessAnalytics(authorization: string | undefined, query: { from?: string; to?: string } = {}) {
+    await this.auth.admin(authorization);
+    const parseDate = (value: string | undefined, fallback: Date) => {
+      if (!value) return fallback;
+      const d = new Date(value);
+      return Number.isNaN(d.getTime()) ? fallback : d;
+    };
+    const now = new Date();
+    const to = parseDate(query.to, now);
+    let from = parseDate(query.from, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000));
+    if (from > to) from = new Date(to.getTime() - 24 * 60 * 60 * 1000);
+    const maxSpanMs = 366 * 24 * 60 * 60 * 1000;
+    if (to.getTime() - from.getTime() > maxSpanMs) from = new Date(to.getTime() - maxSpanMs);
+    const [byKind, monthlyRows, topCommission, orderGroups] = await Promise.all([
+      this.prisma.sellerLedgerEntry.groupBy({
+        by: ["kind"],
+        where: { createdAt: { gte: from, lte: to } },
+        _sum: { amountPaisa: true },
+      }),
+      this.prisma.$queryRaw<Array<{ month: string; gross: bigint; commission: bigint; refunds: bigint }>>`
+        SELECT to_char(date_trunc('month', "createdAt"), 'YYYY-MM') AS month,
+               COALESCE(SUM(CASE WHEN "kind" = 'SALE' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS gross,
+               COALESCE(SUM(CASE WHEN "kind" = 'COMMISSION' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS commission,
+               COALESCE(SUM(CASE WHEN "kind" = 'REFUND' THEN "amountPaisa" ELSE 0 END), 0)::bigint AS refunds
+        FROM "SellerLedgerEntry"
+        WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+        GROUP BY 1 ORDER BY 1 ASC
+      `,
+      this.prisma.sellerLedgerEntry.groupBy({
+        by: ["sellerId"],
+        where: { kind: "COMMISSION", createdAt: { gte: from, lte: to } },
+        _sum: { amountPaisa: true },
+        orderBy: { _sum: { amountPaisa: "asc" } },
+        take: 10,
+      }),
+      this.prisma.order.groupBy({
+        by: ["status"],
+        where: { createdAt: { gte: from, lte: to } },
+        _count: { _all: true },
+        _sum: { totalPaisa: true },
+      }),
+    ]);
+    const kindTotals = new Map(byKind.map((row) => [row.kind, row._sum.amountPaisa ?? 0n]));
+    const commissionPaisa = -(kindTotals.get("COMMISSION") ?? 0n);
+    const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
+    const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
+    const grossSalesPaisa = kindTotals.get("SALE") ?? 0n;
+    const ordersByStatus = Object.fromEntries(orderGroups.map((row) => [row.status, {
+      count: row._count._all,
+      grossPaisa: (row._sum.totalPaisa ?? 0n).toString(),
+    }]));
+    const totalOrders = orderGroups.reduce((sum, row) => sum + row._count._all, 0);
+    const sellerIds = topCommission.map((row) => row.sellerId);
+    const sellers = sellerIds.length
+      ? await this.prisma.sellerProfile.findMany({
+          where: { id: { in: sellerIds } },
+          select: { id: true, storeName: true, storeSlug: true },
+        })
+      : [];
+    const sellerById = new Map(sellers.map((row) => [row.id, row]));
+    return {
+      range: { from: from.toISOString(), to: to.toISOString() },
+      totals: {
+        orders: totalOrders,
+        deliveredOrders: ordersByStatus["DELIVERED"]?.count ?? 0,
+        grossSalesPaisa: grossSalesPaisa.toString(),
+        commissionPaisa: commissionPaisa.toString(),
+        refundsPaisa: refundsPaisa.toString(),
+        adjustmentsPaisa: adjustmentsPaisa.toString(),
+        netSellerEarningsPaisa: (grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa).toString(),
+      },
+      ordersByStatus,
+      monthly: monthlyRows.map((row) => ({
+        month: row.month,
+        grossPaisa: row.gross.toString(),
+        commissionPaisa: (-row.commission).toString(),
+        refundsPaisa: (-row.refunds).toString(),
+      })),
+      topSellers: topCommission.map((row) => {
+        const seller = sellerById.get(row.sellerId);
+        return {
+          sellerId: row.sellerId,
+          storeName: seller?.storeName ?? "Unknown store",
+          storeSlug: seller?.storeSlug ?? "",
+          commissionPaisa: (-(row._sum.amountPaisa ?? 0n)).toString(),
+        };
+      }),
+    };
+  }
+
   async courierPayable(authorization: string | undefined, limitInput?: number) {
     await this.auth.admin(authorization);
     const limit = Math.min(500, Math.max(1, Number(limitInput) || 200));

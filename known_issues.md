@@ -262,7 +262,7 @@
 - **Evidence:** `PATCH /admin/platform/capabilities/:key` changes the public status and summary, and the surfaces listed in [the coverage map](docs/platform/capability-registry.md#coverage-map) read the affected rows. Only the `AdminAuditLog` records the change; there is no approval workflow or automatic check that the underlying code exists.
 - **Impact:** An Admin could mark a planned payment or payout as live, and the product page, checkout or Seller Centre would immediately repeat the claim. Copy on surfaces outside the coverage map does not change, so the ledger and the UI can disagree.
 - **Action:** Keep policy edits with release sign-off, add a code-backed verification checklist per capability before beta, and review the audit log during QA.
-- **State:** Open.
+- **State:** Open (partially mitigated 2026-12-13: `GET /admin/platform` now returns a per-capability `verification` result from live sources — payment gateway availability, courier credentials, digital supplier env, Meta config — and `PATCH` refuses a LIVE claim with ConflictException (409) when the check fails. HTTP proof: sslcommerz LIVE refused 409 in an unconfigured environment. Provider credentials are still required before any payment/courier row can honestly be LIVE.).
 
 ### P3 — New console shells are not click-through tested
 - **Area:** Admin console and Seller Centre UI.

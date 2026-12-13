@@ -19,13 +19,13 @@ type EntityStatus = "DRAFT" | "REVIEW" | "APPROVED" | "SCHEDULED" | "PUBLISHED" 
 
 type Overview = {
   counts: Array<{ entity: string; total: number; statuses: Record<string, number> }>;
-  media: { assets: number; bytes: number };
+  media: { assets: number; bytes: number; pendingApproval?: number };
   recentAudit: Array<{ id: string; action: string; entityType: string; entityId: string; createdAt: string }>;
   analytics: { days: number; events: Array<{ entityType: string; event: string; count: number }>; topPages: unknown[]; topPosts: unknown[] };
 };
 
 type Row = Record<string, unknown> & { id: string; status?: string; updatedAt?: string };
-type MediaAsset = { id: string; fileName: string; kind: string; url: string; altText?: string | null; sizeBytes?: number; createdAt?: string };
+type MediaAsset = { id: string; fileName: string; kind: string; url: string; altText?: string | null; sizeBytes?: number; createdAt?: string; approvalStatus?: string };
 
 /** Fields each content type needs. Keys match the API sanitize() map. */
 const FIELDS: Record<EntityKey, Array<{ key: string; label: string; type?: "text" | "textarea" | "number" | "datetime-local" | "select"; options?: string[]; required?: boolean }>> = {
@@ -146,6 +146,9 @@ export function AdminCmsWorkspace() {
   const [form, setForm] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [scheduleFor, setScheduleFor] = useState<string | null>(null);
+  const [scheduleAt, setScheduleAt] = useState(() => new Date(Date.now() + 3600_000).toISOString().slice(0, 16));
+  const [mediaBusy, setMediaBusy] = useState("");
 
   const loadOverview = useCallback(async () => {
     const data = (await api("/api/cms/admin/overview")) as Overview;
@@ -226,24 +229,39 @@ export function AdminCmsWorkspace() {
     }
   }
 
-  async function act(row: Row, action: string) {
+  async function act(row: Row, action: string, startAt?: string) {
     setBusy(row.id); setError(""); setMessage("");
     try {
       const body: Record<string, unknown> = {};
       if (action === "schedule") {
-        const when = window.prompt("Schedule start (YYYY-MM-DDTHH:mm)", new Date(Date.now() + 3600_000).toISOString().slice(0, 16));
-        if (!when) return;
-        body.startAt = when;
+        if (!startAt) { setError("Choose the schedule start date and time first."); return; }
+        body.startAt = startAt;
       }
       await api(`/api/cms/admin/content/${entity}/${row.id}/${action}`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
       });
-      setMessage(`${action === "publish" ? "Published — now live." : action === "approve" ? "Approved." : action === "submit" ? "Sent for review." : action === "schedule" ? "Scheduled." : "Archived."}`);
+      setMessage(`${action === "publish" ? "Published — now live." : action === "approve" ? "Approved." : action === "submit" ? "Sent for review." : action === "schedule" ? "Scheduled. It goes live automatically at the chosen time." : "Archived."}`);
+      setScheduleFor(null);
       await loadAll();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Action failed.");
     } finally {
       setBusy("");
+    }
+  }
+
+  async function reviewMedia(asset: MediaAsset, decision: "APPROVE" | "REJECT") {
+    setMediaBusy(asset.id); setError(""); setMessage("");
+    try {
+      await api(`/api/cms/admin/media/${asset.id}/${decision.toLowerCase()}`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
+      });
+      setMessage(decision === "APPROVE" ? `Media approved: ${asset.fileName} is now served publicly.` : `Media rejected: ${asset.fileName} stays hidden. Replace the file to resubmit.`);
+      await Promise.all([loadMedia(), loadOverview()]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Media review failed.");
+    } finally {
+      setMediaBusy("");
     }
   }
 
@@ -347,7 +365,25 @@ export function AdminCmsWorkspace() {
                       {row.status === "DRAFT" ? <button type="button" disabled={busy === row.id} onClick={() => void act(row, "submit")} className="rounded-[4px] bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Submit for review</button> : null}
                       {row.status === "REVIEW" ? <button type="button" disabled={busy === row.id} onClick={() => void act(row, "approve")} className="rounded-[4px] bg-sky-600 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Approve</button> : null}
                       {(row.status === "APPROVED" || row.status === "REVIEW") ? <button type="button" disabled={busy === row.id} onClick={() => void act(row, "publish")} className="rounded-[4px] bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Publish</button> : null}
-                      {row.status !== "SCHEDULED" && row.status !== "ARCHIVED" ? <button type="button" disabled={busy === row.id} onClick={() => void act(row, "schedule")} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">Schedule</button> : null}
+                      {row.status !== "SCHEDULED" && row.status !== "ARCHIVED" ? (
+                        scheduleFor === row.id ? (
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="datetime-local"
+                              value={scheduleAt}
+                              min={new Date().toISOString().slice(0, 16)}
+                              onChange={(event) => setScheduleAt(event.target.value)}
+                              aria-label="Schedule start"
+                              className="h-8 rounded-[4px] border border-[#EAEAEC] px-2 text-[11px] outline-none focus:border-[#FF3F6C]"
+                            />
+                            <button type="button" disabled={busy === row.id} onClick={() => void act(row, "schedule", scheduleAt)} className="rounded-[4px] bg-purple-600 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-50">Confirm schedule</button>
+                            <button type="button" onClick={() => setScheduleFor(null)} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#282C3F]">Cancel</button>
+                          </span>
+                        ) : (
+                          <button type="button" disabled={busy === row.id} onClick={() => { setScheduleFor(row.id); setScheduleAt(new Date(Date.now() + 3600_000).toISOString().slice(0, 16)); }} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">Schedule</button>
+                        )
+                      ) : null}
+                      {row.status === "SCHEDULED" ? <span className="text-[11px] text-[#5F636E]">Goes live automatically at its start time.</span> : null}
                       {row.status === "PUBLISHED" ? <button type="button" disabled={busy === row.id} onClick={() => void act(row, "archive")} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">Unpublish</button> : null}
                       <button type="button" disabled={busy === row.id} onClick={() => startEdit(row)} className="rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#282C3F] disabled:opacity-50">Edit</button>
                       <button type="button" disabled={busy === row.id} onClick={() => void remove(row)} className="rounded-[4px] border border-rose-200 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 disabled:opacity-50">Delete</button>
@@ -359,20 +395,35 @@ export function AdminCmsWorkspace() {
 
             <section className="mt-8">
               <h3 className="text-[14px] font-bold text-[#282C3F]">Media library</h3>
-              <p className="mt-1 text-[11px] text-[#5F636E]">{overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB. Upload from the same form by pasting a media URL into an image field after upload via the API, or use an external image URL.</p>
+              <p className="mt-1 text-[11px] text-[#5F636E]">
+                {overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB
+                {overview?.media.pendingApproval ? ` · ${overview.media.pendingApproval} awaiting approval` : ""}.
+                New uploads start as Pending and are not served publicly until approved here.
+              </p>
               {media.length ? (
-                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {media.slice(0, 12).map((asset) => (
-                    <figure key={asset.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
-                      {asset.kind === "IMAGE" ? (
-                        
-                        <img src={asset.url} alt={asset.altText ?? asset.fileName} className="h-20 w-full object-cover" />
-                      ) : (
-                        <div className="flex h-20 items-center justify-center bg-[#F5F5F6] text-[10px] font-bold uppercase text-[#5F636E]">{asset.kind}</div>
-                      )}
-                      <figcaption className="truncate px-2 py-1 text-[10px] text-[#535766]">{asset.fileName}</figcaption>
-                    </figure>
-                  ))}
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {media.slice(0, 12).map((asset) => {
+                    const status = asset.approvalStatus ?? "PENDING";
+                    return (
+                      <figure key={asset.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
+                        {asset.kind === "IMAGE" ? (
+                          <img src={asset.url} alt={asset.altText ?? asset.fileName} className="h-20 w-full object-cover" />
+                        ) : (
+                          <div className="flex h-20 items-center justify-center bg-[#F5F5F6] text-[10px] font-bold uppercase text-[#5F636E]">{asset.kind}</div>
+                        )}
+                        <figcaption className="px-2 py-1.5">
+                          <span className="block truncate text-[10px] text-[#535766]">{asset.fileName}</span>
+                          <span className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[9px] font-bold ${status === "APPROVED" ? "bg-emerald-100 text-emerald-800" : status === "REJECTED" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{status}</span>
+                          {status !== "APPROVED" ? (
+                            <span className="mt-1.5 flex gap-1">
+                              <button type="button" disabled={mediaBusy === asset.id} onClick={() => void reviewMedia(asset, "APPROVE")} className="rounded-[3px] bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-50">Approve</button>
+                              <button type="button" disabled={mediaBusy === asset.id} onClick={() => void reviewMedia(asset, "REJECT")} className="rounded-[3px] border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 disabled:opacity-50">Reject</button>
+                            </span>
+                          ) : null}
+                        </figcaption>
+                      </figure>
+                    );
+                  })}
                 </div>
               ) : null}
             </section>

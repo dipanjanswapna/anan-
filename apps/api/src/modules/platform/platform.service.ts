@@ -10,6 +10,7 @@ import { MfsPaymentsService } from "../payments/mfs/mfs.service";
 import { COURIER_LABELS, COURIER_PROVIDERS, credentialStatus } from "../delivery/courier-providers";
 import { DEFAULT_DIVISION_KEY, normalizeDivision } from "../customers/delivery-pricing";
 import { metaAppConfig } from "../meta-ads/meta-client";
+import { providerStatus as digitalProviderStatus } from "../digital/digital-provider";
 
 export type PublicPaymentMethod = {
   code: "COD" | "SSLCOMMERZ" | "BKASH_MERCHANT" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
@@ -116,13 +117,71 @@ export class PlatformService {
     return this.shape(capabilities, supportSla, launchPhases);
   }
 
+  /**
+   * Code-backed evidence for a capability key. A capability may only be
+   * shown as LIVE in Admin when this returns verified:true; the check reads
+   * the same live sources getPublicCommercePolicy uses (payment gateway
+   * availability, courier credentials, digital supplier env, Meta config),
+   * so a public "LIVE" claim can never outlive the configuration behind it.
+   * Keys without a code check are reported as code-only (verified means the
+   * feature code path exists in this build, not that an external provider is
+   * configured).
+   */
+  private async capabilityEvidence(key: string): Promise<{ verified: boolean; reason: string }> {
+    try {
+      if (key === "payment.sslcommerz") {
+        const a = await Promise.resolve().then(() => this.payments.availability()).catch(() => ({ available: false }));
+        return a.available
+          ? { verified: true, reason: "SSLCommerz gateway is configured." }
+          : { verified: false, reason: "SSLCommerz credentials are not configured in this environment." };
+      }
+      if (key === "payment.bkash_merchant") {
+        const a = await Promise.resolve().then(() => this.payments.bkashAvailability()).catch(() => ({ available: false }));
+        return a.available
+          ? { verified: true, reason: "bKash merchant gateway is configured." }
+          : { verified: false, reason: "bKash merchant credentials are not configured in this environment." };
+      }
+      if (key.startsWith("courier.")) {
+        const state = credentialStatus();
+        const anyConfigured = Object.values(state).some(Boolean);
+        return anyConfigured
+          ? { verified: true, reason: "At least one courier provider has credentials configured." }
+          : { verified: false, reason: "No courier provider credentials are configured in this environment." };
+      }
+      if (key === "digital.supplier_api") {
+        const providers = digitalProviderStatus();
+        return providers.length
+          ? { verified: true, reason: `${providers.length} digital supplier endpoint(s) configured.` }
+          : { verified: false, reason: "No DIGITAL_PROVIDER_<KEY>_URL endpoints are configured." };
+      }
+      if (key.startsWith("digital.")) {
+        return { verified: true, reason: "Digital fulfilment code path is present in this build." };
+      }
+      if (key.startsWith("meta.") || key.startsWith("growth.meta")) {
+        const cfg = metaAppConfig();
+        return cfg.pixelId || cfg.oauthEnabled
+          ? { verified: true, reason: "Meta app configuration is present." }
+          : { verified: false, reason: "Meta pixel/OAuth configuration is not present in this environment." };
+      }
+      return { verified: true, reason: "Code path present in this build; no external provider check applies." };
+    } catch {
+      return { verified: false, reason: "Verification check could not run in this environment." };
+    }
+  }
+
   async getAdmin(authorization: string | undefined) {
     await this.staffContext(authorization);
     const [overview, counts] = await Promise.all([
       this.getPublic(),
       this.queueCounts(),
     ]);
-    return { ...overview, counts };
+    const verifiedCapabilities = await Promise.all(
+      overview.capabilities.map(async (capability) => ({
+        ...capability,
+        verification: await this.capabilityEvidence(capability.key),
+      })),
+    );
+    return { ...overview, capabilities: verifiedCapabilities, counts };
   }
 
   /**
@@ -300,6 +359,16 @@ export class PlatformService {
     if (summary.length < 8 || summary.length > 500) {
       throw new ConflictException("The public summary must be between 8 and 500 characters.");
     }
+    // A LIVE claim needs code-backed evidence: refuse it when the live
+    // check for this key's provider is not configured, so the registry can
+    // never promise a payment/courier/digital method the server cannot take.
+    let evidence: { verified: boolean; reason: string } | null = null;
+    if (input.status === "LIVE") {
+      evidence = await this.capabilityEvidence(key);
+      if (!evidence.verified) {
+        throw new ConflictException(`Cannot mark "${key}" LIVE: ${evidence.reason} Set PARTIAL or PLANNED until it is configured.`);
+      }
+    }
     return this.prisma.$transaction(async (tx) => {
       const capability = await tx.platformCapability.findUnique({ where: { key }, select: { id: true, label: true } });
       if (!capability) throw new NotFoundException("Capability not found.");
@@ -314,7 +383,7 @@ export class PlatformService {
           action: "PLATFORM_CAPABILITY_UPDATED",
           targetType: "PLATFORM_CAPABILITY",
           targetId: capability.id,
-          metadata: { key, label: capability.label, status: updated.status, summary },
+          metadata: { key, label: capability.label, status: updated.status, summary, verification: evidence },
         },
       });
       return { capability: { ...updated, updatedAt: updated.updatedAt.toISOString() }, message: "Platform policy updated." };

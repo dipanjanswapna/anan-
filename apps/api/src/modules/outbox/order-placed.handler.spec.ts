@@ -4,7 +4,8 @@ import { OrderPlacedOutboxHandler } from "./order-placed.handler";
 describe("OrderPlacedOutboxHandler", () => {
   const prisma = { adminNotification: { upsert: jest.fn() } } as any;
   const registry = new OutboxHandlerRegistry();
-  const handler = new OrderPlacedOutboxHandler(prisma, registry);
+  const customerNotification = { notifyOrderPlaced: jest.fn().mockResolvedValue(undefined) } as any;
+  const handler = new OrderPlacedOutboxHandler(prisma, registry, customerNotification);
 
   const envelope = (payload: unknown): OutboxEventEnvelope => ({
     id: "event-1",
