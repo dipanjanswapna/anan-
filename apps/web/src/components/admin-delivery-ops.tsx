@@ -283,6 +283,7 @@ export function AdminDeliveryOps() {
               </div>
               {c.discrepancyNote && <p className="mt-1 text-[11.5px] text-rose-600">{c.discrepancyNote}</p>}
               {c.status === "SETTLED" && <div className="mt-2"><button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "FLAG_RETURN")} className="h-8 rounded-lg border border-rose-200 bg-white px-3 text-[11.5px] font-bold text-rose-700 disabled:opacity-50">Flag return (refund offset)</button></div>}
+              {c.status === "DISPUTED" && <div className="mt-2"><button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "RESOLVE")} className="h-8 rounded-lg border border-emerald-300 bg-white px-3 text-[11.5px] font-bold text-emerald-700 disabled:opacity-50">Resolve</button></div>}
               {c.status !== "SETTLED" && c.status !== "NOT_APPLICABLE" && (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {c.status === "EXPECTED" && <button type="button" disabled={codBusy === c.id} onClick={() => void reconcileCod(c.id, "MARK_COLLECTED")} className="h-8 rounded-lg bg-[#282C3F] px-3 text-[11.5px] font-bold text-white disabled:opacity-50">Mark collected</button>}

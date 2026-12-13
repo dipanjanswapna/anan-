@@ -109,6 +109,27 @@ describe("COD reconciliation", () => {
     await expect(service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "FLAG_DISPUTE" })).rejects.toThrow("Flag return");
   });
 
+  it("resolves a disputed settled COD record back to SETTLED", async () => {
+    const { service, row } = makeCodService("DISPUTED", 125000n, 125000n);
+    row.sellerPayablePaisa = 95000n;
+    row.settledAt = new Date();
+    row.settledByUserId = "admin-1";
+    await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "RESOLVE" });
+    expect(row.status).toBe("SETTLED");
+    expect(row.discrepancyNote).toBeNull();
+  });
+
+  it("resolves a collected COD record back to COLLECTED", async () => {
+    const { service, row } = makeCodService("DISPUTED", 125000n, null);
+    await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "RESOLVE" });
+    expect(row.status).toBe("COLLECTED");
+  });
+
+  it("rejects RESOLVE when the record is not disputed", async () => {
+    const { service } = makeCodService();
+    await expect(service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "RESOLVE" })).rejects.toThrow("Only a disputed COD record can be resolved here.");
+  });
+
   it("marks matching remittance as REMITTED", async () => {
     const { service, row } = makeCodService("COLLECTED", 125000n, null);
     await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "MARK_REMITTED", remittedAmountPaisa: "125000" });
@@ -148,5 +169,27 @@ describe("failure reason mapping", () => {
     expect(parse("WRONG_ADDRESS")).toBe("WRONG_ADDRESS");
     expect(parse("nonsense")).toBe("OTHER");
     expect(parse(undefined)).toBe("OTHER");
+  });
+});
+
+describe("multi-seller COD expected amount", () => {
+  it("splits the order cash due across parcels by share", async () => {
+    const tx = {
+      sellerOrder: {
+        findMany: jest.fn(async () => ([
+          { id: "so-a", subtotalPaisa: 30000n, platformFundedDiscountPaisa: 0n, deliveryFeePaisa: 2000n },
+          { id: "so-b", subtotalPaisa: 20000n, platformFundedDiscountPaisa: 0n, deliveryFeePaisa: 1000n },
+        ])),
+      },
+    };
+    const service = new DeliveryService({} as never, {} as never, {} as never, {} as never);
+    const helper = (service as unknown as { codExpectedAmountForSellerOrder: (tx: unknown, so: unknown) => Promise<bigint> }).codExpectedAmountForSellerOrder.bind(service);
+    const soA = { id: "so-a", orderId: "order-1", order: { codDuePaisa: 53000n, totalPaisa: 53000n } };
+    const soB = { id: "so-b", orderId: "order-1", order: { codDuePaisa: 53000n, totalPaisa: 53000n } };
+    const a = await helper(tx, soA);
+    const b = await helper(tx, soB);
+    expect(a + b).toBe(53000n);
+    expect([a, b]).toContain(32000n);
+    expect([a, b]).toContain(21000n);
   });
 });

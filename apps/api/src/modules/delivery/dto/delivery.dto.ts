@@ -378,7 +378,7 @@ export class RecordDeliveryFailureDto {
   note?: string;
 }
 
-export const COD_RECONCILE_ACTIONS = ["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE"] as const;
+export const COD_RECONCILE_ACTIONS = ["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE", "FLAG_RETURN", "RESOLVE"] as const;
 
 export class ReconcileCodDto {
   @IsIn(COD_RECONCILE_ACTIONS)

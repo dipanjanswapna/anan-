@@ -344,13 +344,22 @@ export class DeliveryService {
         const isCod = so?.order?.paymentMethod === "CASH_ON_DELIVERY";
         if (isCod) {
           const typed = typeof data.codCollectedPaisa === "bigint" ? (data.codCollectedPaisa as bigint) : null;
-          // Multi-seller order: cash due per parcel is this parcel's paid
-          // share, not the whole order total (that would double-count).
-          const siblingCount = await tx.sellerOrder.count({ where: { orderId: so.orderId } });
-          const parcelAmount = (so.subtotalPaisa as bigint) + ((so.platformFundedDiscountPaisa ?? 0n) as bigint) + (so.deliveryFeePaisa as bigint);
-          const expectedAmount = siblingCount > 1 ? parcelAmount : ((so.order.codDuePaisa ?? so.order.totalPaisa) as bigint);
+          const expectedAmount = await this.codExpectedAmountForSellerOrder(tx, so);
           const collectedAmount = typed ?? expectedAmount;
           const mismatch = typed !== null && typed !== expectedAmount;
+          if (mismatch) {
+            // Alert: record the mismatch on the order timeline too.
+            await tx.orderEvent.create({
+              data: {
+                orderId: so.orderId,
+                actorUserId: userId,
+                actorRole: "STAFF",
+                eventType: "COD_AMOUNT_MISMATCH",
+                note: `Rider typed ${typed.toString()} paisa but the order cash due is ${expectedAmount.toString()} paisa.`,
+                metadata: { sellerOrderId: assignment.sellerOrderId, expectedPaisa: expectedAmount.toString(), typedPaisa: typed.toString() },
+              },
+            });
+          }
           await tx.codSettlement.upsert({
             where: { sellerOrderId: assignment.sellerOrderId },
             create: {
@@ -1969,7 +1978,7 @@ export class DeliveryService {
   async reconcileCod(authorization: string | undefined, settlementId: string, input: { action: string; remittedAmountPaisa?: string; adjustmentPaisa?: string; note?: string }) {
     const actor = await this.staffContext(authorization);
     const action = input.action;
-    if (!["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE", "FLAG_RETURN"].includes(action)) {
+    if (!["MARK_COLLECTED", "MARK_REMITTED", "SETTLE", "FLAG_DISPUTE", "FLAG_RETURN", "RESOLVE"].includes(action)) {
       throw new BadRequestException("Choose a reconciliation action.");
     }
     const note = input.note?.trim().slice(0, 500) || null;
@@ -2020,6 +2029,21 @@ export class DeliveryService {
         data.adjustmentPaisa = adjustment;
         if (note) data.discrepancyNote = note;
         ledgerNote = `COD settled: remitted ${row.remittedAmountPaisa!.toString()} paisa, commission ${commission.toString()} paisa, adjustment ${adjustment.toString()} paisa, seller payable ${data.sellerPayablePaisa!.toString()} paisa.`;
+      } else if (action === "RESOLVE") {
+        // Admin resolved a dispute (for example the buyer return was
+        // handled and the refund offset is recorded in the seller
+        // ledger). Restore the COD record to its money state.
+        if (row.status !== "DISPUTED") throw new ConflictException("Only a disputed COD record can be resolved here.");
+        if (row.sellerPayablePaisa !== null) {
+          data.status = "SETTLED";
+          data.settledAt = row.settledAt ?? now;
+          data.settledByUserId = row.settledByUserId ?? actor.userId;
+        } else if (row.collectedAmountPaisa !== null) {
+          data.status = "COLLECTED";
+        } else {
+          data.status = "EXPECTED";
+        }
+        if (note) data.discrepancyNote = note;
       } else if (action === "FLAG_RETURN") {
         // Buyer returned the parcel after (or before) COD settlement. The
         // cash record must stop looking clean: mark it DISPUTED so Admin
@@ -2180,7 +2204,7 @@ export class DeliveryService {
         include: { rider: { select: { name: true, phone: true } }, sellerOrder: { select: { orderId: true, seller: { select: { storeName: true } } } } },
       }),
       this.prisma.codSettlement.findMany({
-        where: { status: "DISPUTED" },
+        where: { status: { in: ["DISPUTED", "RECONCILIATION_REQUIRED"] } },
         orderBy: { updatedAt: "desc" }, take: 100,
         include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequest: { select: { id: true, status: true } } } } },
       }),
@@ -2356,6 +2380,41 @@ export class DeliveryService {
   }
 
   /** Settlement and loyalty for a courier-confirmed delivery. */
+  /**
+   * Expected COD cash due for one seller order of a COD order. For a
+   * single-seller order it is the order's codDuePaisa (or the order total).
+   * For a multi-seller order the order cash due is split across the
+   * parcels in proportion to each parcel's contribution (goods value +
+   * platform-funded share + delivery fee).
+   */
+  private async codExpectedAmountForSellerOrder(tx: Prisma.TransactionClient, so: any): Promise<bigint> {
+    if (!so?.orderId) return (so?.order?.codDuePaisa ?? so?.order?.totalPaisa ?? 0n) as bigint;
+    const siblings = await tx.sellerOrder.findMany({
+      where: { orderId: so.orderId },
+      select: { id: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true },
+    });
+    if (siblings.length <= 1) return (so.order?.codDuePaisa ?? so.order?.totalPaisa) as bigint;
+    const weights = siblings.map((s) => s.subtotalPaisa + (s.platformFundedDiscountPaisa ?? 0n) + s.deliveryFeePaisa);
+    const total = weights.reduce((sum, w) => sum + w, 0n);
+    const codDue = (so.order?.codDuePaisa ?? total) as bigint;
+    if (total <= 0n || codDue <= 0n) return codDue / BigInt(siblings.length);
+    // Proportional split, largest remainder first, so the parts add up
+    // to the order cash due exactly.
+    const raw = weights.map((w) => (codDue * w) / total);
+    const rems = weights.map((w) => (codDue * w) % total);
+    let remainder = codDue - raw.reduce((sum, v) => sum + v, 0n);
+    const order = rems
+      .map((rem, i) => ({ rem, i }))
+      .sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : 0));
+    const extra = new Map<number, bigint>();
+    for (let k = 0; k < Number(remainder); k += 1) {
+      const idx = order[k].i;
+      extra.set(idx, (extra.get(idx) ?? 0n) + 1n);
+    }
+    const myIdx = siblings.findIndex((s) => s.id === so.id);
+    return raw[myIdx] + (extra.get(myIdx) ?? 0n);
+  }
+
   private async recordDeliveredEffects(tx: Prisma.TransactionClient, sellerOrderId: string, subtotalPaisa: bigint) {
     await this.finance.recordDelivered(tx, sellerOrderId);
     // Meta Conversions API Purchase event, queued in the same transaction.
