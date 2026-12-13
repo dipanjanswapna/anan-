@@ -488,3 +488,24 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
 - **Still not proven:** a real sandbox transaction, IPN delivery and provider
   refund. Wallet top-up/spend remains unimplemented (needs a nullable
   `PaymentAttempt.orderId` and a stored-value decision).
+
+## Phase 4 — courier & delivery (2026-12-13, branch `main`)
+
+- **Webhook replay protection fixed.** The dedupe key ignored the body, so two
+  genuine updates with the same status (two failed attempts) collapsed into one
+  and the second was dropped as a "duplicate". The key now includes a hash of
+  the raw body: an identical retry is still a no-op, a new payload still
+  applies.
+- **Webhook storage errors no longer hide.** A failed insert used to answer
+  `200 duplicate`; now only a Prisma `P2002` is a duplicate and any other error
+  is `503`, so the courier retries.
+- **Webhook security verified live** on a local API: no secret → `503` naming
+  the missing variable, wrong signature → `401`, unknown provider → `404`.
+  Secret comparison is constant-time (`secretMatches`).
+- **Retry/DLQ reviewed:** outbox claim/lease, exponential backoff, dead-letter
+  and audited admin replay (`outbox-policy.spec.ts`); no live database run.
+- **New tests:** `delivery-webhook.spec.ts` (7 cases). Delivery suite 73 tests.
+- **Docs:** `docs/shipping/phase4-courier-verification.md` (secrets, headers,
+  replay rules, retry/DLQ, live checklist).
+- **Not verified:** no courier credential exists here, so no real booking,
+  tracking number or courier callback. The rider dashboard has no browser test.

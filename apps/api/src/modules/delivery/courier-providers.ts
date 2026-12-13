@@ -76,6 +76,16 @@ export function secretMatches(supplied: string | undefined, expected: string): b
   return diff === 0;
 }
 
+/** True only for a database unique-constraint violation (Prisma P2002). */
+export function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
+
 /** Stable short hash for webhook dedupe keys and audit metadata. */
 export function shortHash(...parts: string[]): string {
   return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 40);

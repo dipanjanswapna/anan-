@@ -27,6 +27,7 @@ import {
   COURIER_PROVIDERS,
   COURIER_SLUGS,
   credentialStatus,
+  isUniqueViolation,
   normalizeBdPhone,
   parseProvider,
   secretMatches,
@@ -1764,11 +1765,32 @@ export class DeliveryService {
       return { received: true, matched: false, message: "Webhook received; nothing to update." };
     }
 
-    const dedupeKey = shortHash(provider, parsed.consignment, parsed.update.providerStatus, String(record.timestamp ?? record.updated_at ?? ""));
-    const claimed = await this.prisma.courierWebhookEvent
-      .create({ data: { provider, dedupeKey, consignment: parsed.consignment, status: parsed.update.providerStatus, rawBody: record as never, processed: false } })
-      .catch(() => null);
-    if (!claimed) return { received: true, matched: false, duplicate: true, message: "This courier update was already processed." };
+    // Replay protection drops an identical retry but keeps a genuinely new
+    // update that happens to repeat the same status (two failed attempts, for
+    // example). The body hash separates those two cases; without it the second
+    // real update would be lost as a "duplicate".
+    const bodyHash = shortHash(JSON.stringify(record));
+    const dedupeKey = shortHash(
+      provider,
+      parsed.consignment,
+      parsed.update.providerStatus,
+      String(record.timestamp ?? record.updated_at ?? ""),
+      bodyHash,
+    );
+    let claimed;
+    try {
+      claimed = await this.prisma.courierWebhookEvent.create({
+        data: { provider, dedupeKey, consignment: parsed.consignment, status: parsed.update.providerStatus, rawBody: record as never, processed: false },
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        return { received: true, matched: false, duplicate: true, message: "This courier update was already processed." };
+      }
+      // Any other storage failure must make the courier retry. Swallowing it
+      // as "duplicate" would lose a real delivery update.
+      this.logger.error(`Could not store ${provider} webhook: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ServiceUnavailableException("The courier update could not be stored. Please retry.");
+    }
 
     const shipment = await this.findShipment(provider, parsed.consignment, parsed.merchantOrderId);
     if (!shipment) {

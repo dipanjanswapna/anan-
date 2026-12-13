@@ -524,6 +524,17 @@ seed, the built NestJS API and the Next.js dev server. Results:
   callback branch.
 - **State:** Open.
 
+### Courier integration is not live-tested
+- **Severity:** Blocker for automated delivery.
+- **Evidence:** no Steadfast, Pathao, RedX, CarryBee or Paperfly credential is
+  set, so no real booking, tracking number or courier callback exists. Local
+  HTTP proves the webhook route is closed without a secret (`503`), refuses a
+  wrong signature (`401`) and rejects an unknown provider (`404`).
+- **Action:** follow the live checklist in
+  `docs/shipping/phase4-courier-verification.md` once the merchant accounts
+  exist.
+- **State:** Open.
+
 ### Real online payment is still unproven
 - **Severity:** Blocker for taking money online.
 - **Evidence:** no SSLCommerz store id/password and no public HTTPS API URL in
