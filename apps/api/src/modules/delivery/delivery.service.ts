@@ -1972,14 +1972,24 @@ export class DeliveryService {
       } else if (action === "SETTLE") {
         if (row.status !== "REMITTED") throw new ConflictException("COD can be settled only after remittance is recorded and matched.");
         if ((row.remittedAmountPaisa ?? 0n) !== row.expectedAmountPaisa) throw new ConflictException("Remitted amount does not match the expected COD amount.");
-        const order = await tx.sellerOrder.findUnique({ where: { id: row.sellerOrderId }, select: { subtotalPaisa: true, commissionRateBps: true, status: true } });
+        const order = await tx.sellerOrder.findUnique({ where: { id: row.sellerOrderId }, select: { subtotalPaisa: true, commissionRateBps: true, platformFundedDiscountPaisa: true, status: true } });
         const subtotal = order?.subtotalPaisa ?? row.expectedAmountPaisa;
         const rate = order?.commissionRateBps ?? 0;
-        const commission = rate > 0 ? (subtotal * BigInt(rate) + 5000n) / 10000n : 0n;
+        // Same base as the seller ledger: the goods value plus any discount ANAN
+        // paid for. The buyer's cash also carries the delivery fee, which
+        // belongs to the courier/platform and never to the seller.
+        const commissionBase = subtotal + (order?.platformFundedDiscountPaisa ?? 0n);
+        const commission = rate > 0 && commissionBase > 0n ? (commissionBase * BigInt(rate) + 5000n) / 10000n : 0n;
         const adjustment = input.adjustmentPaisa && /^\d{1,12}$/.test(input.adjustmentPaisa.trim()) ? BigInt(input.adjustmentPaisa.trim()) : 0n;
+        // The seller is paid from the ledger, so the settlement must match it.
+        // Falls back to the goods value when no ledger row exists yet.
+        const ledger = await tx.sellerLedgerEntry.aggregate({ where: { sellerOrderId: row.sellerOrderId }, _sum: { amountPaisa: true } });
+        const ledgerNet = ledger._sum.amountPaisa ?? commissionBase - commission;
+        const sellerPayable = ledgerNet - adjustment;
+        if (sellerPayable < 0n) throw new ConflictException("The adjustment is larger than the seller's earning on this order.");
         data.status = "SETTLED"; data.settledAt = now; data.settledByUserId = actor.userId;
         data.commissionPaisa = commission;
-        data.sellerPayablePaisa = row.remittedAmountPaisa! - commission - adjustment;
+        data.sellerPayablePaisa = sellerPayable;
         data.adjustmentPaisa = adjustment;
         if (note) data.discrepancyNote = note;
         ledgerNote = `COD settled: remitted ${row.remittedAmountPaisa!.toString()} paisa, commission ${commission.toString()} paisa, adjustment ${adjustment.toString()} paisa, seller payable ${data.sellerPayablePaisa!.toString()} paisa.`;

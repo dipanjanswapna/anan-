@@ -43,7 +43,13 @@ function makeCodService(initialStatus = "REMITTED", expected = 125000n, remitted
     },
     sellerOrder: {
       findUniqueOrThrow: jest.fn(async () => ({ orderId: "order-1" })),
-      findUnique: jest.fn(async () => ({ subtotalPaisa: 100000n, commissionRateBps: 500, status: "DELIVERED" })),
+      findUnique: jest.fn(async () => ({ subtotalPaisa: 100000n, commissionRateBps: 500, platformFundedDiscountPaisa: 0n, status: "DELIVERED" })),
+    },
+    // The seller ledger holds goods value minus commission. The delivery fee
+    // stays out of it, so the COD settlement must match this net, not the
+    // buyer's full cash amount.
+    sellerLedgerEntry: {
+      aggregate: jest.fn(async () => ({ _sum: { amountPaisa: 95000n } })),
     },
     orderEvent: { create: jest.fn(async () => ({})) },
     adminAuditLog: { create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => { audits.push(data); return data; }) },
@@ -65,12 +71,17 @@ describe("COD reconciliation", () => {
     const { service, row, audits } = makeCodService();
     const result = await service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "SETTLE" });
     expect(row.status).toBe("SETTLED");
-    // 5% of 100000 = 5000; payable = 125000 - 5000.
+    // 5% of 100000 = 5000; payable follows the ledger (100000 - 5000).
     expect(row.commissionPaisa).toBe(5000n);
-    expect(row.sellerPayablePaisa).toBe(120000n);
+    expect(row.sellerPayablePaisa).toBe(95000n);
     expect(result.settlement.status).toBe("SETTLED");
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ action: "COD_SETTLE" });
+  });
+
+  it("refuses a settlement whose adjustment exceeds the seller earning", async () => {
+    const { service } = makeCodService();
+    await expect(service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "SETTLE", adjustmentPaisa: "95001" })).rejects.toThrow("larger than the seller's earning");
   });
 
   it("refuses to settle before remittance", async () => {
