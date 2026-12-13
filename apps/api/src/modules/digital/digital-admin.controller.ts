@@ -146,8 +146,12 @@ export class DigitalAdminController {
   }
 
   @Post("orders/:id/retry")
-  retry(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    return this.admin.retry(authorization, id);
+  retry(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: { confirmSupplierChecked?: boolean } = {},
+  ) {
+    return this.admin.retry(authorization, id, { confirmSupplierChecked: input?.confirmSupplierChecked === true });
   }
 
   @Post("orders/:id/items/:itemId/deliver")

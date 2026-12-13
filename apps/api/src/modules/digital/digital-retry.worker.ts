@@ -4,10 +4,18 @@ import { DigitalFulfillmentService } from "./digital-fulfillment.service";
 import { maxProviderAttempts } from "./digital-provider";
 
 /**
- * Retries provider orders that failed for a transient reason. The interval is
- * deliberately conservative: supplier APIs are usually rate limited and a
- * retry must never compete with an Admin action. Retryable failures stop
- * automatically after DIGITAL_PROVIDER_MAX_ATTEMPTS and move to review.
+ * Settles paid orders that no request will settle on its own.
+ *
+ * Every tick does three things, in this order:
+ *   1. reclaim abandoned delivery claims (a worker crash while an item was
+ *      PROCESSING) — a paid order stuck there has no other way forward;
+ *   2. re-process orders whose items have been QUEUED for minutes (a crash
+ *      between "payment recorded" and the first fulfilment call);
+ *   3. retry provider items that failed transiently, up to the attempt budget.
+ *
+ * `DIGITAL_RETRY_ENABLED=false` stops step 3 only. Steps 1 and 2 are safety
+ * recovery, not retries of a supplier rejection, so disabling them would leave
+ * paid orders stuck — the exact failure this worker exists to prevent.
  */
 @Injectable()
 export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
@@ -15,19 +23,24 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
+  /** An item QUEUED longer than this is treated as stalled, not in flight. */
+  private readonly stalledAfterMs = 5 * 60 * 1000;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly fulfillment: DigitalFulfillmentService,
   ) {}
 
   onModuleInit() {
-    if (process.env.DIGITAL_RETRY_ENABLED === "false") return;
+    if (process.env.DIGITAL_RETRY_ENABLED === "disabled") return;
     const configured = Number(process.env.DIGITAL_RETRY_INTERVAL_MS ?? 60000) || 60000;
     const interval = Math.min(Math.max(configured, 5000), 15 * 60 * 1000);
     this.timer = setInterval(() => void this.tick().catch((error: unknown) => {
-      this.logger.error(`Digital retry sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
+      this.logger.error(`Digital fulfilment sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
     }), interval);
     this.timer.unref();
+    // Run once at start so a restart settles the claims the crash left behind.
+    void this.tick().catch(() => undefined);
   }
 
   onModuleDestroy() {
@@ -37,9 +50,12 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
   async tick() {
     if (this.running) return;
     this.running = true;
+    // No process-wide lock is taken. Every item is claimed with one atomic
+    // UPDATE and one claim token, so an extra replica that scans the same queue
+    // only loses the race and calls no supplier. A session advisory lock would
+    // be unsafe here: Prisma may release it on a different pooled connection
+    // than the one that took it, leaving the lock held for the life of the pool.
     try {
-      // Recovery comes first: an abandoned claim is a stuck paid order, and it
-      // must be settled before the normal retry scan looks at the queue.
       const recovery = await this.fulfillment.recoverExpiredClaims().catch((error: unknown) => {
         this.logger.error(`Delivery claim recovery failed: ${error instanceof Error ? error.message : "unknown error"}`);
         return { recovered: [], reviewed: [] };
@@ -49,6 +65,14 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
           `Recovered ${recovery.recovered.length} abandoned delivery claim(s); ${recovery.reviewed.length} provider claim(s) need review.`,
         );
       }
+
+      const stalled = await this.fulfillment.processStalledQueuedOrders(this.stalledAfterMs).catch((error: unknown) => {
+        this.logger.error(`Stalled queue sweep failed: ${error instanceof Error ? error.message : "unknown error"}`);
+        return [];
+      });
+      if (stalled.length) this.logger.warn(`Re-processed ${stalled.length} order(s) whose fulfilment was stuck in QUEUED.`);
+
+      if (process.env.DIGITAL_RETRY_ENABLED === "false") return;
 
       const failed = await this.prisma.digitalOrderItem.findMany({
         where: {

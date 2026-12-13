@@ -482,9 +482,9 @@ export class DigitalAdminService {
     return { order, message: "Payment recorded and fulfilment started." };
   }
 
-  async retry(authorization: string | undefined, id: string) {
+  async retry(authorization: string | undefined, id: string, options: { confirmSupplierChecked?: boolean } = {}) {
     const actor = await this.auth.admin(authorization);
-    const order = await this.fulfillment.retry(id, actor);
+    const order = await this.fulfillment.retry(id, actor, options);
     await this.audit(actor.userId, "DIGITAL_FULFILLMENT_RETRIED", "DIGITAL_ORDER", id);
     return { order, message: "Fulfilment retried." };
   }

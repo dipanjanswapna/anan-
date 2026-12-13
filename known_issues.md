@@ -11,6 +11,22 @@
 
 ## Open risks
 
+### P3 — Digital recovery rules are unit and E2E tested, not proven under a real crash
+- **Evidence:** `digital-advanced.e2e.mjs` (29 checks), `digital-recovery.e2e.mjs`
+  (18) and `test/outbox-postgres.mjs` (9) pass against a freshly migrated and
+  seeded PostgreSQL. The crashed-worker states are created through Prisma, not
+  by killing a live process mid-`SIGKILL`.
+- **Action:** in staging, kill the API during a supplier call and confirm the
+  item lands in `MANUAL_REVIEW` with the `SUPPLIER_MAY_HAVE_DELIVERED:` reason
+  and that a blind retry is refused.
+- **State:** Open.
+
+### P3 — New `digital-fulfilment` CI job has not run on GitHub yet
+- **Evidence:** the job was verified step by step locally (migrate → seed →
+  start API → three scripts), but GitHub Actions has never executed it.
+- **Action:** watch the first run on `main` and fix any environment difference.
+- **State:** Open.
+
 ### P2 — Email ownership is not proven
 - **Area:** Authentication.
 - **Evidence:** `POST /auth/signup` and `POST /auth/email/add` store `emailVerifiedAt = null`; there is no email delivery provider, so no confirmation link exists. Email is a sign-in identity but never a verified one.

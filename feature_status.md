@@ -509,3 +509,34 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   replay rules, retry/DLQ, live checklist).
 - **Not verified:** no courier credential exists here, so no real booking,
   tracking number or courier callback. The rider dashboard has no browser test.
+
+## Phase 6 — digital commerce and background jobs (2026-12-13)
+
+- **Stuck PROCESSING recovered.** Each item is claimed atomically with a token
+  and a lease; a worker tick first recovers abandoned claims. Local modes
+  (code pool, download) are re-queued; a provider item goes to review because
+  the supplier may already have delivered it.
+- **Blind retry blocked.** Retrying an item whose supplier call may have
+  completed now returns `409` until the operator sends
+  `confirmSupplierChecked: true`; the Admin console asks for that confirmation.
+- **Double manual delivery blocked.** Manual delivery is refused while a
+  supplier claim is still live.
+- **Stuck QUEUED orders recovered.** New `processStalledQueuedOrders` sweeps
+  orders whose items sat QUEUED for 5+ minutes (crash after `markPaid`). No
+  sweep covered that state before.
+- **Worker always recovers.** `DIGITAL_RETRY_ENABLED=false` now stops the FAILED
+  retry loop only; claim recovery and the stalled sweep always run. The worker
+  also runs once at start.
+- **Advisory lock removed.** A session advisory lock could stay held on a
+  different pooled connection and freeze every later sweep; the E2E run showed
+  it. Per-item atomic claims make it unnecessary.
+- **New tests:** `digital-recovery.spec.ts` (9), `test/outbox-postgres.mjs`
+  (9 checks on real PostgreSQL: dedupe, SKIP LOCKED, lease release, stale ack,
+  dead letter).
+- **New CI job:** `digital-fulfilment` — migrate from empty, seed, start API
+  with a mock supplier, run `digital-advanced.e2e.mjs` (29),
+  `digital-recovery.e2e.mjs` (18) and `outbox-postgres.mjs` (9).
+- **Verified locally:** 29/29, 18/18, 9/9 on a freshly migrated and seeded
+  database; API Jest 452/452; web typecheck and lint pass.
+- **Not verified:** a real supplier API call (no credential), and the new CI
+  job itself (it runs only on GitHub).

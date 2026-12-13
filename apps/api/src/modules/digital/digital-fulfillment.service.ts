@@ -4,11 +4,13 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { ORDER_INCLUDE, orderView } from "./digital-shared";
 import {
+  isSupplierUncertain,
   maxProviderAttempts,
   ProviderFulfillmentInput,
   ProviderFulfillmentResult,
   providerClaimLeaseMs,
   resolveProviderAdapter,
+  SUPPLIER_UNCERTAIN_PREFIX,
 } from "./digital-provider";
 import { PromotionsService } from "../promotions/promotions.service";
 
@@ -350,8 +352,7 @@ export class DigitalFulfillmentService {
             where: { id: item.id },
             data: {
               fulfillmentStatus: "MANUAL_REVIEW",
-              lastError:
-                "The delivery worker stopped while the supplier call was in flight. The supplier may already have delivered this item. Check with the supplier before delivering again.",
+              lastError: `${SUPPLIER_UNCERTAIN_PREFIX} The delivery worker stopped while the supplier call was in flight. The supplier may already have delivered this item. Check with the supplier before delivering again.`,
               claimOwner: null,
               claimExpiresAt: null,
             },
@@ -494,16 +495,70 @@ export class DigitalFulfillmentService {
     return this.processOrder(orderId, actor);
   }
 
-  async retry(orderId: string, actor: Actor) {
-    const reset = await this.prisma.digitalOrderItem.updateMany({
+  /**
+   * Re-queue failed or review items. Items whose supplier call may have
+   * completed are refused unless the operator confirms they checked with the
+   * supplier, because a second call could deliver the product twice.
+   */
+  async retry(orderId: string, actor: Actor, options: { confirmSupplierChecked?: boolean } = {}) {
+    const pending = await this.prisma.digitalOrderItem.findMany({
       where: { orderId, fulfillmentStatus: { in: ["MANUAL_REVIEW", "FAILED"] } },
+      select: { id: true, lastError: true, product: { select: { nameEn: true } } },
+    });
+    if (!pending.length) throw new ConflictException("No failed or review items to retry.");
+    const uncertain = pending.filter((item) => isSupplierUncertain(item.lastError));
+    if (uncertain.length && !options.confirmSupplierChecked) {
+      throw new ConflictException(
+        `The supplier may already have delivered ${uncertain.map((item) => item.product.nameEn).join(", ")}. Check the supplier first, then retry with supplier confirmation.`,
+      );
+    }
+    const reset = await this.prisma.digitalOrderItem.updateMany({
+      where: { id: { in: pending.map((item) => item.id) } },
       data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0, claimOwner: null, claimExpiresAt: null },
     });
-    if (!reset.count) throw new ConflictException("No failed or review items to retry.");
     await this.prisma.digitalOrderEvent.create({
-      data: { orderId, actorUserId: actor.userId, actorRole: actor.role, eventType: "RETRY_REQUESTED", note: `${reset.count} item(s) re-queued.` },
+      data: {
+        orderId,
+        actorUserId: actor.userId,
+        actorRole: actor.role,
+        eventType: "RETRY_REQUESTED",
+        note: `${reset.count} item(s) re-queued.${uncertain.length ? ` The operator confirmed the supplier did not deliver ${uncertain.length} item(s).` : ""}`,
+      },
     });
     return this.processOrder(orderId, actor);
+  }
+
+  /**
+   * Re-process paid orders whose items are still QUEUED long after the payment
+   * was recorded. This covers a crash between `markPaid` and `processOrder`, a
+   * worker restart, or an exception in one item that left the others queued.
+   * Without it such an order stays paid and undelivered with no automatic path
+   * forward. The age threshold keeps a freshly queued order out of the sweep.
+   */
+  async processStalledQueuedOrders(olderThanMs = 5 * 60 * 1000, limit = 10) {
+    const cutoff = new Date(Date.now() - olderThanMs);
+    const rows = await this.prisma.digitalOrderItem.findMany({
+      where: {
+        fulfillmentStatus: "QUEUED",
+        updatedAt: { lt: cutoff },
+        order: { status: { in: ["PAID", "QUEUED", "PROCESSING", "PARTIALLY_DELIVERED"] } },
+      },
+      select: { orderId: true },
+      distinct: ["orderId"],
+      orderBy: { updatedAt: "asc" },
+      take: limit,
+    });
+    const recovered: string[] = [];
+    const system: Actor = { userId: null, role: "SYSTEM" };
+    for (const row of rows) {
+      try {
+        await this.processOrder(row.orderId, system);
+        recovered.push(row.orderId);
+      } catch {
+        // The next sweep tries again; a supplier outage must not stop the loop.
+      }
+    }
+    return recovered;
   }
 
   async deliverManually(orderId: string, itemId: string, actor: Actor, note: string) {
@@ -516,6 +571,11 @@ export class DigitalFulfillmentService {
         if (!item) throw new NotFoundException("Order item not found.");
         if (item.fulfillmentStatus === "SUCCEEDED") throw new ConflictException("This item is already delivered.");
         if (item.order.status === "PENDING_PAYMENT") throw new ConflictException("Record the payment first.");
+        // A live supplier call may deliver the same item at any moment; a second
+        // delivery here would reach the customer twice.
+        if (item.fulfillmentStatus === "PROCESSING" && item.claimExpiresAt && item.claimExpiresAt.getTime() > Date.now()) {
+          throw new ConflictException("A supplier call is in progress for this item. Wait for it to finish before delivering manually.");
+        }
         if (item.product.deliveryMode === "CODE_POOL") throw new ConflictException("Add codes to stock and use Retry for a code-pool item.");
         const now = new Date();
         await tx.digitalDelivery.create({ data: { orderId, itemId, type: "MANUAL", note: note.trim() } });

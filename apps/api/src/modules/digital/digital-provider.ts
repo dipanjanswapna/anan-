@@ -116,6 +116,19 @@ export function maxProviderAttempts(): number {
 }
 
 /**
+ * Prefix written on an item whose supplier call may have completed even though
+ * its answer never reached us. A plain Retry must not send such an item to the
+ * supplier again without a human confirming it did not already deliver, or the
+ * customer can receive two licences for one payment.
+ */
+export const SUPPLIER_UNCERTAIN_PREFIX = "SUPPLIER_MAY_HAVE_DELIVERED:";
+
+/** True when an item's last error says a supplier call may have completed. */
+export function isSupplierUncertain(lastError: string | null | undefined): boolean {
+  return typeof lastError === "string" && lastError.startsWith(SUPPLIER_UNCERTAIN_PREFIX);
+}
+
+/**
  * How long a worker may hold a delivery claim before the attempt is treated as
  * abandoned. It must comfortably exceed the provider timeout, otherwise a slow
  * but healthy supplier call would be recovered underneath itself.

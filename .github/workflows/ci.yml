@@ -141,6 +141,79 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m unittest discover -s tests -v
 
+  # Digital commerce end to end, on a database built from scratch: migrate,
+  # seed, start the real API with a mock supplier, then prove provider
+  # fulfilment, retries, claim recovery and the outbox SQL. Before this job the
+  # scripts existed but CI never ran them.
+  digital-fulfilment:
+    name: Digital fulfilment, recovery and outbox integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: postgresql://anan_digital:anan_digital_ci@localhost:5432/anan_digital?schema=public
+      OTP_HASH_SECRET: ci-dummy-otp-hash-secret-not-real-0123456789
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anan_digital
+          POSTGRES_USER: anan_digital
+          POSTGRES_PASSWORD: anan_digital_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anan_digital -d anan_digital"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm
+        run: npm install --global pnpm@10.0.0
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma Client
+        run: pnpm --filter @anan/api prisma:generate
+      - name: Apply every migration from empty
+        run: pnpm --filter @anan/api exec prisma migrate deploy
+      - name: Seed demo catalog and digital products
+        run: pnpm --filter @anan/api exec prisma db seed
+      - name: Build API
+        run: pnpm --filter @anan/api build
+      - name: Start API with a mock supplier
+        working-directory: apps/api
+        env:
+          PORT: "4000"
+          OTP_PROVIDER: mock
+          ANAN_DEMO_LOGIN: "true"
+          DIGITAL_PROVIDER_MOCK_URL: http://127.0.0.1:4555/fulfill
+          DIGITAL_PROVIDER_MAX_ATTEMPTS: "3"
+          DIGITAL_PROVIDER_TIMEOUT_MS: "2000"
+          DIGITAL_RETRY_INTERVAL_MS: "5000"
+          OUTBOX_DISPATCHER_ENABLED: "false"
+        run: |
+          nohup node dist/main.js > /tmp/api-digital.log 2>&1 &
+          api_pid=$!
+          trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/ready > /dev/null 2>&1; then
+              echo "API ready."
+              break
+            fi
+            if ! kill -0 "$api_pid" 2>/dev/null; then
+              echo "API process exited before becoming ready."
+              tail -80 /tmp/api-digital.log
+              exit 1
+            fi
+            sleep 2
+          done
+          node test/digital-advanced.e2e.mjs
+          node test/digital-recovery.e2e.mjs
+          node test/outbox-postgres.mjs
+
   # Empty-database migration proof. This job starts from a brand-new database
   # (not the shared CI ANAN_DEV database above), applies every committed
   # migration with `prisma migrate deploy`, proves the result is empty of

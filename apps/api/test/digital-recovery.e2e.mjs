@@ -211,11 +211,23 @@ try {
     providerEvents.join(","),
   );
 
-  // An operator can still resolve it explicitly.
+  // An operator can still resolve it explicitly, but only after confirming the
+  // supplier did not already deliver: a plain retry must be refused, because a
+  // second supplier call could deliver the product twice.
   mode = "success";
-  const recoveredByOperator = await req(`/admin/digital/orders/${providerOrder.id}/retry`, { method: "POST", token: admin, body: {} });
+  const blindRetry = await req(`/admin/digital/orders/${providerOrder.id}/retry`, { method: "POST", token: admin, body: {} });
   check(
-    "an operator retry delivers the recovered provider order",
+    "a plain retry of a maybe-delivered provider item is refused",
+    blindRetry.status === 409 && callsFor(providerItemId) === 0,
+    `status ${blindRetry.status}; supplier calls ${callsFor(providerItemId)}`,
+  );
+  const recoveredByOperator = await req(`/admin/digital/orders/${providerOrder.id}/retry`, {
+    method: "POST",
+    token: admin,
+    body: { confirmSupplierChecked: true },
+  });
+  check(
+    "an operator retry with supplier confirmation delivers the recovered order",
     recoveredByOperator.payload?.order?.status === "DELIVERED" && callsFor(providerItemId) === 1,
     `${recoveredByOperator.payload?.order?.status}; supplier calls ${callsFor(providerItemId)}`,
   );

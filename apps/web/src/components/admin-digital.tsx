@@ -638,7 +638,16 @@ export function AdminDigital() {
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <button
                   disabled={busy || !["REQUIRES_REVIEW", "FAILED", "PAID", "PARTIALLY_DELIVERED"].includes(detail.status)}
-                  onClick={() => void run(async () => { await api(`orders/${detail.id}/retry`, { method: "POST", body: "{}" }); await openOrder(detail.id); }, "Fulfilment retried.")}
+                  onClick={() => void run(async () => {
+                    // An item whose supplier call was cut off may already be
+                    // delivered. Re-sending it without a check can deliver the
+                    // same product twice, so the API refuses until the operator
+                    // confirms they asked the supplier.
+                    const unsafe = detail.items?.some((item) => String(item.lastError ?? "").startsWith("SUPPLIER_MAY_HAVE_DELIVERED:"));
+                    if (unsafe && !window.confirm("A supplier call may already have delivered this item. Did you check with the supplier that nothing was delivered?")) return;
+                    await api(`orders/${detail.id}/retry`, { method: "POST", body: JSON.stringify({ confirmSupplierChecked: Boolean(unsafe) }) });
+                    await openOrder(detail.id);
+                  }, "Fulfilment retried.")}
                   className="h-8 rounded-[3px] border border-[#D4D5D9] px-3 text-[11px] font-extrabold disabled:opacity-50"
                 >
                   Retry fulfilment
