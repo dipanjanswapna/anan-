@@ -106,8 +106,10 @@ jobs:
         # pattern, matches nothing, and --passWithNoTests would turn that into a
         # green run with zero tests executed.
         run: pnpm --filter @anan/api exec jest --runInBand
-      - name: Test the deployment watchdog
-        run: node --test scripts/watchdog.test.mjs
+      - name: Test the deployment watchdog and preflight
+        run: node --test scripts/watchdog.test.mjs scripts/prod-preflight.test.mjs
+      - name: Syntax-check the operations shell scripts
+        run: bash -n scripts/backup-postgres.sh scripts/backup-restore-test.sh
       - name: Typecheck API
         run: pnpm --filter @anan/api typecheck
       - name: Build API
@@ -215,6 +217,72 @@ jobs:
           node test/digital-advanced.e2e.mjs
           node test/digital-recovery.e2e.mjs
           node test/outbox-postgres.mjs
+
+  # Backup and restore drill. It proves a dump of a real, seeded database
+  # restores into a second database with the same row counts and migration
+  # history. Without this job the backup steps in the deployment docs are only
+  # a plan; this is the first thing that executes them.
+  backup-restore:
+    name: Backup and restore drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_DATABASE_URL: postgresql://anan_backup:anan_backup_ci@localhost:5432/anan_backup?schema=public
+      DRILL_DATABASE_URL: postgresql://anan_backup:anan_backup_ci@localhost:5432/anan_restore_drill?schema=public
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: anan_backup
+          POSTGRES_USER: anan_backup
+          POSTGRES_PASSWORD: anan_backup_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anan_backup -d anan_backup"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm
+        run: npm install --global pnpm@10.0.0
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma Client
+        run: pnpm --filter @anan/api prisma:generate
+      - name: Migrate and seed the source database
+        env:
+          DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
+          OTP_HASH_SECRET: ci-dummy-otp-hash-secret-not-real-0123456789
+        run: |
+          pnpm --filter @anan/api exec prisma migrate deploy
+          pnpm --filter @anan/api exec prisma db seed
+      - name: Create the empty drill database
+        env:
+          PGPASSWORD: anan_backup_ci
+        run: psql "host=localhost port=5432 dbname=anan_backup user=anan_backup" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE anan_restore_drill'
+      - name: Take a backup with checksum
+        env:
+          DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
+          BACKUP_DIR: /tmp/anan-backups
+        run: |
+          scripts/backup-postgres.sh
+          ls -l /tmp/anan-backups
+          sha256sum -c /tmp/anan-backups/*.sha256
+      - name: Restore the backup and compare row counts
+        run: scripts/backup-restore-test.sh
+      - name: Refuse a restore onto the source database
+        run: |
+          set +e
+          DRILL_DATABASE_URL="$SOURCE_DATABASE_URL" scripts/backup-restore-test.sh
+          status=$?
+          set -e
+          test "$status" -eq 2
+          echo "The drill refuses to overwrite its own source database."
 
   # Empty-database migration proof. This job starts from a brand-new database
   # (not the shared CI ANAN_DEV database above), applies every committed

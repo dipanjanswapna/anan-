@@ -11,6 +11,24 @@
 
 ## Open risks
 
+### P1 — Backup and restore are scripted, not yet proven on real PostgreSQL
+- **Evidence:** `scripts/backup-postgres.sh` and `scripts/backup-restore-test.sh`
+  pass with stub tools (success, dump failure, row mismatch, source-overwrite
+  refusal). No `pg_dump` binary exists in this workspace, so no dump of a real
+  database has been taken or restored here. The new CI job `backup-restore` is
+  the first real run and has not finished on GitHub.
+- **Action:** read the first `backup-restore` run, then run the same two
+  commands on the server before the first customer and record the timestamps.
+- **State:** Open.
+
+### P2 — No load test has been run
+- **Evidence:** no k6/autocannon scenario exists in the repository and no
+  staging environment exists to run one. The plan (scenarios, ramp, criteria)
+  is in `docs/development/production-readiness.md`.
+- **Action:** run the plan against staging once it exists; store the numbers
+  with the release notes.
+- **State:** Open.
+
 ### P2 — Notifications exist only inside the Admin console
 - **Evidence:** every notification is an `AdminNotification` row (`ORDER_PLACED`,
   `PAYMENT_CONFIRMED`, courier failure, acceptance timeout, chat) with a stable

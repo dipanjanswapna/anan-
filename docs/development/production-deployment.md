@@ -29,6 +29,17 @@ Rules:
 The API image no longer migrates on start. This prevents several API copies
 from racing to change the schema at the same time.
 
+## Before you start
+
+Run the environment preflight on the secrets file and fix every `ERROR`:
+
+```bash
+node scripts/prod-preflight.mjs --file .env.production
+```
+
+[Production readiness](production-readiness.md) lists what is proven today, the
+backup and restore scripts, the disaster-recovery steps and the load-test plan.
+
 ## Prepare the server (later, when you choose hosting)
 
 1. Install Docker Engine + Compose plugin on a Linux server.

@@ -577,3 +577,33 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
 - **New docs:** `docs/operations/runbooks.md`.
 - **Not verified:** the admin readiness page was typechecked and linted, not
   opened in a browser. No notification is delivered outside the app.
+
+## Phase 8 — production infrastructure preparation (2026-12-13)
+
+Nothing here is a deployment. No host, domain, certificate, provider account or
+managed database exists, so every row that needs one stays unproven.
+
+- **Production preflight added.** `scripts/prod-preflight.mjs --file
+  .env.production` refuses a development `NODE_ENV`, demo sign-in, a mock SMS
+  provider, `DATABASE_URL` on `127.0.0.1`, non-HTTPS public URLs, `CORS_ORIGINS=*`,
+  half-configured gateways and couriers, and missing object storage. 8 rules
+  with 8 tests (12 tests with the watchdog suite).
+- **Backup script added.** `scripts/backup-postgres.sh`: custom-format dump,
+  `.sha256` file, refuses a dump under 1 KB, reads the dump back with
+  `pg_restore --list`, prunes by age.
+- **Restore drill added.** `scripts/backup-restore-test.sh` restores into a
+  second database, compares 9 table counts plus applied migrations, and exits 2
+  when both URLs point at the same database.
+- **New CI job `backup-restore`:** migrate → seed → dump → verify checksum →
+  restore into an empty database → compare. It also proves the drill refuses
+  its own source.
+- **New doc `docs/development/production-readiness.md`:** every checklist row
+  marked built, proven or not proven, first-deploy order, backup schedule, RPO/
+  RTO steps, monitoring gaps and a load-test plan.
+- **Verified:** script logic with stub `pg_dump`/`pg_restore`/`psql` — success,
+  dump failure (exit 1), checksum written, row mismatch (exit 1), source
+  overwrite refused (exit 2), `bash -n` clean, CI YAML parses.
+- **Not verified:** a real `pg_dump`/`pg_restore` cycle (no PostgreSQL client
+  binaries in this workspace), the new CI job (never ran on GitHub), DNS, TLS,
+  staging and production deployment, production SMS, gateway sandbox, courier
+  accounts, load test and a disaster-recovery drill.
