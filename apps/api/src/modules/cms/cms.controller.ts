@@ -177,8 +177,9 @@ export class CmsController {
     @Query("q") q?: string,
     @Query("kind") kind?: string,
     @Query("folderId") folderId?: string,
+    @Query("approvalStatus") approvalStatus?: string,
   ) {
-    return this.cms.listMedia(authorization, { q, kind, folderId });
+    return this.cms.listMedia(authorization, { q, kind, folderId, approvalStatus });
   }
 
   @Post("admin/media/folders")
@@ -212,6 +213,16 @@ export class CmsController {
     @Body() input: Record<string, unknown>,
   ) {
     return this.cms.updateMedia(authorization, id, input ?? {});
+  }
+
+  @Post("admin/media/:id/:decision")
+  reviewMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Param("decision") decision: string,
+    @Body() input: Record<string, unknown>,
+  ) {
+    return this.cms.reviewMedia(authorization, id, { ...(input ?? {}), decision });
   }
 
   @Delete("admin/media/:id")

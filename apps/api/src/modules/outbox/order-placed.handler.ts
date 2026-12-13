@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { upsertByDedupeKey } from "./dedupe-upsert";
 import { OUTBOX_EVENT_TYPES, OutboxEventEnvelope, OutboxHandlerRegistry } from "./outbox-handler.registry";
+import { CustomerNotificationHandler } from "./customer-notification.handler";
 
 interface OrderPlacedPayload {
   orderId: string;
@@ -50,6 +51,7 @@ export class OrderPlacedOutboxHandler {
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: OutboxHandlerRegistry,
+    private readonly customerNotification: CustomerNotificationHandler,
   ) {
     // Registered in the constructor: every provider is constructed before any
     // onModuleInit lifecycle hook runs, so the dispatcher can never claim an
@@ -78,5 +80,9 @@ export class OrderPlacedOutboxHandler {
       }),
     );
     this.logger.debug(`Recorded operations notification for order ${payload.orderId} (outbox event ${event.id}).`);
+    // Customer SMS/email in the same delivery: per-channel dedupe keys make
+    // a redelivery safe, and unconfigured providers record SKIPPED rows
+    // instead of failing the order.
+    await this.customerNotification.notifyOrderPlaced(payload.orderId, payload.totalPaisa, payload.itemCount);
   }
 }

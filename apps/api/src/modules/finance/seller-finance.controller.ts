@@ -73,6 +73,15 @@ export class AdminFinanceController {
     response.send(result.csv);
   }
 
+  @Get("business-analytics")
+  businessAnalytics(
+    @Headers("authorization") authorization?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    return this.finance.businessAnalytics(authorization, { from, to });
+  }
+
   @Get("courier-payable")
   courierPayable(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
     return this.finance.courierPayable(authorization, limit ? Number(limit) : undefined);

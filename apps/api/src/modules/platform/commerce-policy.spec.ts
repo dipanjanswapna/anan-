@@ -130,3 +130,62 @@ describe("commerce policy (live payment + delivery choices)", () => {
     expect(policy.delivery.summary).toContain("2 divisions");
   });
 });
+
+describe("capability verification (code-backed LIVE claims)", () => {
+  function serviceWith(opts: { sslAvailable?: boolean; bkashAvailable?: boolean }) {
+    const prisma: any = {
+      platformCapability: {
+        findMany: async () => [
+          { key: "payment.sslcommerz", area: "Payments", label: "SSLCommerz cards", status: "PARTIAL" as const, summary: "Hosted checkout.", detail: null, sortOrder: 1, updatedAt: new Date() },
+          { key: "payment.bkash_merchant", area: "Payments", label: "bKash merchant", status: "PARTIAL" as const, summary: "Merchant checkout.", detail: null, sortOrder: 2, updatedAt: new Date() },
+          { key: "digital.fulfilment", area: "Digital", label: "Digital fulfilment", status: "LIVE" as const, summary: "Automatic delivery.", detail: null, sortOrder: 3, updatedAt: new Date() },
+        ],
+        findUnique: async () => ({ id: "cap-1", label: "SSLCommerz cards" }),
+        update: async () => ({ key: "payment.sslcommerz", label: "SSLCommerz cards", status: "LIVE", summary: "Hosted checkout.", updatedAt: new Date() }),
+      },
+      supportSlaTarget: { findMany: async () => [] },
+      launchPhase: { findMany: async () => [] },
+      $transaction: async (fn: any) => fn(prisma),
+      adminAuditLog: { create: async () => ({}) },
+      product: { count: async () => 0 },
+      productImage: { count: async () => 0 },
+      sellerApplication: { count: async () => 0 },
+      returnRequest: { count: async () => 0 },
+      order: { count: async () => 0 },
+      adminNotification: { count: async () => 0 },
+      sellerProfile: { count: async () => 0 },
+      outboxEvent: { count: async () => 0, findFirst: async () => null },
+      digitalOrderItem: { count: async () => 0 },
+    };
+    const payments: any = {
+      availability: () => ({ available: opts.sslAvailable ?? false }),
+      bkashAvailability: () => ({ available: opts.bkashAvailable ?? false }),
+    };
+    const mfs: any = { publicMethods: async () => ({ methods: [] }) };
+    const access: any = { require: async () => ({ id: "admin-1" }), anyAdmin: async () => ({ id: "admin-1" }) };
+    return new PlatformService(prisma, payments, mfs, access);
+  }
+
+  it("reports verification=false for a gateway that is not configured", async () => {
+    const service = serviceWith({});
+    const admin = await service.getAdmin("Bearer admin");
+    const ssl: any = admin.capabilities.find((c: any) => c.key === "payment.sslcommerz");
+    expect(ssl.verification.verified).toBe(false);
+    expect(ssl.verification.reason).toContain("not configured");
+    const digital: any = admin.capabilities.find((c: any) => c.key === "digital.fulfilment");
+    expect(digital.verification.verified).toBe(true);
+  });
+
+  it("refuses to mark an unconfigured gateway LIVE", async () => {
+    const service = serviceWith({});
+    await expect(
+      service.updateCapability("Bearer admin", "payment.sslcommerz", { status: "LIVE", summary: "Hosted checkout." }),
+    ).rejects.toThrow("Cannot mark");
+  });
+
+  it("allows LIVE when the gateway is configured", async () => {
+    const service = serviceWith({ sslAvailable: true });
+    const result = await service.updateCapability("Bearer admin", "payment.sslcommerz", { status: "LIVE", summary: "Hosted checkout." });
+    expect(result.capability.status).toBe("LIVE");
+  });
+});
