@@ -2,6 +2,14 @@ import { Injectable, Logger } from "@nestjs/common";
 
 export type CaptionSuggestion = { language: "en" | "bn"; captions: string[]; hashtags: string[] };
 
+export type ModerationScore = {
+  risk: number;
+  labels: string[];
+  recommendedAction: "ALLOW" | "REVIEW";
+  humanReviewRequired: boolean;
+  note: string;
+};
+
 /**
  * Client for the advisory ANAN Social Intelligence service
  * (`services/social-ai`, FastAPI).
@@ -83,6 +91,44 @@ export class SocialAiClient {
       language: record.language === "bn" ? "bn" : input.language,
       captions: captions.slice(0, 5),
       hashtags: hashtags.slice(0, 8),
+    };
+  }
+
+  /**
+   * Advisory risk score for a piece of content. Returns null when the service
+   * is not configured, slow, or answers with an unexpected shape. The result
+   * is a recommendation only: it never bans, hides or publishes anything, and
+   * the NestJS moderation workflow keeps the final decision.
+   */
+  async moderationScore(
+    input: { text: string; duplicateCount?: number; reportCount?: number; previousViolations?: number; accountAgeDays?: number | null },
+    timeoutMs = 4000,
+  ): Promise<ModerationScore | null> {
+    const payload = await this.post(
+      "/v1/moderation/score",
+      {
+        text: input.text,
+        duplicateCount: input.duplicateCount ?? 0,
+        reportCount: input.reportCount ?? 0,
+        previousViolations: input.previousViolations ?? 0,
+        accountAgeDays: input.accountAgeDays ?? null,
+      },
+      timeoutMs,
+    );
+    if (!payload || typeof payload !== "object") return null;
+    const record = payload as Record<string, unknown>;
+    const risk = typeof record.risk === "number" && Number.isFinite(record.risk) ? Math.max(0, Math.min(1, record.risk)) : null;
+    if (risk === null) return null;
+    const labels = Array.isArray(record.labels)
+      ? record.labels.filter((value): value is string => typeof value === "string").map((value) => value.trim()).filter(Boolean)
+      : [];
+    const recommendedAction = record.recommendedAction === "REVIEW" ? "REVIEW" : "ALLOW";
+    return {
+      risk: Math.round(risk * 1000) / 1000,
+      labels,
+      recommendedAction,
+      humanReviewRequired: Boolean(record.humanReviewRequired),
+      note: typeof record.note === "string" ? record.note : "Risk signals only.",
     };
   }
 }

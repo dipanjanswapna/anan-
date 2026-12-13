@@ -1,3 +1,4 @@
+import { AuthModule } from "../auth/auth.module";
 import { Module } from "@nestjs/common";
 import { AdminMetaAdsController, MetaOAuthController, SellerMetaAdsController } from "./meta.controller";
 import { MetaAdsService } from "./meta-ads.service";
@@ -12,6 +13,7 @@ import { MetaInsightsWorker } from "./workers/meta-insights.worker";
  * is needed here.
  */
 @Module({
+  imports: [AuthModule],
   controllers: [SellerMetaAdsController, AdminMetaAdsController, MetaOAuthController],
   providers: [MetaAdsService, MetaConversionsService, MetaConversionsWorker, MetaInsightsWorker],
   exports: [MetaAdsService, MetaConversionsService],

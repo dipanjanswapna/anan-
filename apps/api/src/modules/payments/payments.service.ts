@@ -1,3 +1,4 @@
+import { AdminAccessService } from "../auth/admin-access.service";
 import {
   BadRequestException,
   ConflictException,
@@ -99,7 +100,12 @@ export class PaymentsService {
     @Optional() private readonly bkash: BkashClient = new BkashClient(),
     @Optional() private readonly gatewayRefunds?: GatewayRefundService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   private newTranId(): string {
     // <= 30 chars, alphanumeric: ANAN + base36 time + 8 random hex characters.
@@ -1088,29 +1094,8 @@ export class PaymentsService {
   }
 
   private async paymentAdminContext(authorization?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: {
-        id: true,
-        userId: true,
-        user: { select: { role: true, isSuperAdmin: true, adminPermissions: { select: { permission: true } } } },
-      },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      // A STAFF account needs the explicit permission row. ADMIN keeps full
-      // access, as before. The shared vocabulary is `payments:manage`; the old
-      // PAYMENTS_REVIEW string is still honoured so granted rows keep working.
-      const granted = (session.user.adminPermissions ?? []).some(
-        (row) => row.permission === ADMIN_PERMISSIONS.PAYMENTS_MANAGE || row.permission === "PAYMENTS_REVIEW",
-      );
-      if (!granted) throw new ForbiddenException("You do not have permission to review payments.");
-    }
-    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PAYMENTS_MANAGE);
+    return { userId: actor.id };
   }
 
   /** Payments flagged for review, with the order and buyer context an admin needs. */

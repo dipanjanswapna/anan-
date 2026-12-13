@@ -20,9 +20,15 @@ describe("hasAdminPermission", () => {
     expect(hasAdminPermission(superAdmin, ADMIN_PERMISSIONS.FINANCE_MANAGE)).toBe(true);
   });
 
-  it("refuses a plain admin/staff with no permission rows", () => {
-    expect(hasAdminPermission(plainAdmin, ADMIN_PERMISSIONS.PAYMENTS_MANAGE)).toBe(false);
-    expect(hasAdminPermission(plainAdmin, ADMIN_PERMISSIONS.SESSIONS_MANAGE)).toBe(false);
+  it("lets a plain ADMIN act with no permission rows (console owner)", () => {
+    expect(hasAdminPermission(plainAdmin, ADMIN_PERMISSIONS.PAYMENTS_MANAGE)).toBe(true);
+    expect(hasAdminPermission(plainAdmin, ADMIN_PERMISSIONS.SESSIONS_MANAGE)).toBe(true);
+  });
+
+  it("refuses STAFF with no permission rows", () => {
+    const staffNoRows: AdminActor = { id: "s0", role: "STAFF", isSuperAdmin: false, permissions: [] };
+    expect(hasAdminPermission(staffNoRows, ADMIN_PERMISSIONS.PAYMENTS_MANAGE)).toBe(false);
+    expect(hasAdminPermission(staffNoRows, ADMIN_PERMISSIONS.SESSIONS_MANAGE)).toBe(false);
   });
 
   it("allows only the granted permission for staff", () => {

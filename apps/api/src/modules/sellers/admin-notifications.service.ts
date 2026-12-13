@@ -1,4 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { PromotionsService } from "../promotions/promotions.service";
@@ -14,24 +16,15 @@ export class AdminNotificationsService {
     private readonly finance: SellerFinanceService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
     @Optional() private readonly payments?: PaymentsService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
 
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
+
   private async authorize(authorization?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: {
-        tokenHash, revokedAt: null, expiresAt: { gt: new Date() },
-        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
-      },
-      select: { id: true },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    await this.prisma.customerSession.updateMany({
-      where: { id: session.id, revokedAt: null, expiresAt: { gt: new Date() } },
-      data: { lastUsedAt: new Date() },
-    });
+    await this.adminAccess().anyAdmin(authorization);
   }
 
   async list(authorization?: string) {
@@ -64,26 +57,8 @@ export class AdminNotificationsService {
     return { id, read: true };
   }
   private async returnAdminContext(authorization?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "RETURNS_REVIEW" } },
-        select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("You do not have permission to review returns.");
-    }
-    await this.prisma.customerSession.updateMany({
-      where: { id: session.id, revokedAt: null, expiresAt: { gt: new Date() } },
-      data: { lastUsedAt: new Date() },
-    });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    return { userId: actor.id };
   }
 
   async listReturns(authorization?: string, status?: string) {

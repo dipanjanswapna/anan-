@@ -1,4 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Optional, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { Prisma } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -24,7 +26,12 @@ export class PreOrderService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   /* ------------------------------------------------------------------ */
   /* Auth helpers                                                        */
@@ -60,9 +67,8 @@ export class PreOrderService {
   }
 
   private async adminContext(authorization: string | undefined) {
-    const session = await this.sessionUser(authorization, "ADMIN");
-    if (!session.userId) throw new UnauthorizedException("Administrator sign-in required.");
-    return { adminId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    return { adminId: actor.id };
   }
 
   /* ------------------------------------------------------------------ */

@@ -1,3 +1,5 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
   BadRequestException,
   ConflictException,
@@ -256,7 +258,12 @@ export class MetaAdsService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly conversions?: { queuePurchaseEvent: (input: { sellerOrderId: string; orderId: string; amountPaisa: bigint; currency: string; productIds: string[] }) => Promise<unknown> },
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   // ------------------------------------------------------------- sessions
 
@@ -283,26 +290,8 @@ export class MetaAdsService {
   }
 
   private async staffContext(authorization?: string): Promise<{ userId: string }> {
-    const tokenHash = this.tokenHash(authorization);
-    const session = await this.prisma.customerSession.findFirst({
-      where: {
-        tokenHash,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
-      },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const granted = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "PLATFORM_WRITE" } },
-        select: { id: true },
-      });
-      if (!granted) throw new ForbiddenException("You do not have permission to manage Meta Ads.");
-    }
-    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    return { userId: actor.id };
   }
 
   /** Public-safe capability summary for the storefront and help pages. */

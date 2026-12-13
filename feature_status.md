@@ -69,11 +69,11 @@ path works but whose operational or provider half does not.
 | 6 | Payments and refunds | PARTIAL | `Order.paymentStatus`/`paymentMethod`; SSLCommerz hosted checkout (attempt + IPN inbox + validation); returns record an external refund and post a seller adjustment | Card gateway is sandbox-only and unverified live; no provider refund/void, no scheduled reconciliation; Admin review screen for `REVIEW_REQUIRED` implemented at `/admin/payments-review` (approve-as-paid / reject-and-release, audited); refunds are manual bookkeeping with wallet-credit option |
 | 7 | Shipping and delivery | PARTIAL | `seller-orders.service.ts` `upsertShipment`/status events, `CourierShipment`/`ShipmentEvent`, Admin monitoring | Courier details are typed by hand; no courier API, pickup, label or webhook; no fee engine |
 | 8 | Seller dashboard and operations | COMPLETE | `/seller/(console)/*` pages; services scope every query by the session's seller profile | Settlement disbursement and digital authoring are not seller-facing (see 16, 14) |
-| 9 | Admin dashboard and RBAC | PARTIAL | 30 controllers; `AdminAuditLog`; `AdminPermission` enforced in `digital-auth.ts` | Every other Admin service checks `role !== "ADMIN"`, so a `STAFF` grant cannot be scoped outside digital; no 2FA |
+| 9 | Admin dashboard and RBAC | PARTIAL (RBAC code closed, uncommitted) | 30 controllers; `AdminAuditLog`; central `AdminAccessService` guard (`anyAdmin`/`require`/`anyOf`) in `modules/auth` is now the single enforced policy for every admin service — canonical permissions (`payments:manage`, `catalog:manage`, `content:manage`, `digital:manage`, `social:moderation`, `membership:view`, `platform:manage`, …) plus `LEGACY_PERMISSION_ALIASES` for rows already granted; ADMIN/super-admin pass with no rows, STAFF needs the row. Full API Jest 52 suites / 485 tests, `nest build`, `tsc --noEmit`, and live HTTP (demo ADMIN 200, CUSTOMER/no-token 401 on payments review, CMS overview, platform) pass on this branch | No browser/UAT pass; no real STAFF account proven in PostgreSQL; exact-head CI not recorded; staff 2FA is the separate MFA increment |
 | 10 | CMS and publishing | PARTIAL | `modules/cms` CRUD + submit/approve/publish/restore; `cms-workflow.e2e.mjs` 8/8 | `CmsRevision` and `CmsContentEvent` have no writer; no scheduling UI, no media approval workflow |
 | 11 | Social profiles, posts, feed, stories, reels | PARTIAL | `social-studio` (90 route handlers), `SocialStory*`, reels/explore/detail routes | No browser/visual verification; feed is per-request ranking, no fan-out or realtime |
 | 12 | Social commerce and product tagging | PARTIAL (tagging now mandatory) | `SocialPostProduct` written by compose, post update and product PATCH; at least one approved product is required to create or submit a post/reel; feed/reel chips call `POST /social/posts/:id/products/:productId/click`, which increments `productClickCount` and writes `SocialProductClick`; new `/social/create` composer tags up to five catalogue products | No cart/order attribution from a social click, no creator earnings; `SocialFeedEvent` still has no writer |
-| 13 | Creator Studio and Social AI | MISSING integration | `services/social-ai` and `services/autopromotion-engine` exist with their own FastAPI app and tests | Neither service is referenced anywhere in `apps/api` or `apps/web`; no client, queue, credential or route |
+| 13 | Creator Studio and Social AI | PARTIAL | `services/social-ai` FastAPI app + tests; NestJS `SocialAiClient` wired for caption assistant and advisory moderation score | Caption assistant route live (10/min, 503/429/400 verified); moderation score route live and advisory-only (no state change). Feed ranking/analytics/relevance/attribution/media plan still uncalled |
 | 14 | Digital commerce and suppliers | COMPLETE for the implemented modes | `modules/digital`; `digital-commerce.e2e.mjs` 26/26 and `digital-advanced.e2e.mjs` 29/29 verified today | No provider inbound webhook/signature, no automatic reconciliation, no seller authoring |
 | 15 | Promotions, coupons, discounts | COMPLETE | `modules/promotions` pricing engine; `promotions.e2e.mjs` 24/24; 50 Jest tests | No bulk import, no shipping/tax discounting |
 | 16 | Financial ledger, commissions, payouts | PARTIAL | `finance/seller-finance.service.ts`: idempotent SALE/COMMISSION, refund reversal, hold, payout request/approve/mark-paid | `payoutReference` is typed by Admin after an external transfer; no disbursement API or reconciliation |
@@ -628,8 +628,12 @@ it. Step 9 is not started.
 - **Verified live:** uvicorn `:8090` + built API `:4000`; real suggestions,
   `401` unauthenticated, `503` unconfigured, `429` over budget, `400` bad input.
   Python 11/11, API social module Jest 21/21, API build pass.
-- **Not built:** no composer UI button, and the feed-ranking, moderation-score,
-  analytics, relevance, attribution and media-plan endpoints remain uncalled.
+- **Composer button shipped (web):** `/social/create` now calls the caption
+  assistant through `/api/social/me/assistant/caption` and lets the creator
+  apply a suggestion or hashtag with one click. The reply stays advisory.
+- **Still not built:** feed-ranking, moderation-score, analytics, relevance,
+  attribution and media-plan endpoints remain uncalled; order-level
+  attribution and creator earnings are unimplemented.
 
 ## Digital recovery hardening, follow-up (2026-12-13)
 

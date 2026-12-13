@@ -1,3 +1,4 @@
+import { AuthModule } from "../auth/auth.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { FinanceModule } from "../finance/finance.module";
 import { CustomersModule } from "../customers/customers.module";
@@ -9,7 +10,7 @@ import { SellerCouriersService } from "./seller-couriers.service";
 import { MetaAdsModule } from "../meta-ads/meta.module";
 
 @Module({
-  imports: [FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
+  imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
   controllers: [AdminDeliveryController, DeliveryController, SellerDeliveryController, BuyerDeliveryController, RiderController],
   providers: [DeliveryService, CourierClient, SellerCouriersService],
   exports: [DeliveryService, SellerCouriersService],

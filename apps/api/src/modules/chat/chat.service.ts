@@ -1,9 +1,12 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
   BadRequestException,
   ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -199,7 +202,14 @@ type MessageRow = Prisma.ChatMessageGetPayload<{ include: typeof messageInclude 
 
 @Injectable()
 export class ChatService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly access?: AdminAccessService,
+  ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   private tokenHash(authorization?: string): string {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
@@ -264,18 +274,8 @@ export class ChatService {
   }
 
   private async adminActor(authorization?: string): Promise<ChatActor> {
-    const actor = await this.actor(authorization, true);
-    if (actor.role !== UserRole.ADMIN && actor.role !== UserRole.STAFF) {
-      throw new ForbiddenException("An administrator session is required.");
-    }
-    if (actor.role === UserRole.STAFF) {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: actor.userId, permission: "CHAT_MODERATION" } },
-        select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("You do not have chat moderation permission.");
-    }
-    return actor;
+    await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    return this.actor(authorization, true);
   }
 
   private async participantOrThrow(actor: ChatActor, conversationId: string) {

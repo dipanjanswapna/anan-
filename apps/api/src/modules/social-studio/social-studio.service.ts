@@ -2,6 +2,8 @@ import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException,
   Optional, ServiceUnavailableException, UnauthorizedException,
 } from "@nestjs/common";
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { SocialAiClient } from "./social-ai.client";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -40,6 +42,7 @@ export class SocialStudioService {
     private readonly prisma: PrismaService,
     private readonly mediaStorage: SocialMediaStorageService,
     @Optional() private readonly socialAi = new SocialAiClient(),
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
 
   /**
@@ -102,20 +105,11 @@ export class SocialStudioService {
   }
 
   private async adminContext(authorization?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash: sha256(match[1]), revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "SOCIAL_MODERATION" } }, select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("SOCIAL_MODERATION permission is required.");
-    }
-    return session.userId;
+    return (await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.SOCIAL_MODERATION)).id;
+  }
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
   }
 
   /**
@@ -828,6 +822,39 @@ export class SocialStudioService {
       } });
     });
     return { id, status: post.status, mediaProcessed: true, mediaUrl: processed.mediaUrl, pipelineVersion: processed.receipt.pipelineVersion };
+  }
+
+  /**
+   * Advisory risk score for a post's caption. Human moderators keep the final
+   * decision: this method never changes the post's status or media. Returns a
+   * 503 when the Social Intelligence service is not configured or does not
+   * answer, so the caller cannot mistake a missing signal for a safe score.
+   */
+  async moderationScore(authorization: string | undefined, id: string) {
+    const adminUserId = await this.adminContext(authorization);
+    const post = await this.prisma.socialPost.findUnique({
+      where: { id },
+      select: { id: true, caption: true, creator: { select: { userId: true } } },
+    });
+    if (!post) throw new NotFoundException("Post not found.");
+    if (!this.socialAi.configured) {
+      throw new ServiceUnavailableException("The moderation assistant is not configured on this deployment.");
+    }
+    const score = await this.socialAi.moderationScore({ text: post.caption ?? "" });
+    if (!score) {
+      throw new ServiceUnavailableException("The moderation assistant did not answer. Try again in a moment.");
+    }
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: adminUserId, action: "SOCIAL_MODERATION_SCORE", targetType: "SocialPost", targetId: id,
+        metadata: { risk: score.risk, labels: score.labels, recommendedAction: score.recommendedAction },
+      },
+    }).catch(() => undefined);
+    return {
+      id: post.id,
+      ...score,
+      advisory: "Advisory risk signals only. Publishing and enforcement stay with the NestJS moderation workflow.",
+    };
   }
 
   async reviewPost(authorization: string | undefined, id: string, input: { action: "APPROVE" | "REJECT"; notes?: string }) {

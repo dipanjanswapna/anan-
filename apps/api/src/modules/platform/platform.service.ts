@@ -1,5 +1,7 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
-  ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException,
+  ConflictException, ForbiddenException, Injectable, Optional, NotFoundException, UnauthorizedException,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -43,36 +45,24 @@ export class PlatformService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentsService,
     private readonly mfs: MfsPaymentsService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   /**
    * Admin/Staff session check. Reads are open to any staff role; edits require
    * the ADMIN role or the explicit PLATFORM_WRITE permission on a STAFF user.
    */
   private async staffContext(authorization: string | undefined, permission?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: {
-        tokenHash, revokedAt: null, expiresAt: { gt: new Date() },
-        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
-      },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (permission && session.user.role !== "ADMIN") {
-      const granted = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission } },
-        select: { id: true },
-      });
-      if (!granted) throw new ForbiddenException("You do not have permission to change platform policies.");
+    if (permission) {
+      const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+      return { userId: actor.id };
     }
-    await this.prisma.customerSession.updateMany({
-      where: { id: session.id, revokedAt: null },
-      data: { lastUsedAt: new Date() },
-    });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().anyAdmin(authorization);
+    return { userId: actor.id };
   }
 
   private shape(

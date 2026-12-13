@@ -80,6 +80,13 @@ export default function SocialCreatePage() {
   const [publishing, setPublishing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [carouselIndex, setCarouselIndex] = useState(0);
+  const [assistOpen, setAssistOpen] = useState(false);
+  const [assistTopic, setAssistTopic] = useState("");
+  const [assistTone, setAssistTone] = useState<"friendly" | "short">("friendly");
+  const [assistLoading, setAssistLoading] = useState(false);
+  const [assistError, setAssistError] = useState("");
+  const [assistCaptions, setAssistCaptions] = useState<string[]>([]);
+  const [assistHashtags, setAssistHashtags] = useState<string[]>([]);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const cameraInput = useRef<HTMLInputElement | null>(null);
 
@@ -251,6 +258,33 @@ export default function SocialCreatePage() {
       setPublishing(false);
     }
   }
+
+  const suggestCaptions = useCallback(async () => {
+    if (assistTopic.trim().length < 3) {
+      setAssistError("Topic must be at least 3 characters.");
+      return;
+    }
+    setAssistLoading(true);
+    setAssistError("");
+    try {
+      const response = await fetch("/api/social/me/assistant/caption", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ topic: assistTopic.trim(), tone: assistTone, language }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.message ?? "The caption assistant did not answer.");
+      setAssistCaptions(Array.isArray(data?.captions) ? data.captions : []);
+      setAssistHashtags(Array.isArray(data?.hashtags) ? data.hashtags : []);
+      if (!Array.isArray(data?.captions) || !data.captions.length) setAssistError("No suggestions returned.");
+    } catch (cause) {
+      setAssistError(cause instanceof Error ? cause.message : "The caption assistant did not answer.");
+      setAssistCaptions([]);
+      setAssistHashtags([]);
+    } finally {
+      setAssistLoading(false);
+    }
+  }, [assistTopic, assistTone, language]);
 
   const restart = () => {
     resetMedia();
@@ -575,6 +609,84 @@ export default function SocialCreatePage() {
                           className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[12.5px] font-normal text-[#282C3F] outline-none transition focus:border-brand-400"
                         />
                         <span className="mt-0.5 block text-right text-[10px] font-semibold text-[#5F636E]">{caption.length}/3000</span>
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={() => setAssistOpen((value) => !value)}
+                            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-2.5 py-1.5 text-[11px] font-bold text-[#535766] hover:border-brand-400 hover:text-brand-700"
+                            aria-expanded={assistOpen}
+                          >
+                            <Sparkles size={12} aria-hidden /> Suggest caption
+                          </button>
+                        </div>
+                        {assistOpen ? (
+                          <div className="mt-2 rounded-[6px] border border-[#EAEAEC] bg-[#FAFBFC] p-2.5">
+                            <label className="block text-[10.5px] font-extrabold text-[#535766]">
+                              Topic
+                              <input
+                                value={assistTopic}
+                                onChange={(event) => setAssistTopic(event.target.value.slice(0, 120))}
+                                placeholder="What is this look about?"
+                                className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[12px] font-normal text-[#282C3F] outline-none focus:border-brand-400"
+                              />
+                            </label>
+                            <div className="mt-2 flex items-center gap-2">
+                              <label className="block text-[10.5px] font-extrabold text-[#535766]">
+                                Tone
+                                <select
+                                  value={assistTone}
+                                  onChange={(event) => setAssistTone(event.target.value === "short" ? "short" : "friendly")}
+                                  className="ml-1 rounded-[4px] border border-[#EAEAEC] px-2 py-1 text-[11.5px] font-normal"
+                                >
+                                  <option value="friendly">Friendly</option>
+                                  <option value="short">Short</option>
+                                </select>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => void suggestCaptions()}
+                                disabled={assistLoading || assistTopic.trim().length < 3}
+                                className="ml-auto inline-flex min-h-[32px] items-center gap-1.5 rounded-[4px] bg-brand-600 px-3 py-1.5 text-[11.5px] font-extrabold text-white disabled:opacity-50"
+                              >
+                                {assistLoading ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <Sparkles size={12} aria-hidden />}
+                                {assistLoading ? "Thinking…" : "Get suggestions"}
+                              </button>
+                            </div>
+                            {assistError ? (
+                              <p role="alert" className="mt-2 rounded-[4px] border border-brand-100 bg-[#FFF7F9] px-2.5 py-1.5 text-[11px] font-semibold text-brand-700">{assistError}</p>
+                            ) : null}
+                            {assistCaptions.length ? (
+                              <ul className="mt-2 space-y-1.5">
+                                {assistCaptions.map((item, index) => (
+                                  <li key={index}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCaption(item.slice(0, 3000))}
+                                      className="w-full rounded-[4px] border border-[#EAEAEC] bg-white px-2.5 py-2 text-left text-[11.5px] text-[#282C3F] hover:border-brand-400"
+                                    >
+                                      {item}
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : null}
+                            {assistHashtags.length ? (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {assistHashtags.map((tag) => (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() => setCaption((current) => (current.includes("#" + tag) ? current : `${current.trim()} #${tag}`.trim()).slice(0, 3000))}
+                                    className="rounded-full border border-brand-200 bg-[#FFF0F4] px-2 py-0.5 text-[10px] font-bold text-brand-700"
+                                  >
+                                    #{tag}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                            <p className="mt-2 text-[9.5px] font-semibold text-[#5F636E]">Suggestions only. Edit before publishing; nothing is posted automatically.</p>
+                          </div>
+                        ) : null}
                       </label>
 
                       {mode !== "STORY" ? (

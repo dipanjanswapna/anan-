@@ -58,6 +58,8 @@ jobs:
       - name: Start API
         env:
           PORT: "4000"
+          API_GENERAL_IP_LIMIT: "100000"
+          API_AUTH_IP_LIMIT: "100000"
         run: |
           nohup node apps/api/dist/main.js > /tmp/api.log 2>&1 &
           for attempt in $(seq 1 60); do

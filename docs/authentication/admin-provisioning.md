@@ -292,10 +292,19 @@ authenticator app from **Admin console → Two-step sign-in** (`/admin/security`
 
 Staff permissions: `AdminPermission` rows grant named permissions
 (`staff:manage`, `sessions:manage`, `payments:manage`, `finance:manage`,
-`platform:manage`, `catalog:manage`, `content:manage`). A super admin has all
-of them with no rows; any other ADMIN/STAFF needs the explicit row.
-`SessionService.requireAdminPermission(authorization, permission)` is the
-shared check; the admin session list/revoke already uses `sessions:manage`.
+`platform:manage`, `catalog:manage`, `content:manage`, `digital:manage`,
+`social:moderation`, `membership:view`). A super admin and any ADMIN account
+have all of them with no rows; a STAFF account needs the explicit row (the
+canonical name, or a legacy alias such as `PAYMENTS_REVIEW`, `PLATFORM_WRITE`,
+`PRODUCT_REVIEW` or `CMS_PUBLISH`, which `LEGACY_PERMISSION_ALIASES` in
+`admin-permissions.ts` still honours). Enforcement is centralised in
+`AdminAccessService` (`anyAdmin` / `require` / `anyOf` in
+`apps/api/src/modules/auth/admin-access.service.ts`): every admin service
+resolves its actor there instead of looking up the session and permission
+rows itself, and a refusal is written to the structured auth log as
+`session.admin_permission` / `missing-permission`.
+`SessionService.requireAdminPermission(authorization, permission)` delegates
+to the same guard; the admin session list/revoke uses `sessions:manage`.
 Granting access is a super-admin row insert, never a code change.
 
 | MFA state | What login asks for |
@@ -303,3 +312,23 @@ Granting access is a super-admin row insert, never a code change.
 | Not enrolled | session immediately (verified phone) or phone-OTP challenge |
 | Enrolled | TOTP code, or an unused recovery code |
 | Code entered wrong 5 times | challenge is burnt; start login again |
+
+RBAC unification (2026-12-13, uncommitted on this branch): the per-service
+authorization checks were replaced by the central guard. Service → permission
+map: reviews/categories/preorder-admin/admin-products/admin-seller-applications/
+product-images/admin-notifications (returns + inbox)/admin-orders/chat →
+`catalog:manage`; payments → `payments:manage`; mfs/platform-write/delivery/
+meta-ads/outbox → `platform:manage`; digital → `digital:manage`; social →
+`social:moderation`; membership → `membership:view`; CMS → `content:manage`
+("canManage/canReview/canPublish" now derive from that one permission).
+`StoreAuth.admin()` stays `anyAdmin` (read-only surfaces used by finance/payouts
+and promotions) rather than a narrow catalog bind. One tightening: admin orders
+now require `catalog:manage` (before, any ADMIN/STAFF session passed), and a
+preorder admin with the row can now be STAFF (before, `role === "ADMIN"` only).
+No migration or data backfill is needed: ADMIN/super-admin accounts pass with
+no rows, and rows already granted keep working through the alias map.
+Verified: full API Jest 52 suites / 485 tests, `nest build`, `tsc --noEmit`,
+and live HTTP on the rebuilt local API (demo ADMIN with no rows → 200 on
+`/admin/payments/review`, `/cms/admin/overview`, `/admin/platform`; CUSTOMER
+token and missing token → 401). Not verified: a real STAFF account in
+PostgreSQL (no seeded STAFF exists) and a green CI run on the exact head.

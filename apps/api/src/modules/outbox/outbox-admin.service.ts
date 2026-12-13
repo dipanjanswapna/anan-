@@ -1,12 +1,13 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, Optional, NotFoundException, UnauthorizedException,
 } from "@nestjs/common";
 import { OutboxStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxDispatchSummary, OutboxDispatcherService } from "./outbox-dispatcher.service";
 
-const OUTBOX_PERMISSION = "OUTBOX_MANAGE";
 const OUTBOX_STATUSES: OutboxStatus[] = [
   OutboxStatus.PENDING,
   OutboxStatus.PROCESSING,
@@ -19,26 +20,16 @@ export class OutboxAdminService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly dispatcher: OutboxDispatcherService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
 
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
+
   private async authorize(authorization?: string): Promise<{ userId: string }> {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: OUTBOX_PERMISSION } },
-        select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("Outbox management permission is required.");
-    }
-    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    return { userId: actor.id };
   }
 
   async list(authorization: string | undefined, status?: string, pageValue = "1") {

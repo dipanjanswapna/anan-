@@ -347,7 +347,24 @@
 - **Action:** Introduce one shared Admin guard that checks a permission key per
   route, backfill grants for existing Admins, and add 2FA before staff accounts
   are issued.
-- **State:** Open.
+- **State:** Closed in code (2026-12-13, uncommitted on this branch) — fixed
+  by the central `AdminAccessService` guard in `apps/api/src/modules/auth/`;
+  every admin service now resolves its actor there through `anyAdmin` /
+  `require` / `anyOf`, service-private session+permission lookups are gone,
+  and pre-existing legacy rows (`PRODUCT_REVIEW`, `PLATFORM_WRITE`,
+  `CMS_PUBLISH`, …) keep working via `LEGACY_PERMISSION_ALIASES`. ADMIN and
+  super-admin accounts keep full console access with no rows; a STAFF account
+  needs the canonical row. CMS `canManage`/`canReview`/`canPublish` now derive
+  from the one `content:manage` permission (the publish-only nuance of the old
+  three flags is dropped). Full API Jest is 52 suites / 485 tests green,
+  `nest build` and `tsc --noEmit` pass, and live HTTP on the rebuilt API
+  proves the allowed/refused paths (demo ADMIN with no rows → 200 on
+  `/admin/payments/review`, `/cms/admin/overview`, `/admin/platform`;
+  CUSTOMER and missing token → 401). Not yet proven: a real STAFF account in
+  PostgreSQL (only Jest-level mocks, no seeded STAFF exists) and a green CI
+  run on the exact head — both are the next evidence step, not a code gap.
+  Backfill of grants is unnecessary because ADMIN/super-admin pass with no
+  rows; add 2FA is already enforced by the separate MFA increment.
 
 ### P3 — The advanced digital E2E still is not part of CI
 - **Area:** QA.

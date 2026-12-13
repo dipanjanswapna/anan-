@@ -321,7 +321,20 @@ not a feature. One endpoint is now wired end to end.
   topic. `services/social-ai` unit tests 11/11, API Jest for the module 21/21.
 - **Fixed in the same change:** the `short` tone appended `.` after a Bangla
   `।`, producing `।.`. It now yields one clean sentence, with a test.
-- **Not built:** no composer button calls this route yet, and the other
-  `/v1/*` endpoints of the service (feed ranking, moderation score, analytics,
-  relevance, attribution, media plan) still have no caller. Wiring moderation
-  scoring would need a policy that keeps humans in control, so it was left out.
+- **Composer button (web):** `/social/create` now has a "Suggest caption"
+  panel that calls `POST /api/v1/creators/me/assistant/caption` through the
+  same-origin proxy, shows up to the returned captions and hashtags, and
+  applies one with a click. Topic, tone and the page language are sent; the
+  response stays advisory and nothing is posted automatically.
+- **Moderation score wired (advisory, human in control):** `POST /api/v1/admin/social/posts/:id/moderation-score`
+  calls `services/social-ai /v1/moderation/score` and returns `{ risk, labels,
+  recommendedAction, humanReviewRequired, note, advisory }`. The route requires
+  an ADMIN or Staff with `SOCIAL_MODERATION`; it never changes the post status
+  or media, and writes an `AdminAuditLog` entry (`SOCIAL_MODERATION_SCORE`).
+  Unconfigured deployment → `503` "not configured"; unreachable/slow/malformed
+  service → `503` "did not answer". The admin Social moderation page shows an
+  advisory risk badge and label list per pending post; the final approve/reject
+  decision stays with the human moderator.
+- **Still not built:** the remaining `/v1/*` endpoints of the service (feed
+  ranking, analytics, relevance, attribution, media plan) still have no caller.
+  Order-level attribution and creator earnings remain unimplemented.

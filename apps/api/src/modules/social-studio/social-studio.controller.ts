@@ -375,6 +375,11 @@ export class SocialStudioController {
     return this.social.processPostMedia(auth, id);
   }
 
+  @Post("admin/social/posts/:id/moderation-score")
+  moderationScore(@Headers("authorization") auth: string | undefined, @Param("id") id: string) {
+    return this.social.moderationScore(auth, id);
+  }
+
   @Patch("admin/social/posts/:id/review")
   reviewPost(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialPostDto) {
     return this.social.reviewPost(auth, id, input);

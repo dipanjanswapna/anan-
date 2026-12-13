@@ -1,3 +1,5 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
   BadRequestException,
   ConflictException,
@@ -94,7 +96,12 @@ export class DeliveryService {
     private readonly sellerCouriers: SellerCouriersService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
     @Optional() private readonly metaConversions?: MetaConversionsService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   // ------------------------------------------------------------- sessions
 
@@ -105,26 +112,8 @@ export class DeliveryService {
   }
 
   private async staffContext(authorization?: string) {
-    const tokenHash = this.tokenHash(authorization);
-    const session = await this.prisma.customerSession.findFirst({
-      where: {
-        tokenHash,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
-      },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const granted = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "PLATFORM_WRITE" } },
-        select: { id: true },
-      });
-      if (!granted) throw new ForbiddenException("You do not have permission to change delivery settings.");
-    }
-    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId };
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    return { userId: actor.id };
   }
 
   private async sellerContext(authorization?: string) {

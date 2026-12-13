@@ -69,7 +69,9 @@ async function bootstrap(): Promise<void> {
     const ip = rateLimiter.clientIp(req) ?? "unknown";
     const authPath = req.path.startsWith("/api/v1/auth");
     const scope = authPath ? "api.auth.ip" : "api.general.ip";
-    const limit = authPath ? 20 : 200;
+    const limit = authPath
+      ? Number(config.get<string | number>("API_AUTH_IP_LIMIT", 20))
+      : Number(config.get<string | number>("API_GENERAL_IP_LIMIT", 200));
     const decision = await rateLimiter.consume(scope as never, ip, limit);
     if (!decision.allowed) {
       res.status(429).json({ message: "Too many requests. Please try again later.", retryAfterSeconds: decision.retryAfterSeconds });

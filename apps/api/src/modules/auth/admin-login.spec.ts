@@ -123,7 +123,9 @@ describe("role isolation on server-side session checks", () => {
 
   it("lets an admin into admin APIs but refuses a customer", async () => {
     await expect(new DigitalAuth(sessionPrisma("ADMIN")).admin(token)).resolves.toMatchObject({ role: "ADMIN" });
-    await expect(new DigitalAuth(sessionPrisma("CUSTOMER")).admin(token)).rejects.toBeInstanceOf(ForbiddenException);
+    // A non-admin role has no admin session at all, including the row-only
+    // permission check — one role-filtered lookup refuses it (401).
+    await expect(new DigitalAuth(sessionPrisma("CUSTOMER")).admin(token)).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(new StoreAuth(sessionPrisma("CUSTOMER")).admin(token)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 

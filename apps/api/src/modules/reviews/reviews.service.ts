@@ -1,9 +1,10 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateProductReviewDto, ModerateReviewDto } from "../sellers/dto/product.dto";
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 
-const REVIEW_PERMISSION = "PRODUCT_REVIEW";
 
 function maskName(name: string | null): string {
   if (!name) return "ANAN customer";
@@ -15,7 +16,14 @@ function maskName(name: string | null): string {
 
 @Injectable()
 export class ReviewsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly access?: AdminAccessService,
+  ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   /** Optional viewer: no token simply means "not eligible, sign in to review". */
   private async viewerId(authorization?: string): Promise<string | null> {
@@ -171,22 +179,8 @@ export class ReviewsService {
   }
 
   private async adminContext(authorization?: string) {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: REVIEW_PERMISSION } },
-        select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("You do not have permission to moderate reviews.");
-    }
-    return session.userId;
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    return actor.id;
   }
 
   async adminList(authorization: string | undefined, status: string | undefined) {

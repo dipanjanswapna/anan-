@@ -53,6 +53,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
 
   if (method === "POST") {
     if (key === "me/profile") { upstreamPath = "/creators/me/profile"; protectedRoute = true; hasBody = true; }
+    else if (key === "me/assistant/caption") { upstreamPath = "/creators/me/assistant/caption"; protectedRoute = true; hasBody = true; }
     else if (key === "me/posts") { upstreamPath = "/creators/me/posts"; protectedRoute = true; hasBody = true; }
     else if (key === "me/posts/compose") { upstreamPath = "/creators/me/posts/compose"; protectedRoute = true; hasBody = true; }
     else if (key === "me/stories") { upstreamPath = "/creators/me/stories"; protectedRoute = true; hasBody = true; }
@@ -68,6 +69,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (path.length === 4 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "preview") { upstreamPath = "/creators/me/posts/" + path[2] + "/preview"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "me" && path[1] === "posts" && safeSegment(path[2])) { upstreamPath = "/creators/me/posts/" + path[2] + "/submit"; protectedRoute = true; }
     else if (path.length === 4 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "process-media") { upstreamPath = "/admin/social/posts/" + path[2] + "/process-media"; protectedRoute = true; }
+    else if (path.length === 4 && path[0] === "admin" && path[1] === "posts" && safeSegment(path[2]) && path[3] === "moderation-score") { upstreamPath = "/admin/social/posts/" + path[2] + "/moderation-score"; protectedRoute = true; }
     else if (path.length === 2 && path[0] === "posts" && safeSegment(path[1])) { upstreamPath = "/social/posts/" + path[1] + "/report"; protectedRoute = true; hasBody = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "like") { upstreamPath = "/social/posts/" + path[1] + "/like"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "save") { upstreamPath = "/social/posts/" + path[1] + "/save"; protectedRoute = true; }

@@ -8,6 +8,7 @@ type Overview = {
   recentActions: Array<{ id: string; action: string; targetType: string; targetId: string; notes?: string | null; createdAt: string }>;
 };
 type Post = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; moderationNotes?: string | null; contentType?: string; audience?: string; location?: string | null; creator: { handle: string; displayName: string } };
+type ModerationScore = { risk: number; labels: string[]; recommendedAction: string; humanReviewRequired: boolean };
 type Report = { id: string; reason: string; details?: string | null; status: string; createdAt: string; post: { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption?: string | null; status: string; creator: { handle: string; displayName: string } } };
 type Comment = { id: string; body: string; status?: string; createdAt: string; user: { name: string | null }; post: { id: string; caption: string | null; creator: { handle: string } } };
 type CommentReport = { id: string; reason: string; details?: string | null; status: string; createdAt: string; comment: { id: string; body: string; status: string; user: { name: string | null }; post: { id: string; creator: { handle: string } } } };
@@ -31,6 +32,20 @@ export default function SocialModerationPage() {
   const [notes, setNotes] = useState("");
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [scores, setScores] = useState<Record<string, ModerationScore | "error">>({});
+
+  async function scorePosts(list: Post[]) {
+    const entries = await Promise.all(list.map(async (post) => {
+      try {
+        const response = await fetch(`/api/social/admin/posts/${post.id}/moderation-score`, { method: "POST" });
+        if (!response.ok) return [post.id, "error"] as const;
+        return [post.id, await response.json() as ModerationScore] as const;
+      } catch {
+        return [post.id, "error"] as const;
+      }
+    }));
+    setScores(Object.fromEntries(entries));
+  }
 
   async function load() {
     const responses = await Promise.all([
@@ -47,7 +62,11 @@ export default function SocialModerationPage() {
     if (overviewResponse.ok) setOverview(await overviewResponse.json() as Overview);
     else if ([401, 403].includes(overviewResponse.status)) setMessage("Admin moderation access is required.");
     else setMessage("Could not load moderation data.");
-    if (postResponse.ok) setPosts(await postResponse.json() as Post[]);
+    if (postResponse.ok) {
+      const postList = await postResponse.json() as Post[];
+      setPosts(postList);
+      void scorePosts(postList);
+    }
     if (reportResponse.ok) setReports(await reportResponse.json() as Report[]);
     if (commentResponse.ok) setComments(await commentResponse.json() as Comment[]);
     if (commentReportResponse.ok) setCommentReports(await commentReportResponse.json() as CommentReport[]);
@@ -112,6 +131,14 @@ export default function SocialModerationPage() {
               <p className="mt-2 text-sm leading-6">{post.caption || "No caption"}</p>
               <p className="mt-2 text-xs text-[#5F636E]">{post.contentType ?? "IMAGE"} · {post.audience ?? "PUBLIC"} {post.location ? `· ${post.location}` : ""} · {post.status}</p>
               {post.moderationNotes ? <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2 text-[11px] text-[#535766]">{post.moderationNotes}</p> : null}
+              {scores[post.id] && scores[post.id] !== "error" ? (
+                <p className="mt-2 rounded-[4px] bg-[#F5F5F6] p-2 text-[11px] text-[#535766]">
+                  AI risk: {(scores[post.id] as ModerationScore).risk.toFixed(2)} · {(scores[post.id] as ModerationScore).recommendedAction}
+                  {(scores[post.id] as ModerationScore).labels.length ? ` · ${(scores[post.id] as ModerationScore).labels.join(", ")}` : ""}
+                  <span className="ml-2 text-[10px]">(advisory; human decision required)</span>
+                </p>
+              ) : null}
+              {scores[post.id] === "error" ? <p className="mt-2 text-[10px] text-[#5F636E]">Risk score unavailable.</p> : null}
               {post.mediaUrl.includes("/social/quarantine/") ? <p className="mt-2 rounded-[4px] bg-amber-50 p-2 text-xs text-amber-800">Media is quarantined. Process it before approval.</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">
                 {post.mediaUrl.includes("/social/quarantine/") ? <button disabled={busyId === post.id} onClick={() => void act(post.id, `/api/social/admin/posts/${post.id}/process-media`, "POST", undefined, "Media processed.")} className="rounded-[4px] border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 disabled:opacity-50">Scan & process</button> : null}

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AdminAccessService } from "./admin-access.service";
 import { AdminBootstrapService } from "./admin-bootstrap.service";
 import { AdminLoginService } from "./admin-login.service";
 import { AdminProvisioningService } from "./admin-provisioning.service";
@@ -16,6 +17,7 @@ import { SessionService } from "./session.service";
 @Module({
   controllers: [AuthController, AdminSessionsController, AdminTotpController],
   providers: [
+    AdminAccessService,
     AdminLoginService,
     AdminBootstrapService,
     AdminProvisioningService,
@@ -27,6 +29,6 @@ import { SessionService } from "./session.service";
     DemoLoginService,
     AuthRateLimitService,
   ],
-  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, OtpService, AuthRateLimitService, SessionService],
+  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, OtpService, AuthRateLimitService, SessionService, AdminAccessService],
 })
 export class AuthModule {}

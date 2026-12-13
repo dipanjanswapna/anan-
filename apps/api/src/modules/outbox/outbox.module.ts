@@ -1,3 +1,4 @@
+import { AuthModule } from "../auth/auth.module";
 import { Module } from "@nestjs/common";
 import { OutboxAdminController } from "./outbox-admin.controller";
 import { OutboxAdminService } from "./outbox-admin.service";
@@ -7,6 +8,7 @@ import { OrderPlacedOutboxHandler } from "./order-placed.handler";
 import { PaymentConfirmedOutboxHandler } from "./payment-confirmed.handler";
 
 @Module({
+  imports: [AuthModule],
   controllers: [OutboxAdminController],
   providers: [
     OutboxHandlerRegistry,

@@ -70,6 +70,10 @@ import { MetaAdsModule } from "./modules/meta-ads/meta.module";
         AUTH_PASSWORD_SIGNUP_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_PASSWORD_RESET_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_ADMIN_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
+        // General API rate limit (per IP, per 15-min window) used by the
+        // global middleware in main.ts. Raised via env in CI/E2E only.
+        API_GENERAL_IP_LIMIT: Joi.number().integer().min(1).max(100000).default(200),
+        API_AUTH_IP_LIMIT: Joi.number().integer().min(1).max(100000).default(20),
         // One-time founder bootstrap. Both values are read only by the seed;
         // they are never printed. A super admin may then be added via CLI.
         INITIAL_ADMIN_EMAIL: Joi.string().allow("").max(254).optional(),

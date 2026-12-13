@@ -1,32 +1,23 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Optional, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 
-const RETENTION_PERMISSION = "CUSTOMER_RETENTION_VIEW";
-
 @Injectable()
 export class AdminMembershipService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly access?: AdminAccessService,
+  ) {}
+
+private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   private async authorize(authorization?: string): Promise<string> {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
-    const session = await this.prisma.customerSession.findFirst({
-      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { id: true, userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role !== "ADMIN") {
-      const permission = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: RETENTION_PERMISSION } },
-        select: { id: true },
-      });
-      if (!permission) throw new ForbiddenException("Customer retention reporting permission is required.");
-    }
-    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return session.userId;
+    return (await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.MEMBERSHIP_VIEW)).id;
   }
 
   async segments(authorization: string | undefined, segmentValue = "ALL", daysValue = "30", pageValue = "1") {

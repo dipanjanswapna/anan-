@@ -1,5 +1,7 @@
+import { AdminAccessService } from "../auth/admin-access.service";
+import { ADMIN_PERMISSIONS, hasAdminPermission } from "../auth/admin-permissions";
 import {
-  BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, Optional, Logger, NotFoundException, UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -154,39 +156,26 @@ export class CmsService {
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
     private readonly storage: CmsMediaStorageService,
+    @Optional() private readonly access?: AdminAccessService,
   ) {}
+
+  private adminAccess(): AdminAccessService {
+    return this.access ?? new AdminAccessService(this.prisma);
+  }
 
   // -------------------------------------------------------------------------
   // Access control
   // -------------------------------------------------------------------------
 
   private async adminContext(authorization?: string): Promise<AdminContext> {
-    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
-    if (!match) throw new UnauthorizedException("An administrator session is required.");
-    const session = await this.prisma.customerSession.findFirst({
-      where: {
-        tokenHash: sha256(match[1]), revokedAt: null, expiresAt: { gt: new Date() },
-        user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } },
-      },
-      select: { userId: true, user: { select: { role: true } } },
-    });
-    if (!session) throw new UnauthorizedException("An active administrator session is required.");
-    if (session.user.role === "ADMIN") return { userId: session.userId, canManage: true, canReview: true, canPublish: true };
-    const permissions = await this.prisma.adminPermission.findMany({
-      where: { userId: session.userId, permission: { in: ["CMS_MANAGE", "CMS_REVIEW", "CMS_PUBLISH"] } },
-      select: { permission: true },
-    });
-    const granted = new Set(permissions.map((item) => item.permission));
-    const context: AdminContext = {
-      userId: session.userId,
-      canManage: granted.has("CMS_MANAGE"),
-      canReview: granted.has("CMS_REVIEW"),
-      canPublish: granted.has("CMS_PUBLISH"),
+    const actor = await this.adminAccess().anyOf(authorization, ADMIN_PERMISSIONS.CONTENT_MANAGE);
+    const has = (name: (typeof ADMIN_PERMISSIONS)[keyof typeof ADMIN_PERMISSIONS]) => hasAdminPermission(actor, name);
+    return {
+      userId: actor.id,
+      canManage: has(ADMIN_PERMISSIONS.CONTENT_MANAGE),
+      canReview: has(ADMIN_PERMISSIONS.CONTENT_MANAGE),
+      canPublish: hasAdminPermission(actor, ADMIN_PERMISSIONS.CONTENT_MANAGE),
     };
-    if (!context.canManage && !context.canReview && !context.canPublish) {
-      throw new ForbiddenException("CMS_MANAGE, CMS_REVIEW or CMS_PUBLISH permission is required.");
-    }
-    return context;
   }
 
   private assertCanEdit(context: AdminContext) {
