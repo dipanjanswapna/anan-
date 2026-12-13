@@ -155,6 +155,56 @@ describe("GatewayRefundService", () => {
     expect(ssl.refund).not.toHaveBeenCalled();
   });
 
+  it("allows a second partial refund of exactly the remaining amount", async () => {
+    const { db, state } = fakePrisma(bkashAttempt(), [
+      { id: "gr-a", attemptId: "att-bkash", status: "COMPLETED", amountPaisa: 40000n, clientReference: "ANANRETA" },
+    ]);
+    const bkash = bkashFake({
+      refundStatus: jest.fn(async () => ({ transactionStatus: "COMPLETED", refundTrxId: "RTRX2", amountPaisa: 60000n, currency: "BDT" })),
+    });
+    const svc = new GatewayRefundService(db, sslFake() as never, bkash as never);
+    const out = await svc.refundOrder({ orderId: "order-1", returnRequestId: "ret-b", amountPaisa: 60000n, requestedByUserId: "admin-1" });
+    expect(out.status).toBe("COMPLETED");
+    expect(bkash.refundTransaction).toHaveBeenCalledTimes(1);
+    const total = state.refunds
+      .filter((r) => r.status === "COMPLETED")
+      .reduce((sum: bigint, r: any) => sum + r.amountPaisa, 0n);
+    expect(total).toBe(100000n);
+  });
+
+  it("refuses a third partial refund once the payment is fully returned", async () => {
+    const { db, state } = fakePrisma(bkashAttempt(), [
+      { id: "gr-a", attemptId: "att-bkash", status: "COMPLETED", amountPaisa: 40000n, clientReference: "ANANRETA" },
+      { id: "gr-b", attemptId: "att-bkash", status: "ACCEPTED", amountPaisa: 60000n, clientReference: "ANANRETB" },
+    ]);
+    const bkash = bkashFake();
+    const svc = new GatewayRefundService(db, sslFake() as never, bkash as never);
+    const out = await svc.refundOrder({ orderId: "order-1", returnRequestId: "ret-c", amountPaisa: 1000n, requestedByUserId: "admin-1" });
+    expect(out.status).toBe("FAILED");
+    expect(bkash.refundTransaction).not.toHaveBeenCalled();
+    expect(state.refunds.some((r) => r.status === "FAILED")).toBe(true);
+  });
+
+  it("flags a partial refund whose confirmed amount is different", async () => {
+    const { db } = fakePrisma(bkashAttempt());
+    const bkash = bkashFake({
+      refundStatus: jest.fn(async () => ({ transactionStatus: "COMPLETED", refundTrxId: "RTRX9", amountPaisa: 90000n, currency: "BDT" })),
+    });
+    const svc = new GatewayRefundService(db, sslFake() as never, bkash as never);
+    const out = await svc.refundOrder({ orderId: "order-1", returnRequestId: "ret-amt", amountPaisa: 40000n, requestedByUserId: "admin-1" });
+    expect(out.status).toBe("REVIEW_REQUIRED");
+  });
+
+  it("refuses to change the amount on the same return", async () => {
+    const { db } = fakePrisma(sslAttempt());
+    const ssl = sslFake({ refundQuery: jest.fn(async () => ({ status: "PENDING", refundStatus: "PENDING", refundRefId: "R", amountPaisa: null, bankTranId: "BANK1" })) });
+    const svc = new GatewayRefundService(db, ssl as never, bkashFake() as never);
+    await svc.refundOrder({ orderId: "order-1", returnRequestId: "ret-same", amountPaisa: 20000n, requestedByUserId: "admin-1" });
+    await expect(
+      svc.refundOrder({ orderId: "order-1", returnRequestId: "ret-same", amountPaisa: 30000n, requestedByUserId: "admin-1" }),
+    ).rejects.toThrow(/different amount/i);
+  });
+
   it("stops at REVIEW_REQUIRED when bKash proof is missing on the attempt", async () => {
     const attempt = { ...bkashAttempt(), bkashTrxId: null };
     const { db } = fakePrisma(attempt);

@@ -457,3 +457,34 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
   accessibility 5/5 pass.
 - **Not verified here:** GitHub CI on the pushed branch, manual screen-reader
   pass, real barcode scanner test.
+
+## Phase 3 — payments & finance hardening (2026-12-13, branch `main`)
+
+- **Fixed: bKash pre-order advance never reached the ledger.** A validated
+  bKash advance set the attempt `PAID` but left `PreOrderReservation.paidPaisa`
+  and `PreOrderPayment` empty. Both providers now share
+  `applyPreOrderAdvance()`, which also refuses to credit the same transaction
+  reference twice.
+- **Fixed: abandoned online checkouts held stock forever.** Only personal MFS
+  had an expiry sweep. New `OnlineOrderExpiryWorker` (5-minute poll,
+  `ONLINE_PAYMENT_WINDOW_MINUTES` default 120) cancels unpaid SSLCommerz /
+  bKash-merchant orders past the window: stock restored, coupon and loyalty
+  released, stale attempts `EXPIRED`. An order with a PAID attempt is never
+  selected.
+- **Fixed: payment-review permission vocabulary.** Payments checked a
+  hard-coded `PAYMENTS_REVIEW` row; MFS settings checked `PLATFORM_WRITE`.
+  Both now accept the shared names (`payments:manage`, `platform:manage`) and
+  still honour the old rows. STAFF needs the row; ADMIN keeps full access.
+- **Refund rules locked by tests:** partial refunds (two partials summing to
+  the payment, a third refused, mismatched confirmed amount → review, amount
+  change on one return refused, timeout read back not re-sent).
+- **Real sandbox rehearsal script:** `apps/api/test/payment-sandbox-check.mjs`
+  (credentials + public HTTPS callback URLs → open a real session → poll to
+  PAID). Exit 2 means "not proven".
+- **Evidence:** API Jest 46 suites / 436 tests pass; `nest build` 0; API boots
+  with `OnlineOrderExpiryWorker` started; the rehearsal script correctly
+  reports BLOCKED here (no SSLCommerz store id/password, callback URLs are
+  not HTTPS).
+- **Still not proven:** a real sandbox transaction, IPN delivery and provider
+  refund. Wallet top-up/spend remains unimplemented (needs a nullable
+  `PaymentAttempt.orderId` and a stored-value decision).

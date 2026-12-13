@@ -9,6 +9,7 @@ import { SslCommerzClient } from "./sslcommerz.client";
 import { MfsAdminController, MfsPaymentsController } from "./mfs/mfs.controller";
 import { MfsPaymentsService } from "./mfs/mfs.service";
 import { MfsOrderExpiryWorker } from "./mfs-order-expiry.worker";
+import { OnlineOrderExpiryWorker } from "./online-order-expiry.worker";
 
 /**
  * Payment paths: SSLCommerz hosted checkout and personal-number mobile money
@@ -17,7 +18,7 @@ import { MfsOrderExpiryWorker } from "./mfs-order-expiry.worker";
 @Module({
   imports: [PromotionsModule, CustomersModule],
   controllers: [PaymentsController, BkashPaymentsController, MfsPaymentsController, MfsAdminController, AdminPaymentsReviewController],
-  providers: [PaymentsService, GatewayRefundService, SslCommerzClient, BkashClient, MfsPaymentsService, MfsOrderExpiryWorker],
+  providers: [PaymentsService, GatewayRefundService, SslCommerzClient, BkashClient, MfsPaymentsService, MfsOrderExpiryWorker, OnlineOrderExpiryWorker],
   exports: [PaymentsService, MfsPaymentsService, GatewayRefundService],
 })
 export class PaymentsModule {}

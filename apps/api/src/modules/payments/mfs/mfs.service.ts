@@ -416,11 +416,13 @@ export class MfsPaymentsService {
     });
     if (!session) throw new UnauthorizedException("An active administrator session is required.");
     if (session.user.role !== "ADMIN") {
-      const granted = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "PLATFORM_WRITE" } },
+      // Shared vocabulary is `platform:manage`; the older PLATFORM_WRITE rows
+      // still grant access so existing staff are not locked out.
+      const rows = await this.prisma.adminPermission.findMany({
+        where: { userId: session.userId, permission: { in: ["platform:manage", "PLATFORM_WRITE"] } },
         select: { id: true },
       });
-      if (!granted) throw new ForbiddenException("You do not have permission to change payment settings.");
+      if (!rows.length) throw new ForbiddenException("You do not have permission to change payment settings.");
     }
     await this.prisma.customerSession.updateMany({
       where: { id: session.id, revokedAt: null },

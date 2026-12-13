@@ -21,6 +21,7 @@ import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.clie
 import { BkashClient, BkashError, bkashGatewayUrl } from "./bkash.client";
 import { GatewayRefundService } from "./gateway-refund.service";
 import { LoyaltyService } from "../customers/loyalty.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 
 /**
  * Online payment lifecycle for hosted checkout.
@@ -599,57 +600,7 @@ export class PaymentsService {
       });
       if (marked.count !== 1) return { alreadyPaid: true };
       if (attempt.preOrderAdvance) {
-        const reservation = await tx.preOrderReservation.findFirst({
-          where: { orderId: attempt.orderId },
-          select: {
-            id: true, campaignId: true, quantity: true, unitPricePaisa: true,
-            advanceDuePaisa: true, paidPaisa: true, orderId: true, reservationCode: true,
-          },
-        });
-        if (reservation) {
-          const paid = reservation.paidPaisa + attempt.amountPaisa;
-          const total = reservation.unitPricePaisa * BigInt(reservation.quantity);
-          const outstanding = total > paid ? total - paid : 0n;
-          const advanceCleared = reservation.advanceDuePaisa <= paid;
-          await tx.preOrderReservation.update({
-            where: { id: reservation.id },
-            data: {
-              paidPaisa: paid,
-              paymentStatus: advanceCleared ? "PAID" : "PARTIALLY_PAID",
-            },
-          });
-          await tx.preOrderPayment.create({
-            data: {
-              reservationId: reservation.id,
-              amountPaisa: attempt.amountPaisa,
-              method: "GATEWAY",
-              reference: attempt.tranId,
-              status: "PAID",
-              gatewayTranId: attempt.tranId,
-              gatewayBankTranId: validation.bankTranId,
-              recordedByRole: "GATEWAY",
-            },
-          });
-          if (reservation.orderId) {
-            await tx.order.update({
-              where: { id: reservation.orderId },
-              data: {
-                // The rest is collected as cash at the door.
-                paymentStatus: outstanding === 0n ? "PAID" : "PARTIALLY_PAID",
-                codDuePaisa: outstanding,
-              },
-            });
-          }
-          await tx.preOrderEvent.create({
-            data: {
-              campaignId: reservation.campaignId,
-              reservationId: reservation.id,
-              actorRole: "GATEWAY",
-              action: "ADVANCE_PAID_ONLINE",
-              summary: `Online advance received for ${reservation.reservationCode}. ${outstanding === 0n ? "Fully paid." : "The balance is cash on delivery."}`,
-            },
-          });
-        }
+        await this.applyPreOrderAdvance(tx, attempt, validation.bankTranId);
         return { alreadyPaid: false, preOrder: true };
       }
       await tx.order.updateMany({
@@ -811,7 +762,12 @@ export class PaymentsService {
         data: { status: "PAID", bkashTrxId: trxId, paidAt: new Date(), validatedAt: new Date(), failureReason: null },
       });
       if (marked.count !== 1) return { alreadyPaid: true };
-      if (attempt.preOrderAdvance) return { alreadyPaid: false, preOrder: true };
+      if (attempt.preOrderAdvance) {
+        // Same ledger move as the SSLCommerz path. Without it a bKash advance
+        // was marked PAID on the attempt but the reservation stayed unpaid.
+        await this.applyPreOrderAdvance(tx, attempt, null);
+        return { alreadyPaid: false, preOrder: true };
+      }
       await tx.order.updateMany({ where: { id: attempt.orderId, paymentStatus: { not: "PAID" } }, data: { paymentStatus: "PAID" } });
       await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
       await tx.orderEvent.create({
@@ -978,6 +934,135 @@ export class PaymentsService {
     };
   }
 
+  /**
+   * Pure arithmetic for one validated online advance. Exported for tests:
+   * a wrong result here silently loses the customer's money.
+   */
+  static advanceSettlement(input: {
+    amountPaisa: bigint;
+    paidPaisa: bigint;
+    advanceDuePaisa: bigint;
+    unitPricePaisa: bigint;
+    quantity: number;
+  }): { paidPaisa: bigint; outstandingPaisa: bigint; advanceCleared: boolean; paymentStatus: "PAID" | "PARTIALLY_PAID" } {
+    const paidPaisa = input.paidPaisa + input.amountPaisa;
+    const total = input.unitPricePaisa * BigInt(input.quantity);
+    const outstandingPaisa = total > paidPaisa ? total - paidPaisa : 0n;
+    const advanceCleared = input.advanceDuePaisa <= paidPaisa;
+    return {
+      paidPaisa,
+      outstandingPaisa,
+      advanceCleared,
+      paymentStatus: advanceCleared ? "PAID" : "PARTIALLY_PAID",
+    };
+  }
+
+  /**
+   * Record a validated online pre-order advance in one transaction: the
+   * reservation total, the delivery order's cash balance and an append-only
+   * payment row. Both providers call this, and a retry of the same attempt
+   * cannot add the amount twice.
+   */
+  private async applyPreOrderAdvance(
+    tx: Prisma.TransactionClient,
+    attempt: { orderId: string; tranId: string; amountPaisa: bigint },
+    bankTranId: string | null,
+  ): Promise<boolean> {
+    const reservation = await tx.preOrderReservation.findFirst({
+      where: { orderId: attempt.orderId },
+      select: {
+        id: true, campaignId: true, quantity: true, unitPricePaisa: true,
+        advanceDuePaisa: true, paidPaisa: true, orderId: true, reservationCode: true,
+      },
+    });
+    if (!reservation) return false;
+    // The attempt-level guard already ran, but a manual/duplicate path must
+    // also never write the same advance twice.
+    const already = await tx.preOrderPayment.findFirst({
+      where: { reservationId: reservation.id, reference: attempt.tranId },
+      select: { id: true },
+    });
+    if (already) return true;
+
+    const settlement = PaymentsService.advanceSettlement({
+      amountPaisa: attempt.amountPaisa,
+      paidPaisa: reservation.paidPaisa,
+      advanceDuePaisa: reservation.advanceDuePaisa,
+      unitPricePaisa: reservation.unitPricePaisa,
+      quantity: reservation.quantity,
+    });
+    await tx.preOrderReservation.update({
+      where: { id: reservation.id },
+      data: { paidPaisa: settlement.paidPaisa, paymentStatus: settlement.paymentStatus },
+    });
+    await tx.preOrderPayment.create({
+      data: {
+        reservationId: reservation.id,
+        amountPaisa: attempt.amountPaisa,
+        method: "GATEWAY",
+        reference: attempt.tranId,
+        status: "PAID",
+        gatewayTranId: attempt.tranId,
+        gatewayBankTranId: bankTranId,
+        recordedByRole: "GATEWAY",
+      },
+    });
+    if (reservation.orderId) {
+      await tx.order.update({
+        where: { id: reservation.orderId },
+        data: {
+          // The rest is collected as cash at the door.
+          paymentStatus: settlement.outstandingPaisa === 0n ? "PAID" : "PARTIALLY_PAID",
+          codDuePaisa: settlement.outstandingPaisa,
+        },
+      });
+    }
+    await tx.preOrderEvent.create({
+      data: {
+        campaignId: reservation.campaignId,
+        reservationId: reservation.id,
+        actorRole: "GATEWAY",
+        action: "ADVANCE_PAID_ONLINE",
+        summary: `Online advance received for ${reservation.reservationCode}. ${settlement.outstandingPaisa === 0n ? "Fully paid." : "The balance is cash on delivery."}`,
+      },
+    });
+    return true;
+  }
+
+  /**
+   * Cancel online orders (SSLCommerz / bKash merchant) that never got paid.
+   * Without this sweep an abandoned hosted checkout holds the reserved stock
+   * and coupon forever: the IPN for a payment that never happened never comes.
+   * A PAID attempt is never selected, so a validated payment is safe even when
+   * its IPN is slow.
+   */
+  async expireAbandonedOnlineOrders(windowMinutes: number, limit = 50): Promise<number> {
+    const cutoff = new Date(Date.now() - windowMinutes * 60 * 1000);
+    const stale = await this.prisma.order.findMany({
+      where: {
+        paymentMethod: { in: ["SSLCOMMERZ", "BKASH_MERCHANT"] },
+        paymentStatus: "UNPAID",
+        status: "PENDING_SELLER_ACCEPTANCE",
+        createdAt: { lte: cutoff },
+        paymentAttempts: { none: { status: "PAID" } },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+      take: limit,
+    });
+    let expired = 0;
+    for (const row of stale) {
+      const cancelled = await this.releaseUnpaidOrder(row.id, "ONLINE_PAYMENT_EXPIRED");
+      if (!cancelled) continue;
+      await this.prisma.paymentAttempt.updateMany({
+        where: { orderId: row.id, status: "INITIATED" },
+        data: { status: "EXPIRED", failureReason: `No payment arrived within ${windowMinutes} minutes.` },
+      });
+      expired += 1;
+    }
+    return expired;
+  }
+
   private async markNotification(
     id: string,
     state: "PROCESSED" | "IGNORED" | "FAILED",
@@ -1008,14 +1093,20 @@ export class PaymentsService {
     const tokenHash = createHash("sha256").update(match[1]).digest("hex");
     const session = await this.prisma.customerSession.findFirst({
       where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["ADMIN", "STAFF"] } } },
-      select: { id: true, userId: true, user: { select: { role: true } } },
+      select: {
+        id: true,
+        userId: true,
+        user: { select: { role: true, isSuperAdmin: true, adminPermissions: { select: { permission: true } } } },
+      },
     });
     if (!session) throw new UnauthorizedException("An active administrator session is required.");
     if (session.user.role !== "ADMIN") {
-      const granted = await this.prisma.adminPermission.findUnique({
-        where: { userId_permission: { userId: session.userId, permission: "PAYMENTS_REVIEW" } },
-        select: { id: true },
-      });
+      // A STAFF account needs the explicit permission row. ADMIN keeps full
+      // access, as before. The shared vocabulary is `payments:manage`; the old
+      // PAYMENTS_REVIEW string is still honoured so granted rows keep working.
+      const granted = (session.user.adminPermissions ?? []).some(
+        (row) => row.permission === ADMIN_PERMISSIONS.PAYMENTS_MANAGE || row.permission === "PAYMENTS_REVIEW",
+      );
       if (!granted) throw new ForbiddenException("You do not have permission to review payments.");
     }
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
