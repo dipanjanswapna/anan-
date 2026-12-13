@@ -276,7 +276,17 @@ jobs:
           # inside the backup directory.
           ( cd /tmp/anan-backups && sha256sum -c ./*.sha256 )
       - name: Restore the backup and compare row counts
-        run: bash scripts/backup-restore-test.sh
+        # The drill log is not public. Re-emit the last lines as error
+        # annotations so the failure reason is readable from the check run.
+        run: |
+          set +e
+          output="$(bash scripts/backup-restore-test.sh 2>&1)"
+          status=$?
+          printf '%s\n' "$output"
+          printf '%s\n' "$output" | tail -25 | while IFS= read -r line; do
+            echo "::error title=Restore drill::$line"
+          done
+          exit "$status"
       - name: Refuse a restore onto the source database
         run: |
           set +e

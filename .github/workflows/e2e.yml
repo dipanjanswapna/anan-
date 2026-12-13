@@ -126,6 +126,12 @@ jobs:
             ? `## Failing browser tests (${failed.length})\n\n\`\`\`\n${failed.join("\n\n")}\n\`\`\`\n`
             : "## Browser suite failed without a failed test record\n";
           fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY ?? "/dev/stdout", summary);
+          // Annotations are public on the check run, unlike the job log.
+          for (const failure of failed) {
+            const [title, ...rest] = failure.split("\n");
+            const detail = rest.join("; ");
+            console.log(`::error title=${title}::${detail}`);
+          }
           console.log(summary);
           NODE
       - name: Upload failure artefacts
