@@ -274,7 +274,7 @@ export class CatalogService {
         where: { productId: product.id, status: "PUBLISHED" },
         orderBy: { createdAt: "desc" },
         take: 20,
-        select: { id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true, user: { select: { name: true } } },
+        select: { id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true, user: { select: { name: true } }, storeReply: { select: { body: true, createdAt: true } } },
       }),
       this.prisma.productReview.groupBy({
         by: ["rating"],
@@ -338,8 +338,20 @@ export class CatalogService {
         verifiedPurchaseAt: review.verifiedPurchaseAt.toISOString(),
         author: review.user.name ?? "ANAN customer",
         verified: true,
+        reply: review.storeReply ? { body: review.storeReply.body, createdAt: review.storeReply.createdAt.toISOString() } : null,
       })),
     };
+  }
+
+  async getRecommendedProducts(limit = 12) {
+    const safeLimit = Math.max(1, Math.min(48, limit || 12));
+    const products = await this.prisma.product.findMany({
+      where: { status: "APPROVED", visibility: "PUBLIC", seller: { status: "APPROVED" } },
+      orderBy: [{ createdAt: "desc" }],
+      take: safeLimit,
+      include: { category: { select: { id: true, nameEn: true, slug: true } }, seller: { select: { id: true, storeName: true, storeSlug: true } } },
+    });
+    return { items: products, total: products.length };
   }
 
   async getStorefront(storeSlug: string, query: CatalogQueryDto) {

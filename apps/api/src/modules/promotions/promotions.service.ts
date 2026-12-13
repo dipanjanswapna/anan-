@@ -1381,6 +1381,19 @@ export class PromotionsService {
     return { id, status, message: `Campaign ${status.toLowerCase()}.` };
   }
 
+  async runDuePromotions(): Promise<{ expiredCampaigns: number; expiredCodes: number }> {
+    const now = new Date();
+    const campaigns = await this.prisma.discountCampaign.updateMany({
+      where: { status: "ACTIVE", endsAt: { not: null, lte: now } },
+      data: { status: "EXPIRED" },
+    });
+    const codes = await this.prisma.promoCode.updateMany({
+      where: { isActive: true, endsAt: { not: null, lte: now } },
+      data: { isActive: false },
+    });
+    return { expiredCampaigns: campaigns.count, expiredCodes: codes.count };
+  }
+
   private randomCode(length: number, prefix: string): string {
     let body = "";
     for (let index = 0; index < length; index += 1) body += CODE_ALPHABET[randomInt(0, CODE_ALPHABET.length)];

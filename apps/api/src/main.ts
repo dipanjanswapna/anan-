@@ -5,6 +5,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { AuthRateLimitService } from "./modules/auth/auth-rate-limit.service";
 
 async function bootstrap(): Promise<void> {
   // Logs are not buffered: a logger is never attached later, so buffering would
@@ -62,10 +63,34 @@ async function bootstrap(): Promise<void> {
   );
   app.enableShutdownHooks();
 
+  // Shared, PostgreSQL-backed rate limiting (safe across API replicas).
+  const rateLimiter = app.get(AuthRateLimitService);
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    const ip = rateLimiter.clientIp(req) ?? "unknown";
+    const authPath = req.path.startsWith("/api/v1/auth");
+    const scope = authPath ? "api.auth.ip" : "api.general.ip";
+    const limit = authPath ? 20 : 200;
+    const decision = await rateLimiter.consume(scope as never, ip, limit);
+    if (!decision.allowed) {
+      res.status(429).json({ message: "Too many requests. Please try again later.", retryAfterSeconds: decision.retryAfterSeconds });
+      return;
+    }
+    next();
+  });
+
   const port = config.get<number>("PORT", 4000);
   await app.listen(port, "0.0.0.0");
   Logger.log(`ANAN API listening on 0.0.0.0:${port} (${config.get<string>("NODE_ENV", "development")}).`, "Bootstrap");
 }
+
+process.on("uncaughtException", (error: Error) => {
+  Logger.error("Uncaught exception; exiting for restart.", error.stack, "Bootstrap");
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason: unknown) => {
+  Logger.error("Unhandled rejection; exiting for restart.", reason instanceof Error ? reason.stack : String(reason), "Bootstrap");
+  process.exit(1);
+});
 
 bootstrap().catch((error: unknown) => {
   Logger.error("ANAN API failed to start.", error instanceof Error ? error.stack : String(error), "Bootstrap");

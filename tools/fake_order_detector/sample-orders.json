@@ -1,0 +1,5 @@
+[
+  {"id":"o1","userId":"u1","phone":"+8801700000001","ip":"1.2.3.4","amountPaisa":120000,"paymentMethod":"COD","status":"PENDING","createdAt":"2026-12-13T10:00:00","itemCount":2,"deviceFingerprint":"devA"},
+  {"id":"o2","userId":"u2","phone":"+8801700000001","ip":"1.2.3.4","amountPaisa":900000,"paymentMethod":"COD","status":"PENDING","createdAt":"2026-12-13T10:10:00","itemCount":25,"deviceFingerprint":"devA"},
+  {"id":"o3","userId":"u3","phone":"+8801700000002","ip":"5.6.7.8","amountPaisa":50000,"paymentMethod":"BKASH","status":"CONFIRMED","createdAt":"2026-12-13T09:00:00","itemCount":1,"deviceFingerprint":"devB"}
+]

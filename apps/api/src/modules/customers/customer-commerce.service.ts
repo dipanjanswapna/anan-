@@ -383,8 +383,12 @@ export class CustomerCommerceService {
     // follows the platform default. Snapshotting the effective rate keeps past
     // orders immune to later rate changes and stops a zero-rate store from
     // shipping orders with no commission.
-    const commissionPolicy = await tx.commissionPolicy.findUnique({
+    // Ensure the policy row exists so a store that follows the platform
+    // default always has a real default to follow, even on a fresh database.
+    const commissionPolicy = await tx.commissionPolicy.upsert({
       where: { id: "platform" },
+      create: { id: "platform" },
+      update: {},
       select: { defaultRateBps: true },
     });
     const effectiveRate = (storeRateBps: number) => effectiveCommissionRate(storeRateBps, commissionPolicy?.defaultRateBps ?? 0);

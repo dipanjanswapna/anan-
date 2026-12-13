@@ -15,7 +15,6 @@ import { RichText } from "@/lib/rich-text";
  */
 export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
   const visible = sections
-    .filter((section) => section.sectionType !== "TOP_CATEGORIES")
     .sort((a, b) => a.sortOrder - b.sortOrder);
 
   if (visible.length === 0) return null;
@@ -26,6 +25,34 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
         const heading = section.headingEn ?? undefined;
         const content = (section.content ?? {}) as Record<string, unknown>;
         const text = (key: string) => (typeof content[key] === "string" ? String(content[key]) : "");
+
+        if (section.sectionType === "TOP_CATEGORIES") {
+          if (!section.categories?.length) return null;
+          return (
+            <section key={section.id} className="container-shell py-6">
+              {heading ? <h2 className="mb-4 text-[18px] font-bold text-[#282C3F]">{heading}</h2> : null}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                {section.categories.map((category) => (
+                  <a
+                    key={category.id}
+                    href={`/categories/${encodeURIComponent(category.slug)}`}
+                    className="group rounded-[4px] border border-[#EAEAEC] bg-white p-3 transition hover:border-[#FF3F6C]"
+                  >
+                    {category.imageUrl ? (
+                      <img src={category.imageUrl} alt={category.nameEn} className="mb-2 h-20 w-full rounded-[4px] object-cover" />
+                    ) : (
+                      <div className="mb-2 flex h-20 items-center justify-center rounded-[4px] bg-[#F5F5F6] text-2xl font-bold text-[#FF3F6C]">
+                        {category.nameEn.charAt(0)}
+                      </div>
+                    )}
+                    <div className="text-[12px] font-bold text-[#282C3F] group-hover:text-[#FF3F6C]">{category.nameEn}</div>
+                    <div className="text-[10px] text-[#94969F]">{category.productCount ?? 0} items</div>
+                  </a>
+                ))}
+              </div>
+            </section>
+          );
+        }
 
         if (section.sectionType === "PRODUCT_RAIL" || section.sectionType === "FLASH_SALE") {
           if (!section.products?.length) return null;

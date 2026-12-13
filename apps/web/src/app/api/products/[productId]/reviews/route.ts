@@ -10,7 +10,15 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pro
   const { productId } = await context.params;
   if (!validId(productId)) return NextResponse.json({ message: "Invalid product id." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/products/${productId}/reviews`, { cache: "no-store" });
+    const take = request.nextUrl.searchParams.get("take");
+    const skip = request.nextUrl.searchParams.get("skip");
+    const sort = request.nextUrl.searchParams.get("sort");
+    const qs = new URLSearchParams();
+    if (take) qs.set("take", take);
+    if (skip) qs.set("skip", skip);
+    if (sort) qs.set("sort", sort);
+    const query = qs.toString() ? `?${qs.toString()}` : "";
+    const upstream = await fetch(`${apiBase()}/products/${productId}/reviews${query}`, { cache: "no-store" });
     const payload = await upstream.json().catch(() => ({}));
     return NextResponse.json(payload, { status: upstream.status });
   } catch {

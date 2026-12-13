@@ -7,6 +7,8 @@ import { resolveClientIp } from "./client-ip";
 
 /** Scopes are explicit strings so a counter can never be shared across actions. */
 export type AuthRateLimitScope =
+  | "api.general.ip"
+  | "api.auth.ip"
   | "otp.request.ip"
   | "otp.verify.ip"
   | "demo.signin.ip"

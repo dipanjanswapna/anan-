@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone,
+  Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone,
 } from "lucide-react";
 
 export type WorkspaceApp = "admin" | "seller";
@@ -25,6 +25,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/products", label: "Product review", icon: PackageCheck },
         { href: "/admin/preorders", label: "Pre-order control", icon: CalendarClock },
         { href: "/admin/chat", label: "Chat moderation", icon: MessageSquare },
+        { href: "/admin/reviews", label: "Review moderation", icon: Star },
         { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
         { href: "/admin/returns", label: "Returns & disputes", icon: RotateCcw },
       ],

@@ -3,6 +3,7 @@ import { Prisma, SellerPayoutStatus } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { StoreAuth } from "../stores/store-auth.service";
+import { effectiveCommissionRate } from "./commission-rate";
 import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
 
 const PAYOUT_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER"] as const;
@@ -318,10 +319,14 @@ export class SellerFinanceService {
     const refundsPaisa = -(kindTotals.get("REFUND") ?? 0n);
     const adjustmentsPaisa = kindTotals.get("ADJUSTMENT") ?? 0n;
     const netEarningsPaisa = grossSalesPaisa - commissionPaisa - refundsPaisa + adjustmentsPaisa;
-    const [store, appliedRates, notifications, unreadNotifications] = await Promise.all([
+    const [store, commissionPolicy, appliedRates, notifications, unreadNotifications] = await Promise.all([
       this.prisma.sellerProfile.findUnique({
         where: { id: seller.id },
         select: { commissionRateBps: true },
+      }),
+      this.prisma.commissionPolicy.findUnique({
+        where: { id: "platform" },
+        select: { defaultRateBps: true },
       }),
       // The rate that actually priced this seller's delivered orders. The
       // profile rate is the current store rate (0 = platform default); past
@@ -341,14 +346,19 @@ export class SellerFinanceService {
       }),
       this.prisma.sellerNotification.count({ where: { sellerProfileId: seller.id, readAt: null } }),
     ]);
+    const policyDefaultRateBps = commissionPolicy?.defaultRateBps ?? 0;
 
     return {
       seller,
       settlementHoldDays: HOLD_DAYS,
       summary: {
         // The rate that charged the most delivered orders (the snapshot on
-        // each order). Fall back to the profile rate when nothing delivered.
-        commissionRateBps: appliedRates[0]?.commissionRateBps ?? store?.commissionRateBps ?? 0,
+        // each order). A zero snapshot on a legacy order means "unset", so
+        // follow the platform default; fall back to the effective profile
+        // rate when nothing has been delivered yet.
+        commissionRateBps: appliedRates[0]?.commissionRateBps && appliedRates[0].commissionRateBps > 0
+          ? appliedRates[0].commissionRateBps
+          : effectiveCommissionRate(store?.commissionRateBps, policyDefaultRateBps),
         grossSalesPaisa: grossSalesPaisa.toString(),
         commissionPaisa: commissionPaisa.toString(),
         refundsPaisa: refundsPaisa.toString(),

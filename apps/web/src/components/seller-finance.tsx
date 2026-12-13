@@ -87,6 +87,12 @@ export function SellerFinance() {
   }
 
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const timer = setInterval(() => { if (!busy) void load(); }, 60000);
+    const onVisibility = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisibility); };
+  }, [busy]);
 
   async function markNotificationsRead() {
     try {
@@ -137,7 +143,7 @@ try {
         </span>
       </section>
 
-      {error ? <div className="flex items-start gap-2 rounded-[10px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</div> : null}
+      {error ? <div className="flex items-start justify-between gap-2 rounded-[10px] border border-red-200 bg-red-50 p-3 text-xs text-red-700"><span className="flex items-start gap-2"><CircleAlert size={15} className="mt-0.5 shrink-0" /> {error}</span><button type="button" onClick={() => void load()} className="shrink-0 rounded-[4px] border border-red-200 bg-white px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em] text-red-700 hover:bg-red-100">Retry</button></div> : null}
 
       {data?.notifications?.length ? (
         <section className="rounded-[12px] border border-[#e9e2f3] bg-white p-4">

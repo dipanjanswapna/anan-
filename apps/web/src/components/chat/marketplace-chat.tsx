@@ -295,17 +295,40 @@ export function MarketplaceChat({
   const pollBusyRef = useRef(false);
   const bootedRef = useRef(false);
   const unreadRef = useRef(0);
+  const [connection, setConnection] = useState<"connecting" | "live" | "reconnecting" | "offline">("connecting");
 
   const fetchJson = useCallback(async (url: string, init?: RequestInit) => {
-    const response = await fetch(url, { cache: "no-store", credentials: "same-origin", ...init });
-    const payload = await response.json().catch(() => ({}));
-    if (response.status === 401) {
-      const next = encodeURIComponent(window.location.pathname + window.location.search);
-      window.location.assign(`/login?next=${next}`);
-      throw new Error("Please sign in to continue.");
+    const method = (init?.method ?? "GET").toUpperCase();
+    const retryable = method === "GET";
+    const attempts = retryable ? 2 : 1;
+    let lastError: unknown = null;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const response = await fetch(url, { cache: "no-store", credentials: "same-origin", ...init });
+        const payload = await response.json().catch(() => ({}));
+        if (response.status === 401) {
+          const next = encodeURIComponent(window.location.pathname + window.location.search);
+          window.location.assign(`/login?next=${next}`);
+          throw new Error("Please sign in to continue.");
+        }
+        if (!response.ok) {
+          if (retryable && response.status >= 500 && attempt < attempts - 1) {
+            await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+            continue;
+          }
+          throw new Error((payload as { message?: string }).message || "Something went wrong.");
+        }
+        return payload;
+      } catch (cause) {
+        lastError = cause;
+        if (retryable && attempt < attempts - 1 && !(cause instanceof Error && cause.message === "Please sign in to continue.")) {
+          await new Promise((resolve) => setTimeout(resolve, 300 * (attempt + 1)));
+          continue;
+        }
+        throw cause;
+      }
     }
-    if (!response.ok) throw new Error((payload as { message?: string }).message || "Something went wrong.");
-    return payload;
+    throw lastError instanceof Error ? lastError : new Error("Something went wrong.");
   }, []);
 
   const loadList = useCallback(async (silent = false) => {
@@ -437,20 +460,50 @@ export function MarketplaceChat({
 
   useEffect(() => {
     if (!activeId) return;
-    const timer = setInterval(async () => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const tick = async () => {
+      if (document.hidden) return;
       if (pollBusyRef.current) return;
       pollBusyRef.current = true;
-      await loadThread(activeId, true);
-      await loadList(true);
-      pollBusyRef.current = false;
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [activeId, loadList, loadThread]);
+      try {
+        await loadThread(activeId, true);
+        await loadList(true);
+      } finally {
+        pollBusyRef.current = false;
+      }
+    };
+    const start = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => void tick(), connection === "live" ? 8000 : 4000);
+    };
+    start();
+    const onVisibility = () => {
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    return () => {
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+    };
+  }, [activeId, connection, loadList, loadThread]);
 
   useEffect(() => {
     if (!activeId) return;
-    const source = new EventSource("/api/chat/stream");
-    const handler = (event: MessageEvent) => {
+    let closed = false;
+    let source: EventSource | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    const clearRetry = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
+    const handleEvent = (event: MessageEvent) => {
       try {
         const data = JSON.parse(event.data) as { conversationId?: string };
         if (!data.conversationId) return;
@@ -460,10 +513,41 @@ export function MarketplaceChat({
         // A malformed event is ignored; polling still reconciles the thread.
       }
     };
-    source.addEventListener("message", handler);
+
+    const connect = () => {
+      if (closed) return;
+      clearRetry();
+      setConnection(attempt === 0 ? "connecting" : "reconnecting");
+      try {
+        source = new EventSource("/api/chat/stream");
+      } catch {
+        setConnection("offline");
+        retryTimer = setTimeout(connect, 4000);
+        return;
+      }
+      source.onopen = () => {
+        attempt = 0;
+        setConnection("live");
+      };
+      source.addEventListener("message", handleEvent);
+      source.onerror = () => {
+        if (closed) return;
+        source?.close();
+        source = null;
+        setConnection("reconnecting");
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(attempt, 5));
+        attempt = Math.min(attempt + 1, 6);
+        retryTimer = setTimeout(connect, delay);
+      };
+    };
+
+    connect();
     return () => {
-      source.removeEventListener("message", handler);
-      source.close();
+      closed = true;
+      clearRetry();
+      source?.removeEventListener("message", handleEvent);
+      source?.close();
+      source = null;
     };
   }, [activeId, loadList, loadThread]);
 
@@ -722,6 +806,18 @@ export function MarketplaceChat({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-bold ${
+            connection === "live"
+              ? "border-[#C8EBDD] bg-[#F2FBF7] text-[#087A65]"
+              : connection === "reconnecting" || connection === "connecting"
+                ? "border-[#FFD9A8] bg-[#FFF8EE] text-[#9A6200]"
+                : "border-[#FFD6DE] bg-[#FFF7F9] text-[#B4233C]"
+          }`} aria-live="polite">
+            <span className={`h-1.5 w-1.5 rounded-full ${
+              connection === "live" ? "bg-[#03A685]" : connection === "offline" ? "bg-[#B4233C]" : "animate-pulse bg-[#F59E0B]"
+            }`} aria-hidden />
+            {connection === "live" ? "Live" : connection === "connecting" ? "Connecting…" : connection === "reconnecting" ? "Reconnecting…" : "Offline · polling"}
+          </span>
           {unreadTotal > 0 ? (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF0F4] px-2.5 py-1 text-[10px] font-bold text-[#FF3F6C]">
               <MessageCircle size={12} aria-hidden /> {unreadTotal} unread
@@ -736,7 +832,10 @@ export function MarketplaceChat({
       {error ? (
         <div role="alert" className="flex items-start justify-between gap-3 border-b border-[#FFD6DE] bg-[#FFF7F9] px-4 py-2.5 text-[11.5px] font-semibold text-[#B4233C]">
           <span>{error}</span>
-          <button type="button" onClick={() => setError("")} aria-label="Dismiss error" className="shrink-0"><X size={14} /></button>
+          <span className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => { setError(""); void loadList(); if (activeId) void loadThread(activeId, true); }} className="rounded-[3px] border border-[#FFD6DE] bg-white px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.04em] text-[#B4233C] hover:bg-[#FFF0F4]">Retry</button>
+            <button type="button" onClick={() => setError("")} aria-label="Dismiss error" className="shrink-0"><X size={14} /></button>
+          </span>
         </div>
       ) : null}
       {notice ? (

@@ -71,6 +71,7 @@ export class ReviewsService {
     createdAt: Date;
     verifiedPurchaseAt: Date;
     user: { name: string | null };
+    storeReply?: { body: string; createdAt: Date } | null;
   }) {
     return {
       id: review.id,
@@ -81,19 +82,40 @@ export class ReviewsService {
       verifiedPurchaseAt: review.verifiedPurchaseAt.toISOString(),
       author: maskName(review.user.name),
       verified: true,
+      reply: review.storeReply
+        ? { body: review.storeReply.body, createdAt: review.storeReply.createdAt.toISOString() }
+        : null,
     };
   }
 
-  async list(productId: string, take = 20) {
+  async list(productId: string, take = 20, skip = 0, sort: "newest" | "highest" | "lowest" = "newest") {
     const product = await this.prisma.product.findFirst({ where: { id: productId, status: "APPROVED" }, select: { id: true } });
     if (!product) throw new NotFoundException("Product not found");
-    const reviews = await this.prisma.productReview.findMany({
-      where: { productId, status: "PUBLISHED" },
-      orderBy: { createdAt: "desc" },
+    const orderBy =
+      sort === "highest" ? { rating: "desc" as const }
+      : sort === "lowest" ? { rating: "asc" as const }
+      : { createdAt: "desc" as const };
+    const [reviews, total] = await Promise.all([
+      this.prisma.productReview.findMany({
+        where: { productId, status: "PUBLISHED" },
+        orderBy,
+        skip: Math.max(0, skip),
+        take: Math.min(Math.max(take, 1), 50),
+        select: {
+          id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true,
+          user: { select: { name: true } },
+          storeReply: { select: { body: true, createdAt: true } },
+        },
+      }),
+      this.prisma.productReview.count({ where: { productId, status: "PUBLISHED" } }),
+    ]);
+    return {
+      summary: await this.summary(productId),
+      total,
+      skip: Math.max(0, skip),
       take: Math.min(Math.max(take, 1), 50),
-      select: { id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true, user: { select: { name: true } } },
-    });
-    return { summary: await this.summary(productId), reviews: reviews.map((review) => this.serialize(review)) };
+      reviews: reviews.map((review) => this.serialize(review)),
+    };
   }
 
   /** Drives the "write a review" panel: only delivered buyers may post, and only
@@ -175,9 +197,10 @@ export class ReviewsService {
       orderBy: { createdAt: "desc" },
       take: 60,
       select: {
-        id: true, rating: true, title: true, body: true, status: true, createdAt: true, verifiedPurchaseAt: true,
+        id: true, rating: true, title: true, body: true, status: true, createdAt: true, verifiedPurchaseAt: true, adminNote: true,
         user: { select: { name: true, phone: true } },
-        product: { select: { id: true, nameEn: true, slug: true, productCode: true } },
+        product: { select: { id: true, nameEn: true, slug: true, productCode: true, seller: { select: { id: true, storeName: true, storeSlug: true } } } },
+        storeReply: { select: { body: true, createdAt: true } },
       },
     });
     return {

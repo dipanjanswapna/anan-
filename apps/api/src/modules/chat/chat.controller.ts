@@ -200,15 +200,22 @@ export class ChatController {
     response.write("retry: 4000\n\n");
 
     let closed = false;
+    let ticking = false;
     let lastId: string | null = null;
-    const latest = await this.chat.latestIncoming(actor);
-    lastId = latest?.id ?? null;
+    try {
+      const latest = await this.chat.latestIncoming(actor);
+      lastId = latest?.id ?? null;
+    } catch {
+      lastId = null;
+    }
     response.write(`event: ready\ndata: ${JSON.stringify({ connectedAt: new Date().toISOString() })}\n\n`);
 
     const tick = async () => {
-      if (closed) return;
+      if (closed || ticking) return;
+      ticking = true;
       try {
         const incoming = await this.chat.latestIncoming(actor);
+        if (closed) return;
         if (incoming && incoming.id !== lastId) {
           lastId = incoming.id;
           response.write(
@@ -224,6 +231,8 @@ export class ChatController {
       } catch {
         // A transient database error must not tear down the browser's stream.
         if (!closed) response.write(": retry\n\n");
+      } finally {
+        ticking = false;
       }
     };
     const timer = setInterval(() => void tick(), 2500);

@@ -45,4 +45,9 @@ export class CatalogController {
   getProducts(@Query() query: CatalogQueryDto) {
     return this.catalog.getProducts(query);
   }
+
+  @Get("recommended")
+  getRecommended(@Query("limit") limit?: string) {
+    return this.catalog.getRecommendedProducts(Number(limit) || 12);
+  }
 }

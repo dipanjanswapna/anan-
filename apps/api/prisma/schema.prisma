@@ -148,6 +148,9 @@ model User {
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
   normalizedPhone        String?                   @unique
   passwordHash           String?
+  /// MFA (TOTP) secret for admin accounts. Stored encrypted at rest.
+  mfaSecret              String?
+  mfaEnabled             Boolean                   @default(false)
   /// Progressive throttling for password sign-in. Cleared on a success.
   failedLoginCount       Int                       @default(0)
   lockedUntil            DateTime?

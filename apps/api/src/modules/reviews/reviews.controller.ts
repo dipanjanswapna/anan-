@@ -7,8 +7,14 @@ export class ReviewsController {
   constructor(private readonly reviews: ReviewsService) {}
 
   @Get("products/:productId/reviews")
-  list(@Param("productId") productId: string, @Query("take") take?: string) {
-    return this.reviews.list(productId, take ? Number(take) : 20);
+  list(
+    @Param("productId") productId: string,
+    @Query("take") take?: string,
+    @Query("skip") skip?: string,
+    @Query("sort") sort?: string,
+  ) {
+    const parsedSort = sort === "highest" || sort === "lowest" ? sort : "newest";
+    return this.reviews.list(productId, take ? Number(take) : 20, skip ? Number(skip) : 0, parsedSort);
   }
 
   @Get("products/:productId/reviews/eligibility")

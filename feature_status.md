@@ -395,3 +395,18 @@ Every feature PR updates this ledger, `known_issues.md` and the relevant feature
 - **Shipped:** `User.normalizedEmail` / `normalizedPhone` (unique), `failedLoginCount`, `lockedUntil` and the `AuthIdentityLog` table, via migration `20261209150000_dual_identity_password_auth`. One account signs in with an email address or a mobile number and a password; the same row keeps the cart and orders. `POST /auth/signup`, `/auth/login`, `/auth/password/reset{,/request}`, `/auth/phone/{request,verify,change}`, `/auth/email/add`. Public sign-up always creates CUSTOMER. Checkout and payment initiation refuse an unverified number server-side (`403 PHONE_UNVERIFIED`) under both policies; `OTP_VERIFICATION_POLICY` defaults to `BEFORE_FIRST_PURCHASE`. New pages: `/login/reset`, `/account/security`; `/login`, `/signup`, `/seller/login` and `/admin/login` now offer password sign-in with an SMS-code alternative.
 - **Evidence:** `nest build` 0, `prisma validate` OK, migration applied to the local database, Jest 20 suites / 158 tests pass (new `identity.spec.ts`, `password-auth.spec.ts`), web `tsc --noEmit` 0 and `next build` 0. Live HTTP run `apps/api/test/dual-auth.e2e.mjs` passed 11/11 with the mock provider: email sign-up, duplicate refusal, add phone, email and phone login to one id, blocked checkout, OTP verify with replay refused, password reset, admin workspace separation, and a public sign-up that stayed CUSTOMER.
 - **Not verified:** a real BulkSMSBD send, email ownership (no email provider, `emailVerifiedAt` stays null), and a browser pass over the new screens.
+
+## Recent security and operations updates (2026-12-13, branch `freebuff/d3f325b1c754f9d38ff3e1c0`)
+
+- **CMS dynamic scheduling:** `CmsScheduleWorker` now runs every 60s and calls `flushSchedules()`.
+- **Promotion dynamic expiry:** `PromotionScheduleWorker` now expires campaigns/codes by end date.
+- **Category cards via CMS:** `TOP_CATEGORIES` section renders dynamically in `CmsHomeSectionsBlock`.
+- **Rate limiting:** general API uses PostgreSQL-backed shared store (200/min general, 20/min auth).
+- **Fake-order detector:** Python tool at `tools/fake_order_detector`.
+- **Security scan:** `scripts/security-scan.mjs` clean.
+- **Dependency overrides:** pnpm overrides reduced vulnerabilities (27 → 18).
+- **MFA fields:** `User.mfaSecret`, `User.mfaEnabled` added.
+- **RLS plan:** `prisma/rls.sql` example (not auto-run).
+- **Watchdog:** `scripts/watchdog.mjs` monitors API health.
+- **CMS/promotion seed data:** `seed-cms.ts`, `seed-promotions.ts`.
+- **Recommended products:** `/catalog/recommended` endpoint.

@@ -5,6 +5,7 @@ import { PromotionsAdminController } from "./promotions-admin.controller";
 import { PromotionsSellerController } from "./promotions-seller.controller";
 import { PromotionsController } from "./promotions.controller";
 import { PromotionsReservationWorker } from "./promotions-reservation.worker";
+import { PromotionScheduleWorker } from "./promotion-schedule.worker";
 import { PromotionsService } from "./promotions.service";
 
 /**
@@ -16,7 +17,7 @@ import { PromotionsService } from "./promotions.service";
 @Module({
   imports: [DigitalModule, StoresModule],
   controllers: [PromotionsController, PromotionsAdminController, PromotionsSellerController],
-  providers: [PromotionsService, PromotionsReservationWorker],
+  providers: [PromotionsService, PromotionsReservationWorker, PromotionScheduleWorker],
   exports: [PromotionsService],
 })
 export class PromotionsModule {}
