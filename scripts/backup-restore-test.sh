@@ -45,9 +45,15 @@ echo "2/4 Emptying the drill database"
 psql "$DRILL_DATABASE_URL" -v ON_ERROR_STOP=1 -q -c 'DROP SCHEMA IF EXISTS public CASCADE' -c 'CREATE SCHEMA public'
 
 echo "3/4 Restoring into the drill database"
+# A dump made by a role that owns the database also carries `CREATE SCHEMA
+# public`, which collides with the schema step 2 created. Drop that one entry
+# from the restore list instead of weakening --exit-on-error: every other
+# statement still has to succeed, so a partial restore cannot pass.
+pg_restore --list "$DUMP" | grep -v ' SCHEMA - public ' > "$TMP_DIR/restore.list" || true
 # --exit-on-error makes a partially restored database fail the drill instead of
 # looking healthy with missing tables.
-pg_restore --no-owner --no-privileges --exit-on-error --dbname "$DRILL_DATABASE_URL" "$DUMP"
+pg_restore --no-owner --no-privileges --exit-on-error \
+  --use-list "$TMP_DIR/restore.list" --dbname "$DRILL_DATABASE_URL" "$DUMP"
 
 echo "4/4 Comparing row counts"
 failed=0
