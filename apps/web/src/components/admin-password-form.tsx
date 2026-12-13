@@ -60,7 +60,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
     setBusy(true);
     setError("");
     try {
-      const response = await fetch("/api/auth/admin/login/mfa", {
+      const response = await fetch("/api/auth/password/admin/login/mfa", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ challengeToken: mfaToken, code: code.trim() }),

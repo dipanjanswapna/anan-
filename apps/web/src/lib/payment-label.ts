@@ -20,7 +20,7 @@ export function paymentLabel(method: string, status: string): string {
     if (normal === "PAID") return "Cash collected";
     if (normal === "REFUNDED") return "Refunded";
     if (normal === "PARTIALLY_REFUNDED") return "Partly refunded";
-    return "Cash on delivery — pay the courier";
+    return "Cash due at delivery";
   }
   return PLAIN[normal] ?? normal.replaceAll("_", " ").toLowerCase();
 }
