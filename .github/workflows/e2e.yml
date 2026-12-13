@@ -93,7 +93,41 @@ jobs:
           done
           echo "Storefront did not become ready"; tail -60 /tmp/web.log; exit 1
       - name: Run storefront and social end-to-end suites
-        run: pnpm --filter @anan/web test:e2e
+        env:
+          # A second, machine-readable report so the failure summary below can
+          # name the exact tests that failed without the private log.
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/results.json
+        run: pnpm --filter @anan/web exec playwright test --reporter=list,json
+      - name: Summarise failing browser tests
+        if: failure()
+        run: |
+          node - <<'NODE'
+          const fs = require("node:fs");
+          const path = "apps/web/playwright-report/results.json";
+          if (!fs.existsSync(path)) {
+            console.log("No JSON report was written.");
+            process.exit(0);
+          }
+          const report = JSON.parse(fs.readFileSync(path, "utf8"));
+          const failed = [];
+          const walk = (suite, trail) => {
+            for (const spec of suite.specs ?? []) {
+              for (const test of spec.tests ?? []) {
+                const last = test.results?.[test.results.length - 1];
+                if (last && last.status === "failed") {
+                  failed.push(`${[...trail, spec.title].join(" › ")} (${test.projectName})\n${(last.error?.message ?? "").split("\n").slice(0, 4).join("\n")}`);
+                }
+              }
+            }
+            for (const child of suite.suites ?? []) walk(child, [...trail, child.title]);
+          };
+          for (const suite of report.suites ?? []) walk(suite, [suite.title]);
+          const summary = failed.length
+            ? `## Failing browser tests (${failed.length})\n\n\`\`\`\n${failed.join("\n\n")}\n\`\`\`\n`
+            : "## Browser suite failed without a failed test record\n";
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY ?? "/dev/stdout", summary);
+          console.log(summary);
+          NODE
       - name: Upload failure artefacts
         if: failure()
         uses: actions/upload-artifact@v4
@@ -106,4 +140,4 @@ jobs:
           retention-days: 7
       - name: Show server logs on failure
         if: failure()
-        run: tail -80 /tmp/api.log /tmp/web.log
+        run: tail -80 /tmp/api.log /tmp/web.log || true

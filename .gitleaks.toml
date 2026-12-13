@@ -1,0 +1,21 @@
+# gitleaks configuration for ANAN.
+#
+# The default ruleset is kept; only two test fixtures are allowed, and only by
+# exact path. Both hold deliberately fake values that exist to exercise OTP and
+# TOTP code, never a real credential:
+#
+#   scripts/prod-preflight.test.mjs       placeholder OTP_HASH_SECRET strings
+#   apps/api/src/modules/auth/mfa.spec.ts fixed base32 secret for unit tests
+#
+# Do not add a path here because a scan is inconvenient. A real credential in
+# history needs rotation, not an allowlist entry.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake OTP and TOTP values used only by tests"
+paths = [
+  '''scripts/prod-preflight\.test\.mjs''',
+  '''apps/api/src/modules/auth/mfa\.spec\.ts''',
+]
