@@ -146,4 +146,11 @@ jobs:
           retention-days: 7
       - name: Show server logs on failure
         if: failure()
-        run: tail -80 /tmp/api.log /tmp/web.log || true
+        # The job log is not public, so the last lines become annotations too.
+        run: |
+          tail -80 /tmp/api.log /tmp/web.log || true
+          for log in /tmp/api.log /tmp/web.log; do
+            tail -15 "$log" 2>/dev/null | while IFS= read -r line; do
+              echo "::error title=${log##*/}::$line"
+            done
+          done
