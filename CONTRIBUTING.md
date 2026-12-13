@@ -2,7 +2,7 @@
 
 This repository uses a Git + GitHub workflow: every change lands through a Pull Request, CI must pass, and releases are tagged. The full model lives in [version control](docs/development/version-control.md), [branching](docs/development/branching-strategy.md) and [release](docs/development/release-process.md).
 
-Read [agents.md](agents.md) first — it holds the engineering rules for this codebase — then [docs/README.md](docs/README.md) for the map.
+Read [agents.md](agents.md) first — it holds the engineering rules for this codebase — then [docs/README.md](docs/README.md) for the map. [AGENTS.md](AGENTS.md) is a short pointer for tools that only look for the uppercase name; the rules live in `agents.md`.
 
 ## 1. Set up
 
@@ -63,7 +63,27 @@ pnpm --filter @anan/web test
 pnpm --filter @anan/web build
 ```
 
-A schema change also needs a committed migration, replayed on an empty PostgreSQL 16 database — see [the migration workflow](docs/database/migration-workflow.md).
+Run the focused check while you work (one Jest file, `tsc --noEmit`), then the affected set before pushing. A schema change also needs a committed migration, replayed on an empty PostgreSQL 16 database — see [the migration workflow](docs/database/migration-workflow.md).
+
+### Browser tests
+
+The Playwright suites need a seeded database, a running API and a running production build of the storefront (`apps/web/e2e/README.md` has the full sequence). Run the suite that covers your change:
+
+```bash
+pnpm --filter @anan/web test:e2e -- e2e/catalog.spec.ts
+pnpm --filter @anan/web test:e2e -- e2e/accessibility.spec.ts   # axe, WCAG 2 AA
+```
+
+### Tests you add
+
+| Change | Minimum test |
+|---|---|
+| Pure rule (pricing, commission, GTIN, ranking) | Unit test next to the module |
+| Service + database behaviour (order, stock, refund, permission) | Jest suite with the real Prisma model shapes, or an integration run |
+| Browser flow (checkout, seller editor, Admin console) | Playwright spec |
+| Security or permission change | Both paths: allowed and refused |
+
+A failing test is a signal: fix the cause, do not skip, delete or loosen the assertion. Tests that need provider credentials must skip with a clear reason and be listed as unverified in the PR.
 
 ## 5. Open a Pull Request
 

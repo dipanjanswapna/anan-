@@ -17,7 +17,8 @@ ANAN is a modular monolith: one Next.js web app, one NestJS API and an isolated 
 
 Current physical map:
 - Web: `apps/web/src/app` (routes and same-origin proxies), `components`, `lib`, `public`.
-- API: `apps/api/src/main.ts`, `app.module.ts`, `database/`, and `modules/{auth,catalog,customers,health,sellers,social-studio}`.
+- API: `apps/api/src/main.ts`, `app.module.ts`, `database/`, and `modules/{auth,categories,catalog,chat,cms,commission,customers,delivery,digital,finance,health,meta-ads,outbox,payments,platform,preorder,promotions,reviews,sellers,social-studio,stores}`.
+- `payments/` owns SSLCommerz, bKash merchant, personal mobile money, provider refunds and unused-order sweeps; `finance/` owns commission, seller ledger, payouts and PaymentJournal proofs. Money paths need tests at the `finance`/`payments` level, not only a UI check.
 - Database: `apps/api/prisma/schema.prisma`, append-only `migrations/`, `seed.ts`.
 - Worker: `services/social-media-worker/app.py`, Docker/entrypoint/dependencies and tests.
 - Docs and operations: `docs/`, `.github/workflows/`, root Docker/PNPM files.
@@ -74,7 +75,17 @@ The current `sellers` module contains seller onboarding/orders/products, product
 - Categories are a three-level tree (mother category → category → subcategory) stored in `Category` (`parentId`, `sortOrder`); see [category hierarchy](docs/catalog/category-hierarchy.md).
 - Never hardcode a category list in a page or component. Read `/api/v1/catalog/categories` through `apps/web/src/lib/category-tree.ts`.
 - Product listings must include descendants when filtering by a category slug; mother categories aggregate child counts.
-- There is no Admin category CRUD yet; category changes go through the seed or a reviewed migration task, never an ad-hoc second table or tag list.
+- Admin category CRUD lives in `apps/api/src/modules/categories/` (create, edit, archive, restore, move, delete, attributes) with its screen at `/admin/categories`. Every change is audited in `CategoryAuditLog`; never edit category rows by hand or add an ad-hoc second table or tag list.
+- `Product.slug` stays unique and stable: a rename may add a `CategoryRedirect`, never a duplicate slug.
+
+## Testing and verification
+
+- Write the test at the level that can fail for the right reason: a unit test for a pure rule, an integration/Jest suite for service + database behaviour, a Playwright test for a browser flow. Pick the smallest level that proves the change, and add the wider level only when the change crosses that boundary.
+- Behaviour changes start with a failing test. Money, stock, permission, payment and migration changes always need one before the fix.
+- A failing test is a signal, never an obstacle. Do not skip, delete, loosen or `--forceExit` a test to get green. Find the root cause, fix it, then run only that check again.
+- Run the checks that cover the change: the owning Jest suites, `tsc --noEmit`, `next build`, and Playwright when a browser flow changed. Run lint when style or JSX changed. Do not run a broad suite when a focused one covers it.
+- Security and permission work needs both directions: prove the allowed path and the refused path (wrong role, missing permission, another account's resource, stale session).
+- A green build is not proof of behaviour. Say exactly what you ran and what you could not run (no credentials, no provider, no browser).
 
 ## Git, CI and merge
 
@@ -109,7 +120,9 @@ Update canonical context files whenever understanding/status changes. Record:
 - migration/provider/deployment steps not performed;
 - open risks and the single best next task.
 
-Never say “done” if code is draft-only, CI pending, migration unapplied or external services unconfigured.
+Never say “done” if code is draft-only, CI pending, migration unapplied, a test is skipped, or an external service is unconfigured. Say “not verified” and name the missing piece.
+
+In-progress and known-broken work belongs in `known_issues.md` with its evidence and the single next action. Partial work is never described as complete in `feature_status.md`.
 
 ## Installed agent skills (2026-12-08)
 

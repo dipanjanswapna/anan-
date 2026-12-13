@@ -509,6 +509,43 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Action:** Add a role line to the account portal profile card.
 - **State:** Open.
 
+## Open after the 2026-12-13 security and payments passes
+
+### Wallet top-up is not implemented
+- **Severity:** High for the "wallet" promise, low for launch.
+- **Evidence:** `CustomersService.wallet()` returns `topUpEnabled: false` and
+  the account screen prints "Wallet top-ups are not enabled yet". Wallet
+  spending at checkout does not exist either; refunds do credit the ledger.
+- **Why it is not a quick fix:** `PaymentAttempt.orderId` is non-null and
+  bound to an order, so a top-up attempt has nowhere to live. It needs a
+  nullable `orderId` (or a separate `WalletTopUp` table) plus a stored-value
+  decision (who holds the float, refund rules, regulatory position).
+- **Action:** decide stored-value policy, then add the table and the gateway
+  callback branch.
+- **State:** Open.
+
+### Real online payment is still unproven
+- **Severity:** Blocker for taking money online.
+- **Evidence:** no SSLCommerz store id/password and no public HTTPS API URL in
+  this environment. `apps/api/test/payment-sandbox-check.mjs` exists and
+  correctly exits `2` (blocked) here.
+- **Action:** set the four values, run the rehearsal script with `--wait`, and
+  confirm PAID, duplicate-IPN no-op, failure/cancel cancellation and one real
+  refund.
+- **State:** Open.
+
+## Resolved in the 2026-12-13 passes
+
+- **Schema drift + seed failure:** `User.mfaEnabled`/`mfaSecret` existed only
+  in the datamodel. Fixed by `20261213100000_schema_reconciliation`; empty-DB
+  migrate + seed pass, `migrate diff --exit-code` = 0.
+- **E2E demo card missing in the production build:** the workflow build step
+  did not pass `ANAN_DEMO_LOGIN`; Playwright now passes 74/74 locally.
+- **WCAG AA contrast failures site-wide:** muted grey and brand-shade text
+  darkened; `e2e/accessibility.spec.ts` (axe) passes on five pages.
+- **bKash pre-order advance never reached the ledger.**
+- **Abandoned SSLCommerz / bKash checkouts held stock forever.**
+
 ## Not verified — do not claim
 
 - Production AWS credentials, S3 bucket, CloudFront distribution, BulkSMSBD (or any SMS provider) credentials or courier credentials are configured.
