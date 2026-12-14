@@ -216,7 +216,10 @@ describe("admin password MFA", () => {
         findUnique: async () => fake.users[0],
       },
     } as never;
-    const service = new AdminLoginService(wrappedPrisma, config({}), otp());
+    // The fail-closed MFA gate requires a configured hash/encryption secret;
+    // supply it through ConfigService so the test does not depend on the
+    // ambient process environment (CI sets no OTP_HASH_SECRET for Jest).
+    const service = new AdminLoginService(wrappedPrisma, config({ OTP_HASH_SECRET: "test-secret-for-admin-mfa-spec" }), otp());
     const first = await service.login(EMAIL, PASSWORD);
     expect(first.authenticated).toBe(false);
     expect(first.mfaRequired).toBe(true);
