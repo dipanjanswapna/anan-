@@ -28,16 +28,36 @@ test.describe("account portal and security page", () => {
 
     // Profile section shows the role (Item 7 P3) plus the identity rows.
     await page.getByRole("button", { name: "Profile" }).first().click();
-    await expect(page.getByText("Account type")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("Customer")).toBeVisible();
-    await expect(page.getByText("Email address")).toBeVisible();
-    await expect(page.getByText("Mobile number")).toBeVisible();
+    // Each identity label renders twice (hidden mobile copy + visible desktop
+    // copy, swapped by viewport). Assert one copy is visible, whichever it is.
+    const label = (text: string) => page.getByText(text, { exact: true });
+    await expect
+      .poll(async () => {
+        const count = await label("Account type").count();
+        for (let i = 0; i < count; i++) {
+          if (await label("Account type").nth(i).isVisible()) return true;
+        }
+        return false;
+      }, { timeout: 15_000 })
+      .toBe(true);
+    for (const text of ["Customer", "Email address", "Mobile number"]) {
+      await expect
+        .poll(async () => {
+          const locator = label(text);
+          const count = await locator.count();
+          for (let i = 0; i < count; i++) {
+            if (await locator.nth(i).isVisible()) return true;
+          }
+          return false;
+        }, { timeout: 15_000 })
+        .toBe(true);
+    }
 
     // Security page: identity rows carry VERIFIED/UNVERIFIED badges, and the
     // email-verification section is present for an unverified address.
     await page.goto("/account/security");
     await expect(page.getByRole("heading", { name: "Identity and verification" })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText("Account type")).toBeVisible();
+    await expect(page.getByText("Account type", { exact: true })).toBeVisible();
     await expect(page.getByText(/VERIFIED|UNVERIFIED/).first()).toBeVisible();
   });
 
