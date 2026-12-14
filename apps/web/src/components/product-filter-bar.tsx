@@ -129,6 +129,7 @@ export function ProductFilterBar({
                   <li key={option.value}>
                     <Link
                       href={buildHref(current, { sort: option.value })}
+                      scroll={false}
                       onClick={() => setSheet(null)}
                       className={`block px-4 py-3 text-[13px] ${
                         current.sort === option.value ? "font-bold text-[#C21847]" : "text-[#282C3F]"
