@@ -77,7 +77,7 @@ type StoreSeed = {
 
 const stores: StoreSeed[] = [
   {
-    phone: "01700000011",
+    phone: "+8801700000011",
     ownerName: "Dhaka Threads",
     storeName: "Dhaka Threads",
     storeSlug: "dhaka-threads",
@@ -91,7 +91,7 @@ const stores: StoreSeed[] = [
     bannerPhoto: PHOTO.clothingRail,
   },
   {
-    phone: "01700000012",
+    phone: "+8801700000012",
     ownerName: "Gadget Bazar",
     storeName: "Gadget Bazar",
     storeSlug: "gadget-bazar",
@@ -105,7 +105,7 @@ const stores: StoreSeed[] = [
     bannerPhoto: PHOTO.electronics,
   },
   {
-    phone: "01700000013",
+    phone: "+8801700000013",
     ownerName: "Glow & Co.",
     storeName: "Glow & Co.",
     storeSlug: "glow-co",
@@ -119,7 +119,7 @@ const stores: StoreSeed[] = [
     bannerPhoto: PHOTO.beautyFlatlay,
   },
   {
-    phone: "01700000014",
+    phone: "+8801700000014",
     ownerName: "HomeRoot",
     storeName: "HomeRoot",
     storeSlug: "homeroot",
@@ -1062,11 +1062,11 @@ async function seedStores() {
         role: "SELLER",
         isActive: true,
         phoneVerifiedAt: new Date(),
-        normalizedPhone: store.phone.replace(/^0/, "+880"),
+        normalizedPhone: store.phone,
       },
       create: {
         phone: store.phone,
-        normalizedPhone: store.phone.replace(/^0/, "+880"),
+        normalizedPhone: store.phone,
         name: store.ownerName,
         role: "SELLER",
         isActive: true,

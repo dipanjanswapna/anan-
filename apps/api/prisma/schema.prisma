@@ -148,6 +148,8 @@ model User {
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
   normalizedPhone        String?                   @unique
   passwordHash           String?
+  /// Signed email-verification token rows. Only the SHA-256 hash is stored.
+  emailVerificationTokens EmailVerificationToken[]
   /// MFA (TOTP) secret for admin accounts. AES-256-GCM encrypted at rest
   /// (see modules/auth/mfa.ts). Null until enrolment starts.
   mfaSecret              String?
@@ -239,6 +241,25 @@ model User {
   riderProfile           Rider?
 
   @@index([role, isActive])
+}
+
+/// Signed email-ownership proof. The raw token is `payload.signature` (HMAC) and
+/// lives one hour in an emailed link; only its SHA-256 hash is stored, so a
+/// database leak cannot mint a verified address. Single use: `usedAt` is set
+/// atomically on the first successful click, and the row binds the exact email
+/// it was issued for, so changing the saved address invalidates old links.
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  email     String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
 }
 
 /// Append-only record of identity events (sign-in, sign-up, phone or password

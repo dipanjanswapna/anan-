@@ -13,6 +13,7 @@ import {
   PasswordResetDto,
   PasswordResetRequestDto,
   SignupDto,
+  VerifyEmailTokenDto,
   VerifyPhoneDto,
 } from "./dto/password-auth.dto";
 import { RequestOtpDto } from "./dto/request-otp.dto";
@@ -21,6 +22,7 @@ import { DemoLoginService } from "./demo-login.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
 import { PasswordAuthService } from "./password-auth.service";
+import { EmailVerificationService } from "./email-verification.service";
 import { toE164Bd } from "./phone";
 import { SessionService } from "./session.service";
 
@@ -34,6 +36,7 @@ export class AuthController {
     private readonly delivery: OtpDeliveryService,
     private readonly adminLogin: AdminLoginService,
     private readonly passwordAuth: PasswordAuthService,
+    private readonly emailVerification: EmailVerificationService,
   ) {}
 
   /**
@@ -251,6 +254,24 @@ export class AuthController {
   async changePhone(@Headers("authorization") authorization: string | undefined, @Body() input: ChangePhoneDto) {
     const user = await this.passwordAuth.accountFromSession(authorization);
     return this.passwordAuth.changePhone(user.id, input);
+  }
+
+  @Post("email/verify/request")
+  @HttpCode(HttpStatus.ACCEPTED)
+  async requestEmailVerification(
+    @Headers("authorization") authorization: string | undefined,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
+    const user = await this.passwordAuth.accountFromSession(authorization);
+    return this.passwordAuth.requestEmailVerification(user.id);
+  }
+
+  @Post("email/verify")
+  @HttpCode(HttpStatus.OK)
+  async verifyEmailToken(@Body() input: VerifyEmailTokenDto) {
+    return this.emailVerification.verifyToken(input.token);
   }
 
   @Post("email/add")

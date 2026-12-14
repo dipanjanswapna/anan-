@@ -40,7 +40,7 @@ type CreatorSeed = {
 
 const creators: CreatorSeed[] = [
   {
-    phone: "01700000101",
+    phone: "+8801700000101",
     handle: "ayesha.styles",
     displayName: "Ayesha Rahman",
     bio: "Dhaka-based stylist. Handloom, jamdani and everyday desi fits — styled for real life.",
@@ -49,7 +49,7 @@ const creators: CreatorSeed[] = [
     verified: true,
   },
   {
-    phone: "01700000102",
+    phone: "+8801700000102",
     handle: "rafi.tech",
     displayName: "Rafiul Islam",
     bio: "Honest gadget reviews from Dhaka. Desk setups, audio and the small things that matter.",
@@ -58,7 +58,7 @@ const creators: CreatorSeed[] = [
     verified: true,
   },
   {
-    phone: "01700000103",
+    phone: "+8801700000103",
     handle: "nusrat.home",
     displayName: "Nusrat Jahan",
     bio: "Small-space home makeovers, warm kitchens and slow living in Dhaka.",
@@ -67,7 +67,7 @@ const creators: CreatorSeed[] = [
     verified: false,
   },
   {
-    phone: "01700000104",
+    phone: "+8801700000104",
     handle: "tasnim.glow",
     displayName: "Tasnim Akter",
     bio: "Skincare that survives Dhaka humidity. Ingredient-first, no filter.",
@@ -76,7 +76,7 @@ const creators: CreatorSeed[] = [
     verified: true,
   },
   {
-    phone: "01700000105",
+    phone: "+8801700000105",
     handle: "sabbir.reels",
     displayName: "Sabbir Hasan",
     bio: "Monsoon streets, street food and short reels from around Bangladesh.",
@@ -119,11 +119,11 @@ const posts: PostSeed[] = [
     shares: 42,
     hashtags: ["jamdani", "desi", "style"],
     productSlugs: ["indigo-jamdani-saree"],
-    likes: ["01700000000", "01700000102", "01700000103", "01700000104"],
-    saves: ["01700000103"],
+    likes: ["+8801700000000", "+8801700000102", "+8801700000103", "+8801700000104"],
+    saves: ["+8801700000103"],
     comments: [
-      { author: "01700000103", body: "The drape is perfect — saving this for the next family function." },
-      { author: "01700000000", body: "Is the blouse piece included?" },
+      { author: "+8801700000103", body: "The drape is perfect — saving this for the next family function." },
+      { author: "+8801700000000", body: "Is the blouse piece included?" },
     ],
   },
   {
@@ -139,8 +139,8 @@ const posts: PostSeed[] = [
     shares: 18,
     hashtags: ["eid", "panjabi", "handloom"],
     productSlugs: ["handloom-cotton-panjabi"],
-    likes: ["01700000000", "01700000105"],
-    comments: [{ author: "01700000105", body: "Finally a panjabi that does not feel like a heater." }],
+    likes: ["+8801700000000", "+8801700000105"],
+    comments: [{ author: "+8801700000105", body: "Finally a panjabi that does not feel like a heater." }],
   },
   {
     clientPostId: "demo-social-post-03",
@@ -154,10 +154,10 @@ const posts: PostSeed[] = [
     views: 2760,
     shares: 61,
     hashtags: ["audio", "gadgets", "review"],
-    likes: ["01700000000", "01700000101", "01700000104"],
+    likes: ["+8801700000000", "+8801700000101", "+8801700000104"],
     comments: [
-      { author: "01700000000", body: "How is the mic on calls?" },
-      { author: "01700000102", body: "Better than the price suggests — tested it on a CNG ride." },
+      { author: "+8801700000000", body: "How is the mic on calls?" },
+      { author: "+8801700000102", body: "Better than the price suggests — tested it on a CNG ride." },
     ],
   },
   {
@@ -172,8 +172,8 @@ const posts: PostSeed[] = [
     views: 5320,
     shares: 120,
     hashtags: ["workspace", "reel", "gadgets"],
-    likes: ["01700000000", "01700000101", "01700000103", "01700000105"],
-    saves: ["01700000000"],
+    likes: ["+8801700000000", "+8801700000101", "+8801700000103", "+8801700000105"],
+    saves: ["+8801700000000"],
   },
   {
     clientPostId: "demo-social-post-05",
@@ -187,8 +187,8 @@ const posts: PostSeed[] = [
     views: 980,
     shares: 22,
     hashtags: ["homedecor", "kitchen", "slowliving"],
-    likes: ["01700000101", "01700000104"],
-    comments: [{ author: "01700000101", body: "The hook placement is such a small change with a huge effect." }],
+    likes: ["+8801700000101", "+8801700000104"],
+    comments: [{ author: "+8801700000101", body: "The hook placement is such a small change with a huge effect." }],
   },
   {
     clientPostId: "demo-social-post-06",
@@ -201,7 +201,7 @@ const posts: PostSeed[] = [
     views: 760,
     shares: 11,
     hashtags: ["ceramics", "slowliving", "home"],
-    likes: ["01700000000", "01700000103"],
+    likes: ["+8801700000000", "+8801700000103"],
   },
   {
     clientPostId: "demo-social-post-07",
@@ -215,9 +215,9 @@ const posts: PostSeed[] = [
     views: 3410,
     shares: 88,
     hashtags: ["skincare", "glow", "summer"],
-    likes: ["01700000000", "01700000101", "01700000103", "01700000105"],
-    saves: ["01700000101", "01700000103"],
-    comments: [{ author: "01700000103", body: "Niacinamide was the missing piece for me too." }],
+    likes: ["+8801700000000", "+8801700000101", "+8801700000103", "+8801700000105"],
+    saves: ["+8801700000101", "+8801700000103"],
+    comments: [{ author: "+8801700000103", body: "Niacinamide was the missing piece for me too." }],
   },
   {
     clientPostId: "demo-social-post-08",
@@ -230,7 +230,7 @@ const posts: PostSeed[] = [
     views: 2650,
     shares: 47,
     hashtags: ["makeup", "beauty", "wedding"],
-    likes: ["01700000000", "01700000101"],
+    likes: ["+8801700000000", "+8801700000101"],
   },
   {
     clientPostId: "demo-social-post-09",
@@ -244,8 +244,8 @@ const posts: PostSeed[] = [
     views: 7210,
     shares: 210,
     hashtags: ["dhaka", "reel", "monsoon"],
-    likes: ["01700000000", "01700000101", "01700000102", "01700000103", "01700000104"],
-    saves: ["01700000101"],
+    likes: ["+8801700000000", "+8801700000101", "+8801700000102", "+8801700000103", "+8801700000104"],
+    saves: ["+8801700000101"],
   },
   {
     clientPostId: "demo-social-post-10",
@@ -259,7 +259,7 @@ const posts: PostSeed[] = [
     views: 4980,
     shares: 95,
     hashtags: ["streetfood", "dhaka", "food"],
-    likes: ["01700000000", "01700000102", "01700000105"],
+    likes: ["+8801700000000", "+8801700000102", "+8801700000105"],
   },
   {
     clientPostId: "demo-social-post-11",
@@ -273,7 +273,7 @@ const posts: PostSeed[] = [
     shares: 26,
     hashtags: ["ootd", "kurti", "style"],
     productSlugs: ["printed-cotton-kurti"],
-    likes: ["01700000000", "01700000103"],
+    likes: ["+8801700000000", "+8801700000103"],
   },
   {
     clientPostId: "demo-social-post-12",
@@ -286,7 +286,7 @@ const posts: PostSeed[] = [
     views: 1130,
     shares: 19,
     hashtags: ["workspace", "budget", "gadgets"],
-    likes: ["01700000101", "01700000105"],
+    likes: ["+8801700000101", "+8801700000105"],
   },
 ];
 
@@ -304,7 +304,7 @@ async function upsertUser(phone: string, name: string) {
     update: { name, isActive: true },
     create: {
       phone,
-      normalizedPhone: phone.startsWith("0") ? `+880${phone.slice(1)}` : phone,
+      normalizedPhone: phone,
       name,
       role: "CUSTOMER",
       isActive: true,
@@ -320,7 +320,7 @@ export async function seedSocial() {
     users.set(account.handle, await upsertUser(account.phone, account.displayName));
   }
   // The demo shopper drives the signed-in states (likes, saves, notifications).
-  const shopper = await prisma.user.findFirst({ where: { phone: "01700000000" }, select: { id: true, phone: true } });
+  const shopper = await prisma.user.findFirst({ where: { phone: "+8801700000000" }, select: { id: true, phone: true } });
   if (shopper) users.set("shopper", shopper);
 
   const profiles = new Map<string, string>();
