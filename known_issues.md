@@ -874,6 +874,78 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Verified:** Local, CI (mocked). Not verified: real sandbox, Staging, Production.
 - **State:** Open.
 
+### KI-059 Payout review and COD settlement had no conditional status claim
+- **Severity:** High (double settle / overwrite).
+- **Evidence:** `AdminFinanceService.review()` (`seller-finance.service.ts`)
+  and `DeliveryService.reconcileCod()` (`delivery.service.ts`) read the row,
+  checked the status, then wrote with an unconditional `update({where:{id}})`.
+  Under concurrent admin actions (APPROVE vs REJECT, or double SETTLE) both
+  transactions could read the same status and both write; the second write
+  silently overwrote the first (proved by a failing race test before the fix:
+  both APPROVE and REJECT fulfilled, final status from the loser).
+- **Action:** conditional transition — `updateMany({where:{id,status:<read status>}})`
+  in both services; `count !== 1` → `ConflictException` (409) and the caller
+  must refresh. Held-balance re-check before PAID and the COD remittance match
+  check are unchanged.
+- **ID:** KI-059.
+- **Fix commit:** this branch (conditional status claim in payout review + COD reconcile).
+- **Proof:** `race-audit.spec.ts` (12 tests) + `delivery-cod.spec.ts` +
+  `seller-finance.service.spec.ts` pass; full Jest 56 suites / 525 tests,
+  `tsc` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma conditional emulation), CI (pending).
+  Not verified: real PostgreSQL concurrency soak, Staging, Production.
+- **State:** Open until CI green merge; then resolved-in-this-pass.
+
+### KI-060 Media objects are never deleted (orphan storage growth)
+- **Severity:** Medium (storage cost, privacy residue).
+- **Evidence:** no `deleteObject`/`DeleteObject` driver exists anywhere in
+  `apps/api/src`; replaced/removed media objects stay in the bucket forever.
+- **Action:** add a delete path behind a retention sweep (only unreferenced
+  objects, after a grace window) — not done in the race pass.
+- **ID:** KI-060.
+- **Fix commit:** none.
+- **Proof:** code trace (Item 9 audit).
+- **Verified:** Local (trace). Not verified: production bucket contents.
+- **State:** Open.
+
+### KI-061 Signed URL expiry is storage-enforced, documented here
+- **Severity:** Low.
+- **Evidence:** `social-media-storage.service.ts` enforces preview URLs
+  (60 s) and upload URLs (300 s) — expiry is decided by the object-store
+  signature, not application state. No code path extends or ignores expiry.
+- **Action:** none unless a longer-lived public URL is ever needed; keep the
+  short windows.
+- **ID:** KI-061.
+- **Fix commit:** none (documented behaviour).
+- **Proof:** code trace (Item 9 audit).
+- **Verified:** Local (trace). Not verified: live S3 signing behaviour.
+- **State:** Open (documented).
+
+### KI-062 Search offset paging can shift under concurrent inserts
+- **Severity:** Low (inherent to offset paging).
+- **Evidence:** relevance path uses a stable candidate window ordered by
+  `[{createdAt desc},{id desc}]` (`catalog.service.ts:707-731`); paging then
+  slices with `skip/take`. A new insert between page requests can shift later
+  pages (duplicate/missing rows across pages). The ordering itself is stable
+  and tested (`race-audit.spec.ts`).
+- **Action:** cursor pagination if exact cross-page stability is required —
+  not done in the race pass.
+- **ID:** KI-062.
+- **Fix commit:** none.
+- **Proof:** code trace + `race-audit.spec.ts` ordering test.
+- **Verified:** Local (trace/unit). Not verified: live catalog behaviour.
+- **State:** Open.
+
+The remaining Item 9 investigations (order cancel vs payment callback,
+duplicate order submission, stock decrement vs checkout, stock restoration,
+coupon reservation vs payment failure, courier webhook replay, OTP resend vs
+verify, session revocation, worker shutdown, timezone/date boundary) were
+traced to existing safe patterns: conditional `updateMany` with count checks,
+unique idempotency keys with P2002 replay, status-filtered transitions,
+per-request DB session lookup, dedupe-key webhook claims, single-use OTP
+consume, in-flight-awaiting shutdown hooks, and UTC-only date comparisons.
+Per-area detail is in the header of `apps/api/src/modules/race-audit.spec.ts`.
+
 ## Resolved in the 2026-12-13 passes
 
 - **Schema drift + seed failure:** `User.mfaEnabled`/`mfaSecret` existed only

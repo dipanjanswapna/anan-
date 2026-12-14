@@ -36,9 +36,17 @@ function makeCodService(initialStatus = "REMITTED", expected = 125000n, remitted
   const tx = {
     codSettlement: {
       findUnique: jest.fn(async () => row),
+      findUniqueOrThrow: jest.fn(async () => row),
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(row, data);
         return row;
+      }),
+      // Conditional status claim (service now uses updateMany + count check).
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string; status: unknown }; data: Record<string, unknown> }) => {
+        const allowed = Array.isArray(where.status) ? (where.status as string[]) : [where.status as string];
+        if (!allowed.includes(String(row.status))) return { count: 0 };
+        Object.assign(row, data);
+        return { count: 1 };
       }),
     },
     sellerOrder: {

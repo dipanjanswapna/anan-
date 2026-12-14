@@ -1199,8 +1199,12 @@ export class AdminFinanceService {
         }
         status = "PAID";
       }
-      const updated = await tx.sellerPayout.update({
-        where: { id },
+      // Conditional status claim: only the transaction that still sees the
+      // payout in the state it read may transition it. A concurrent review
+      // (for example APPROVE racing REJECT) loses with count 0 instead of
+      // silently overwriting the winner.
+      const claimed = await tx.sellerPayout.updateMany({
+        where: { id, status: payout.status },
         data: {
           status,
           reviewedAt: now,
@@ -1210,6 +1214,11 @@ export class AdminFinanceService {
           ...(action === "PAID" ? { paidAt: now, payoutReference, note: note || payout.note } : {}),
         },
       });
+      if (claimed.count !== 1) {
+        throw new ConflictException("This payout was already reviewed. Refresh the payout list and try again.");
+      }
+      const updated = await tx.sellerPayout.findUniqueOrThrow({ where: { id } });
+      if (!updated) throw new ConflictException("This payout was already reviewed. Refresh the payout list and try again.");
       if (status === "REJECTED") {
         await tx.sellerLedgerEntry.updateMany({ where: { payoutId: id }, data: { payoutId: null } });
       }

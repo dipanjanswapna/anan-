@@ -2071,7 +2071,15 @@ export class DeliveryService {
         data.status = "DISPUTED";
         data.discrepancyNote = note ?? "Flagged for dispute review by Admin.";
       }
-      const updated = await tx.codSettlement.update({ where: { id: row.id }, data: data as never });
+      // Conditional status claim: the row may move only from the state this
+      // transaction read. A concurrent reconciliation (for example two
+      // SETTLE clicks, or SETTLE racing FLAG_RETURN) loses with count 0
+      // instead of overwriting the winner or settling twice.
+      const claimed = await tx.codSettlement.updateMany({ where: { id: row.id, status: row.status }, data: data as never });
+      if (claimed.count !== 1) {
+        throw new ConflictException("This COD settlement was already updated. Refresh and try again.");
+      }
+      const updated = await tx.codSettlement.findUniqueOrThrow({ where: { id: row.id } });
       await tx.adminAuditLog.create({
         data: {
           actorUserId: actor.userId,
