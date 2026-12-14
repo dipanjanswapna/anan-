@@ -38,6 +38,7 @@ type Profile = {
   createdAt: string;
   phoneVerifiedAt?: string | null;
   emailVerifiedAt?: string | null;
+  role?: string | null;
 };
 
 type Address = {
@@ -1499,6 +1500,7 @@ function ProfileSection({
     { label: "Full name", value: profile.name || "Not added", verified: Boolean(profile.name) },
     { label: "Email address", value: profile.email || "Not added", verified: Boolean(profile.email && profile.emailVerifiedAt) },
     { label: "Mobile number", value: profile.phone || "Not added", verified: Boolean(profile.phone && profile.phoneVerifiedAt) },
+    ...(profile.role ? [{ label: "Account type", value: profile.role.charAt(0) + profile.role.slice(1).toLowerCase(), verified: false }] : []),
     { label: "Member since", value: formatDate(profile.createdAt), verified: false },
   ];
 

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChangePhoneForm, PhoneVerificationPanel } from "@/components/phone-verification";
+import { EmailVerificationSection } from "./EmailVerificationSection";
 
 type Profile = {
   id: string;
@@ -10,6 +11,8 @@ type Profile = {
   email: string | null;
   phone: string | null;
   phoneVerifiedAt: string | null;
+  emailVerifiedAt?: string | null;
+  role?: string | null;
 };
 
 export default function AccountSecurityPage() {
@@ -49,8 +52,21 @@ export default function AccountSecurityPage() {
             <dl className="mt-3 space-y-2 text-[12px]">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[#535766]">Email</dt>
-                <dd className="font-bold text-[#282C3F]">{profile?.email ?? "Not added"}</dd>
+                <dd className="font-bold text-[#282C3F]">
+                  {profile?.email ?? "Not added"}{" "}
+                  {profile?.email ? (
+                    <span className={`ml-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold ${profile.emailVerifiedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                      {profile.emailVerifiedAt ? "VERIFIED" : "UNVERIFIED"}
+                    </span>
+                  ) : null}
+                </dd>
               </div>
+              {profile?.role ? (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[#535766]">Account type</dt>
+                  <dd className="font-bold capitalize text-[#282C3F]">{profile.role.toLowerCase()}</dd>
+                </div>
+              ) : null}
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[#535766]">Mobile number</dt>
                 <dd className="font-bold text-[#282C3F]">
@@ -62,6 +78,14 @@ export default function AccountSecurityPage() {
               </div>
             </dl>
           </section>
+
+          {profile?.email ? (
+            <EmailVerificationSection
+              email={profile.email}
+              emailVerified={Boolean(profile.emailVerifiedAt)}
+              onVerified={() => void load()}
+            />
+          ) : null}
 
           {profile?.phone && !profile.phoneVerifiedAt ? (
             <PhoneVerificationPanel phone={profile.phone} onVerified={() => void load()} />

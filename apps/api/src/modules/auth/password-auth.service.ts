@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -14,9 +15,10 @@ import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 import { isEmailShape, isVerifiablePhone, maskIdentifier, normalizeEmail, normalizePhoneKey } from "./identity";
-import { checkPasswordStrength, hashPassword, verifyDummyPassword, verifyPassword } from "./password";
+import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
-import { AdminLoginService } from "./admin-login.service";
+import { AdminLoginService, privilegedAccountNeedsSecondFactor } from "./admin-login.service";
+import { EmailVerificationService } from "./email-verification.service";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
@@ -86,6 +88,7 @@ export class PasswordAuthService {
     // provides the real AdminLoginService. When absent, the ADMIN workspace
     // falls back to the pre-TOTP phone challenge below.
     private readonly adminLogin?: AdminLoginService,
+    private readonly emailVerification?: EmailVerificationService,
   ) {}
 
   /** `ON_SIGNUP` asks for the code during sign-up; the default defers it to the first purchase. */
@@ -258,6 +261,15 @@ export class PasswordAuthService {
       data: { failedLoginCount: 0, lockedUntil: null },
     });
 
+    // Transparent Argon2id upgrade: a legacy scrypt row that just proved the
+    // right password is re-hashed now, so the old format ages out without a
+    // forced reset. Best-effort: a failed upgrade never blocks sign-in.
+    if (user.passwordHash && passwordNeedsUpgrade(user.passwordHash)) {
+      hashPassword(input.password)
+        .then((upgraded) => this.prisma.user.update({ where: { id: user.id }, data: { passwordHash: upgraded } }))
+        .catch(() => undefined);
+    }
+
     // Second factor for privileged accounts. The admin console signs admins
     // and staff in through this unified route (workspace ADMIN), so an
     // account with TOTP enrolled (or otherwise a verified phone) must finish
@@ -302,6 +314,19 @@ export class PasswordAuthService {
             message: "Password accepted. Enter the 6-digit code sent to your mobile number to finish signing in.",
           };
         }
+      } else if (
+        privilegedAccountNeedsSecondFactor(user, () =>
+          Boolean(this.config.get<string>("MFA_ENCRYPTION_SECRET") || this.config.get<string>("OTP_HASH_SECRET") || process.env.MFA_ENCRYPTION_SECRET || process.env.OTP_HASH_SECRET),
+        )
+      ) {
+        // No usable second factor (no TOTP, no verified phone, or the crypto
+        // secret is missing): refuse instead of issuing a password-only
+        // session. Same rule as the dedicated admin login route.
+        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "mfa-missing" });
+        auditAuth(this.logger, "password.login", "denied", { reason: "second-factor-missing", userId: user.id });
+        throw new ForbiddenException(
+          "This staff account has no second factor yet. Verify your mobile number or enrol an authenticator app, then sign in again.",
+        );
       }
     }
 
@@ -430,6 +455,14 @@ export class PasswordAuthService {
     });
     await this.logIdentity({ userId, action: "PHONE_CHANGED", outcome: "success", identifier: phone, ip });
     return { user: publicUser(updated), message: "Number saved. Verify it with a code before your next purchase." };
+  }
+
+  /** Send the signed email-verification link for the signed-in account. */
+  async requestEmailVerification(userId: string) {
+    if (!this.emailVerification) {
+      throw new ServiceUnavailableException("Email verification is not available yet. Please try again later.");
+    }
+    return this.emailVerification.requestForUser(userId);
   }
 
   /** Attach the second identity (email) to an existing account after proving the password. */

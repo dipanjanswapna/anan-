@@ -18,6 +18,8 @@ const ALLOWED: Record<string, string> = {
   "phone/verify": "/auth/phone/verify",
   "phone/change": "/auth/phone/change",
   "email/add": "/auth/email/add",
+  "email/verify/request": "/auth/email/verify/request",
+  "email/verify": "/auth/email/verify",
 };
 
 function json(body: unknown, status: number): NextResponse {

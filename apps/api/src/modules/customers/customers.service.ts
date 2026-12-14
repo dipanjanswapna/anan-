@@ -40,7 +40,7 @@ export class CustomersService {
     const userId = await this.customerId(authorization);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, createdAt: true },
+      select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true },
     });
     if (!user) throw new UnauthorizedException("Customer account not found.");
     return { user };
@@ -57,7 +57,7 @@ export class CustomersService {
             ? { email: input.email.trim().toLowerCase(), normalizedEmail: input.email.trim().toLowerCase(), emailVerifiedAt: null }
             : {}),
         },
-        select: { id: true, name: true, email: true, phone: true, phoneVerifiedAt: true, createdAt: true },
+        select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true },
       });
       return { user, message: "Your profile has been updated." };
     } catch (error) {

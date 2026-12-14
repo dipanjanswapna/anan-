@@ -19,23 +19,23 @@ const DEMO_ACCOUNTS: Record<DemoRole, {
   store?: { name: string; slug: string };
 }> = {
   CUSTOMER: {
-    phone: "01700000000",
+    phone: "+8801700000000",
     name: "ANAN Demo Shopper",
     role: "CUSTOMER",
   },
   ADMIN: {
-    phone: "01700000001",
+    phone: "+8801700000001",
     name: "ANAN Demo Admin",
     role: "ADMIN",
   },
   SELLER: {
-    phone: "01700000002",
+    phone: "+8801700000002",
     name: "ANAN Demo Seller",
     role: "SELLER",
     store: { name: "ANAN Demo Store", slug: "anan-demo-store" },
   },
   RIDER: {
-    phone: "01700000003",
+    phone: "+8801700000003",
     name: "ANAN Demo Rider",
     role: "STAFF",
   },

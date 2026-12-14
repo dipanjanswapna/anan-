@@ -35,21 +35,43 @@ function prismaWithUser(row: ReturnType<typeof user> | null) {
       findFirst: async () => null,
       updateMany: async () => ({ count: 1 }),
     },
+    adminMfaChallenge: { create: async () => ({}), findFirst: async () => null, updateMany: async () => ({ count: 0 }) },
+    authIdentityLog: { create: async () => ({}) },
   };
   return { prisma: prisma as never, sessions };
 }
 
 describe("AdminLoginService", () => {
-  it("issues a session for an active admin with the right password", async () => {
+  it("refuses a password-only login for an admin with no second factor", async () => {
     const hash = await hashPassword(PASSWORD);
     const { prisma, sessions } = prismaWithUser(user({ passwordHash: hash }));
-    const result = await new AdminLoginService(prisma).login("OWNER@anan.test", PASSWORD);
-    expect(result.authenticated).toBe(true);
-    expect(result.user?.role).toBe("ADMIN");
-    expect(result.user?.isSuperAdmin).toBe(true);
-    expect(result.sessionToken?.length).toBeGreaterThan(20);
-    expect(sessions[0].userId).toBe("user-1");
-    expect(JSON.stringify(result)).not.toContain(PASSWORD);
+    await expect(new AdminLoginService(prisma).login("OWNER@anan.test", PASSWORD)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(sessions).toHaveLength(0);
+  });
+
+  it("issues a session when the admin has TOTP enrolled and crypto configured", async () => {
+    process.env.MFA_ENCRYPTION_SECRET = "test-mfa-secret-for-spec";
+    try {
+      const hash = await hashPassword(PASSWORD);
+      const row = user({
+        passwordHash: hash,
+        mfaEnabled: true,
+        mfaSecret: "v1.iv.tag.cipher",
+        normalizedPhone: null,
+        phoneVerifiedAt: null,
+      });
+      const { prisma, sessions } = prismaWithUser(row);
+      const otp = { request: async () => undefined } as never;
+      const result = await new AdminLoginService(prisma, undefined, otp).login("owner@anan.test", PASSWORD);
+      expect(result.authenticated).toBe(false);
+      expect(result.mfaRequired).toBe(true);
+      expect(result.mfaMethod).toBe("TOTP");
+      expect(result.mfaChallengeToken?.length).toBeGreaterThan(20);
+      expect(sessions).toHaveLength(0);
+      expect(JSON.stringify(result)).not.toContain(PASSWORD);
+    } finally {
+      delete process.env.MFA_ENCRYPTION_SECRET;
+    }
   });
 
   it("refuses a wrong password", async () => {

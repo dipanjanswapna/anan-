@@ -31,6 +31,18 @@ export function mfaCryptoAvailable(): boolean {
   return Boolean(process.env.MFA_ENCRYPTION_SECRET || process.env.OTP_HASH_SECRET);
 }
 
+/**
+ * Same question for code that holds a ConfigService (the login services).
+ * In production both sources agree (Nest loads .env into process.env through
+ * ConfigModule), but consulting ConfigService too keeps the fail-closed rule
+ * working when a value is injected only through configuration.
+ */
+export function mfaSecretConfigured(configGet?: (key: string) => string | undefined): boolean {
+  if (mfaCryptoAvailable()) return true;
+  if (!configGet) return false;
+  return Boolean(configGet("MFA_ENCRYPTION_SECRET") || configGet("OTP_HASH_SECRET"));
+}
+
 export function encryptTotpSecret(secretBase32: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);

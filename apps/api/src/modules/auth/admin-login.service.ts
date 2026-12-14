@@ -4,12 +4,13 @@ import { OtpPurpose } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
-import { checkPasswordStrength, hashPassword, verifyDummyPassword, verifyPassword } from "./password";
+import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
 import {
   decryptTotpSecret,
   hashRecoveryCode,
   mfaCryptoAvailable,
+  mfaSecretConfigured,
   parseRecoveryCodes,
   serializeRecoveryCodes,
   verifyTotp,
@@ -57,16 +58,45 @@ export interface MfaCandidateUser {
  * deployment that can decrypt it). Otherwise a verified phone gets the
  * SMS/OTP challenge that predates TOTP. Otherwise there is no second factor.
  */
-export function secondFactorMethod(user: {
+export function secondFactorMethod(
+  user: {
+    phoneVerifiedAt: Date | null;
+    normalizedPhone: string | null;
+    phone: string | null;
+    mfaEnabled?: boolean | null;
+    mfaSecret?: string | null;
+  },
+  secretConfigured: () => boolean = mfaCryptoAvailable,
+): AdminMfaMethod | null {
+  // Fail closed: without the hash/encryption secret neither a TOTP code nor
+  // a phone OTP can be checked safely (OTP codes are stored HMAC-hashed
+  // under OTP_HASH_SECRET), so no second factor exists on this deployment.
+  if (!secretConfigured()) return null;
+  if (user.mfaEnabled && user.mfaSecret) return "TOTP";
+  if ((user.normalizedPhone ?? user.phone) && user.phoneVerifiedAt) return "OTP";
+  return null;
+}
+
+/**
+ * Staff/ADMIN may not sign in with a password alone. Returns true when the
+ * account is privileged and has no usable second factor: TOTP enrolled needs
+ * crypto; a verified phone needs the OTP service. The founder super admin is
+ * not exempt — the bootstrap proves the phone, so a verified phone exists.
+ * Demo accounts (seeded phone `01700000001`) carry `phoneVerifiedAt`, so the
+ * demo login used in development still works.
+ */
+export function privilegedAccountNeedsSecondFactor(user: {
+  role?: string | null;
+  isSuperAdmin?: boolean | null;
   phoneVerifiedAt: Date | null;
   normalizedPhone: string | null;
   phone: string | null;
   mfaEnabled?: boolean | null;
   mfaSecret?: string | null;
-}): AdminMfaMethod | null {
-  if (user.mfaEnabled && user.mfaSecret && mfaCryptoAvailable()) return "TOTP";
-  if ((user.normalizedPhone ?? user.phone) && user.phoneVerifiedAt) return "OTP";
-  return null;
+}, secretConfigured: () => boolean = mfaCryptoAvailable): boolean {
+  const privileged = user.role === "ADMIN" || user.role === "STAFF";
+  if (!privileged) return false;
+  return secondFactorMethod(user, secretConfigured) === null;
 }
 
 /**
@@ -116,7 +146,7 @@ export class AdminLoginService {
    * when the account has no second factor configured.
    */
   async createChallenge(user: MfaCandidateUser): Promise<AdminLoginResult | null> {
-    const method = secondFactorMethod(user);
+    const method = secondFactorMethod(user, () => mfaSecretConfigured((key) => this.config?.get<string>(key)));
     if (!method) return null;
     if (method === "OTP" && !this.otp) return null;
     const phone = user.normalizedPhone ?? user.phone;
@@ -193,6 +223,12 @@ export class AdminLoginService {
 
     const challenge = await this.createChallenge(user);
     if (!challenge) {
+      if (privilegedAccountNeedsSecondFactor(user, () => mfaSecretConfigured((key) => this.config?.get<string>(key)))) {
+        auditAuth(this.logger, "admin.login", "denied", { reason: "second-factor-missing", userId: user.id });
+        throw new ForbiddenException(
+          "This staff account has no second factor yet. Sign in with a verified mobile number, or enrol an authenticator app from the security page, then try again.",
+        );
+      }
       return this.issueSession(user);
     }
     return challenge;

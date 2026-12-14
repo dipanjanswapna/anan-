@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-08. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-14 (Item 7 auth/integrity pass). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 ## Severity
 
@@ -63,16 +63,23 @@
 - **Action:** watch the first run on `main` and fix any environment difference.
 - **State:** Open.
 
-### P2 — Email ownership is not proven
+### P2 — Email ownership verification (Item 7, code closed; live needs SMTP)
 - **Area:** Authentication.
-- **Evidence:** `POST /auth/signup` and `POST /auth/email/add` store `emailVerifiedAt = null`; there is no email delivery provider, so no confirmation link exists. Email is a sign-in identity but never a verified one.
-- **Impact:** Someone who controls the mailbox can sign in, which is the normal model, but ANAN cannot use email for recovery or send transactional mail yet.
-- **Action:** Add an email provider and a signed confirmation link before relying on email for recovery or receipts.
-- **State:** Open; documented limitation.
+- **Evidence:** `EmailVerificationService` now issues a signed (HMAC-SHA256,
+  `OTP_HASH_SECRET`) single-use token link, stores only its SHA-256 hash in
+  `EmailVerificationToken`, spends it atomically, and sets `emailVerifiedAt`
+  with an audit log. Provider unconfigured = fail-closed 503. Mail goes
+  through the shared `EmailDeliveryModule` (SMTP env; `EMAIL_PROVIDER=mock`
+  in-memory proof). `/account/security` carries the verify UI; a `?token=`
+  landing verifies and strips the token from the URL. Jest
+  `item7-hardening.spec.ts` + live HTTP proof cover verify and replay-refusal.
+- **Impact:** Email becomes a proven identity once a real SMTP credential is
+  set. Until then receipts/recovery by email stay disabled (503, never silent).
+- **State:** Closed in code; real SMTP delivery not verified (no credential).
 
 ### P2 — Legacy unverified accounts must re-verify before buying
 - **Area:** Authentication migration.
-- **Evidence:** The dual-identity migration copies `phoneVerifiedAt` exactly as it was; it never assumes an old number is verified. Accounts imported without that timestamp now hit `403 PHONE_UNVERIFIED` at checkout until they pass one OTP.
+- **Evidence:** The dual-identity migration copies `phoneVerifiedAt` exactly as it was; it never assumes an old number is verified. Accounts imported without that timestamp now hit `403 PHONE_UNVERIFIED` at checkout until they pass one OTP. Item 7 policy: the canonical-phone backfill migration never touches `phoneVerifiedAt`, so a format rewrite does not silently verify anyone; support walks the shopper through one OTP at `/account/security`. Count first with `scripts/report-duplicate-phones.mjs` (also reports unverified rows).
 - **Impact:** An affected shopper cannot order until they verify once. This is intended, but support should know before a migration.
 - **Action:** Before a live migration, count `User` rows with a phone and a null `phoneVerifiedAt`, and tell support how to walk a shopper through `/account/security`.
 - **State:** Open; expected behaviour.
@@ -103,7 +110,7 @@
 - **Evidence:** The new portal, the QR identity panel and the 5-per-row categories grid were verified by TypeScript typecheck, API smoke calls (coupons, wallet arithmetic, orders shape, delete conflict/close) and server-rendered HTML checks. No browser interaction, responsive or screen-reader pass has been recorded.
 - **Impact:** Modal, filter and mobile-tile behaviour may still need adjustment at 360/768/1280 px.
 - **Action:** Manual pass on sign-in, address modal, order filters, invoice print window and account closure before launch.
-- **State:** Open; not verified.
+- **State:** Partially closed by Item 7: `apps/web/e2e/account.spec.ts` now drives sign-in, profile, role/email/phone display, the security page badges and the signed-out redirect in Chromium (desktop + Pixel 7) through the Storefront & Social E2E workflow. Manual pass on address modal, order filters, invoice print and account closure is still open.
 
 ### P3 — Social Studio is automated-tested, not UAT-signed-off
 - **Area:** Social Studio UI/UX.
@@ -543,40 +550,48 @@ seed, the built NestJS API and the Next.js dev server. Results:
   cannot be added until data is merged.
 - **Action:** One-off data merge to E.164 plus a `User.phone` uniqueness review, then normalise the
   seed to E.164.
-- **State:** Open; lookups fixed, stored data not migrated.
+- **State:** Partially closed by Item 7: seed + demo accounts now store canonical
+  E.164 and `normalizedPhone: phone` directly; append-only migration
+  `20261214130000_canonical_phone_backfill` rewrites format-only rows to
+  canonical form when no other account owns the canonical number (never
+  touches `phoneVerifiedAt`); destructive merge stays operator-reviewed via
+  read-only `scripts/report-duplicate-phones.mjs` (exit 1 = groups found).
+  Existing production duplicate groups still need the operator pass.
 
-### P1 — Administrator sign-in has no second factor
+### P1 — Administrator second factor (Item 7, code closed; enrolment is operational)
 - **Area:** Authentication/security.
-- **Evidence:** The founder seed and `pnpm admin:create` create email + password
-  accounts with scrypt hashes, IP rate limiting and server-side role checks. No
-  TOTP, WebAuthn or email second factor exists, and admin password sign-in has
-  no per-device session review.
-- **Impact:** One stolen administrator password gives full console access until
-  the account is deactivated.
-- **Action:** Add TOTP for ADMIN/STAFF, require re-authentication for sensitive
-  actions, and show active sessions for revocation.
-- **State:** Open; documented in `docs/authentication/admin-provisioning.md`.
+- **Evidence:** TOTP + verified-phone OTP already exist (`mfa.ts`,
+  `AdminLoginService.createChallenge`). Item 7 makes it fail-closed:
+  STAFF/ADMIN password-only login now returns `403` with NO session when the
+  account has no second factor (no verified phone, no TOTP) or when
+  `OTP_HASH_SECRET`/`MFA_ENCRYPTION_SECRET` is unset — crypto-less mode
+  disables both challenges because OTP codes are HMAC-hashed with that secret.
+  Accounts with a factor get the `mfaRequired` challenge as before. Proven by
+  `item7-hardening.spec.ts` and live HTTP (no-MFA 403 + no session row,
+  verified-phone challenge, CUSTOMER on admin route 403).
+- **Impact:** A stolen admin password alone no longer opens the console. An
+  existing production admin with no factor enrolled will be refused until
+  enrolled — provision the factor (verified phone or TOTP) before deploy.
+- **Action:** Enrol every production ADMIN/STAFF factor before enabling; keep
+  secrets set. WebAuthn remains a future increment (see Blocked in handoff).
+- **State:** Closed in code; production enrolment is an operator step.
 
-### P2 — Password hashing uses scrypt, not Argon2id
+### P2 — Password hashing Argon2id migration (Item 7, closed)
 - **Area:** Authentication/security.
-- **Evidence:** `apps/api/src/modules/auth/password.ts` uses Node's built-in
-  scrypt (N=16384, r=8, p=1, per-hash salt) because no Argon2id binding is a
-  dependency. The stored format carries its parameters.
-- **Impact:** Argon2id is the requested target; scrypt is memory-hard but not
-  the chosen standard. Changing later requires a rehash-on-login step.
-- **Action:** Add Argon2id and rehash on successful login, keeping scrypt
-  verification for old hashes.
-- **State:** Open; deviation documented.
+- **Evidence:** `hashPassword()` now writes Argon2id (OWASP m=65536, t=3, p=4);
+  `verifyPassword()` still verifies legacy scrypt rows; successful login
+  transparently rehashes (`passwordNeedsUpgrade`). Proven by
+  `item7-hardening.spec.ts` (signup/reset write `$argon2id$`, legacy scrypt
+  verifies) and live readback of `$argon2id$` in the database.
+- **State:** Closed.
 
-### P2 — Only one customer-role label is shown in the account portal
+### P2 — Only one customer-role label is shown in the account portal (Item 7, closed)
 - **Area:** Web UI.
-- **Evidence:** The admin and seller console headers show the session role and
-  email (`WorkspaceShell`). The customer account portal does not print the word
-  CUSTOMER; the role is visible in the API response and database only.
-- **Impact:** Cosmetic, but the role-identification requirement is only partly
-  reflected in the customer UI.
-- **Action:** Add a role line to the account portal profile card.
-- **State:** Open.
+- **Evidence:** API now sends `role` + `emailVerifiedAt` on session/profile;
+  the account portal profile shows an "Account type" row and `/account/security`
+  shows the role row with VERIFIED/UNVERIFIED badges. Covered by
+  `apps/web/e2e/account.spec.ts`.
+- **State:** Closed.
 
 ## Open after the 2026-12-13 security and payments passes
 

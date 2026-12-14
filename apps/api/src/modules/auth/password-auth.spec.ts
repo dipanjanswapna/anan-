@@ -91,7 +91,7 @@ describe("PasswordAuthService", () => {
 
     expect(result.user.role).toBe("CUSTOMER");
     expect(users[0].normalizedEmail).toBe("ayesha@example.com");
-    expect(String(users[0].passwordHash)).toMatch(/^scrypt\$/);
+    expect(String(users[0].passwordHash)).toMatch(/^\$argon2id\$/);
     expect(JSON.stringify(users[0])).not.toContain(PASSWORD);
     expect(sessions).toHaveLength(1);
     expect(result.sessionToken.length).toBeGreaterThan(20);

@@ -90,3 +90,10 @@ export class VerifyPhoneDto {
   @Length(6, 6)
   code!: string;
 }
+
+export class VerifyEmailTokenDto {
+  /** Signed token from the emailed link (five dot-separated parts). */
+  @IsString()
+  @Length(10, 512)
+  token!: string;
+}

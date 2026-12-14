@@ -468,9 +468,9 @@ function toSeedPhone(phone: string): string {
 }
 
 const demoAccounts = [
-  { phone: "01700000000", name: "ANAN Demo Shopper", role: "CUSTOMER" as const },
-  { phone: "01700000001", name: "ANAN Demo Admin", role: "ADMIN" as const },
-  { phone: "01700000002", name: "ANAN Demo Seller", role: "SELLER" as const },
+  { phone: "+8801700000000", name: "ANAN Demo Shopper", role: "CUSTOMER" as const },
+  { phone: "+8801700000001", name: "ANAN Demo Admin", role: "ADMIN" as const },
+  { phone: "+8801700000002", name: "ANAN Demo Seller", role: "SELLER" as const },
 ];
 
 async function seedDemoAccounts() {

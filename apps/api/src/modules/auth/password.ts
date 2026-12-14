@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual, type ScryptOptions } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- argon2 ships CommonJS without a default export
 const argon2 = require("argon2") as {
   hash(password: string, options?: { type?: number; memoryCost?: number; timeCost?: number; parallelism?: number }): Promise<string>;
@@ -6,10 +6,11 @@ const argon2 = require("argon2") as {
   argon2id: number;
 };
 
-/** Promise wrapper: the promisified overload drops the options argument. */
-function scrypt(password: string, salt: Buffer, keyLength: number, options: ScryptOptions): Promise<Buffer> {
+/** Legacy scrypt rows still verify (existing passwords keep working). */
+function scryptLegacy(password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number }): Promise<Buffer> {
+  const { scrypt } = require("node:crypto") as typeof import("node:crypto");
   return new Promise((resolve, reject) => {
-    scryptCallback(password, salt, keyLength, options, (error, derived) => {
+    scrypt(password, salt, keyLength, options, (error, derived) => {
       if (error) reject(error);
       else resolve(derived);
     });
@@ -17,30 +18,29 @@ function scrypt(password: string, salt: Buffer, keyLength: number, options: Scry
 }
 
 /**
- * Password hashing for administrator accounts.
- *
- * Uses Node's built-in scrypt (memory-hard, no native module to compile, so it
- * works on every deploy target). The stored format is
- * `scrypt$N$r$p$saltBase64$hashBase64`, which keeps the parameters with the
- * hash so they can be raised later without breaking old passwords.
- * Argon2id was preferred by the request, but it needs an extra native
- * dependency; scrypt is the closest built-in equivalent. Swap the two
- * functions below when an Argon2id binding is added — the call sites do not
- * change.
+ * Password hashing (OWASP-recommended Argon2id: 64 MiB memory, 3 iterations,
+ * parallelism 4). Every new password — customer, seller, staff and admin —
+ * is written with `hashPassword`, which now produces Argon2id. The legacy
+ * scrypt format (`scrypt$N$r$p$salt$hash`) still verifies so no existing
+ * sign-in breaks; on the next successful sign-in the hash is transparently
+ * upgraded (see `passwordNeedsUpgrade`).
  */
-const N = 16384;
-const R = 8;
-const P = 1;
-const KEY_LENGTH = 32;
-const SALT_LENGTH = 16;
-
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 200;
 
 export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(SALT_LENGTH);
-  const key = await scrypt(password.normalize("NFKC"), salt, KEY_LENGTH, { N, r: R, p: P });
-  return ["scrypt", N, R, P, salt.toString("base64"), key.toString("base64")].join("$");
+  return hashPasswordArgon2id(password);
+}
+
+/** True for a legacy scrypt row (or an Argon2id row with weak parameters). */
+export function passwordNeedsUpgrade(stored: string): boolean {
+  if (stored.startsWith("$argon2id$")) {
+    const match = stored.match(/^\$argon2id\$v=\d+\$m=(\d+),t=(\d+),p=(\d+)\$/);
+    if (!match) return false;
+    const [, m, t] = match;
+    return Number(m) < 65536 || Number(t) < 3;
+  }
+  return stored.startsWith("scrypt$");
 }
 
 /**
@@ -74,7 +74,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
   if (!salt.length || !expected.length) return false;
   const params = { N: Number(n), r: Number(r), p: Number(p) };
   if (!Number.isFinite(params.N) || !Number.isFinite(params.r) || !Number.isFinite(params.p)) return false;
-  const actual = await scrypt(password.normalize("NFKC"), salt, expected.length, params);
+  const actual = await scryptLegacy(password.normalize("NFKC"), salt, expected.length, params);
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
@@ -93,7 +93,7 @@ export async function verifyDummyPassword(password: string): Promise<void> {
     await argon2.verify(probe, "dummy-probe-x").catch(() => false);
     return;
   }
-  await scrypt(password.normalize("NFKC"), Buffer.alloc(SALT_LENGTH, 7), KEY_LENGTH, { N, r: R, p: P });
+  await scryptLegacy(password.normalize("NFKC"), Buffer.alloc(16, 7), 32, { N: 16384, r: 8, p: 1 });
 }
 
 export interface PasswordProblem {

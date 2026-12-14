@@ -65,7 +65,7 @@ describe("password hashing", () => {
   it("stores a salted hash, never the password", async () => {
     const hash = await hashPassword(STRONG);
     expect(hash).not.toContain(STRONG);
-    expect(hash.startsWith("scrypt$")).toBe(true);
+    expect(hash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$/);
     expect(await verifyPassword(STRONG, hash)).toBe(true);
     expect(await verifyPassword(`${STRONG}x`, hash)).toBe(false);
   });
