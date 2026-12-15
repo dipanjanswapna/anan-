@@ -174,6 +174,7 @@ describe("race: payout review double action", () => {
     const tx = {
       // The shared seller balance lock (advisory, transaction scoped).
       $queryRaw: jest.fn(async () => [{ locked: true }]),
+      $executeRaw: jest.fn(async () => 0),
       sellerPayout: {
         // Snapshot copy: a real transaction reads its own row state, not a
         // shared mutable reference. This is what makes the conditional

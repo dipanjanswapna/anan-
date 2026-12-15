@@ -47,6 +47,7 @@ function makeHarness({
     // Checkout re-checks the session inside its transaction, behind the
     // per-session lock every revoke takes (see session-revocation-write.spec).
     $queryRaw: jest.fn(async () => [{ locked: true }]),
+    $executeRaw: jest.fn(async () => 0),
     customerSession: { findFirst: jest.fn(async () => ({ userId: "user-1" })) },
     order: {
       findUnique: jest.fn(async () => txReplay ?? null),

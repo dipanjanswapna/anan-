@@ -144,6 +144,7 @@ describe("race: COD collected vs seller payout reconciliation", () => {
     const claimed: string[] = [];
     const tx = {
       $queryRaw: jest.fn(async () => [{ locked: true }]),
+      $executeRaw: jest.fn(async () => 0),
       sellerPayout: {
         count: jest.fn(async () => 0),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -174,6 +175,7 @@ describe("race: COD collected vs seller payout reconciliation", () => {
     const rows = ledgerFixture();
     const prisma: Record<string, unknown> = {
       $queryRaw: jest.fn(async () => []),
+      $executeRaw: jest.fn(async () => 0),
       sellerOrder: {
         findMany: jest.fn(async () => []),
         count: jest.fn(async () => 1),
