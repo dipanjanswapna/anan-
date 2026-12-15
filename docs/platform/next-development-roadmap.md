@@ -8,7 +8,7 @@
 > recorded in that ledger. Nothing in this document is a commitment or a
 > production-readiness claim.
 
-> **Item 8 note (2026-12-14):** issue truth lives in `known_issues.md` (KI-001…KI-058).
+> **Item 8 note (2026-12-14):** issue truth lives in `known_issues.md` (KI-001…KI-075).
 > Where this roadmap disagrees with that register, the register wins. Corrections made
 > in the Item 8 pass are marked inline; the original 2026-12-01 snapshot is kept as history.
 

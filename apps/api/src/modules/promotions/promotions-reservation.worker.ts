@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
+import { WorkerRunner } from "../../database/background-worker";
 import { PromotionsService } from "./promotions.service";
 
 /**
@@ -11,7 +12,7 @@ import { PromotionsService } from "./promotions.service";
 @Injectable()
 export class PromotionsReservationWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PromotionsReservationWorker.name);
-  private timer: NodeJS.Timeout | null = null;
+  private readonly runner = new WorkerRunner(PromotionsReservationWorker.name, this.logger);
   private running = false;
 
   constructor(
@@ -22,14 +23,12 @@ export class PromotionsReservationWorker implements OnModuleInit, OnModuleDestro
   onModuleInit() {
     if (process.env.PROMOTION_RESERVATION_WORKER === "false") return;
     const interval = Math.min(Math.max(Number(process.env.PROMOTION_RESERVATION_INTERVAL_MS ?? 600000) || 600000, 60000), 60 * 60 * 1000);
-    this.timer = setInterval(() => void this.tick().catch((error: unknown) => {
-      this.logger.error(`Promotion reservation sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
-    }), interval);
-    this.timer.unref();
+    this.runner.start(() => this.tick(), interval);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a release in half. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async tick() {

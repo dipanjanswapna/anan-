@@ -1,0 +1,11 @@
+# ANAN production host jobs. Install with: crontab deploy/cron/anan
+# All times are UTC. Paths assume the repository lives in /srv/anan.
+
+# Database backup every 6 hours, on minute 15.
+15 */6 * * * cd /srv/anan && DATABASE_URL="$(grep -m1 '^DATABASE_URL=' .env.production | cut -d= -f2-)" BACKUP_DIR=/srv/backups ./scripts/backup-postgres.sh >> /var/log/anan-backup.log 2>&1
+
+# Operations check every 5 minutes (API readiness, backup age, disk space).
+*/5 * * * * cd /srv/anan && ANAN_API_URL=http://127.0.0.1/api/v1 BACKUP_DIR=/srv/backups BACKUP_MAX_AGE_HOURS=7 WATCHDOG_ALERT_WEBHOOK="${WATCHDOG_ALERT_WEBHOOK}" node scripts/ops-check.mjs >> /var/log/anan-ops.log 2>&1
+
+# Weekly restore drill on Sunday 02:00 UTC into a scratch database.
+0 2 * * 0 cd /srv/anan && SOURCE_DATABASE_URL="$(grep -m1 '^DATABASE_URL=' .env.production | cut -d= -f2-)" DRILL_DATABASE_URL="$(grep -m1 '^DRILL_DATABASE_URL=' .env.production | cut -d= -f2-)" ./scripts/backup-restore-test.sh >> /var/log/anan-restore-drill.log 2>&1

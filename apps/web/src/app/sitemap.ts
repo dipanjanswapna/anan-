@@ -83,6 +83,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: absolute("/digital"), changeFrequency: "daily", priority: 0.8 },
     { url: absolute("/blog"), changeFrequency: "daily", priority: 0.8 },
     { url: absolute("/help"), changeFrequency: "monthly", priority: 0.6 },
+    { url: absolute("/privacy"), changeFrequency: "yearly", priority: 0.5 },
     { url: absolute("/sell"), changeFrequency: "monthly", priority: 0.6 },
     { url: absolute("/social"), changeFrequency: "daily", priority: 0.5 },
     { url: absolute("/social/explore"), changeFrequency: "daily", priority: 0.5 },

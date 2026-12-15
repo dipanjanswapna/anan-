@@ -1,12 +1,24 @@
 # Authentication rate limiting
 
-Distributed limits for the anonymous OTP and demo sign-in endpoints. Counters live
-in PostgreSQL, so every API replica shares them; no Redis, no in-process counters.
+The API has two layers:
+
+- **Global API middleware** (`api.general.ip` and `api.auth.ip`) counts in each
+  API process's memory. It runs on every request, so it makes **no database
+  query**. Each replica has its own window; the limit is a coarse flood shield,
+  not an account lockout.
+- **Authentication actions** (`otp.*`, `password.*`, `admin.login.ip`,
+  `demo.signin.ip`) use PostgreSQL counters. These endpoints are low volume and
+  need one shared budget across replicas, so a lockout holds on every instance.
+
+Counters for authentication actions live in PostgreSQL, so every API replica
+shares them; no Redis.
 
 ## Policy (initial values, all configurable)
 
 | Scope | Subject | Default limit | Window | Env var |
 |---|---|---|---|---|
+| `api.general.ip` | client IP | 200 | 15 min | `API_GENERAL_IP_LIMIT` (per API process, in memory) |
+| `api.auth.ip` | client IP | 20 | 15 min | `API_AUTH_IP_LIMIT` (per API process, in memory) |
 | `otp.request.ip` | client IP | 10 | 15 min | `AUTH_OTP_REQUEST_IP_LIMIT` |
 | OTP request | phone number | 6 | 15 min | `AUTH_OTP_REQUEST_PHONE_LIMIT` |
 | OTP request | phone + purpose | 3 | 15 min | `AUTH_OTP_REQUEST_PURPOSE_LIMIT` |
@@ -24,20 +36,26 @@ silently disabling a limit.
 ## How the counter works
 
 `AuthRateLimitBucket` (`scope`, `subjectKey`, `windowStart`, `count`, `expiresAt`)
-with a unique index on `(scope, subjectKey, windowStart)`. Each request runs one
-statement:
+with a unique index on `(scope, subjectKey, windowStart)`. Each authentication
+action check runs **one** statement — there is no separate `SELECT` first:
 
 ```sql
 INSERT INTO "AuthRateLimitBucket" (...) VALUES (...)
 ON CONFLICT ("scope", "subjectKey", "windowStart")
-DO UPDATE SET "count" = "AuthRateLimitBucket"."count" + 1, "updatedAt" = now()
+DO UPDATE SET
+  "count" = CASE
+    WHEN "AuthRateLimitBucket"."count" > $limit THEN "AuthRateLimitBucket"."count"
+    ELSE LEAST("AuthRateLimitBucket"."count" + 1, $limit + 1)
+  END,
+  "updatedAt" = now()
 RETURNING "count";
 ```
 
-The increment and the read are the same statement, so concurrent requests and
-multiple replicas cannot lose increments. Windows are aligned to absolute time
-(`floor(now / window) * window`), so replicas agree on bucket boundaries without
-coordination.
+The check and the increment are the same statement, so concurrent requests and
+multiple replicas cannot lose increments. A spent bucket returns its count
+unchanged, so a blocked retry never feeds its own lockout. Windows are aligned to
+absolute time (`floor(now / window) * window`), so replicas agree on bucket
+boundaries without coordination.
 
 Subject keys are HMAC-SHA256 (`OTP_HASH_SECRET`, with a fixed local fallback), so
 the table never stores a raw IP address. Expired windows are pruned when the first
@@ -118,5 +136,23 @@ hold roughly (active subjects per window) rows and never grow unbounded.
   counter). OTP delivery and session creation still fail closed.
 - There is no per-account login throttle yet because the platform has no password
   authentication; add one alongside it.
+- The global API limit (`api.general.ip` / `api.auth.ip`) is per API process.
+  With N replicas, one IP can send up to N × the limit in one window. That is
+  deliberate: it keeps the database out of every ordinary request. Authentication
+  action limits stay shared in PostgreSQL.
 - Edge-level (WAF/CDN) limits are still recommended in front of the application
   limits for volumetric attacks.
+
+## Load test
+
+The repeatable script `scripts/load/api-rate-limit-load.mjs` (Node built-ins
+only) measures requests/second, latency percentiles and status counts against a
+running API:
+
+```bash
+node scripts/load/api-rate-limit-load.mjs \
+  --url http://localhost:4000/api/v1/health/ready --requests 2000 --concurrency 50
+```
+
+A real load test against staging with the database attached is still open
+(KI-002); the in-process middleware was measured on its own (KI-075).

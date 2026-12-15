@@ -9,9 +9,19 @@ import {
   SEARCH_CANDIDATE_LIMIT,
   fuzzySearchRows,
   rankSearchRows,
+  relevanceScore,
   searchTokens as catalogSearchTokens,
   typoTolerance,
 } from "./search-rank";
+import {
+  dbCursorFor,
+  dbCursorWhere,
+  decodeCatalogCursor,
+  encodeCatalogCursor,
+  rankCursorFilter,
+  rankCursorFor,
+  type DbCursorSort,
+} from "./catalog-cursor";
 
 @Injectable()
 export class CatalogService {
@@ -247,7 +257,7 @@ export class CatalogService {
         createdAt: true,
         category: { select: { nameEn: true, nameBn: true, slug: true } },
         seller: { select: { id: true, storeName: true, storeSlug: true } },
-        images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, select: { storageKey: true, altText: true, isPrimary: true, colorName: true } },
+        images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], select: { storageKey: true, altText: true, isPrimary: true, colorName: true } },
         // Colour × size identity: SKU and barcode are what the customer can
         // verify against the tag on the delivered product.
         variants: {
@@ -373,7 +383,7 @@ export class CatalogService {
             id: true, nameEn: true, nameBn: true, slug: true, brand: true,
             pricePaisa: true, compareAtPricePaisa: true, stockOnHand: true,
             category: { select: { nameEn: true, slug: true } },
-            images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true, altText: true } },
+            images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { storageKey: true, altText: true } },
           },
         },
         _count: { select: { products: { where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } } } } },
@@ -422,7 +432,7 @@ export class CatalogService {
               product: {
                 select: {
                   id: true, nameEn: true, slug: true, pricePaisa: true,
-                  images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+                  images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { storageKey: true } },
                 },
               },
             },
@@ -582,6 +592,9 @@ export class CatalogService {
     const searchTokens = catalogSearchTokens(query.search);
     const page = query.page ?? 1;
     const limit = query.limit ?? 12;
+    // A cursor page starts after the last row the shopper saw, so an insert or
+    // a delete between requests cannot repeat or skip a product (KI-062).
+    const cursor = decodeCatalogCursor(query.cursor);
     const minPrice = typeof query.minPrice === "number" ? BigInt(query.minPrice) : undefined;
     const maxPrice = typeof query.maxPrice === "number" ? BigInt(query.maxPrice) : undefined;
     // A mother category or mid-level category must also return its descendants'
@@ -678,24 +691,42 @@ export class CatalogService {
       preOrderCampaign: {
         select: { status: true, advanceType: true, advancePercent: true, advancePaisa: true, expectedStockArrival: true, expectedDeliveryFrom: true },
       },
-      images: { where: { status: "APPROVED" as const }, orderBy: { sortOrder: "asc" as const }, take: 1, select: { storageKey: true, altText: true } },
+      images: { where: { status: "APPROVED" as const }, orderBy: [{ isPrimary: "desc" as const }, { sortOrder: "asc" as const }], take: 1, select: { storageKey: true, altText: true } },
     };
 
     // Popularity is sold quantity, not views. It ranks inside a bounded window
     // of the matching catalogue, then pages normally.
     if (query.sort === "popular") {
-      const ranked = await this.popularProducts(where, select);
-      return this.catalogPage(ranked.slice((page - 1) * limit, page * limit), page, limit, ranked.length);
+      const { items: ranked, rankOf } = await this.popularProducts(where, select);
+      type PopularRow = (typeof ranked)[number];
+      const scoreOf = (row: PopularRow) => rankOf(row.id);
+      const remaining: PopularRow[] = rankCursorFilter<PopularRow>(ranked, cursor, "popular", scoreOf);
+      const offset = cursor ? 0 : (page - 1) * limit;
+      const window = remaining.slice(offset, offset + limit);
+      const next = remaining.length > offset + limit ? this.cursorFor(rankCursorFor("popular", window[window.length - 1], scoreOf)) : null;
+      return this.catalogPage(window, page, limit, ranked.length, next);
     }
 
-    const orderBy =
+    const dbSort: DbCursorSort =
       query.sort === "price_asc"
-        ? { pricePaisa: "asc" as const }
+        ? "price_asc"
         : query.sort === "price_desc"
-          ? { pricePaisa: "desc" as const }
+          ? "price_desc"
           : query.sort === "name_asc"
+            ? "name_asc"
+            : "newest";
+    // `id` is the tie-break, so two rows with the same price or name still have
+    // one fixed order and the cursor can name the exact boundary.
+    const orderBy = [
+      dbSort === "price_asc"
+        ? { pricePaisa: "asc" as const }
+        : dbSort === "price_desc"
+          ? { pricePaisa: "desc" as const }
+          : dbSort === "name_asc"
             ? { nameEn: "asc" as const }
-            : { createdAt: "desc" as const };
+            : { createdAt: "desc" as const },
+      { id: dbSort === "price_desc" || dbSort === "newest" ? ("desc" as const) : ("asc" as const) },
+    ];
 
     // Relevance applies when a search is present and the shopper has not picked
     // an explicit price/name sort. A bounded candidate window keeps this cheap;
@@ -711,7 +742,13 @@ export class CatalogService {
           select,
         });
         const ranked = rankSearchRows(candidates, query.search ?? "");
-        return this.catalogPage(ranked.slice((page - 1) * limit, page * limit), page, limit, total);
+        const scoreOf = (row: (typeof candidates)[number]) =>
+          relevanceScore(row, searchTokens, (query.search ?? "").trim().toLowerCase());
+        const remaining = rankCursorFilter(ranked, cursor, "relevance", scoreOf);
+        const offset = cursor ? 0 : (page - 1) * limit;
+        const window = remaining.slice(offset, offset + limit);
+        const next = remaining.length > offset + limit ? this.cursorFor(rankCursorFor("relevance", window[window.length - 1], scoreOf)) : null;
+        return this.catalogPage(window, page, limit, total, next);
       }
       if (total === 0) {
         // Typo fallback: nothing matched exactly. Look inside a bounded window
@@ -723,16 +760,37 @@ export class CatalogService {
           select,
         });
         const near = fuzzySearchRows(candidates, query.search ?? "");
-        return this.catalogPage(near.slice((page - 1) * limit, page * limit), page, limit, near.length);
+        const scoreOf = (row: (typeof candidates)[number]) =>
+          relevanceScore(row, searchTokens, (query.search ?? "").trim().toLowerCase());
+        const remaining = rankCursorFilter(near, cursor, "relevance", scoreOf);
+        const offset = cursor ? 0 : (page - 1) * limit;
+        const window = remaining.slice(offset, offset + limit);
+        const next = remaining.length > offset + limit ? this.cursorFor(rankCursorFor("relevance", window[window.length - 1], scoreOf)) : null;
+        return this.catalogPage(window, page, limit, near.length, next);
       }
     }
 
-    const [items, total] = await this.prisma.$transaction([
-      this.prisma.product.findMany({ where, orderBy, skip: (page - 1) * limit, take: limit, select }),
+    const keyset = dbCursorWhere(dbSort, cursor);
+    const pagedWhere = keyset ? { ...where, AND: [...(where.AND ?? []), keyset] } : where;
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.product.findMany({
+        where: pagedWhere,
+        orderBy,
+        ...(keyset ? {} : { skip: (page - 1) * limit }),
+        take: keyset ? limit + 1 : limit,
+        select,
+      }),
       this.prisma.product.count({ where }),
     ]);
+    // One extra row tells us there is a next page without a second count.
+    const hasMore = keyset ? rows.length > limit : page * limit < total;
+    const items = keyset && rows.length > limit ? rows.slice(0, limit) : rows;
+    const last = items[items.length - 1] as
+      | { id: string; createdAt: Date; pricePaisa: bigint; nameEn: string }
+      | undefined;
+    const next = last && hasMore ? this.cursorFor(dbCursorFor(dbSort, last)) : null;
 
-    return this.catalogPage(items, page, limit, total);
+    return this.catalogPage(items, page, limit, total, next);
   }
 
   /**
@@ -773,7 +831,7 @@ export class CatalogService {
         searchKeywords: true, tags: true, descriptionEn: true, descriptionBn: true, createdAt: true,
         pricePaisa: true, stockOnHand: true,
         category: { select: { nameEn: true, nameBn: true, slug: true } },
-        images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+        images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { storageKey: true } },
       },
     });
 
@@ -788,7 +846,7 @@ export class CatalogService {
           searchKeywords: true, tags: true, descriptionEn: true, descriptionBn: true, createdAt: true,
           pricePaisa: true, stockOnHand: true,
           category: { select: { nameEn: true, nameBn: true, slug: true } },
-          images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true } },
+          images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { storageKey: true } },
         },
       });
       rows = fuzzySearchRows(candidates, text);
@@ -874,18 +932,27 @@ export class CatalogService {
       take: 400,
     });
     const rank = new Map(sold.map((row, index) => [row.productId, index]));
+    const rankOf = (id: string) => rank.get(id) ?? Number.MAX_SAFE_INTEGER;
     const items = (await this.prisma.product.findMany({
       where,
       take: 400,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select,
     })) as unknown as Array<{ id: string; createdAt: Date; pricePaisa: bigint; compareAtPricePaisa: bigint | null; images: Array<{ storageKey: string; altText: string | null }> }>;
-    return items.sort((left, right) => {
-      const leftRank = rank.get(left.id) ?? Number.MAX_SAFE_INTEGER;
-      const rightRank = rank.get(right.id) ?? Number.MAX_SAFE_INTEGER;
-      if (leftRank !== rightRank) return leftRank - rightRank;
-      return right.createdAt.getTime() - left.createdAt.getTime();
+    // Id is the last tie-break so the order is total and a cursor can name it.
+    const sorted = items.sort((left, right) => {
+      const delta = rankOf(left.id) - rankOf(right.id);
+      if (delta !== 0) return delta;
+      const byDate = right.createdAt.getTime() - left.createdAt.getTime();
+      if (byDate !== 0) return byDate;
+      return left.id > right.id ? 1 : left.id < right.id ? -1 : 0;
     });
+    return { items: sorted, rankOf };
+  }
+
+  /** Encodes a cursor, or returns null when the page had no rows. */
+  private cursorFor(cursor: ReturnType<typeof dbCursorFor> | null): string | null {
+    return cursor ? encodeCatalogCursor(cursor) : null;
   }
 
   /** Serialises a page the same way for relevance ranking and database paging. */
@@ -899,6 +966,7 @@ export class CatalogService {
     page: number,
     limit: number,
     total: number,
+    nextCursor: string | null = null,
   ) {
     return {
       items: items.map((item) => {
@@ -927,6 +995,8 @@ export class CatalogService {
         limit,
         total,
         totalPages: Math.ceil(total / limit),
+        // Send this back as `cursor` to get the next page without a shift.
+        nextCursor,
       },
     };
   }

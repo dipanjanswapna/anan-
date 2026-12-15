@@ -28,6 +28,8 @@ const OTP_MAX_REQUESTS = 3;
 const OTP_MAX_REQUESTS_PER_PHONE = 6;
 const OTP_MAX_ATTEMPTS = 5;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// Advisory-lock class for one number+purpose OTP request decision.
+const OTP_REQUEST_LOCK_CLASS = 831_708;
 
 @Injectable()
 export class OtpService {
@@ -104,44 +106,53 @@ export class OtpService {
     const maxPerPhone = this.limit("AUTH_OTP_REQUEST_PHONE_LIMIT", OTP_MAX_REQUESTS_PER_PHONE);
     const now = new Date();
     const windowStart = new Date(now.getTime() - OTP_WINDOW_MS);
-    const recentCount = await this.prisma.otpChallenge.count({
-      where: { phone, purpose, createdAt: { gte: windowStart } },
-    });
-    const lastRequest = await this.prisma.otpChallenge.findFirst({
-      where: { phone, purpose },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    });
-
-    const phoneCount = await this.prisma.otpChallenge.count({
-      where: { phone, createdAt: { gte: windowStart } },
-    });
-
-    if (lastRequest && now.getTime() - lastRequest.createdAt.getTime() < this.cooldownMs) {
-      auditAuth(this.logger, "otp.request", "denied", { reason: "cooldown", purpose, phone });
-      throw new HttpException("Please wait before requesting another code.", HttpStatus.TOO_MANY_REQUESTS);
-    }
-    if (recentCount >= maxPerPurpose || phoneCount >= maxPerPhone) {
-      auditAuth(this.logger, "otp.request", "denied", { reason: "rate-limited", purpose, phone });
-      throw new HttpException("Too many verification requests. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
-    }
-
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     // The id is generated up front so the challenge is written once, already
     // carrying its final hash. A two-step create-then-hash left a short window
     // where a concurrent verify could see an unhashable placeholder row.
     const challengeId = randomUUID();
-    await this.prisma.otpChallenge.create({
-      data: {
-        id: challengeId,
-        phone,
-        purpose,
-        codeHash: this.digest(challengeId, code),
-        expiresAt: new Date(now.getTime() + this.ttlMs),
-        provider: this.delivery.provider,
-        providerStatus: "PENDING",
-      },
-      select: { id: true },
+    const codeHash = this.digest(challengeId, code);
+    const expiresAt = new Date(now.getTime() + this.ttlMs);
+
+    // The cooldown, the budget and the create are one decision per number and
+    // purpose. A number-scoped advisory lock makes two concurrent resends run
+    // one after the other, so the second one sees the first one's row and is
+    // refused by the cooldown instead of creating a second live code.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${OTP_REQUEST_LOCK_CLASS}::int, hashtext(${`${purpose}:${phone}`}))`;
+      const recentCount = await tx.otpChallenge.count({
+        where: { phone, purpose, createdAt: { gte: windowStart } },
+      });
+      const lastRequest = await tx.otpChallenge.findFirst({
+        where: { phone, purpose },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      const phoneCount = await tx.otpChallenge.count({
+        where: { phone, createdAt: { gte: windowStart } },
+      });
+
+      if (lastRequest && now.getTime() - lastRequest.createdAt.getTime() < this.cooldownMs) {
+        auditAuth(this.logger, "otp.request", "denied", { reason: "cooldown", purpose, phone });
+        throw new HttpException("Please wait before requesting another code.", HttpStatus.TOO_MANY_REQUESTS);
+      }
+      if (recentCount >= maxPerPurpose || phoneCount >= maxPerPhone) {
+        auditAuth(this.logger, "otp.request", "denied", { reason: "rate-limited", purpose, phone });
+        throw new HttpException("Too many verification requests. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
+      }
+
+      await tx.otpChallenge.create({
+        data: {
+          id: challengeId,
+          phone,
+          purpose,
+          codeHash,
+          expiresAt,
+          provider: this.delivery.provider,
+          providerStatus: "PENDING",
+        },
+        select: { id: true },
+      });
     });
 
     try {
@@ -152,13 +163,25 @@ export class OtpService {
       throw error;
     }
 
-    await this.prisma.otpChallenge
-      .update({
-        where: { id: challengeId },
-        data: {
-          sentAt: new Date(),
-          providerStatus: this.delivery.isMockActive() ? "MOCKED" : "ACCEPTED",
-        },
+    // The code is delivered, so every older unconsumed challenge for this
+    // number and purpose is now dead. Without this, an old code looked dead
+    // only while the newer challenge was open: once that one used up its
+    // attempts, the old row became "the newest unconsumed" again and its code
+    // worked. Marking the row spent (consumedAt) keeps one live code per
+    // number and purpose.
+    await this.prisma
+      .$transaction(async (tx) => {
+        await tx.otpChallenge.updateMany({
+          where: { phone, purpose, consumedAt: null, id: { not: challengeId } },
+          data: { consumedAt: new Date() },
+        });
+        await tx.otpChallenge.update({
+          where: { id: challengeId },
+          data: {
+            sentAt: new Date(),
+            providerStatus: this.delivery.isMockActive() ? "MOCKED" : "ACCEPTED",
+          },
+        });
       })
       .catch(() => undefined);
 

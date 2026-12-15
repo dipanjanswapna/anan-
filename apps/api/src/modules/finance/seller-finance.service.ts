@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { StoreAuth } from "../stores/store-auth.service";
 import { effectiveCommissionRate } from "./commission-rate";
+import { lockSellerBalance, payoutCoveragePaisa, payoutEligibleEntryWhere } from "./seller-balance";
 import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
 
 const PAYOUT_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER"] as const;
@@ -141,6 +142,9 @@ export class SellerFinanceService {
       select: { sellerId: true },
     });
     if (!order) return { posted: false, reason: "missing-order" };
+    // Same seller lock as a payout request/settle: the debit and any payout
+    // that is preparing to pay this seller cannot interleave.
+    await lockSellerBalance(tx, order.sellerId);
     const ref = ledgerReference(reference);
     try {
       await tx.sellerLedgerEntry.create({
@@ -177,6 +181,10 @@ export class SellerFinanceService {
       select: { sellerId: true, orderId: true },
     });
     if (!order) return { posted: false, reason: "missing-order" };
+    // Take the seller balance lock before reading the redemption cap and
+    // posting the debit. A payout settle for the same seller waits here, so
+    // it can never pay a balance this refund was about to reduce.
+    await lockSellerBalance(tx, order.sellerId);
     const rows = await tx.sellerLedgerEntry.findMany({
       where: { sellerOrderId, kind: { in: ["SALE", "COMMISSION", "REFUND"] } },
       select: { kind: true, amountPaisa: true },
@@ -262,7 +270,7 @@ export class SellerFinanceService {
     const seller = await this.auth.seller(authorization);
     await this.backfill(seller.id);
     const now = new Date();
-    const [entries, payouts, deliveredCount, byKind, pending, available, inReview, paid, monthlyRows] = await Promise.all([
+    const [entries, payouts, deliveredCount, byKind, pending, available, inReview, paid, codSettled, monthlyRows] = await Promise.all([
       this.prisma.sellerLedgerEntry.findMany({
         where: { sellerId: seller.id },
         orderBy: { createdAt: "desc" },
@@ -284,12 +292,14 @@ export class SellerFinanceService {
         where: { sellerId: seller.id },
         _sum: { amountPaisa: true },
       }),
+      // Pending and available use the payout-eligible rows only: COD cash is
+      // paid by the COD settlement, so it must not look withdrawable here.
       this.prisma.sellerLedgerEntry.aggregate({
-        where: { sellerId: seller.id, payoutId: null, availableAt: { gt: now } },
+        where: { sellerId: seller.id, payoutId: null, availableAt: { gt: now }, ...payoutEligibleEntryWhere },
         _sum: { amountPaisa: true },
       }),
       this.prisma.sellerLedgerEntry.aggregate({
-        where: { sellerId: seller.id, payoutId: null, availableAt: { lte: now } },
+        where: { sellerId: seller.id, payoutId: null, availableAt: { lte: now }, ...payoutEligibleEntryWhere },
         _sum: { amountPaisa: true },
       }),
       this.prisma.sellerLedgerEntry.aggregate({
@@ -298,6 +308,16 @@ export class SellerFinanceService {
       }),
       this.prisma.sellerLedgerEntry.aggregate({
         where: { sellerId: seller.id, payout: { is: { status: "PAID" } } },
+        _sum: { amountPaisa: true },
+      }),
+      // COD earnings already released to the seller by a settled COD record.
+      // Shown apart from payout "paid" so the two figures never add up twice.
+      this.prisma.sellerLedgerEntry.aggregate({
+        where: {
+          sellerId: seller.id,
+          kind: { in: ["SALE", "COMMISSION"] },
+          sellerOrder: { is: { codSettlement: { is: { status: "SETTLED" } } } },
+        },
         _sum: { amountPaisa: true },
       }),
       this.prisma.$queryRaw<Array<{ month: string; gross: bigint; commission: bigint; refunds: bigint }>>`
@@ -368,6 +388,7 @@ export class SellerFinanceService {
         availablePaisa: (available._sum.amountPaisa ?? 0n).toString(),
         inReviewPaisa: (inReview._sum.amountPaisa ?? 0n).toString(),
         paidPaisa: (paid._sum.amountPaisa ?? 0n).toString(),
+        codSettledPaisa: (codSettled._sum.amountPaisa ?? 0n).toString(),
         deliveredOrders: deliveredCount,
       },
       entries,
@@ -477,11 +498,16 @@ export class SellerFinanceService {
     if (note.length > 500) throw new BadRequestException("Payout note must be 500 characters or fewer.");
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      // Lock the seller balance first: a refund that is still posting either
+      // commits before this sweep (so its negative entry is included and the
+      // requested amount shrinks) or waits until the entries are claimed.
+      await lockSellerBalance(tx, seller.id);
       const open = await tx.sellerPayout.count({ where: { sellerId: seller.id, status: { in: ["REQUESTED", "APPROVED"] } } });
       if (open > 0) throw new ConflictException("A payout request is already in review. Wait for it to be processed.");
       const now = new Date();
       const entries = await tx.sellerLedgerEntry.findMany({
-        where: { sellerId: seller.id, payoutId: null, availableAt: { lte: now } },
+        // COD earnings are paid by the COD settlement path, not here.
+        where: { sellerId: seller.id, payoutId: null, availableAt: { lte: now }, ...payoutEligibleEntryWhere },
         orderBy: { createdAt: "asc" },
       });
       const amountPaisa = entries.reduce((total, row) => total + row.amountPaisa, 0n);
@@ -1172,6 +1198,9 @@ export class AdminFinanceService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const payout = await tx.sellerPayout.findUnique({ where: { id }, include: { seller: { select: { storeName: true } } } });
       if (!payout) throw new NotFoundException("Payout request not found.");
+      // Serialise with every other writer of this seller's balance (refund
+      // debit, subsidy reversal debit, payout request).
+      await lockSellerBalance(tx, payout.sellerId);
       const now = new Date();
       let status: "APPROVED" | "REJECTED" | "PAID";
       if (action === "APPROVE") {
@@ -1195,6 +1224,16 @@ export class AdminFinanceService {
         if (heldPaisa < payout.amountPaisa) {
           throw new ConflictException(
             "This payout can no longer be settled: refunds have reduced the held balance below the payout amount. Reject the payout or resolve the refunds first.",
+          );
+        }
+        // Coverage guard: the payout must still be backed by the seller's
+        // whole un-withdrawn balance, not only by the entries it claimed. A
+        // refund that posted after the sweep is unassigned, so without this
+        // check the seller would be paid the refunded money as well.
+        const coveragePaisa = await payoutCoveragePaisa(tx, payout.sellerId, id, now);
+        if (coveragePaisa < payout.amountPaisa) {
+          throw new ConflictException(
+            "This payout is no longer covered: a refund or reversal recorded after the request took the seller balance below the payout amount. Reject the payout so the seller can request the lower amount.",
           );
         }
         status = "PAID";

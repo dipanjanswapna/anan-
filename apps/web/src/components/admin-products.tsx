@@ -216,6 +216,7 @@ export function AdminProducts() {
                       </details>
                     </div>
                     <div className="flex shrink-0 flex-col gap-2 lg:w-40">
+                      <Link href={`/admin/products/${encodeURIComponent(product.id)}`} className="inline-flex items-center justify-center rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-brand-700 hover:border-brand-300">Edit listing</Link>
                       {product.status === "PENDING_APPROVAL" ? (
                         <>
                           <button disabled={busy === product.id || product.images.length < 1} title={product.images.length ? undefined : "Add at least one picture first"} onClick={() => void review(product, "APPROVE")} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy === product.id ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />} Approve</button>

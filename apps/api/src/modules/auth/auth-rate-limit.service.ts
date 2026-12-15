@@ -7,8 +7,6 @@ import { resolveClientIp } from "./client-ip";
 
 /** Scopes are explicit strings so a counter can never be shared across actions. */
 export type AuthRateLimitScope =
-  | "api.general.ip"
-  | "api.auth.ip"
   | "otp.request.ip"
   | "otp.verify.ip"
   | "demo.signin.ip"
@@ -151,27 +149,22 @@ export class AuthRateLimitService {
     const subjectKey = this.subjectKey(scope, subject);
 
     try {
-      // Peek first: once the limit is spent, a blocked request must NOT add to
-      // the counter. Counting blocked hits made the lockout feed itself —
-      // every retry from one shared preview IP (many users behind one NAT)
-      // kept the bucket full until the whole 15-minute window ended.
-      const existing = await this.prisma.authRateLimitBucket.findUnique({
-        where: { scope_subjectKey_windowStart: { scope, subjectKey, windowStart } },
-        select: { count: true },
-      });
-      if (existing && existing.count > limit) {
-        const retryAfterSeconds = Math.max(1, Math.ceil((expiresAt.getTime() - now) / 1000));
-        auditAuth(this.logger, "rate_limit.exceeded", "denied", { scope, limit, retryAfterSeconds });
-        return { allowed: false, retryAfterSeconds };
-      }
-
+      // One statement checks and increments. A spent bucket (count > limit)
+      // returns unchanged, so a blocked retry never feeds its own lockout, and
+      // there is no extra SELECT before the counter update.
       const rows = await this.prisma.$queryRaw<Array<{ count: number }>>`
         INSERT INTO "AuthRateLimitBucket"
           ("id", "scope", "subjectKey", "windowStart", "count", "expiresAt", "createdAt", "updatedAt")
         VALUES
           (${randomUUID()}, ${scope}, ${subjectKey}, ${windowStart}, 1, ${expiresAt}, now(), now())
         ON CONFLICT ("scope", "subjectKey", "windowStart")
-        DO UPDATE SET "count" = LEAST("AuthRateLimitBucket"."count" + 1, ${limit + 1}), "updatedAt" = now()
+        DO UPDATE SET
+          "count" = CASE
+            WHEN "AuthRateLimitBucket"."count" > ${limit}
+              THEN "AuthRateLimitBucket"."count"
+            ELSE LEAST("AuthRateLimitBucket"."count" + 1, ${limit + 1})
+          END,
+          "updatedAt" = now()
         RETURNING "count"`;
       count = Number(rows[0]?.count ?? 1);
     } catch (error) {

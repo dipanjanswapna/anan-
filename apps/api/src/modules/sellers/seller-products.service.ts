@@ -74,6 +74,44 @@ const productSelect = {
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
 
+const UPDATE_EXISTING_SELECT = {
+  id: true,
+  status: true,
+  productCode: true,
+  pricePaisa: true,
+  compareAtPricePaisa: true,
+  costPricePaisa: true,
+  nameEn: true,
+  nameBn: true,
+  categoryId: true,
+  brand: true,
+  shortDescriptionEn: true,
+  shortDescriptionBn: true,
+  descriptionEn: true,
+  descriptionBn: true,
+  tags: true,
+  searchKeywords: true,
+  productType: true,
+  visibility: true,
+  weightGrams: true,
+  lengthMm: true,
+  widthMm: true,
+  heightMm: true,
+  shippingClass: true,
+  manufacturer: true,
+  countryOfOrigin: true,
+  warrantyDays: true,
+  returnDays: true,
+  returnEligible: true,
+  videoUrl: true,
+  seoTitle: true,
+  seoDescription: true,
+  attributes: true,
+  sizeChart: true,
+} satisfies Prisma.ProductSelect;
+
+type UpdateExistingRow = Prisma.ProductGetPayload<{ select: typeof UPDATE_EXISTING_SELECT }>;
+
 type PlannedVariant = {
   colorName: string;
   colorHex: string;
@@ -485,47 +523,43 @@ export class SellerProductsService {
     const { seller, userId } = await this.sellerContext(authorization);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
-      select: {
-        id: true,
-        status: true,
-        productCode: true,
-        pricePaisa: true,
-        compareAtPricePaisa: true,
-        costPricePaisa: true,
-        nameEn: true,
-        nameBn: true,
-        categoryId: true,
-        brand: true,
-        shortDescriptionEn: true,
-        shortDescriptionBn: true,
-        descriptionEn: true,
-        descriptionBn: true,
-        tags: true,
-        searchKeywords: true,
-        productType: true,
-        visibility: true,
-        weightGrams: true,
-        lengthMm: true,
-        widthMm: true,
-        heightMm: true,
-        shippingClass: true,
-        manufacturer: true,
-        countryOfOrigin: true,
-        warrantyDays: true,
-        returnDays: true,
-        returnEligible: true,
-        videoUrl: true,
-        seoTitle: true,
-        seoDescription: true,
-        attributes: true,
-        sizeChart: true,
-      },
+      select: UPDATE_EXISTING_SELECT,
     });
     if (!existing) throw new NotFoundException("Product not found in your store.");
     if (existing.status === "ARCHIVED") throw new ConflictException("Restore this archived product before editing it.");
     if (existing.status === "SUSPENDED") {
       throw new ConflictException("ANAN Admin suspended this listing. Contact seller support before making changes.");
     }
+    return this.applyUpdate(productId, existing, input, { actorUserId: userId, role: "SELLER" });
+  }
+
+  /** Admin read of any listing (used by the Admin product editor). */
+  async getOnBehalfOf(productId: string) {
+    const product = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: { ...productSelect, seller: { select: { id: true, storeName: true, storeSlug: true } } },
+    });
+    if (!product) throw new NotFoundException("Product not found.");
+    return { product: this.serialize(product) };
+  }
+
+  /**
+   * Admin edit of any listing. The Admin may edit a live, suspended or archived
+   * listing, and the listing status stays as it is; `review` changes status.
+   */
+  async updateOnBehalfOf(productId: string, actorUserId: string, input: UpdateProductDto) {
+    const existing = await this.prisma.product.findUnique({ where: { id: productId }, select: UPDATE_EXISTING_SELECT });
+    if (!existing) throw new NotFoundException("Product not found.");
+    return this.applyUpdate(productId, existing, input, { actorUserId, role: "ADMIN" });
+  }
+
+  private async applyUpdate(
+    productId: string,
+    existing: UpdateExistingRow,
+    input: UpdateProductDto,
+    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN" },
+  ) {
+    const { actorUserId, role } = actor;
     if (input.categoryId) await this.requireActiveCategory(input.categoryId);
 
     const pricePaisa = input.pricePaisa ?? Number(existing.pricePaisa);
@@ -609,14 +643,14 @@ export class SellerProductsService {
 
     const wasRejected = existing.status === "REJECTED";
     const wasChangesRequested = existing.status === "CHANGES_REQUESTED";
-    const needsReapproval = existing.status === "APPROVED" && contentTouched;
+    const needsReapproval = role === "SELLER" && existing.status === "APPROVED" && contentTouched;
 
     if (needsReapproval) {
       data.status = "PENDING_APPROVAL";
       data.reviewNotes = "Content updated by the seller. Awaiting re-approval before it returns to the catalogue.";
       data.reviewedAt = null;
       data.publishedAt = null;
-    } else if (wasRejected) {
+    } else if (role === "SELLER" && wasRejected) {
       data.status = "DRAFT";
       data.reviewNotes = null;
       data.reviewedAt = null;
@@ -658,29 +692,47 @@ export class SellerProductsService {
       await tx.productChangeLog.create({
         data: {
           productId,
-          actorUserId: userId,
-          actorRole: "SELLER",
+          actorUserId: actorUserId ?? null,
+          actorRole: role,
           action: needsReapproval ? "RESUBMITTED" : "UPDATED",
           summary: needsReapproval
             ? "Content changed on a live listing; it was paused and resubmitted for Admin approval."
-            : variants
-              ? `Saved with ${variants.length} variants.`
-              : "Listing details saved.",
+            : role === "ADMIN"
+              ? variants
+                ? `Updated by ANAN Admin with ${variants.length} variants.`
+                : "Listing details updated by ANAN Admin."
+              : variants
+                ? `Saved with ${variants.length} variants.`
+                : "Listing details saved.",
           changes: { contentTouched, variants: variants?.length ?? null },
         },
       });
+      if (role === "ADMIN") {
+        await tx.adminAuditLog.create({
+          data: {
+            actorUserId: actorUserId!,
+            action: "PRODUCT_UPDATED",
+            targetType: "PRODUCT",
+            targetId: productId,
+            metadata: { productName: saved.nameEn },
+          },
+        });
+      }
       return saved;
     });
 
     return {
       product: this.serialize(updated),
-      message: needsReapproval
-        ? "Changes saved and sent for Admin approval. The live page is paused until it is approved again."
-        : wasRejected
-          ? "Draft updated. Submit it again when it is ready for review."
-          : wasChangesRequested
-            ? "Changes saved. Submit the listing again for Admin review."
-            : "Product saved.",
+      message:
+        role === "ADMIN"
+          ? "Listing updated by ANAN Admin."
+          : needsReapproval
+            ? "Changes saved and sent for Admin approval. The live page is paused until it is approved again."
+            : wasRejected
+              ? "Draft updated. Submit it again when it is ready for review."
+              : wasChangesRequested
+                ? "Changes saved. Submit the listing again for Admin review."
+                : "Product saved.",
     };
   }
 

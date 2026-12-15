@@ -15,6 +15,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../../database/prisma.service";
 import { OutboxService } from "../../../database/outbox.service";
 import { restoreOrderItemStock } from "../../../database/stock-restore";
+import { claimOrderPaymentPaid } from "../../../database/order-payment";
 import { withSerializableRetry } from "../../../database/serializable-retry";
 import { PromotionsService } from "../../promotions/promotions.service";
 import { resolveCustomerId } from "../../customers/customer-session";
@@ -349,10 +350,7 @@ export class MfsPaymentsService {
         data: { status: "VERIFIED", verifiedAt: new Date(), source },
       });
       if (marked.count !== 1) return false;
-      await tx.order.updateMany({
-        where: { id: payment.orderId, paymentStatus: { not: "PAID" } },
-        data: { paymentStatus: "PAID" },
-      });
+      await claimOrderPaymentPaid(tx, payment.orderId);
       // Promo capacity stayed RESERVED until the money was confirmed.
       await this.promotions.commit(tx, `PHYSICAL:${payment.orderId}`);
       await tx.orderEvent.create({
@@ -613,11 +611,18 @@ export class MfsPaymentsService {
         for (const sellerOrder of order.sellerOrders) {
           for (const item of sellerOrder.items) await restoreOrderItemStock(tx, item);
         }
-        await tx.sellerOrder.updateMany({
+        const claimedSellerOrders = await tx.sellerOrder.updateMany({
           where: { orderId, status: "PENDING_ACCEPTANCE" },
           data: { status: "CANCELLED" },
         });
-        await tx.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+        if (claimedSellerOrders.count !== order.sellerOrders.length) {
+          throw new ConflictException("Seller order state changed while cancelling.");
+        }
+        const claimedOrder = await tx.order.updateMany({
+          where: { id: orderId, status: "PENDING_SELLER_ACCEPTANCE" },
+          data: { status: "CANCELLED" },
+        });
+        if (claimedOrder.count !== 1) throw new ConflictException("Order state changed while cancelling.");
         await tx.mfsPayment.updateMany({
           where: { orderId, status: "PENDING" },
           data: { status: "REJECTED", note: "The payment window expired before the money arrived." },

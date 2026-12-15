@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { WorkerRunner } from "../../database/background-worker";
 import { PromotionsService } from "./promotions.service";
 
 const POLL_INTERVAL_MS = 60_000;
@@ -6,20 +7,19 @@ const POLL_INTERVAL_MS = 60_000;
 @Injectable()
 export class PromotionScheduleWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PromotionScheduleWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(PromotionScheduleWorker.name, this.logger);
   private running = false;
 
   constructor(private readonly promotions: PromotionsService) {}
 
   onModuleInit() {
-    this.timer = setInterval(() => void this.sweep(), POLL_INTERVAL_MS);
-    this.timer.unref();
-    void this.sweep();
+    this.runner.start(() => this.sweep(), POLL_INTERVAL_MS, { runNow: true });
     this.logger.log(`Promotion schedule worker started (poll interval: ${POLL_INTERVAL_MS}ms).`);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a scheduled publish. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async sweep() {

@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { WorkerRunner } from "../../database/background-worker";
 import { CommissionService } from "./commission.service";
 
 const POLL_INTERVAL_MS = 60_000;
@@ -6,20 +7,19 @@ const POLL_INTERVAL_MS = 60_000;
 @Injectable()
 export class CommissionScheduleWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CommissionScheduleWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(CommissionScheduleWorker.name, this.logger);
   private running = false;
 
   constructor(private readonly commission: CommissionService) {}
 
   onModuleInit() {
-    this.timer = setInterval(() => void this.sweep(), POLL_INTERVAL_MS);
-    this.timer.unref();
-    void this.sweep();
+    this.runner.start(() => this.sweep(), POLL_INTERVAL_MS, { runNow: true });
     this.logger.log(`Commission schedule worker started (poll interval: ${POLL_INTERVAL_MS}ms).`);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a rate change in half. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async sweep() {

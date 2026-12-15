@@ -56,13 +56,13 @@ Per product (server-generated, never trusted from the client):
 | `POST` | `/sellers/me/products/:productId/archive` | Archive a product (delists it) |
 | `POST` | `/sellers/me/products/:productId/restore` | Restore an archived product as a draft |
 | `DELETE` | `/sellers/me/products/:productId` | Delete a listing, its colours, sizes and pictures. Refused when the product has customer orders or is waiting for review; archive it instead |
-| `POST` | `/sellers/me/products/:productId/images/direct` | Local media driver: base64 image upload (colour-bound, live at once) |
+| `POST` | `/sellers/me/products/:productId/images/direct/stream` | Local media driver: streamed image upload (raw bytes in the body; alt text / colour as query) |
 | `GET` | `/sellers/me/products/:productId/images` | Own image library, grouped by colour |
 | `GET` | `/admin/products?status=&search=&page=&limit=` | Review queue with per-status counts; defaults to `PENDING_APPROVAL` |
 | `GET` | `/admin/products/sellers` | Approved sellers the Admin can author listings for |
 | `POST` | `/admin/products` | Admin creates a product on a seller's behalf (`sellerId`, optional `publishNow`) |
 | `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REQUEST_CHANGES" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }`; `REQUEST_CHANGES` and `REJECT` require notes |
-| `POST` | `/admin/products/:productId/images/direct` | Admin image upload, live at once |
+| `POST` | `/admin/products/:productId/images/direct/stream` | Admin streamed image upload |
 | `GET` | `/products/:productId/reviews` | Published reviews + rating summary |
 | `GET` | `/products/:productId/reviews/eligibility` | Why the viewer can/cannot review (`SIGN_IN`, `NOT_PURCHASED`, `ALREADY_REVIEWED`, `ELIGIBLE`) |
 | `POST` | `/products/:productId/reviews` | Verified-buyer review (one per customer per product) |

@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
+import { WorkerRunner } from "../../database/background-worker";
 import { MfsPaymentsService } from "./mfs/mfs.service";
 
 /** Distinct from the seller-acceptance sweep so the two never block each other. */
@@ -17,7 +18,7 @@ const EXPIRY_WORKER_LOCK_ID = 71420261210n;
 @Injectable()
 export class MfsOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MfsOrderExpiryWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(MfsOrderExpiryWorker.name, this.logger);
   private running = false;
 
   constructor(
@@ -28,18 +29,13 @@ export class MfsOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     const interval = this.config.get<number>("ORDER_EXPIRY_POLL_INTERVAL_MS", 60_000);
-    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
-      this.logger.error("Unpaid mobile money order sweep failed; the next poll retries.", error instanceof Error ? error.stack : String(error));
-    }), interval);
-    this.timer.unref();
-    void this.sweep().catch((error: unknown) => {
-      this.logger.error("Initial unpaid mobile money order sweep failed.", error instanceof Error ? error.stack : String(error));
-    });
+    this.runner.start(() => this.sweep(), interval, { runNow: true });
     this.logger.log(`Unpaid mobile money order expiry worker started (poll interval: ${interval}ms).`);
   }
 
+  /** Waits for a running sweep; a cut expiry leaves stock and coupons held. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   private async sweep() {

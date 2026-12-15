@@ -1,13 +1,14 @@
-import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { Prisma, type OrderStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { reserveCartStock } from "../../database/cart-stock";
 import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
-import { assertPhoneVerified } from "./customer-session";
+import { assertPhoneVerified, lockSessionForWrite } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
 import { assertNotPreOrder } from "../preorder/preorder-policy";
@@ -49,7 +50,7 @@ export class CustomerCommerceService {
     return image ? { url: this.imageUrl(image.storageKey), altText: image.altText } : null;
   }
 
-  private async customerId(authorization?: string): Promise<string> {
+  private async customerSession(authorization?: string): Promise<{ id: string; userId: string }> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) throw new UnauthorizedException("A valid customer session is required.");
     const tokenHash = createHash("sha256").update(match[1]).digest("hex");
@@ -59,7 +60,11 @@ export class CustomerCommerceService {
     });
     if (!session) throw new UnauthorizedException("Your session has expired. Please sign in again.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return session.userId;
+    return session;
+  }
+
+  private async customerId(authorization?: string): Promise<string> {
+    return (await this.customerSession(authorization)).userId;
   }
 
   private async eligibleProduct(productId: string) {
@@ -768,7 +773,7 @@ export class CustomerCommerceService {
   }
 
   async checkout(authorization: string | undefined, input: CheckoutDto) {
-    const userId = await this.customerId(authorization);
+    const { id: sessionId, userId } = await this.customerSession(authorization);
     // Server-side gate: no payable order without a verified number, in both
     // verification policies. It runs before the idempotent replay lookup, so a
     // replayed request can never slip past a revoked verification.
@@ -810,11 +815,16 @@ export class CustomerCommerceService {
 
     try {
       const result = await withSerializableRetry(this.prisma, async (tx) => {
+        // The session is checked again inside the writing transaction, behind
+        // the lock every revoke takes. A sign-out that committed while this
+        // request was being prepared stops the order here, so a revoked
+        // session can never place one.
+        await lockSessionForWrite(tx, sessionId);
         const replay = await tx.order.findUnique({
           where: { userId_idempotencyKey: { userId, idempotencyKey: input.idempotencyKey } },
           include: { sellerOrders: { include: { items: true } } },
         });
-        if (replay) return { order: replay, priced: null };
+        if (replay) return { order: replay, priced: null, replayed: true };
 
         const priced = await this.pricedCheckout(tx, userId, { ...input, paymentMethod });
         const { address, groups, quote, subtotalPaisa, deliveryFeePaisa, totalPaisa } = priced;
@@ -912,30 +922,7 @@ export class CustomerCommerceService {
           commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "PAYMENT_PENDING",
         });
 
-        for (const item of priced.cart) {
-          // The variant row is the authoritative stock for the SKU that was
-          // chosen; the product row keeps the aggregate that sellers browse.
-          if (item.variantId) {
-            const variantReserved = await tx.productVariant.updateMany({
-              where: { id: item.variantId, productId: item.productId, stockOnHand: { gte: item.quantity } },
-              data: { stockOnHand: { decrement: item.quantity } },
-            });
-            if (variantReserved.count !== 1) {
-              throw new BadRequestException("Stock changed while placing your order. Please review your cart.");
-            }
-          }
-          const reserved = await tx.product.updateMany({
-            where: {
-              id: item.productId,
-              status: "APPROVED",
-              stockOnHand: { gte: item.quantity },
-              seller: { status: "APPROVED" },
-              category: { isActive: true },
-            },
-            data: { stockOnHand: { decrement: item.quantity } },
-          });
-          if (reserved.count !== 1) throw new BadRequestException("Stock changed while placing your order. Please review your cart.");
-        }
+        await reserveCartStock(tx, priced.cart);
 
         await tx.cartItem.deleteMany({ where: { userId } });
         // Enqueued inside the same transaction: the event and the order commit
@@ -962,9 +949,18 @@ export class CustomerCommerceService {
             include: { sellerOrders: { include: { items: true } } },
           }),
           priced,
+          replayed: false,
         };
       });
 
+      if (result.replayed) {
+        // A duplicate that reached the in-transaction replay lookup is a
+        // replay: report the existing order, not a new checkout.
+        return {
+          order: this.serializeOrder(result.order),
+          replayed: true,
+        };
+      }
       return {
         order: this.serializeOrder(result.order),
         replayed: false,
@@ -1025,7 +1021,7 @@ export class CustomerCommerceService {
       // The shopper may cancel only while every seller order still waits for
       // the seller. Once a seller accepts, cancelling belongs to that seller,
       // so the customer cannot take stock back after packing has started.
-      const cancellableStatuses = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
+      const cancellableStatuses: OrderStatus[] = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
       const cancellableSellerStatuses = ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"];
       const sellerAccepted = order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status));
       if (sellerAccepted) {
@@ -1042,14 +1038,24 @@ export class CustomerCommerceService {
           await restoreOrderItemStock(tx, item);
         }
       }
-      await tx.sellerOrder.updateMany({
+      // Both transitions are conditional on the state the checks above
+      // observed. If a concurrent payment callback or seller acceptance
+      // moved the order or its seller orders meanwhile, the cancel fails
+      // instead of overwriting the newer state.
+      const claimedSellerOrders = await tx.sellerOrder.updateMany({
         where: { orderId: order.id, status: { in: ["PENDING_ACCEPTANCE", "AWAITING_ADMIN_CONFIRMATION"] } },
         data: { status: "CANCELLED" },
       });
-      await tx.order.update({
-        where: { id: order.id },
+      if (claimedSellerOrders.count !== order.sellerOrders.length) {
+        throw new ConflictException("Seller order state changed while cancelling.");
+      }
+      const claimedOrder = await tx.order.updateMany({
+        where: { id: order.id, status: { in: cancellableStatuses } },
         data: { status: "CANCELLED" },
       });
+      if (claimedOrder.count !== 1) {
+        throw new ConflictException("Order state changed while cancelling.");
+      }
       await this.promotions.release(tx, `PHYSICAL:${order.id}`, { reason: "ORDER_CANCELLED" });
       if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
         await this.loyalty.refundSpend(tx, userId, order.id, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);

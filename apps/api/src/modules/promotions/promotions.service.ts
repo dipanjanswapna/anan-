@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { randomInt } from "node:crypto";
 import { DiscountApplyBasis, Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { parsePlatformDateTime } from "../../database/platform-time";
 import { DigitalAuth } from "../digital/digital-auth";
 import { StoreAuth } from "../stores/store-auth.service";
 import {
@@ -76,8 +77,10 @@ function toBigInt(value: number | null | undefined): bigint | null {
 
 function toDate(value: string | null | undefined, field: string): Date | null {
   if (value === null || value === undefined || value === "") return null;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw new BadRequestException(`${field} is not a valid date.`);
+  // A date typed by an Admin is Dhaka wall-clock time, not UTC (KI-073): the
+  // campaign must start at 20:00 in Dhaka, not 20:00 UTC (02:00 next morning).
+  const parsed = parsePlatformDateTime(value);
+  if (!parsed) throw new BadRequestException(`${field} is not a valid date.`);
   return parsed;
 }
 
@@ -691,19 +694,25 @@ export class PromotionsService {
     for (const redemption of redemptions) {
       const restore = redemption.status === "RESERVED" || !options.refund || redemption.campaign.restoreOnRefund;
       if (!restore) continue;
+      // Claim the status transition first: only the release that actually
+      // moves the row out of RESERVED/REDEEMED restores capacity. A
+      // concurrent release (for example the payment-window sweep racing
+      // the cancel) must not restore the usage counter twice.
+      const claimed = await tx.promoRedemption.updateMany({
+        where: { id: redemption.id, status: redemption.status },
+        data: { status: "RELEASED", releasedAt: new Date(), releaseReason: options.reason },
+      });
+      if (claimed.count !== 1) continue;
       for (const scopeKey of [
         `campaign:${redemption.campaignId}`,
         ...(redemption.promoCodeId ? [`code:${redemption.promoCodeId}`] : []),
       ]) {
-        await tx.discountUsageCounter.updateMany({
+        const restored = await tx.discountUsageCounter.updateMany({
           where: { scopeKey, usedCount: { gt: 0 } },
           data: { usedCount: { decrement: 1 }, discountPaisa: { decrement: redemption.discountPaisa } },
         });
+        if (restored.count !== 1) throw new ConflictException("Coupon capacity is inconsistent; cannot restore usage.");
       }
-      await tx.promoRedemption.update({
-        where: { id: redemption.id },
-        data: { status: "RELEASED", releasedAt: new Date(), releaseReason: options.reason },
-      });
       released += 1;
     }
     return released;

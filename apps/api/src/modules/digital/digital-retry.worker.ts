@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
+import { WorkerRunner } from "../../database/background-worker";
 import { DigitalFulfillmentService } from "./digital-fulfillment.service";
 import { maxProviderAttempts } from "./digital-provider";
 
@@ -20,7 +21,7 @@ import { maxProviderAttempts } from "./digital-provider";
 @Injectable()
 export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DigitalRetryWorker.name);
-  private timer: NodeJS.Timeout | null = null;
+  private readonly runner = new WorkerRunner(DigitalRetryWorker.name, this.logger);
   private running = false;
 
   /** An item QUEUED longer than this is treated as stalled, not in flight. */
@@ -35,16 +36,13 @@ export class DigitalRetryWorker implements OnModuleInit, OnModuleDestroy {
     if (process.env.DIGITAL_RETRY_ENABLED === "disabled") return;
     const configured = Number(process.env.DIGITAL_RETRY_INTERVAL_MS ?? 60000) || 60000;
     const interval = Math.min(Math.max(configured, 5000), 15 * 60 * 1000);
-    this.timer = setInterval(() => void this.tick().catch((error: unknown) => {
-      this.logger.error(`Digital fulfilment sweep failed; the next poll retries: ${error instanceof Error ? error.message : "unknown error"}`);
-    }), interval);
-    this.timer.unref();
     // Run once at start so a restart settles the claims the crash left behind.
-    void this.tick().catch(() => undefined);
+    this.runner.start(() => this.tick(), interval, { runNow: true });
   }
 
+  /** Waits for a running sweep; a half-sent provider call would be a stuck order. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async tick() {

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
-import { AdminCreateProductDto, AdminProductQueryDto, ReviewProductDto } from "./dto/product.dto";
+import { AdminCreateProductDto, AdminProductQueryDto, ReviewProductDto, UpdateProductDto } from "./dto/product.dto";
 import { AdminProductsService } from "./admin-products.service";
 
 @Controller("admin/products")
@@ -15,6 +15,22 @@ export class AdminProductsController {
   @Get("sellers")
   sellers(@Headers("authorization") authorization?: string) {
     return this.products.sellers(authorization);
+  }
+
+  /** Any listing for the Admin editor (full product shape + images). */
+  @Get(":productId")
+  get(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.get(authorization, productId);
+  }
+
+  /** Admin edit of any listing; the status is changed only through `review`. */
+  @Patch(":productId")
+  update(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Body() input: UpdateProductDto,
+  ) {
+    return this.products.update(authorization, productId, input);
   }
 
   @Post()

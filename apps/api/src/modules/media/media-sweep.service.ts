@@ -1,0 +1,272 @@
+import { BadRequestException, Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { createHash, createHmac } from "node:crypto";
+import { readdir, stat, unlink } from "node:fs/promises";
+import * as path from "node:path";
+import { PrismaService } from "../../database/prisma.service";
+
+/**
+ * Media object orphan cleanup (KI-060).
+ *
+ * Every upload is written to storage and recorded in a table. When a product
+ * image is replaced, a chat attachment is dropped or a CMS asset is deleted,
+ * the row goes but the object stays in the bucket: the platform keeps paying
+ * for it, and a "deleted" photo stays readable by its URL.
+ *
+ * The sweep lists storage, compares it with every media table, and removes
+ * only objects that no row references any more. It refuses to touch an object
+ * younger than the grace window, because an upload that is still in progress
+ * has no row yet. It also refuses any key that could escape the bucket prefix,
+ * and it runs as a dry run unless the caller (or the worker flag) says apply.
+ */
+
+export type StorageObject = { key: string; sizeBytes: number; lastModified: Date };
+
+export type SweepResult = {
+  scanned: number;
+  orphans: number;
+  deleted: number;
+  failed: number;
+  graceHours: number;
+  dryRun: boolean;
+  orphanKeys: string[];
+};
+
+const DEFAULT_GRACE_HOURS = 24;
+const DEFAULT_LIMIT = 500;
+const MAX_KEY_LENGTH = 512;
+
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const encodeKey = (key: string) => key.split("/").map(encodeURIComponent).join("/");
+const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
+const canonicalQuery = (values: Record<string, string>) =>
+  Object.entries(values)
+    .map(([key, value]) => [encodeURIComponent(key), encodeURIComponent(value)] as const)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+
+function xmlText(body: string, tag: string): string | null {
+  const match = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(body);
+  if (!match) return null;
+  return match[1]
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+@Injectable()
+export class MediaSweepService {
+  private readonly logger = new Logger(MediaSweepService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
+
+  private localRoot(): string {
+    return path.resolve(this.config.get<string>("MEDIA_LOCAL_DIR") || path.resolve(process.cwd(), ".media"));
+  }
+
+  private storage() {
+    const region = this.config.get<string>("AWS_REGION");
+    const bucket = this.config.get<string>("AWS_S3_BUCKET");
+    const accessKeyId = this.config.get<string>("AWS_ACCESS_KEY_ID");
+    const secretAccessKey = this.config.get<string>("AWS_SECRET_ACCESS_KEY");
+    const sessionToken = this.config.get<string>("AWS_SESSION_TOKEN");
+    if (!region || !bucket || !accessKeyId || !secretAccessKey) return null;
+    const rawEndpoint = this.config.get<string>("S3_ENDPOINT_URL")?.trim();
+    const endpoint = rawEndpoint ? rawEndpoint.replace(/\/+$/, "") : null;
+    const host = endpoint ? new URL(endpoint).host : `${bucket}.s3.${region}.amazonaws.com`;
+    return { region, bucket, accessKeyId, secretAccessKey, sessionToken, host, endpoint };
+  }
+
+  private isSafeKey(key: string): boolean {
+    if (!key || key.length > MAX_KEY_LENGTH) return false;
+    if (key.startsWith("/") || key.includes("\\") || key.includes("..") || key.includes("\0")) return false;
+    return key.split("/").every((part) => part.length > 0 && part !== ".");
+  }
+
+  private objectPath(cfg: NonNullable<ReturnType<MediaSweepService["storage"]>>, key: string) {
+    return cfg.endpoint ? `/${cfg.bucket}/${encodeKey(key)}` : `/${encodeKey(key)}`;
+  }
+
+  private signingKey(secret: string, date: string, region: string) {
+    return hmac(hmac(hmac(hmac("AWS4" + secret, date), region), "s3"), "aws4_request");
+  }
+
+  /** One signed S3 request (query-parameter signing, same scheme as the uploads). */
+  private async signedFetch(
+    method: "GET" | "DELETE",
+    key: string | null,
+    query: Record<string, string> = {},
+  ): Promise<Response> {
+    const cfg = this.storage();
+    if (!cfg) throw new BadRequestException("Media storage is not configured.");
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const queryWithAuth = canonicalQuery({
+      ...query,
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": `${cfg.accessKeyId}/${scope}`,
+      "X-Amz-Date": amzDate,
+      "X-Amz-Expires": "300",
+      "X-Amz-SignedHeaders": "host",
+      ...(cfg.sessionToken ? { "X-Amz-Security-Token": cfg.sessionToken } : {}),
+    });
+    const objectPath = key === null ? (cfg.endpoint ? `/${cfg.bucket}` : "/") : this.objectPath(cfg, key);
+    const canonicalRequest = [method, objectPath, queryWithAuth, `host:${cfg.host}`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+    const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
+    const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region))
+      .update(stringToSign)
+      .digest("hex");
+    return fetch(`https://${cfg.host}${objectPath}?${queryWithAuth}&X-Amz-Signature=${signature}`, {
+      method,
+      signal: AbortSignal.timeout(15_000),
+    });
+  }
+
+  /** Every object in storage. S3 first, the development folder otherwise. */
+  async listObjects(prefix = ""): Promise<StorageObject[]> {
+    if (!this.storage()) return this.listLocal(this.localRoot(), prefix);
+    const objects: StorageObject[] = [];
+    let token: string | null = null;
+    for (let page = 0; page < 100; page += 1) {
+      const response = await this.signedFetch("GET", null, {
+        "list-type": "2",
+        "max-keys": "1000",
+        ...(prefix ? { prefix } : {}),
+        ...(token ? { "continuation-token": token } : {}),
+      });
+      if (!response.ok) throw new BadRequestException(`Storage listing failed with status ${response.status}.`);
+      const body = await response.text();
+      for (const block of body.match(/<Contents>[\s\S]*?<\/Contents>/g) ?? []) {
+        const key = xmlText(block, "Key");
+        if (!key) continue;
+        const size = Number(xmlText(block, "Size") ?? "0");
+        const modified = xmlText(block, "LastModified");
+        objects.push({
+          key,
+          sizeBytes: Number.isFinite(size) ? size : 0,
+          lastModified: modified ? new Date(modified) : new Date(0),
+        });
+      }
+      const truncated = xmlText(body, "IsTruncated") === "true";
+      token = truncated ? xmlText(body, "NextContinuationToken") : null;
+      if (!token) break;
+    }
+    return objects;
+  }
+
+  private async listLocal(root: string, prefix: string): Promise<StorageObject[]> {
+    const result: StorageObject[] = [];
+    const walk = async (directory: string) => {
+      let entries;
+      try {
+        entries = await readdir(directory, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        const target = path.join(directory, entry.name);
+        if (entry.isDirectory()) await walk(target);
+        else if (entry.isFile()) {
+          const info = await stat(target);
+          result.push({ key: path.relative(root, target).split(path.sep).join("/"), sizeBytes: info.size, lastModified: info.mtime });
+        }
+      }
+    };
+    await walk(prefix ? path.join(root, prefix) : root);
+    return result;
+  }
+
+  /** Remove one object. A missing object is a success; anything else is thrown. */
+  async deleteObject(storageKey: string): Promise<void> {
+    if (!this.isSafeKey(storageKey)) throw new BadRequestException("Invalid media key.");
+    if (!this.storage()) {
+      const root = this.localRoot();
+      const target = path.resolve(root, storageKey);
+      if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid media key.");
+      try {
+        await unlink(target);
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ENOENT") throw error;
+      }
+      return;
+    }
+    const response = await this.signedFetch("DELETE", storageKey);
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Storage delete failed with status ${response.status}.`);
+    }
+  }
+
+  /** Every object key a row still points at. Nothing here may be deleted. */
+  async referencedKeys(): Promise<Set<string>> {
+    const [productImages, socialMedia, chatAttachments, cmsAssets] = await Promise.all([
+      this.prisma.productImage.findMany({ select: { storageKey: true } }),
+      this.prisma.socialMedia.findMany({ where: { storageKey: { not: null } }, select: { storageKey: true } }),
+      this.prisma.chatAttachment.findMany({ select: { storageKey: true } }),
+      this.prisma.cmsMediaAsset.findMany({ select: { storageKey: true } }),
+    ]);
+    const keys = new Set<string>();
+    for (const row of [...productImages, ...socialMedia, ...chatAttachments, ...cmsAssets]) {
+      if (row.storageKey) keys.add(row.storageKey);
+    }
+    return keys;
+  }
+
+  /**
+   * One cleanup pass. Dry run unless `apply` is true: a wrong database read
+   * must never turn into deleted product photos.
+   */
+  async sweep(options: { apply?: boolean; graceHours?: number; limit?: number } = {}): Promise<SweepResult> {
+    const apply = options.apply === true;
+    const configured = Number(this.config.get<string>("MEDIA_SWEEP_GRACE_HOURS"));
+    const graceHours = Math.max(
+      0,
+      Number.isFinite(options.graceHours) && (options.graceHours as number) >= 0
+        ? (options.graceHours as number)
+        : Number.isFinite(configured) && configured >= 0
+          ? configured
+          : DEFAULT_GRACE_HOURS,
+    );
+    const limit = Math.max(1, Math.min(5_000, options.limit ?? DEFAULT_LIMIT));
+    const cutoff = new Date(Date.now() - graceHours * 60 * 60 * 1000);
+
+    const [objects, referenced] = await Promise.all([this.listObjects(), this.referencedKeys()]);
+    const orphans = objects
+      .filter((object) => !referenced.has(object.key) && object.lastModified.getTime() < cutoff.getTime())
+      .sort((a, b) => a.lastModified.getTime() - b.lastModified.getTime())
+      .slice(0, limit);
+
+    let deleted = 0;
+    let failed = 0;
+    if (apply) {
+      for (const object of orphans) {
+        try {
+          await this.deleteObject(object.key);
+          deleted += 1;
+          // Storage and the row list can disagree on purpose (for example a
+          // key recorded only in a receipt). Delete is not repeated on the
+          // next pass because the object is gone.
+        } catch (error) {
+          failed += 1;
+          this.logger.warn(`Could not delete media object ${object.key}: ${error instanceof Error ? error.message : "unknown error"}`);
+        }
+      }
+    }
+
+    return {
+      scanned: objects.length,
+      orphans: orphans.length,
+      deleted,
+      failed,
+      graceHours,
+      dryRun: !apply,
+      orphanKeys: orphans.map((object) => object.key),
+    };
+  }
+}

@@ -22,8 +22,17 @@ Rules:
 ## What production runs
 
 - `postgres:16-alpine` — data volume `anan_postgres_prod_data`, no public port.
-- `api` — NestJS on port 4000, binds to `127.0.0.1` only (put HTTPS in front).
-- `web` — Next.js on port 3000 (`WEB_BIND`, default `0.0.0.0:3000`).
+  For high availability use a managed PostgreSQL service (RDS, Supabase,
+  Cloud SQL) or a self-hosted primary/standby pair; one container is not a
+  failover setup.
+- `api` — NestJS on port 4000, reached only through the `nginx` service.
+  Run more than one replica with `docker compose up -d --scale api=N`.
+- `web` — Next.js on port 3000, reached only through the `nginx` service.
+  Run more than one replica with `docker compose up -d --scale web=M`.
+- `nginx` — reverse proxy and load balancer on ports 80/443. It is the only
+  service that publishes a host port in this stack. It sends `/api/v1/` to the
+  API and `/api/*` plus storefront pages to the web app (see reverse-proxy
+  hardening below).
 - `migrate` — one-shot job that runs reviewed Prisma migrations once.
 
 The API image no longer migrates on start. This prevents several API copies
@@ -86,15 +95,39 @@ backup and restore scripts, the disaster-recovery steps and the load-test plan.
 8. Verify:
 
    ```bash
-   curl -fsS http://127.0.0.1:4000/api/v1/health/ready
-   curl -fsS http://127.0.0.1:3000/
+   curl -fsS http://127.0.0.1/api/v1/health/ready
+   curl -fsS http://127.0.0.1/
+   curl -sI http://127.0.0.1/ | grep -iE 'content-security-policy|x-content-type-options|x-frame-options|referrer-policy|permissions-policy|strict-transport-security'
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://evil.example' -H 'Content-Type: application/json' --data '{}' http://127.0.0.1/api/auth/demo
    docker compose -f docker-compose.prod.yml ps
    ```
 
-9. Put a reverse proxy (Caddy or Nginx) with HTTPS in front of the web port.
-   Set `ANAN_TRUSTED_ORIGINS` to the public origin so cookie writes work
-   behind the proxy, and set `AUTH_TRUSTED_PROXY_CIDRS` / `AUTH_TRUSTED_PROXY_HOPS`
-   for the API if rate-limit client IPs must come from `X-Forwarded-For`.
+   The header check must list all six headers; the cross-origin POST must return
+   `403` from the Next.js API guard, not `200`/`404` from the wrong service.
+
+9. Put a reverse proxy (Caddy or Nginx) with HTTPS in front of the nginx service.
+   The in-repo nginx config listens on port 80 only and relies on this outer
+   proxy for TLS. Set `ANAN_TRUSTED_ORIGINS` to the public origin so cookie
+   writes work behind the proxy, and set `AUTH_TRUSTED_PROXY_CIDRS` /
+   `AUTH_TRUSTED_PROXY_HOPS` for the API if rate-limit client IPs must come
+   from `X-Forwarded-For`.
+
+### Reverse-proxy hardening (2026-12-15)
+
+- `/api/v1/*` goes to the NestJS API; `/api/*` goes to the Next.js route
+  handlers (cookie/session bridge, checkout/payment proxies, admin/seller
+  proxies, Admin assistant); `/*` goes to the Next.js storefront.
+- Direct product-image stream routes (`/api/admin/products/<id>/images/direct/stream`
+  and `/api/seller/products/<id>/images/direct/stream`) allow up to 12 MB at
+  the proxy and pass the body as a stream; the API still enforces its 10 MB
+  image cap. Other `/api/` bodies cap at 1 MB.
+- Next.js sends CSP, HSTS, `nosniff`, frame, referrer and permissions headers on
+  every response. The Next middleware rejects cross-origin `/api/*` mutations
+  and oversized Content-Length before any route handler reads the body; the
+  public `/api/payments/mfs/webhook` forwarder is exempt because the API
+  validates its shared secret.
+- `deploy/nginx/nginx.conf` disables server-token output and defaults request
+  bodies to 1 MB.
 
 ## First admin account (later, one-time)
 
@@ -109,6 +142,35 @@ When you are ready:
    an existing password.
 
 Never create production credentials in chat or commit them.
+
+## High availability topology (built, not proven)
+
+The production Compose file now keeps one process from taking down the whole
+stack on its own:
+
+- `api` and `web` publish no host port. The `nginx` service load-balances
+  across every replica of each service (`least_conn`, passive health checks,
+  retry on 502/503/504). Scale with `docker compose up -d --scale api=N --scale web=M`.
+- Each replica stops with a 30 second grace period so in-flight requests can
+  finish before the container exits.
+- `OUTBOX_DISPATCHER_ENABLED` and the seller-order expiry scheduler already
+  use PostgreSQL advisory locks, so more than one API replica does not run the
+  same sweep twice.
+- The global API rate limit stays per replica by design (KI-075). With N
+  replicas one IP can send up to N times the configured limit; the
+  authentication-action limits stay shared in PostgreSQL.
+
+What this does **not** solve:
+
+- PostgreSQL is still a single container in `docker-compose.prod.yml`. For a
+  database that survives host failure, use a managed PostgreSQL service or a
+  self-hosted primary/standby pair with tested failover, and point
+  `DATABASE_URL` at it.
+- One host still runs every replica. For host-level failover, run the same
+  stack on more than one host behind a DNS or cloud load balancer.
+- Nginx is a single process here. Run it on more than one host, or replace it
+  with a cloud load balancer, for proxy-level failover.
+- No load test has measured the multi-replica stack (KI-002).
 
 ## Ongoing rules
 

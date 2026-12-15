@@ -1,4 +1,11 @@
-import type { NextRequest } from "next/server";
+/**
+ * Minimal request shape used by cookie-authenticated CSRF checks.
+ * NextRequest and lightweight unit-test doubles both satisfy it.
+ */
+export type SameOriginRequest = {
+  method: string;
+  headers: { get(name: string): string | null };
+};
 
 /**
  * Cookie-authenticated writes must originate from this site.
@@ -39,7 +46,7 @@ export function trustedOrigins(): string[] {
   return Array.from(new Set(raw));
 }
 
-export function isSameOriginRequest(request: NextRequest): boolean {
+export function isSameOriginRequest(request: SameOriginRequest): boolean {
   const method = request.method.toUpperCase();
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return true;
   const origin = request.headers.get("origin");

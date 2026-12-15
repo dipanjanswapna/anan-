@@ -9,24 +9,46 @@
  *
  * Covered here (unit level, no DB):
  *  1. Order cancel vs payment callback — payment wins atomically.
- *  2. Duplicate order submission — idempotency key replays, never duplicates.
- *  3. Stock decrement vs concurrent checkout — conditional decrement.
+ *  2. Duplicate order submission — idempotency key replays, never duplicates;
+ *     the in-transaction replay is reported with replayed: true (KI-064).
+ *  3. Stock decrement vs concurrent checkout — conditional decrement
+ *     (loop extracted into `reserveCartStock`; proof `cart-stock.spec.ts`).
  *  4. Stock restore vs refund/cancel — restore runs only from a guarded
- *     pending-state transition (see integration notes in seller-finance).
+ *     pending-state transition (count-checked claims; KI-065; proof
+ *     `seller-cancel-restore-race.spec.ts`).
  *  5. Coupon reservation vs payment failure — RESERVED until payment, then
- *     RELEASED back to capacity; counter decrement is conditional.
- *  6. Seller payout vs refund — settle re-checks held balance; review uses a
- *     conditional status transition so a double action cannot settle twice.
- *  7. COD collected vs settlement — SETTLE uses a conditional status claim.
- *  8. Courier webhook replay — dedupeKey unique create short-circuits.
- *  9. OTP resend vs verify — single-use consume via conditional updateMany.
- * 10. Session revocation — per-request DB check with revokedAt=null.
- * 11. Search pagination — relevance path slices a stable ordered window.
- * 12. Worker shutdown — outbox destroy awaits in-flight dispatch.
+ *     RELEASED back to capacity; the release claims the redemption status
+ *     transition (proof `promotions-release-race.spec.ts`).
+ *  6. Seller payout vs refund — every writer of a seller balance takes one
+ *     seller-scoped advisory lock; settle re-checks the held balance and the
+ *     whole un-withdrawn coverage, so a refund posted after the request
+ *     cannot be paid out too (proof `seller-payout-refund-race.spec.ts`).
+ *  7. COD collected vs settlement — SETTLE uses a conditional status claim,
+ *     and COD cash is paid only by the COD settlement, never also by a payout
+ *     (proof `apps/api/src/modules/finance/cod-payout-recon.spec.ts`).
+ *  8. Courier webhook replay — dedupeKey unique create short-circuits, and an
+ *     unprocessed claim is retried instead of dropped as a duplicate; a late
+ *     DELIVERED event cannot pay a returned parcel (proof
+ *     `delivery/courier-webhook-replay.spec.ts`).
+ *  9. OTP resend vs verify — single-use consume via conditional updateMany;
+ *     a resend closes every older challenge and the request decision runs
+ *     behind a number-scoped lock (proof
+ *     `auth/otp-resend-verify-race.spec.ts`).
+ * 10. Session revocation — per-request DB check with revokedAt=null, plus a
+ *     guarded write boundary (session re-checked inside the writing
+ *     transaction behind the lock every revoke takes; proof
+ *     `customers/session-revocation-write.spec.ts`).
+ * 11. Search pagination — keyset `cursor` paging (`modules/catalog/catalog-cursor.ts`, KI-062): a page starts strictly after the last row, so an insert or delete cannot repeat or skip a product.
+ * 12. Worker shutdown — every worker uses `WorkerRunner`
+ * (`database/background-worker.ts`, KI-072), so destroy waits for the run in
+ * flight; the outbox additionally releases an expired lease.
  *
- * Media orphan cleanup (13), signed URL expiry (14) and timezone boundary
- * (15) are documented in known_issues.md (KI-059..KI-061): no object-delete
- * driver, S3-enforced expiry, and UTC-only comparisons respectively.
+ * Media orphan cleanup (13) now has a real delete path and retention sweep
+ * (`modules/media/`, KI-060). Signed URL expiry (14) is fixed the same way
+ * (`modules/media/media-access.ts`, KI-061): the open route serves public keys
+ * only, so a private URL stops working. The timezone boundary (15) is
+ * fixed in `database/platform-time.ts` (KI-073): a typed date is Dhaka
+ * wall-clock time, and per-day reports group by the Dhaka day.
  */
 import { ConflictException } from "@nestjs/common";
 import { OtpService } from "./auth/otp.service";
@@ -150,6 +172,9 @@ describe("race: payout review double action", () => {
     };
     const audits: unknown[] = [];
     const tx = {
+      // The shared seller balance lock (advisory, transaction scoped).
+      $queryRaw: jest.fn(async () => [{ locked: true }]),
+      $executeRaw: jest.fn(async () => 0),
       sellerPayout: {
         // Snapshot copy: a real transaction reads its own row state, not a
         // shared mutable reference. This is what makes the conditional
@@ -249,7 +274,12 @@ describe("race: COD settle double action", () => {
         findUnique: jest.fn(async () => ({ subtotalPaisa: 100000n, commissionRateBps: 500, platformFundedDiscountPaisa: 0n, status: "DELIVERED" })),
         findUniqueOrThrow: jest.fn(async () => ({ orderId: "order-1" })),
       },
-      sellerLedgerEntry: { aggregate: jest.fn(async () => ({ _sum: { amountPaisa: 95000n } })) },
+      sellerLedgerEntry: {
+        aggregate: jest.fn(async () => ({ _sum: { amountPaisa: 95000n } })),
+        // No row of this order sits inside a payout, so the COD settle guard
+        // (COD cash is paid only by the COD settlement) allows the settle.
+        count: jest.fn(async () => 0),
+      },
       orderEvent: { create: jest.fn(async () => ({})) },
       adminAuditLog: { create: jest.fn(async () => ({})) },
     };

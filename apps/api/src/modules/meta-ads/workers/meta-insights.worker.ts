@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../../database/prisma.service";
+import { WorkerRunner } from "../../../database/background-worker";
 import { MetaAdsService } from "../meta-ads.service";
 
 /**
@@ -16,7 +17,7 @@ import { MetaAdsService } from "../meta-ads.service";
 @Injectable()
 export class MetaInsightsWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MetaInsightsWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(MetaInsightsWorker.name, this.logger);
   private running = false;
 
   constructor(
@@ -32,17 +33,12 @@ export class MetaInsightsWorker implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const intervalMs = this.config.get<number>("META_INSIGHTS_POLL_INTERVAL_MS", 3_600_000);
-    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
-      this.logger.error("Meta insights sweep failed; the next poll retries.", error instanceof Error ? error.stack : String(error));
-    }), intervalMs);
-    this.timer.unref();
-    void this.sweep().catch((error: unknown) => {
-      this.logger.error("Initial Meta insights sweep failed.", error instanceof Error ? error.stack : String(error));
-    });
+    this.runner.start(() => this.sweep(), intervalMs, { runNow: true });
   }
 
+  /** Waits for a running sync so a shutdown cannot cut an insights write. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   private async sweep() {

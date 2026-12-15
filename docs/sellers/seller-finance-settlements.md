@@ -64,10 +64,13 @@ lifetime net        = SALE + COMMISSION + REFUND + ADJUSTMENT
 
 - **Pending**: unassigned entries with `availableAt` in the future.
 - **Available**: unassigned entries with `availableAt <= now`.
+- Both figures use the payout-eligible rows only (`payoutEligibleEntryWhere` in `apps/api/src/modules/finance/seller-balance.ts`). Cash-on-delivery earnings are paid by the COD settlement, so the SALE and COMMISSION rows of a `CASH_ON_DELIVERY` order are not withdrawable here. REFUND and ADJUSTMENT rows always count, so a refund debited after a COD payout still reduces what the seller is owed.
+- **COD settled**: SALE/COMMISSION rows of orders whose COD record is `SETTLED`, reported as `codSettledPaisa` in the summary. It stays apart from payout “paid” so the two never add up twice. The seller finance page does not show this figure yet.
 - **In review**: entries assigned to a `REQUESTED` or `APPROVED` payout.
 - **Paid**: entries assigned to a `PAID` payout.
 - A seller may have at most one `REQUESTED`/`APPROVED` payout at a time.
-- A request sweeps every currently available entry. A negative balance (for example a refund after payout) reduces future availability rather than creating a negative payout.
+- A request sweeps every currently available **payout-eligible** entry. A negative balance (for example a refund after a completed payout) reduces future availability rather than creating a negative payout.
+- A refund or reversal debit that posts while a request is still open is not paid out: settling (PAID) requires the payout to be covered by the seller's whole un-withdrawn balance (the entries it holds plus unassigned entries past their hold). When it is not, the settle fails with a 409 and the Admin rejects the payout, so the seller requests the lower amount.
 
 ## API
 
@@ -122,7 +125,9 @@ Navigation adds **Finance & payouts** under Seller “Money” and **Seller sett
 - Refund posting is unique per (seller order, reference) and runs inside the
   Admin refund transaction, so a replayed reference is a no-op and a second
   partial refund with a new reference posts.
-- Payout creation rechecks open requests and sweeps unassigned entries inside a Serializable retried transaction.
+- Every writer of a seller balance takes one seller-scoped PostgreSQL advisory lock first (`pg_advisory_xact_lock` in `apps/api/src/modules/finance/seller-balance.ts`): the payout request, the refund debit, the delivery-subsidy reversal debit and the payout settle. The writers for one seller therefore run one after the other, and the second one sees the first one's rows. The lock is transaction scoped, so a failed request cannot leave a seller blocked.
+- Payout creation rechecks open requests and sweeps unassigned entries inside a Serializable retried transaction, behind that seller lock.
+- Settling (PAID) checks the held entries and then the whole un-withdrawn coverage (`payoutCoveragePaisa`), so a refund that landed after the sweep blocks the payment instead of paying it twice. Proof: `apps/api/src/modules/finance/seller-payout-refund-race.spec.ts`.
 - Admin status transitions enforce current state, so repeated callbacks cannot double-approve or double-pay a request.
 
 ## Verification recorded

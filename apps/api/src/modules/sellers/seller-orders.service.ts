@@ -176,10 +176,11 @@ export class SellerOrdersService {
         throw new ConflictException("Cancel the courier booking before you cancel this order.");
       }
       for (const line of item.items) await restoreOrderItemStock(tx, line);
-      await tx.sellerOrder.update({
-        where: { id: item.id },
+      const claimedSellerOrder = await tx.sellerOrder.updateMany({
+        where: { id: item.id, status: { in: ["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING"] } },
         data: { status: "CANCELLED", rejectionReason: reason },
       });
+      if (claimedSellerOrder.count !== 1) throw new ConflictException("Seller order state changed while cancelling.");
       await tx.orderEvent.create({
         data: {
           orderId: item.order.id,
@@ -223,7 +224,11 @@ export class SellerOrdersService {
           await restoreOrderItemStock(tx, line);
         }
       }
-      await tx.sellerOrder.update({ where: { id: item.id }, data: { status: nextStatus, ...(action === "reject" && rejectReason ? { rejectionReason: rejectReason } : {}) } });
+      const claimedSellerOrder = await tx.sellerOrder.updateMany({
+        where: { id: item.id, status: "PENDING_ACCEPTANCE" },
+        data: { status: nextStatus, ...(action === "reject" && rejectReason ? { rejectionReason: rejectReason } : {}) },
+      });
+      if (claimedSellerOrder.count !== 1) throw new ConflictException("Seller order state changed while cancelling.");
       await tx.orderEvent.create({
         data: {
           orderId: item.order.id, actorUserId: userId, actorRole: "SELLER",

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { parsePlatformDateTime } from "../../database/platform-time";
 import { StoreAuth } from "../stores/store-auth.service";
 import { RateNoticeEmailService } from "./rate-notice-email.service";
 import { effectiveCommissionRate } from "../finance/commission-rate";
@@ -53,8 +54,9 @@ export class CommissionService {
   /** A date far enough ahead becomes a schedule. Anything else applies now. */
   private futureDate(value?: string) {
     if (!value) return null;
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) throw new BadRequestException("Choose a valid effective date.");
+    // A typed date is Dhaka wall-clock time, not the server's zone (KI-073).
+    const date = parsePlatformDateTime(value);
+    if (!date) throw new BadRequestException("Choose a valid effective date.");
     return date.getTime() > Date.now() + APPLY_NOW_WINDOW_MS ? date : null;
   }
 

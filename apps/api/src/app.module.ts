@@ -23,6 +23,7 @@ import { PreOrderModule } from "./modules/preorder/preorder.module";
 import { DeliveryModule } from "./modules/delivery/delivery.module";
 import { CommissionModule } from "./modules/commission/commission.module";
 import { MetaAdsModule } from "./modules/meta-ads/meta.module";
+import { MediaModule } from "./modules/media/media.module";
 
 @Module({
   imports: [
@@ -70,10 +71,17 @@ import { MetaAdsModule } from "./modules/meta-ads/meta.module";
         AUTH_PASSWORD_SIGNUP_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_PASSWORD_RESET_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_ADMIN_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(10),
-        // General API rate limit (per IP, per 15-min window) used by the
-        // global middleware in main.ts. Raised via env in CI/E2E only.
+        // Global API rate limits (per IP, per 15-min window) used by the
+        // in-memory middleware in main.ts (one budget per API process, no
+        // database query per request). Raised via env in CI/E2E only.
         API_GENERAL_IP_LIMIT: Joi.number().integer().min(1).max(100000).default(200),
         API_AUTH_IP_LIMIT: Joi.number().integer().min(1).max(100000).default(20),
+        // Ordinary JSON/urlencoded request body cap. Upload routes have their
+        // own larger limits in upload-limits.ts (KI-076).
+        API_BODY_LIMIT: Joi.string().pattern(/^\d+(?:kb|mb)$/i).default("1mb"),
+        // Maximum upload bodies in flight per API process (1-64). Extra
+        // uploads answer 503 before the body is read.
+        API_UPLOAD_MAX_CONCURRENCY: Joi.number().integer().min(1).max(64).default(4),
         // One-time founder bootstrap. Both values are read only by the seed;
         // they are never printed. A super admin may then be added via CLI.
         INITIAL_ADMIN_EMAIL: Joi.string().allow("").max(254).optional(),
@@ -209,6 +217,7 @@ import { MetaAdsModule } from "./modules/meta-ads/meta.module";
     PreOrderModule,
     CommissionModule,
     MetaAdsModule,
+    MediaModule,
   ],
 })
 export class AppModule {}

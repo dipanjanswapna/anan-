@@ -1,0 +1,34 @@
+# Shannon configuration for the manual GitHub Actions workflow
+# (.github/workflows/shannon-pentest.yml).
+#
+# No credentials belong in this file. The workflow passes the LLM provider key
+# through the SHANNON_AI_API_KEY GitHub secret. For an authenticated scan, keep a
+# private local copy with test-account credentials and do not commit it
+# (see docs/security/shannon-pentest.md).
+
+description: "ANAN marketplace: Next.js web app (apps/web) and NestJS API (apps/api) on PostgreSQL. The target is a disposable staging or development deployment, never production."
+
+# Read the repository before exploiting, so the scan uses attack paths from the
+# source code. This adds model time and cost.
+agentic_sast:
+  enabled: "true"
+
+rules_of_engagement: |
+  - Test only the authorized staging or development target given in the workflow URL.
+  - Do not target production systems, real payment providers, real courier providers, or real email/SMS delivery.
+  - Do not run destructive bulk actions (mass deletes, mass emails, locking or overwriting real customer accounts).
+  - Avoid sign-out and session-revocation endpoints during the scan.
+  - Cap login attempts at 5 per account, and slow down on HTTP 429.
+  - Use placeholder IDs in the final report instead of real customer data.
+
+rules:
+  avoid:
+    - description: "Do not test customer sign-out endpoints"
+      type: url_path
+      value: "/logout"
+    - description: "Do not test API sign-out endpoints"
+      type: url_path
+      value: "/api/auth/otp/logout"
+
+report:
+  sarif: "true"

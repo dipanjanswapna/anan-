@@ -61,6 +61,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/delivery", label: "Delivery settings", icon: Truck },
         { href: "/admin/meta-ads", label: "Meta Ads Center", icon: Megaphone },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
+        { href: "/admin/assistant", label: "UI assistant", icon: Sparkles },
       ],
     },
   ],

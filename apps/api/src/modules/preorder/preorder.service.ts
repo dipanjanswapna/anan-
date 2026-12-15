@@ -4,6 +4,7 @@ import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { Prisma } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { parsePlatformDateTime } from "../../database/platform-time";
 import { PaymentsService } from "../payments/payments.service";
 import {
   PreOrderSettingsDto,
@@ -304,18 +305,21 @@ export class PreOrderService {
       throw new ConflictException("This campaign has moved past the planning stage. Dates and advance can no longer change.");
     }
 
-    const startAt = input.startAt ? new Date(input.startAt) : new Date();
-    if (Number.isNaN(startAt.getTime())) throw new BadRequestException("The pre-order start date is not valid.");
-    const endAt = input.endAt ? new Date(input.endAt) : null;
-    if (endAt && Number.isNaN(endAt.getTime())) throw new BadRequestException("The pre-order end date is not valid.");
+    // Dhaka wall-clock time, not the server zone (KI-073).
+    const startAt = input.startAt ? parsePlatformDateTime(input.startAt) : new Date();
+    if (!startAt) throw new BadRequestException("The pre-order start date is not valid.");
+    const endAt = input.endAt ? parsePlatformDateTime(input.endAt) : null;
+    if (input.endAt && !endAt) throw new BadRequestException("The pre-order end date is not valid.");
     if (endAt && endAt.getTime() <= startAt.getTime()) throw new BadRequestException("The pre-order end date must be after the start date.");
     if (startAt.getTime() < Date.now() - DATE_NOT_IN_PAST_TOLERANCE_MS && !existing) {
       // A campaign that should already be running is just started now instead
       // of being rejected over a clock skew of a few seconds.
       startAt.setTime(Date.now());
     }
-    const expectedDeliveryFrom = input.expectedDeliveryFrom ? new Date(input.expectedDeliveryFrom) : null;
-    const expectedDeliveryTo = input.expectedDeliveryTo ? new Date(input.expectedDeliveryTo) : null;
+    const expectedDeliveryFrom = input.expectedDeliveryFrom ? parsePlatformDateTime(input.expectedDeliveryFrom) : null;
+    const expectedDeliveryTo = input.expectedDeliveryTo ? parsePlatformDateTime(input.expectedDeliveryTo) : null;
+    if (input.expectedDeliveryFrom && !expectedDeliveryFrom) throw new BadRequestException("The expected delivery start date is not valid.");
+    if (input.expectedDeliveryTo && !expectedDeliveryTo) throw new BadRequestException("The expected delivery end date is not valid.");
     if (expectedDeliveryFrom && expectedDeliveryTo && expectedDeliveryTo.getTime() < expectedDeliveryFrom.getTime()) {
       throw new BadRequestException("The expected delivery window ends before it starts.");
     }
@@ -356,7 +360,7 @@ export class PreOrderService {
     const data = {
       startAt,
       endAt,
-      expectedStockArrival: input.expectedStockArrival ? new Date(input.expectedStockArrival) : null,
+      expectedStockArrival: input.expectedStockArrival ? parsePlatformDateTime(input.expectedStockArrival) : null,
       expectedDeliveryFrom,
       expectedDeliveryTo,
       minQuantity: input.minQuantity ?? null,
@@ -947,10 +951,10 @@ export class PreOrderService {
     if (campaign.status === "ACTIVE") {
       throw new ConflictException("Change the dates directly while the campaign is still running.");
     }
-    const proposedStartAt = new Date(input.proposedStartAt);
-    if (Number.isNaN(proposedStartAt.getTime())) throw new BadRequestException("The new start date is not valid.");
-    const proposedEndAt = input.proposedEndAt ? new Date(input.proposedEndAt) : null;
-    if (proposedEndAt && Number.isNaN(proposedEndAt.getTime())) throw new BadRequestException("The new end date is not valid.");
+    const proposedStartAt = parsePlatformDateTime(input.proposedStartAt);
+    if (!proposedStartAt) throw new BadRequestException("The new start date is not valid.");
+    const proposedEndAt = input.proposedEndAt ? parsePlatformDateTime(input.proposedEndAt) : null;
+    if (input.proposedEndAt && !proposedEndAt) throw new BadRequestException("The new end date is not valid.");
     if (proposedEndAt && proposedEndAt.getTime() <= proposedStartAt.getTime()) {
       throw new BadRequestException("The new end date must be after the new start date.");
     }

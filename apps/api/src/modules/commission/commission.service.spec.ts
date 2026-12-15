@@ -81,6 +81,20 @@ describe("CommissionService", () => {
     expect(prisma.commissionPolicy.update).not.toHaveBeenCalled();
   });
 
+  it("reads a typed effective date as Dhaka time, not UTC (KI-073)", async () => {
+    // 20:00 on 20 December in Dhaka is 14:00 UTC. Read as UTC it would start
+    // the new rate at 02:00 the next morning in Dhaka, six hours late.
+    prisma.commissionSchedule.create.mockImplementation(async ({ data }: { data: { effectiveAt: Date } }) => ({
+      id: "sched-tz",
+      effectiveAt: data.effectiveAt,
+    }));
+
+    await service.setDefault(undefined, { rateBps: 1200, effectiveAt: "2026-12-20T20:00" });
+
+    const stored = prisma.commissionSchedule.create.mock.calls[0][0].data.effectiveAt as Date;
+    expect(stored.toISOString()).toBe("2026-12-20T14:00:00.000Z");
+  });
+
   it("refuses a rate above the 50% ceiling", async () => {
     await expect(service.setStore(undefined, "store-a", { rateBps: 6000 })).rejects.toBeInstanceOf(BadRequestException);
   });

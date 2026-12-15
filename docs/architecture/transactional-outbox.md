@@ -128,7 +128,10 @@ that is terminated mid-delivery loses only the lease, and the work is reclaimed.
 
 API `tsc --noEmit` and the Jest suite (policy, dispatcher, enqueue, handler and
 service tests) pass, including unit tests for both registered handlers. The raw
-claim SQL is not yet exercised by a PostgreSQL integration test; the CI job that
-replays migrations and runs API tests remains the gate before merge. No
-production deployment, dispatcher soak test or provider integration is verified;
-confirm `GET /api/v1/admin/outbox/stats` shows no `DEAD_LETTER` growth on staging.
+claim SQL is exercised by `apps/api/test/outbox-postgres.mjs` (dedupe, `FOR UPDATE
+SKIP LOCKED`, lease reclaim, stale-owner acknowledgement, dead-letter, rollback
+atomicity, backoff visibility, replay race, handler idempotency). A soak/load
+check exists at `scripts/load/outbox-soak.mjs`; it inserts synthetic events and
+measures drain time through `/admin/outbox/run`. No production deployment,
+soak result or provider integration is verified; confirm
+`GET /api/v1/admin/outbox/stats` shows no `DEAD_LETTER` growth on staging.

@@ -80,6 +80,15 @@ export class CatalogQueryDto {
   @MaxLength(4000)
   attrs?: string;
 
+  /**
+   * Keyset page position from `pagination.nextCursor`. Use it instead of `page`
+   * so a product added or removed between requests cannot repeat or skip a row.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  cursor?: string;
+
   /** Curated product IDs for CMS sections, comma separated. */
   @IsOptional()
   @IsString()

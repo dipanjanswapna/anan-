@@ -15,6 +15,7 @@ import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { claimOrderPaymentPaid } from "../../database/order-payment";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { PromotionsService } from "../promotions/promotions.service";
 import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
@@ -609,10 +610,7 @@ export class PaymentsService {
         await this.applyPreOrderAdvance(tx, attempt, validation.bankTranId);
         return { alreadyPaid: false, preOrder: true };
       }
-      await tx.order.updateMany({
-        where: { id: attempt.orderId, paymentStatus: { not: "PAID" } },
-        data: { paymentStatus: "PAID" },
-      });
+      await claimOrderPaymentPaid(tx, attempt.orderId);
       // Promo capacity was reserved at checkout for an online order; the
       // validated payment is what commits it.
       await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
@@ -774,7 +772,7 @@ export class PaymentsService {
         await this.applyPreOrderAdvance(tx, attempt, null);
         return { alreadyPaid: false, preOrder: true };
       }
-      await tx.order.updateMany({ where: { id: attempt.orderId, paymentStatus: { not: "PAID" } }, data: { paymentStatus: "PAID" } });
+      await claimOrderPaymentPaid(tx, attempt.orderId);
       await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
       await tx.orderEvent.create({
         data: {
@@ -1014,8 +1012,10 @@ export class PaymentsService {
       },
     });
     if (reservation.orderId) {
-      await tx.order.update({
-        where: { id: reservation.orderId },
+      // The advance order must not take the paid status if it was
+      // cancelled in the meantime.
+      await tx.order.updateMany({
+        where: { id: reservation.orderId, status: { not: "CANCELLED" } },
         data: {
           // The rest is collected as cash at the door.
           paymentStatus: settlement.outstandingPaisa === 0n ? "PAID" : "PARTIALLY_PAID",
@@ -1169,10 +1169,7 @@ export class PaymentsService {
         });
         if (marked.count !== 1) throw new ConflictException("This payment is no longer awaiting review.");
         if (!attempt.preOrderAdvance) {
-          await tx.order.updateMany({
-            where: { id: attempt.orderId, paymentStatus: { not: "PAID" } },
-            data: { paymentStatus: "PAID" },
-          });
+          await claimOrderPaymentPaid(tx, attempt.orderId);
           await this.promotions.commit(tx, `PHYSICAL:${attempt.orderId}`);
           await tx.orderEvent.create({
             data: {
@@ -1234,15 +1231,17 @@ export class PaymentsService {
     }) as { id: string; userId: string; paymentStatus: string; status: string; loyaltyPointsSpent: number; sellerOrders: Array<{ id: string; items: Array<Parameters<typeof restoreOrderItemStock>[1]> }> } | null;
     if (!order || order.paymentStatus === "PAID" || order.status !== "PENDING_SELLER_ACCEPTANCE") return false;
     const client = tx as never as {
-      order: { update: (a: unknown) => Promise<unknown> };
+      order: { updateMany: (a: unknown) => Promise<unknown> };
       sellerOrder: { updateMany: (a: unknown) => Promise<unknown> };
       orderEvent: { create: (a: unknown) => Promise<unknown> };
     };
     for (const sellerOrder of order.sellerOrders) {
       for (const item of sellerOrder.items) await restoreOrderItemStock(tx as never, item as never);
     }
-    await client.sellerOrder.updateMany({ where: { orderId, status: "PENDING_ACCEPTANCE" }, data: { status: "CANCELLED" } });
-    await client.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+    const claimedSellerOrders = (await client.sellerOrder.updateMany({ where: { orderId, status: "PENDING_ACCEPTANCE" }, data: { status: "CANCELLED" } })) as { count: number };
+    if (claimedSellerOrders.count !== order.sellerOrders.length) throw new ConflictException("Seller order state changed while cancelling.");
+    const claimedOrder = (await client.order.updateMany({ where: { id: orderId, status: "PENDING_SELLER_ACCEPTANCE" }, data: { status: "CANCELLED" } })) as { count: number };
+    if (claimedOrder.count !== 1) throw new ConflictException("Order state changed while cancelling.");
     await this.promotions.release(tx as never, `PHYSICAL:${orderId}`, { reason });
     if (order.loyaltyPointsSpent > 0) {
       await this.loyalty.refundSpend(tx as never, order.userId, orderId, order.loyaltyPointsSpent);
@@ -1273,11 +1272,16 @@ export class PaymentsService {
         for (const sellerOrder of order.sellerOrders) {
           for (const item of sellerOrder.items) await restoreOrderItemStock(tx, item);
         }
-        await tx.sellerOrder.updateMany({
+        const claimedSellerOrders = await tx.sellerOrder.updateMany({
           where: { orderId, status: "PENDING_ACCEPTANCE" },
           data: { status: "CANCELLED" },
         });
-        await tx.order.update({ where: { id: orderId }, data: { status: "CANCELLED" } });
+        if (claimedSellerOrders.count !== order.sellerOrders.length) throw new ConflictException("Seller order state changed while cancelling.");
+        const claimedOrder = await tx.order.updateMany({
+          where: { id: orderId, status: "PENDING_SELLER_ACCEPTANCE" },
+          data: { status: "CANCELLED" },
+        });
+        if (claimedOrder.count !== 1) throw new ConflictException("Order state changed while cancelling.");
         await this.promotions.release(tx, `PHYSICAL:${orderId}`, { reason });
         if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
           await this.loyalty.refundSpend(tx, order.userId, orderId, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);

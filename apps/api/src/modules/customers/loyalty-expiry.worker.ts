@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/commo
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { WorkerRunner } from "../../database/background-worker";
 import { POINTS_EXPIRY_MONTHS, pointsExpiryCutoff } from "./loyalty-policy";
 import { LoyaltyService } from "./loyalty.service";
 
@@ -26,7 +27,7 @@ interface ExpiredEarnRow {
 @Injectable()
 export class LoyaltyExpiryWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(LoyaltyExpiryWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(LoyaltyExpiryWorker.name, this.logger);
   private running = false;
 
   constructor(
@@ -38,18 +39,13 @@ export class LoyaltyExpiryWorker implements OnModuleInit, OnModuleDestroy {
   onModuleInit() {
     const months = this.config.get<number>("LOYALTY_EXPIRY_MONTHS", POINTS_EXPIRY_MONTHS);
     const interval = this.config.get<number>("LOYALTY_EXPIRY_INTERVAL_MS", 21_600_000);
-    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
-      this.logger.error("Loyalty expiry sweep failed; due points will be retried on the next run.", error instanceof Error ? error.stack : String(error));
-    }), interval);
-    this.timer.unref();
-    void this.sweep().catch((error: unknown) => {
-      this.logger.error("Initial loyalty expiry sweep failed.", error instanceof Error ? error.stack : String(error));
-    });
+    this.runner.start(() => this.sweep(), interval, { runNow: true });
     this.logger.log(`Loyalty expiry worker started (window: ${months} month(s), interval: ${interval}ms).`);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a part-done expiry. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async sweep(): Promise<number> {
