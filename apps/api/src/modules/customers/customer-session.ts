@@ -12,12 +12,12 @@ export const SESSION_LOCK_CLASS = 831_709;
  * waits, then sees the first one's committed row.
  */
 export async function lockSessionKey(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$executeRaw">,
   sessionId: string,
 ): Promise<void> {
   // Prisma binds numeric parameters as bigint; PostgreSQL only has the
   // two-argument (integer, integer) overload, so cast the class explicitly.
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SESSION_LOCK_CLASS}::int, hashtext(${sessionId}))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SESSION_LOCK_CLASS}::int, hashtext(${sessionId}))`;
 }
 
 /**
@@ -30,7 +30,7 @@ export async function lockSessionKey(
  * this call refuses, or the write finishes before the revoke can land.
  */
 export async function lockSessionForWrite(
-  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "customerSession">,
+  tx: Pick<Prisma.TransactionClient, "$executeRaw" | "customerSession">,
   sessionId: string,
 ): Promise<string> {
   await lockSessionKey(tx, sessionId);

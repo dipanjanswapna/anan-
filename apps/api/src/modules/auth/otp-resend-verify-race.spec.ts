@@ -91,7 +91,7 @@ function build(options: { sendFails?: boolean } = {}) {
   const pick = (where: Record<string, unknown>) => rows.filter((row) => matches(row as unknown as Record<string, unknown>, where));
 
   const client: Record<string, unknown> = {
-    $queryRaw: jest.fn(async () => {
+    $executeRaw: jest.fn(async () => {
       order.push("lock");
       return [{ locked: true }];
     }),

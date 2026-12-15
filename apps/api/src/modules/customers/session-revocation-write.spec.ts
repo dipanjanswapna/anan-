@@ -22,7 +22,7 @@ const TOKEN = `Bearer ${"t".repeat(48)}`;
 
 function sessionClient(session: { id: string; userId: string } | null, order: string[]) {
   return {
-    $queryRaw: jest.fn(async () => {
+    $executeRaw: jest.fn(async () => {
       order.push("lock");
       return [{ locked: true }];
     }),
@@ -80,7 +80,7 @@ describe("session revocation vs parallel requests", () => {
   it("revoke takes the same session lock before it writes revokedAt", async () => {
     const order: string[] = [];
     const tx = {
-      $queryRaw: jest.fn(async () => {
+      $executeRaw: jest.fn(async () => {
         order.push("lock");
         return [{ locked: true }];
       }),

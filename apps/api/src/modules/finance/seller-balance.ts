@@ -17,7 +17,7 @@ import { PaymentMethod, Prisma, SellerLedgerKind } from "@prisma/client";
  */
 const SELLER_BALANCE_LOCK_CLASS = 831_707;
 
-type LockClient = Pick<Prisma.TransactionClient, "$queryRaw">;
+type LockClient = Pick<Prisma.TransactionClient, "$executeRaw">;
 
 export async function lockSellerBalance(tx: LockClient, sellerId: string): Promise<void> {
   // Two-int advisory-lock form: a fixed class plus a stable 32-bit hash of the
@@ -25,7 +25,7 @@ export async function lockSellerBalance(tx: LockClient, sellerId: string): Promi
   // for one seller waits on the same key.
   // Prisma binds numeric parameters as bigint; PostgreSQL only has the
   // two-argument (integer, integer) overload, so cast the class explicitly.
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SELLER_BALANCE_LOCK_CLASS}::int, hashtext(${sellerId}))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SELLER_BALANCE_LOCK_CLASS}::int, hashtext(${sellerId}))`;
 }
 
 /**

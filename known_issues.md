@@ -1254,10 +1254,10 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Severity:** P1 (the checkout E2E test could not place an order; the cookie banner blocked several mobile bottom controls).
 - **Area:** E2E / customers / auth / finance / web.
 - **Evidence:** PostgreSQL reported `function pg_advisory_xact_lock(bigint, integer) does not exist` for `SELECT pg_advisory_xact_lock($1, hashtext($2))` because Prisma bound the lock class as bigint. The same pattern existed in `customer-session.ts`, `otp.service.ts` and `seller-balance.ts`. Separately, the cookie-consent banner (z-index 150) sat over the bottom of the viewport and intercepted clicks on the Social rail theme button and the mobile Sort button.
-- **Action:** Cast the lock class to `::int` in all three places so PostgreSQL uses the `(integer, integer)` overload. Seed `anan_cookie_consent` in localStorage through `apps/web/playwright.config.ts` so browser contexts start with a consent decision and the banner does not cover bottom controls. Keep the banner for real users.
+- **Action:** Cast the lock class to `::int` and run the statement through `$executeRaw` (Prisma cannot deserialize the function's void return) in all three places. Seed `anan_cookie_consent` in localStorage through `apps/web/playwright.config.ts` so browser contexts start with a consent decision and the banner does not cover bottom controls. Keep the banner for real users.
 - **ID:** KI-080.
 - **Fix commit:** this branch.
-- **Proof:** API typecheck/build exit 0; affected Jest suites pass (`session-revocation-write`, `otp-resend-verify-race`); web typecheck/lint/build exit 0; Playwright config loads the seeded consent state. Runtime PostgreSQL proof is pending CI.
+- **Proof:** API typecheck/build exit 0; affected Jest suites pass (`session-revocation-write`, `otp-resend-verify-race`, `seller-payout-refund-race`); web typecheck/lint/build exit 0; Playwright config loads the seeded consent state. Runtime PostgreSQL proof is pending CI.
 - **Verified:** Local build/typecheck/test only. Not verified: PostgreSQL advisory-lock call (no PostgreSQL here), full Playwright suite (local Chromium missing `libglib-2.0.so.0`).
 - **State:** Fixed in code; CI verification pending.
 

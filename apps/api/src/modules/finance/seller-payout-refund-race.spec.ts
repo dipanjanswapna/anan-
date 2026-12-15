@@ -32,7 +32,7 @@ function prismaWith(tx: unknown) {
 function auditTx(options: { heldPaisa: bigint; coveragePaisa: bigint; status?: string }) {
   const calls: string[] = [];
   const tx = {
-    $queryRaw: jest.fn(async () => {
+    $executeRaw: jest.fn(async () => {
       calls.push("lock");
       return [{ locked: true }];
     }),
@@ -97,7 +97,7 @@ describe("race: seller payout vs refund", () => {
   it("locks the seller balance before the payout sweep, so a refund cannot slip between read and claim", async () => {
     const step: string[] = [];
     const tx = {
-      $queryRaw: jest.fn(async () => {
+      $executeRaw: jest.fn(async () => {
         step.push("lock");
         return [{ locked: true }];
       }),
@@ -125,7 +125,7 @@ describe("race: seller payout vs refund", () => {
   it("locks the seller balance before a refund debits it", async () => {
     const step: string[] = [];
     const tx = {
-      $queryRaw: jest.fn(async () => {
+      $executeRaw: jest.fn(async () => {
         step.push("lock");
         return [{ locked: true }];
       }),

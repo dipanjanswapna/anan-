@@ -119,7 +119,7 @@ export class OtpService {
     // one after the other, so the second one sees the first one's row and is
     // refused by the cooldown instead of creating a second live code.
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${OTP_REQUEST_LOCK_CLASS}::int, hashtext(${`${purpose}:${phone}`}))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${OTP_REQUEST_LOCK_CLASS}::int, hashtext(${`${purpose}:${phone}`}))`;
       const recentCount = await tx.otpChallenge.count({
         where: { phone, purpose, createdAt: { gte: windowStart } },
       });
