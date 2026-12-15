@@ -30,7 +30,7 @@ pnpm --filter @anan/web exec playwright install --with-deps chromium
 pnpm --filter @anan/web test:e2e
 ```
 
-Environment overrides: `E2E_BASE_URL` (default `http://127.0.0.1:3001`), `E2E_API_URL` (default `http://127.0.0.1:4000/api/v1`).
+Environment overrides: `E2E_BASE_URL` (default `http://127.0.0.1:3001`), `E2E_API_URL` (default `http://127.0.0.1:4000/api/v1`). Each browser context starts with the cookie-consent decision already stored so the bottom consent banner does not cover mobile action bars or the Social rail; clear `anan_cookie_consent` from localStorage in a test that exercises the banner itself.
 
 The API needs `ANAN_DEMO_LOGIN=true` for the demo-sign-in test, and `DATABASE_URL` pointing at the seeded database.
 

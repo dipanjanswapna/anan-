@@ -15,7 +15,9 @@ export async function lockSessionKey(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   sessionId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SESSION_LOCK_CLASS}, hashtext(${sessionId}))`;
+  // Prisma binds numeric parameters as bigint; PostgreSQL only has the
+  // two-argument (integer, integer) overload, so cast the class explicitly.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SESSION_LOCK_CLASS}::int, hashtext(${sessionId}))`;
 }
 
 /**

@@ -23,7 +23,9 @@ export async function lockSellerBalance(tx: LockClient, sellerId: string): Promi
   // Two-int advisory-lock form: a fixed class plus a stable 32-bit hash of the
   // seller id. hashtext() is deterministic for the same input, so every writer
   // for one seller waits on the same key.
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SELLER_BALANCE_LOCK_CLASS}, hashtext(${sellerId}))`;
+  // Prisma binds numeric parameters as bigint; PostgreSQL only has the
+  // two-argument (integer, integer) overload, so cast the class explicitly.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SELLER_BALANCE_LOCK_CLASS}::int, hashtext(${sellerId}))`;
 }
 
 /**

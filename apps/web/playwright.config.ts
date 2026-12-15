@@ -9,6 +9,15 @@ import { defineConfig, devices } from "@playwright/test";
  * another origin when needed. See e2e/README.md for the full sequence.
  */
 const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3001";
+const origin = new URL(baseURL).origin;
+const cookieConsent = {
+  necessary: true,
+  analytics: false,
+  marketing: false,
+  functional: false,
+  decidedAt: "2026-01-01T00:00:00.000Z",
+  version: "1",
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -21,6 +30,17 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL,
+    // Seed a cookie-consent decision so the bottom banner never covers the
+    // mobile action bar or Social rail during interaction tests.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [{ name: "anan_cookie_consent", value: JSON.stringify(cookieConsent) }],
+        },
+      ],
+    },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
