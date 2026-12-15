@@ -13,8 +13,13 @@
     "test:e2e:report": "playwright show-report"
   },
   "dependencies": {
+    "@openuidev/lang-core": "1.3.0",
+    "@openuidev/react-lang": "1.3.0",
+    "@openuidev/react-ui": "0.20.6",
+    "@openuidev/server": "0.9.1",
     "lucide-react": "^0.468.0",
     "next": "^15.1.3",
+    "openai": "7.74.1",
     "playwright": "^1.65.1",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",

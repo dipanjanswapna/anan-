@@ -5,6 +5,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
 import { ADMIN_PERMISSIONS, type AdminActor } from "./admin-permissions";
 import { AdminAccessService } from "./admin-access.service";
+import { lockSessionKey } from "../customers/customer-session";
 
 type SessionMeta = { ip: string | null; userAgent: string | null };
 
@@ -115,9 +116,16 @@ export class SessionService {
     const token = this.tokenFromHeader(authorization);
     const tokenHash = this.hashToken(token);
     const now = new Date();
-    const result = await this.prisma.customerSession.updateMany({
-      where: { tokenHash, revokedAt: null },
-      data: { revokedAt: now },
+    // One transaction behind the per-session lock: a write that passed its
+    // earlier session check either finishes before this revoke or sees the
+    // revoked row and stops.
+    const result = await this.prisma.$transaction(async (tx) => {
+      const found = await tx.customerSession.findFirst({ where: { tokenHash }, select: { id: true } });
+      if (found) await lockSessionKey(tx, found.id);
+      return tx.customerSession.updateMany({
+        where: { tokenHash, revokedAt: null },
+        data: { revokedAt: now },
+      });
     });
     auditAuth(this.logger, "session.revoke", result.count === 1 ? "success" : "failure", {
       reason: result.count === 1 ? "revoked" : "no-active-session",
@@ -171,9 +179,12 @@ export class SessionService {
       select: { userId: true },
     });
     if (!own) throw new UnauthorizedException("Your session has expired. Please sign in again.");
-    const result = await this.prisma.customerSession.updateMany({
-      where: { id: sessionId, userId: own.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSessionKey(tx, sessionId);
+      return tx.customerSession.updateMany({
+        where: { id: sessionId, userId: own.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
     });
     if (!result.count) throw new NotFoundException("That session is not active on this account.");
     auditAuth(this.logger, "session.revoke_one", "success", { sessionId });
@@ -255,9 +266,12 @@ export class SessionService {
   async adminRevoke(authorization: string | undefined, sessionId: string) {
     const admin = await this.adminContext(authorization);
     if (sessionId === admin.id) throw new ForbiddenException("Sign out your own session from the account menu.");
-    const result = await this.prisma.customerSession.updateMany({
-      where: { id: sessionId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSessionKey(tx, sessionId);
+      return tx.customerSession.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
     });
     if (!result.count) throw new NotFoundException("That session is not active.");
     await this.prisma.adminAuditLog.create({

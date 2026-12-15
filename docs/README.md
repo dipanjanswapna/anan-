@@ -25,6 +25,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Version control workflow](development/version-control.md) — branches, pull requests, CI checks, secret hygiene, undo recipes, owner-only GitHub settings
 - [Branching strategy](development/branching-strategy.md) — long-lived and short-lived branches, merge directions, hotfix and release flow
 - [Release process](development/release-process.md) — semantic versioning, tagging, GitHub Releases, rollback and what a tag does not back up
+- [Shannon AI pentest workflow](security/shannon-pentest.md) — manual GitHub Actions workflow that runs a source-aware pentest against a disposable staging URL; never production
 
 ## Feature documentation
 
@@ -49,6 +50,8 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Admin seller review](sellers/admin-application-review.md)
 - [Product media](media/product-image-management.md)
 - [Pricing and promotion engine](commerce/pricing-promotion-engine.md) — one server-side discount engine for physical and digital orders: campaigns, eligibility, promo codes, reservation/redeem/release, coupon wallet, Admin campaign center, audit and abuse signals
+- [Time and dates](platform/time-and-dates.md) — the API runs in UTC, users live in Dhaka: one parser for typed dates, one day key for reports
+- [Catalogue search and paging](commerce/catalog-search-paging.md) — token search, relevance windows, keyset `cursor` paging so a page never repeats or skips a product, offset `page` kept for old links
 - [Cart, checkout and delivery pricing](commerce/cart-checkout-and-delivery.md) — variant-aware cart lines, server-authoritative quotes, per-division per-seller delivery fees with free-delivery thresholds, SSLCommerz entry, idempotent checkout — one server-side discount engine for physical and digital orders: campaigns, eligibility, promo codes, reservation/redeem/release, coupon wallet, Admin campaign center, audit and abuse signals
 - [Digital commerce engine](digital/digital-commerce-engine.md) — configurable types/schemas, encrypted code stock, provider adapters and retries, subscriptions, finance ledger, Admin control center and customer delivery
 - [Courier tracking](shipping/courier-tracking-and-admin-monitoring.md)
@@ -58,6 +61,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Admin order management](admin/order-management-dashboard.md)
 - [Seller finance and settlements](sellers/seller-finance-settlements.md) — delivered-order ledger, commission snapshots, refund adjustments, hold period and Admin payout review
 - [Admin console and Seller Centre shells](admin/workspace-shell.md) — separate app identities, route groups, navigation groups and responsive rules
+- [Admin UI assistant (OpenUI Gateway)](admin/openui-assistant.md) — Admin-only generative UI chat at `/admin/assistant` with a model picker, persisted OpenUI Cloud threads, mid-stream error display; Gateway runs Autofix in the stream and Automatic Reliability Monitoring
 - [Prioritised development roadmap](platform/next-development-roadmap.md) — launch blockers, improvements, growth features and what deliberately waits, derived from the 2026-12-01 feature audit
 - [Platform capability registry](platform/capability-registry.md) — DB-driven ledger of live/partial/planned/target capabilities, read by the product page, checkout, Seller Centre and Admin readiness; coverage map and remaining hardcoded rules included
 - [Brand guidelines](brand/brand-guidelines.md) — current pink/white retail system (v2, supersedes the purple v1 palette), [UI/UX foundation](web/ui-ux-foundation.md)
@@ -74,6 +78,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 | Add a page/component | [Web README](../apps/web/README.md), [UI/UX foundation](web/ui-ux-foundation.md) |
 | Change Prisma schema | [agents.md](../agents.md), [database reliability](database/postgresql-reliability-performance.md), then feature doc |
 | Change Docker/local runtime | [Docker guide](development/docker-compose.md) |
+| Run an AI pentest on staging | [Shannon pentest workflow](security/shannon-pentest.md) |
 | Open a pull request, commit or release | [Contributing](../CONTRIBUTING.md), [version control](development/version-control.md), [release process](development/release-process.md) |
 | Change social media processing | [worker README](../services/social-media-worker/README.md), [Social Studio](social-studio.md) |
 | Plan scaling/deployment | [scaling architecture](architecture/scaling-and-runtime.md), [known issues](../known_issues.md) |

@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { AdminCreateProductDto, AdminProductQueryDto, PRODUCT_STATUSES, ReviewProductDto } from "./dto/product.dto";
+import { AdminCreateProductDto, AdminProductQueryDto, PRODUCT_STATUSES, ReviewProductDto, UpdateProductDto } from "./dto/product.dto";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { SellerProductsService } from "./seller-products.service";
@@ -48,6 +48,16 @@ private adminAccess(): AdminAccessService {
     const actor = await this.adminContext(authorization);
     const { sellerId, publishNow, ...product } = input;
     return this.sellerProducts.createOnBehalfOf(sellerId, actor.userId, product, { role: "ADMIN", publishNow });
+  }
+
+  async get(authorization: string | undefined, productId: string) {
+    await this.adminContext(authorization);
+    return this.sellerProducts.getOnBehalfOf(productId);
+  }
+
+  async update(authorization: string | undefined, productId: string, input: UpdateProductDto) {
+    const actor = await this.adminContext(authorization);
+    return this.sellerProducts.updateOnBehalfOf(productId, actor.userId, input);
   }
 
   async list(authorization: string | undefined, query: AdminProductQueryDto) {

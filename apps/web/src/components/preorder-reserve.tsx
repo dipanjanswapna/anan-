@@ -202,7 +202,7 @@ export function PreOrderReserve({ productId, pricePaisa, info }: { productId: st
                 <option key={row.id} value={row.id}>{row.label} · {row.recipientName} · {row.addressLine}, {row.district}</option>
               ))}
             </select>
-            {addresses.length === 0 ? <span className="mt-1 block text-[10.5px] text-[#5F636E]">The reservation becomes a delivery order, so it needs an address. <Link href="/account/addresses" className="font-bold text-[#C21847] underline">Add an address</Link></span> : null}
+            {addresses.length === 0 ? <span className="mt-1 block text-[10.5px] text-[#5F636E]">The reservation becomes a delivery order, so it needs an address. <Link href="/account?section=addresses" className="font-bold text-[#C21847] underline">Add an address</Link></span> : null}
           </label>
 
           <label className="mt-2 block text-[11px] font-semibold text-[#535766]">

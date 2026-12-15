@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { ConflictException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { WorkerRunner } from "../../database/background-worker";
 import { restoreOrderItemStock } from "../../database/stock-restore";
 
 const EXPIRY_WORKER_LOCK_ID = 71420261129n;
@@ -10,25 +11,20 @@ const EXPIRY_BATCH_SIZE = 100;
 @Injectable()
 export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SellerOrderExpiryWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(SellerOrderExpiryWorker.name, this.logger);
   private running = false;
 
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
 
   onModuleInit() {
     const interval = this.config.get<number>("ORDER_EXPIRY_POLL_INTERVAL_MS", 60_000);
-    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
-      this.logger.error("Seller order expiry sweep failed; due work will be retried on the next poll.", error instanceof Error ? error.stack : String(error));
-    }), interval);
-    this.timer.unref();
-    void this.sweep().catch((error: unknown) => {
-      this.logger.error("Initial seller order expiry sweep failed.", error instanceof Error ? error.stack : String(error));
-    });
+    this.runner.start(() => this.sweep(), interval, { runNow: true });
     this.logger.log(`Seller order expiry worker started (poll interval: ${interval}ms).`);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a part-done expiry. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   private async sweep() {
@@ -72,7 +68,11 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
     for (const line of item.items) {
       await restoreOrderItemStock(tx, line);
     }
-    await tx.sellerOrder.update({ where: { id: item.id }, data: { status: "CANCELLED" } });
+    const claimedSellerOrder = await tx.sellerOrder.updateMany({
+      where: { id: item.id, status: "PENDING_ACCEPTANCE" },
+      data: { status: "CANCELLED" },
+    });
+    if (claimedSellerOrder.count !== 1) throw new ConflictException("Seller order state changed while expiring.");
     await tx.orderEvent.create({
       data: {
         orderId: item.order.id,

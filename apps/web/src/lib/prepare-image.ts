@@ -1,30 +1,28 @@
 /**
- * Downscales a product photo in the browser and returns a JPEG data URL.
+ * Browser-side image preparation for product image uploads.
  *
- * Phone photos are several megabytes; the local media driver accepts base64, so
- * resizing here keeps the request small. The server still verifies the magic
- * bytes before writing anything to disk.
+ * JPEG files up to 4 MB go as they are; other images are downscaled in the
+ * browser and encoded as JPEG. Returns raw bytes (a Blob), so the upload path
+ * never uses base64. The server still verifies the magic bytes.
  */
-export async function prepareImage(file: File, maxEdge = 1600): Promise<{ dataUrl: string; contentType: string; sizeBytes: number }> {
+export async function prepareImageBlob(file: File, maxEdge = 1600): Promise<{ blob: Blob; contentType: string; sizeBytes: number }> {
+  if (file.type === "image/jpeg" && file.size <= 4 * 1024 * 1024) {
+    return { blob: file, contentType: file.type, sizeBytes: file.size };
+  }
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("This browser cannot process images.");
+  if (!context) {
+    bitmap.close();
+    throw new Error("This browser cannot process images.");
+  }
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.87);
-  const base64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
-  return { dataUrl, contentType: "image/jpeg", sizeBytes: Math.floor((base64.length * 3) / 4) };
-}
-
-export function fileToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Could not read the file."));
-    reader.readAsDataURL(file);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("This browser cannot process images."))), "image/jpeg", 0.87);
   });
+  return { blob, contentType: "image/jpeg", sizeBytes: blob.size };
 }

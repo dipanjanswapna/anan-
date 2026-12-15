@@ -263,6 +263,12 @@ export function AccountPortal() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // Deep links such as /account?section=addresses open that section directly.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("section");
+    if (wanted && wanted in sectionTitles) setSection(wanted as Section);
+  }, []);
+
   useEffect(() => {
     void (async () => {
       try {

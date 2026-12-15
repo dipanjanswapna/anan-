@@ -5,18 +5,23 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { createApiRateLimitMiddleware, LocalIpRateLimiter } from "./modules/auth/api-rate-limit";
 import { AuthRateLimitService } from "./modules/auth/auth-rate-limit.service";
+import { installRequestBodyLimits } from "./modules/media/upload-limits";
 
 async function bootstrap(): Promise<void> {
   // Logs are not buffered: a logger is never attached later, so buffering would
   // silently swallow startup and fatal errors in production.
-  // Body parsing is installed by hand so the local media driver can accept a
-  // base64 product photo (the browser downscales it before sending).
+  // Body parsing is installed by hand: ordinary requests have a small limit,
+  // only known upload routes get a larger one, and upload concurrency is capped
+  // per process (KI-076).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
 
-  app.useBodyParser("json", { limit: "16mb" });
-  app.useBodyParser("urlencoded", { extended: true, limit: "16mb" });
+  installRequestBodyLimits(app, {
+    globalLimit: config.get<string>("API_BODY_LIMIT", "1mb"),
+    maxConcurrentUploads: Number(config.get<string | number>("API_UPLOAD_MAX_CONCURRENCY", 4)),
+  });
   app.use(helmet());
   app.setGlobalPrefix("api/v1");
   // Money is BigInt in the database. Serialize it as a string instead of
@@ -63,22 +68,21 @@ async function bootstrap(): Promise<void> {
   );
   app.enableShutdownHooks();
 
-  // Shared, PostgreSQL-backed rate limiting (safe across API replicas).
+  // Global API flood shield runs in process memory: no database query on each
+  // request. Auth actions still use the shared PostgreSQL counters in
+  // AuthRateLimitService, which stay consistent across API replicas.
   const rateLimiter = app.get(AuthRateLimitService);
-  app.use(async (req: Request, res: Response, next: NextFunction) => {
-    const ip = rateLimiter.clientIp(req) ?? "unknown";
-    const authPath = req.path.startsWith("/api/v1/auth");
-    const scope = authPath ? "api.auth.ip" : "api.general.ip";
-    const limit = authPath
-      ? Number(config.get<string | number>("API_AUTH_IP_LIMIT", 20))
-      : Number(config.get<string | number>("API_GENERAL_IP_LIMIT", 200));
-    const decision = await rateLimiter.consume(scope as never, ip, limit);
-    if (!decision.allowed) {
-      res.status(429).json({ message: "Too many requests. Please try again later.", retryAfterSeconds: decision.retryAfterSeconds });
-      return;
-    }
-    next();
-  });
+  if (rateLimiter.enabled) {
+    app.use(
+      createApiRateLimitMiddleware({
+        limiter: new LocalIpRateLimiter(),
+        resolveIp: (req) => rateLimiter.clientIp(req),
+        windowMs: rateLimiter.limits.windowMs,
+        authLimit: Number(config.get<string | number>("API_AUTH_IP_LIMIT", 20)),
+        generalLimit: Number(config.get<string | number>("API_GENERAL_IP_LIMIT", 200)),
+      }),
+    );
+  }
 
   const port = config.get<number>("PORT", 4000);
   await app.listen(port, "0.0.0.0");

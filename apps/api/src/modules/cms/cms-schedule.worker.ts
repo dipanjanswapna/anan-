@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { WorkerRunner } from "../../database/background-worker";
 import { CmsService } from "./cms.service";
 
 const DEFAULT_INTERVAL_MS = 60_000;
@@ -6,7 +7,7 @@ const DEFAULT_INTERVAL_MS = 60_000;
 @Injectable()
 export class CmsScheduleWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CmsScheduleWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(CmsScheduleWorker.name, this.logger);
   private running = false;
 
   constructor(private readonly cms: CmsService) {}
@@ -18,14 +19,13 @@ export class CmsScheduleWorker implements OnModuleInit, OnModuleDestroy {
     }
     const configured = Number(process.env.CMS_SCHEDULE_INTERVAL_MS ?? DEFAULT_INTERVAL_MS) || DEFAULT_INTERVAL_MS;
     const interval = Math.min(Math.max(configured, 10_000), 15 * 60 * 1000);
-    this.timer = setInterval(() => void this.sweep(), interval);
-    this.timer.unref();
-    void this.sweep();
+    this.runner.start(() => this.sweep(), interval, { runNow: true });
     this.logger.log(`CMS schedule worker started (poll interval: ${interval}ms).`);
   }
 
+  /** Waits for a running sweep so a shutdown cannot cut a publish in half. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   async sweep() {

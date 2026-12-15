@@ -23,7 +23,7 @@ const groups = [
       { label: "Track your order", href: "/orders" },
       { label: "Shipping", href: "/help#shipping" },
       { label: "Returns & refunds", href: "/help#returns" },
-      { label: "Privacy & data", href: "/help#privacy" },
+      { label: "Privacy Policy", href: "/privacy" },
     ],
   },
   {

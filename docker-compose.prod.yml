@@ -108,8 +108,13 @@ services:
       SOCIAL_AI_TOKEN: ${SOCIAL_AI_TOKEN:-}
       DIGITAL_CODE_SECRET: ${DIGITAL_CODE_SECRET:-}
       OUTBOX_DISPATCHER_ENABLED: ${OUTBOX_DISPATCHER_ENABLED:-true}
-    ports:
-      - "127.0.0.1:4000:4000"
+    # No published port: API replicas are reached through the `nginx` service,
+    # which load-balances across every replica. Scaling: `docker compose up -d --scale api=N`.
+    expose:
+      - "4000"
+    stop_grace_period: 30s
+    deploy:
+      replicas: 2
     depends_on:
       postgres:
         condition: service_healthy
@@ -135,8 +140,13 @@ services:
       ANAN_TRUSTED_ORIGINS: ${ANAN_TRUSTED_ORIGINS:-}
       ANAN_DEMO_LOGIN: "false"
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:-https://anan.com}
-    ports:
-      - "${WEB_BIND:-0.0.0.0:3000}"
+    # No published port: web replicas are reached through the `nginx` service.
+    # Scaling: `docker compose up -d --scale web=M`.
+    expose:
+      - "3000"
+    stop_grace_period: 30s
+    deploy:
+      replicas: 2
     depends_on:
       api:
         condition: service_healthy
@@ -146,6 +156,30 @@ services:
       timeout: 5s
       retries: 12
       start_period: 45s
+
+  # Reverse proxy and load balancer. This is the only service that publishes a
+  # host port in the production stack. Put HTTPS in front of it (Caddy or
+  # Nginx with a certificate) or terminate TLS here with a cert volume.
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_BIND:-0.0.0.0:80}:80"
+      - "${NGINX_HTTPS_BIND:-0.0.0.0:443}:443"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/nginx/conf.d:/etc/nginx/conf.d:ro
+    depends_on:
+      api:
+        condition: service_started
+      web:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
 volumes:
   anan_postgres_prod_data:

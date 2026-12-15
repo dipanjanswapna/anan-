@@ -1,6 +1,44 @@
 import type { PrismaService } from "../../database/prisma.service";
+import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+
+/** Advisory-lock class for one session row (see lockSessionKey). */
+export const SESSION_LOCK_CLASS = 831_709;
+
+/**
+ * Take the per-session lock. Every revoke and every guarded write takes it, so
+ * a revoke and a write of the same session can never overlap: the second one
+ * waits, then sees the first one's committed row.
+ */
+export async function lockSessionKey(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  sessionId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${SESSION_LOCK_CLASS}, hashtext(${sessionId}))`;
+}
+
+/**
+ * Re-check a session inside the transaction that writes, behind its lock.
+ *
+ * A route checks the session once before it does any work. If the owner signs
+ * out (or an Admin revokes the device) between that check and the write, the
+ * write would still commit for a revoked session. This closes that window:
+ * the revoke path takes the same lock, so either the revoke commits first and
+ * this call refuses, or the write finishes before the revoke can land.
+ */
+export async function lockSessionForWrite(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "customerSession">,
+  sessionId: string,
+): Promise<string> {
+  await lockSessionKey(tx, sessionId);
+  const session = await tx.customerSession.findFirst({
+    where: { id: sessionId, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { userId: true },
+  });
+  if (!session) throw new UnauthorizedException("Your session has ended. Please sign in again.");
+  return session.userId;
+}
 
 /**
  * Resolve the caller of a customer route from its bearer session token.

@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Headers, Param, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
-import { CompleteProductImageDto, DirectProductImageDto, PrepareProductImageDto } from "./dto/product-image.dto";
+import { CompleteProductImageDto, PrepareProductImageDto, UpdateProductImageDto } from "./dto/product-image.dto";
+import { localMediaCacheControl, localMediaRequestAllowed } from "../media/media-access";
 import { localMediaRoot, ProductImagesService } from "./product-images.service";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -35,22 +36,65 @@ export class ProductImagesController {
     return this.images.completeUpload(authorization, productId, input);
   }
 
-  @Post("sellers/me/products/:productId/images/direct")
-  directUpload(
+  /**
+   * Streaming direct upload (KI-076): the request body is the raw image
+   * bytes. The image content type comes from the Content-Type header and
+   * alt text / colour from query parameters.
+   */
+  @Post("sellers/me/products/:productId/images/direct/stream")
+  directUploadStream(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
-    @Body() input: DirectProductImageDto,
+    @Req() request: Request,
   ) {
-    return this.images.directUpload(authorization, productId, input);
+    return this.images.directUploadStream(authorization, productId, request, false);
   }
 
-  @Post("admin/products/:productId/images/direct")
-  adminDirectUpload(
+  @Post("admin/products/:productId/images/direct/stream")
+  adminDirectUploadStream(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
-    @Body() input: DirectProductImageDto,
+    @Req() request: Request,
   ) {
-    return this.images.directUpload(authorization, productId, input, true);
+    return this.images.directUploadStream(authorization, productId, request, true);
+  }
+
+  @Patch("sellers/me/products/:productId/images/:imageId")
+  setSellerPrimaryImage(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("imageId") imageId: string,
+    @Body() _input: UpdateProductImageDto,
+  ) {
+    return this.images.setPrimaryImage(authorization, productId, imageId, false);
+  }
+
+  @Delete("sellers/me/products/:productId/images/:imageId")
+  removeSellerImage(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("imageId") imageId: string,
+  ) {
+    return this.images.removeImage(authorization, productId, imageId, false);
+  }
+
+  @Patch("admin/products/:productId/images/:imageId")
+  setAdminPrimaryImage(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("imageId") imageId: string,
+    @Body() _input: UpdateProductImageDto,
+  ) {
+    return this.images.setPrimaryImage(authorization, productId, imageId, true);
+  }
+
+  @Delete("admin/products/:productId/images/:imageId")
+  removeAdminImage(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("imageId") imageId: string,
+  ) {
+    return this.images.removeImage(authorization, productId, imageId, true);
   }
 
   @Get("sellers/me/products/:productId/images")
@@ -65,12 +109,17 @@ export class ProductImagesController {
    * Serves locally stored media. Only used when no S3 credentials are configured;
    * the storefront proxies this path so preview hostnames work without exposing
    * the API port to the browser.
+   *
+   * Public keys only (products, CMS, approved social). A private key (chat
+   * attachment, quarantined upload) is answered with 404 here, because it is
+   * readable only through the route that checks the reader (KI-061).
    */
   @Get("media/*")
   serveLocalMedia(@Req() request: Request, @Res() response: Response) {
     const prefix = request.path.replace(/^\/api\/v1/, "");
     const storageKey = decodeURIComponent(prefix.replace(/^\/media\//, ""));
-    if (!storageKey || storageKey.includes("..") || path.isAbsolute(storageKey)) {
+    if (!localMediaRequestAllowed(storageKey) || path.isAbsolute(storageKey)) {
+      response.setHeader("Cache-Control", "private, no-store");
       response.status(404).json({ message: "Media not found." });
       return;
     }
@@ -82,8 +131,8 @@ export class ProductImagesController {
     }
     response.setHeader("Content-Type", CONTENT_TYPES[path.extname(target).toLowerCase()] ?? "application/octet-stream");
     // Object keys are random UUIDs: a key never changes its bytes, so the
-    // browser may keep a stored photo forever and skip the round trip.
-    response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    // browser may keep a public photo forever and skip the round trip.
+    response.setHeader("Cache-Control", localMediaCacheControl(storageKey));
     response.sendFile(target);
   }
 }

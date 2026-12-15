@@ -53,6 +53,10 @@ HTTP 401, which proves the call path, not a booking).
    statuses and refuses regression: a late IN_TRANSIT/PICKED_UP event cannot
    move a DELIVERED shipment backwards, and DELIVERY_FAILED never overrides
    a confirmed delivery. The raw provider status is still recorded.
+   A later pass added two guards (KI-069): a courier retry whose first apply
+   failed is applied instead of dropped as a duplicate (an unprocessed claim
+   is retried), and a late or repeated DELIVERED event cannot mark a
+   `RETURNED` parcel delivered or post its earnings twice.
 
 ## Implemented later (2026-12-10, second round)
 

@@ -24,6 +24,10 @@ function build(overrides: { valid?: boolean; createError?: any } = {}) {
         seen.add(data.dedupeKey);
         return { id: `evt-${seen.size}`, ...data };
       },
+      // A stored event is marked processed after a successful apply; the
+      // handler reads it back to tell a finished replay from a retry that
+      // still needs its update applied.
+      findFirst: async ({ where }: any) => (seen.has(where.dedupeKey) ? { id: "evt-dupe", processed: true } : null),
       update: async () => ({ count: 1 }),
     },
     courierShipment: {

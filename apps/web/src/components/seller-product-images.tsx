@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ImagePlus, RefreshCw, Upload } from "lucide-react";
-import { fileToDataUrl, prepareImage } from "@/lib/prepare-image";
+import { ImagePlus, RefreshCw, Trash2, Upload } from "lucide-react";
+import { prepareImageBlob } from "@/lib/prepare-image";
 import { toast } from "@/components/toast";
 
 type ImageRecord = {
@@ -13,8 +13,6 @@ type ImageRecord = {
   isPrimary: boolean;
 };
 type Variant = { colorName: string; colorHex: string; sku: string };
-
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 /**
  * Upload pictures inside the product form. Every photo is tied to one colour
@@ -29,6 +27,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
   const [colorName, setColorName] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [busyImage, setBusyImage] = useState("");
   const [error, setError] = useState("");
 
   const colours = Array.from(new Map(variants.map((variant) => [variant.colorName, variant])).values());
@@ -60,9 +59,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
     if (file.size > 10 * 1024 * 1024) { setError("Use an image up to 10 MB."); return; }
     setUploading(true); setError("");
     try {
-      const prepared = file.type === "image/jpeg" && file.size <= MAX_UPLOAD_BYTES
-        ? { dataUrl: await fileToDataUrl(file), contentType: file.type, sizeBytes: file.size }
-        : await prepareImage(file);
+      const prepared = await prepareImageBlob(file);
 
       const start = await fetch(`/api/seller/products/${productId}/images/upload`, {
         method: "POST", headers: { "content-type": "application/json" },
@@ -72,20 +69,18 @@ export function SellerProductImages({ productId, embedded = false }: { productId
       if (!start.ok) throw new Error(session.message || "Unable to start image upload.");
 
       if (session.mode === "direct") {
-        const direct = await fetch(`/api/seller/products/${productId}/images/direct`, {
-          method: "POST", headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            contentType: prepared.contentType,
-            altText: altText.trim(),
-            ...(colorName ? { colorName } : {}),
-            dataBase64: prepared.dataUrl.slice(prepared.dataUrl.indexOf(",") + 1),
-          }),
+        const params = new URLSearchParams({ altText: altText.trim() });
+        if (colorName) params.set("colorName", colorName);
+        const direct = await fetch(`/api/seller/products/${productId}/images/direct/stream?${params.toString()}`, {
+          method: "POST",
+          headers: { "Content-Type": prepared.contentType },
+          body: prepared.blob,
         });
-        const result = await direct.json();
+        const result = await direct.json().catch(() => ({}));
         if (!direct.ok) throw new Error(result.message || "Unable to store the image.");
         toast(result.message ?? "Picture added");
       } else {
-        const uploaded = await fetch(session.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.contentType }, body: file });
+        const uploaded = await fetch(session.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.contentType }, body: prepared.blob });
         if (!uploaded.ok) throw new Error("Object storage rejected the upload. Check the S3 CORS configuration.");
         const complete = await fetch(`/api/seller/products/${productId}/images/complete`, {
           method: "POST", headers: { "content-type": "application/json" },
@@ -103,6 +98,38 @@ export function SellerProductImages({ productId, embedded = false }: { productId
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Image upload failed.");
     } finally { setUploading(false); }
+  }
+
+  async function makePrimary(imageId: string) {
+    setBusyImage(imageId);
+    setError("");
+    try {
+      const response = await fetch(`/api/seller/products/${productId}/images/${encodeURIComponent(imageId)}`, {
+        method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "primary" }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to set the default picture.");
+      if (Array.isArray(payload.images)) setImages(payload.images as ImageRecord[]);
+      toast(payload.message ?? "Default picture updated");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to set the default picture.");
+    } finally { setBusyImage(""); }
+  }
+
+  async function remove(imageId: string) {
+    if (!window.confirm("Remove this picture from the product?")) return;
+    setBusyImage(imageId);
+    setError("");
+    try {
+      const response = await fetch(`/api/seller/products/${productId}/images/${encodeURIComponent(imageId)}`, { method: "DELETE" });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to remove the picture.");
+      if (Array.isArray(payload.images)) setImages(payload.images as ImageRecord[]);
+      else setImages((current) => current.filter((image) => image.id !== imageId));
+      toast(payload.message ?? "Picture removed");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to remove the picture.");
+    } finally { setBusyImage(""); }
   }
 
   const groups = [
@@ -160,7 +187,15 @@ export function SellerProductImages({ productId, embedded = false }: { productId
                       <img src={image.publicUrl} alt={image.altText} className="h-full w-full object-cover" />
                       {image.isPrimary ? <span className="absolute left-1.5 top-1.5 rounded-full bg-white/95 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-[#2E7D5B]">Default</span> : null}
                     </div>
-                    <figcaption className="px-2 py-1.5 text-[10.5px] text-[#7C8291]">{image.altText}</figcaption>
+                    <figcaption className="flex items-center justify-between gap-1.5 px-2 py-1.5">
+                      <span className="truncate text-[10.5px] text-[#7C8291]">{image.altText}</span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        {!image.isPrimary && (
+                          <button type="button" disabled={busyImage === image.id} onClick={() => void makePrimary(image.id)} className="rounded px-1.5 py-0.5 text-[9.5px] font-bold text-[#2E7D5B] hover:bg-[#EFF7F2] disabled:opacity-40">Set default</button>
+                        )}
+                        <button type="button" disabled={busyImage === image.id} aria-label={`Remove ${image.altText}`} title="Remove picture" onClick={() => void remove(image.id)} className="rounded p-1 text-[#B4534F] hover:bg-rose-50 disabled:opacity-40"><Trash2 size={12} aria-hidden /></button>
+                      </span>
+                    </figcaption>
                   </figure>
                 ))}
               </div>

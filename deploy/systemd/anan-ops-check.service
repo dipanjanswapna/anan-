@@ -1,0 +1,11 @@
+[Unit]
+Description=ANAN operations check
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/anan
+EnvironmentFile=/srv/anan/.env.production
+Environment=ANAN_API_URL=http://127.0.0.1/api/v1
+Environment=BACKUP_DIR=/srv/backups
+ExecStart=/usr/bin/node /srv/anan/scripts/ops-check.mjs

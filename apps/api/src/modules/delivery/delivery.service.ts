@@ -14,6 +14,14 @@ import {
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { parsePlatformDateTime } from "../../database/platform-time";
+
+/** A date typed by a person is Dhaka wall-clock time (KI-073); refuse garbage. */
+function requirePlatformDate(value: string, label: string): Date {
+  const parsed = parsePlatformDateTime(value);
+  if (!parsed) throw new BadRequestException(`${label} is not valid.`);
+  return parsed;
+}
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
@@ -661,8 +669,9 @@ export class DeliveryService {
         sellerId: input.sellerId ?? null,
         status: "ACTIVE",
         requiresApproval: false,
-        startsAt: input.startsAt ? new Date(input.startsAt) : null,
-        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        // Dhaka wall-clock time (KI-073); a bad value is refused, not guessed.
+        startsAt: input.startsAt ? requirePlatformDate(input.startsAt, "The start date") : null,
+        endsAt: input.endsAt ? requirePlatformDate(input.endsAt, "The end date") : null,
         createdByUserId: actor.userId,
         targets: { create: targets },
       },
@@ -744,8 +753,9 @@ export class DeliveryService {
         sellerId: seller.id,
         status: "PENDING_APPROVAL",
         requiresApproval: true,
-        startsAt: input.startsAt ? new Date(input.startsAt) : null,
-        endsAt: input.endsAt ? new Date(input.endsAt) : null,
+        // Dhaka wall-clock time (KI-073); a bad value is refused, not guessed.
+        startsAt: input.startsAt ? requirePlatformDate(input.startsAt, "The start date") : null,
+        endsAt: input.endsAt ? requirePlatformDate(input.endsAt, "The end date") : null,
         createdByUserId: userId,
         targets: { create: (input.targets ?? []).map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode ?? "INCLUDE" })) },
       },
@@ -1766,18 +1776,34 @@ export class DeliveryService {
       String(record.timestamp ?? record.updated_at ?? ""),
       bodyHash,
     );
-    let claimed;
+    let claimed: { id: string; processed?: boolean } | null = null;
     try {
       claimed = await this.prisma.courierWebhookEvent.create({
         data: { provider, dedupeKey, consignment: parsed.consignment, status: parsed.update.providerStatus, rawBody: record as never, processed: false },
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        return { received: true, matched: false, duplicate: true, message: "This courier update was already processed." };
+        // The claim exists already. If it is still unprocessed, the earlier
+        // attempt failed before the shipment was updated (for example a
+        // database conflict or a crash), so this courier retry must apply the
+        // update now. Only a fully processed claim is a true duplicate.
+        const existing = await this.prisma.courierWebhookEvent.findFirst({
+          where: { provider, dedupeKey },
+          select: { id: true, processed: true },
+        });
+        if (existing && !existing.processed) {
+          claimed = existing;
+        } else {
+          return { received: true, matched: false, duplicate: true, message: "This courier update was already processed." };
+        }
+      } else {
+        // Any other storage failure must make the courier retry. Swallowing it
+        // as "duplicate" would lose a real delivery update.
+        this.logger.error(`Could not store ${provider} webhook: ${error instanceof Error ? error.message : String(error)}`);
+        throw new ServiceUnavailableException("The courier update could not be stored. Please retry.");
       }
-      // Any other storage failure must make the courier retry. Swallowing it
-      // as "duplicate" would lose a real delivery update.
-      this.logger.error(`Could not store ${provider} webhook: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!claimed) {
       throw new ServiceUnavailableException("The courier update could not be stored. Please retry.");
     }
 
@@ -1828,7 +1854,10 @@ export class DeliveryService {
 
       const now = new Date();
       const mapped = update.mapping;
-      const alreadyDelivered = shipment.status === "DELIVERED";
+      // A parcel that is already delivered or already returned never goes
+      // through delivery again: a late DELIVERED event for it must not set
+      // deliveredAt, mark the seller order delivered or post the earnings.
+      const alreadyDelivered = shipment.status === "DELIVERED" || shipment.status === "RETURNED";
       // Out-of-order protection: a late courier event must never move a
       // shipment backwards (for example DELIVERED -> IN_TRANSIT). The raw
       // provider status is still recorded for audit, but the normalized
@@ -1842,8 +1871,9 @@ export class DeliveryService {
       const isRegression = incomingRank > 0 && currentRank >= 5 && mapped !== "RETURNED";
       const isStaleStep = incomingRank > 0 && incomingRank < currentRank;
       const effectiveMapped = isRegression || isStaleStep ? shipment.status : mapped;
+      const appliesDelivery = mapped === "DELIVERED" && effectiveMapped === "DELIVERED" && !alreadyDelivered;
       const data: Record<string, unknown> = { providerStatus: update.providerStatus.slice(0, 120) || null };
-      if (mapped === "DELIVERED" && !alreadyDelivered) data.deliveredAt = now;
+      if (appliesDelivery) data.deliveredAt = now;
       if (mapped === "PICKED_UP" && !shipment.shippedAt) data.shippedAt = now;
       if ((effectiveMapped === "DELIVERED" || effectiveMapped === "RETURNED") && effectiveMapped !== shipment.status) data.status = effectiveMapped;
       if (mapped === "DELIVERY_FAILED" && shipment.status !== "DELIVERED" && shipment.status !== "RETURNED") {
@@ -1890,7 +1920,7 @@ export class DeliveryService {
       const sellerOrderId = shipment.sellerOrder.id;
       if (mapped === "PICKED_UP" || mapped === "IN_TRANSIT" || mapped === "OUT_FOR_DELIVERY") {
         await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING"] } }, data: { status: "SHIPPED" } });
-      } else if (mapped === "DELIVERED" && !alreadyDelivered) {
+      } else if (appliesDelivery) {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
         await this.recordDeliveredEffects(tx, sellerOrderId, shipment.sellerOrder.subtotalPaisa);
       }
@@ -2015,6 +2045,15 @@ export class DeliveryService {
       } else if (action === "SETTLE") {
         if (row.status !== "REMITTED") throw new ConflictException("COD can be settled only after remittance is recorded and matched.");
         if ((row.remittedAmountPaisa ?? 0n) !== row.expectedAmountPaisa) throw new ConflictException("Remitted amount does not match the expected COD amount.");
+        // Accounting guard: the parcel's SALE/COMMISSION rows must not also sit
+        // inside a seller payout. CodSettlement is the payment path for COD
+        // cash, so paying both would hand the seller the same money twice.
+        const heldInPayout = await tx.sellerLedgerEntry.count({
+          where: { sellerOrderId: row.sellerOrderId, payoutId: { not: null } },
+        });
+        if (heldInPayout > 0) {
+          throw new ConflictException("These earnings are already held in a seller payout. Reject that payout before settling COD.");
+        }
         const order = await tx.sellerOrder.findUnique({ where: { id: row.sellerOrderId }, select: { subtotalPaisa: true, commissionRateBps: true, platformFundedDiscountPaisa: true, status: true } });
         const subtotal = order?.subtotalPaisa ?? row.expectedAmountPaisa;
         const rate = order?.commissionRateBps ?? 0;

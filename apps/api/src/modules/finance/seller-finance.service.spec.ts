@@ -4,6 +4,9 @@ const p2002 = () => Object.assign(new Error("Unique constraint failed"), { code:
 
 function fakeTx() {
   return {
+    // The seller balance lock: money writers take it before they read or
+    // change the balance, so a refund and a payout cannot interleave.
+    $queryRaw: jest.fn(async () => [{ locked: true }]) as jest.Mock,
     sellerOrder: { findUnique: jest.fn() },
     sellerLedgerEntry: {
       findFirst: jest.fn(),

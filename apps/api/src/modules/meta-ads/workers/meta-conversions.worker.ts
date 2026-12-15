@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../../database/prisma.service";
+import { WorkerRunner } from "../../../database/background-worker";
 import { MetaConversionsService } from "../meta-conversions.service";
 
 /**
@@ -11,7 +12,7 @@ import { MetaConversionsService } from "../meta-conversions.service";
 @Injectable()
 export class MetaConversionsWorker implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MetaConversionsWorker.name);
-  private timer?: NodeJS.Timeout;
+  private readonly runner = new WorkerRunner(MetaConversionsWorker.name, this.logger);
   private running = false;
 
   constructor(
@@ -27,17 +28,12 @@ export class MetaConversionsWorker implements OnModuleInit, OnModuleDestroy {
       return;
     }
     const intervalMs = this.config.get<number>("META_CONVERSIONS_POLL_INTERVAL_MS", 60_000);
-    this.timer = setInterval(() => void this.sweep().catch((error: unknown) => {
-      this.logger.error("Meta conversion sweep failed; the next poll retries.", error instanceof Error ? error.stack : String(error));
-    }), intervalMs);
-    this.timer.unref();
-    void this.sweep().catch((error: unknown) => {
-      this.logger.error("Initial Meta conversion sweep failed.", error instanceof Error ? error.stack : String(error));
-    });
+    this.runner.start(() => this.sweep(), intervalMs, { runNow: true });
   }
 
+  /** Waits for a running sweep; a cut send could mark a sent event unsent. */
   onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+    return this.runner.stop();
   }
 
   private async sweep() {

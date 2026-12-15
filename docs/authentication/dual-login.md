@@ -59,6 +59,19 @@ idempotency key is stable, so a retry cannot create two orders.
 Changing the number through `POST /auth/phone/change` stores it unverified, so
 the next order asks for a code again.
 
+## Session revocation and parallel requests
+
+Every route checks the session once, from the database, before it does its
+work; no session is cached. A request that passed that check just before the
+owner signed out would still finish, so checkout repeats the check inside the
+writing transaction (`lockSessionForWrite` in
+`apps/api/src/modules/customers/customer-session.ts`). The check takes a
+per-session PostgreSQL advisory lock that every revoke (`logout`,
+`POST /auth/sessions/:id/revoke`, the Admin revoke) takes first. Either the
+revoke commits first and the write refuses with `401`, or the write finishes
+before the revoke can land. There is no state where a revoked session's order
+commits. Other state-changing routes still use the single pre-work check.
+
 ## API
 
 | Method and path | Auth | Purpose |
@@ -85,8 +98,13 @@ keeps the opaque token in the `httpOnly` `anan_session` cookie.
   `OTP_RESEND_COOLDOWN_SECONDS`, `OTP_MAX_ATTEMPTS`).
 - Rate limits: per IP, per phone and per purpose; a request beyond a limit gets
   `429` with `Retry-After`.
-- A new code invalidates nothing retroactively, but only the newest unconsumed
-  challenge can be matched; a consumed code cannot be replayed.
+- A successful resend closes every older unconsumed challenge for that number
+  and purpose (`consumedAt`), so exactly one code is live and an old code can
+  never come back after the newer one runs out of attempts. A failed send
+  deletes only the new row, so the code the user already has keeps working.
+- The cooldown, the budget check and the create run in one transaction behind
+  a number-scoped advisory lock, so two concurrent resends cannot both issue a
+  code. A consumed code cannot be replayed.
 - `PHONE_VERIFICATION` and `PASSWORD_RESET` codes never create a session.
 - Every attempt is written to `AuthIdentityLog` with a masked identifier. No
   code, password or token is ever logged or stored.

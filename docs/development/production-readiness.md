@@ -21,7 +21,23 @@ string first, so a backup always covers the whole database.
 
 | Item | Status | Evidence or next step |
 |---|---|---|
-| Production Docker config | Built | `docker-compose.prod.yml`: postgres with no public port, one-shot `migrate` profile, API bound to `127.0.0.1:4000`, readiness healthchecks |
+| Production Docker config | Built | `docker-compose.prod.yml`: postgres with no public port, one-shot `migrate` profile, `nginx` reverse proxy/load balancer, `api` and `web` scaled replicas with no published ports, 30 s graceful stop, readiness healthchecks |
+| HA topology (compose) | Built; not proven | `deploy/nginx/` config + multi-replica `api`/`web` behind `nginx`; PostgreSQL and host failover are still single-instance (managed DB or multi-host still required) |
+| Database connection budget | Built; not proven | `scripts/db-connection-budget.mjs` adds replica, worker, migration and reserved connections and compares them with `DB_MAX_CONNECTIONS` |
+| API body memory/load check | Built; not proven | `scripts/load/body-memory.mjs` sends large bodies and reports status counts and latency; API RSS/heap must be watched separately |
+| Migration drill | Built; not proven | `scripts/migration-drill.sh` applies migrations to a scratch database and checks `migrate status` |
+| Media safety check | Built; not proven | `scripts/media-safety-check.mjs` checks storage, scanner and CDN configuration; decoded content checks live in `apps/api/src/modules/media/media-safety.ts` |
+| Courier check | Built; not proven | `scripts/courier-check.mjs` checks courier credentials, webhook secrets and the public API URL; verification steps: `docs/delivery/courier-verification.md` |
+| Deployment verification | Built; not proven | `scripts/deployment-verify.sh` runs preflight, connection budget, worker audit and storage checks; disaster recovery steps: `docs/operations/disaster-recovery.md` |
+| Admin MFA check | Built; not proven | `scripts/mfa-check.mjs` checks the MFA secret; `scripts/admin-mfa-audit.sh` lists admin/staff accounts without TOTP; TOTP/recovery docs: `docs/authentication/admin-mfa.md` |
+| Worker shutdown audit | Built; not proven | `scripts/worker-audit.mjs` checks every worker/scheduler file has a shutdown guard |
+| Outbox health check | Built; not proven | `scripts/outbox-health.mjs` checks dead letters and oldest pending age |
+| Storage check | Built; not proven | `scripts/storage-check.mjs` checks free disk and local media size |
+| Order concurrency check | Built; not proven | `scripts/load/order-concurrency.mjs` sends concurrent requests and reports status counts |
+| Load/stress suite | Built; not proven | `scripts/load/stress-suite.sh` runs the rate-limit, body-memory and order checks in one pass |
+| Backup restore drill record | Built; not proven | `scripts/backup-restore-drill.sh` runs the drill and writes a timestamped log |
+| Failover drill | Built; not proven | `scripts/failover-drill.sh` stops and restores an API replica behind nginx |
+| Log retention | Built; not proven | `deploy/logrotate/anan` keeps 14 days of `anan-*.log` files |
 | Production environment template | Built | `.env.production.example` (not readable by tools; keep it secret-free) |
 | Environment preflight | **Proven** | `node scripts/prod-preflight.mjs --file .env.production`. 8 tests, including refusal of `DATABASE_URL` on `127.0.0.1`, `CORS_ORIGINS=*`, HTTP public URLs and `OTP_PROVIDER=mock` |
 | Real domain/DNS | Not proven | Needs your registrar: A/AAAA record for the web host, `api.` subdomain for the API, TTL 300 during cutover |
@@ -31,10 +47,10 @@ string first, so a backup always covers the whole database.
 | Production deployment | Not proven | `docs/development/production-deployment.md`; see "First deploy" below |
 | Automated backup | Built; script logic tested | `scripts/backup-postgres.sh`: custom-format dump, `.sha256`, refuses a dump under 1 KB, `pg_restore --list` read-back, retention by age. Tested with stub `pg_dump`/`pg_restore` (success, dump failure, checksum). A real `pg_dump` has not run here: no PostgreSQL client binaries are installed in this workspace |
 | Backup restore test | Built; first real run is the new CI job | `scripts/backup-restore-test.sh`: restores into a second database, compares 9 table counts plus applied migrations, refuses to overwrite its source. CI job `backup-restore` runs migrate → seed → dump → restore → compare. It has never finished on GitHub yet, so treat it as unproven until its first green run. The script's own logic was tested with stubs: matching counts pass, a differing count exits 1, and pointing the drill at its own source exits 2 |
-| Monitoring/alerting | Partial | `scripts/watchdog.mjs` alerts to `WATCHDOG_ALERT_WEBHOOK` and stops after its restart budget; `/admin/platform` shows outbox backlog and dead letters. No external uptime monitor or database metric is configured |
+| Monitoring/alerting | Built; not proven | `scripts/watchdog.mjs` (health poll, restart, webhook alert, restart budget) plus `scripts/ops-check.mjs` (API readiness, backup age, free disk, webhook alert). `deploy/cron/anan` and `deploy/systemd/` schedule them. `/admin/platform` shows outbox backlog and dead letters. No external uptime monitor, APM traces, database metric or paging service is configured |
 | CDN/object storage | Configuration left | Set `AWS_S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_ENDPOINT_URL` (R2), `MEDIA_PUBLIC_BASE_URL` (HTTPS). Preflight fails without storage because production has no durable local disk |
 | Production SMS | Not proven | `OTP_PROVIDER=bulksmsbd` with `BULKSMSBD_API_KEY` and `BULKSMSBD_SENDER_ID`. One real OTP to one real phone is the proof |
-| Payment gateway | Not proven | SSLCommerz sandbox credentials (`SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE=false`) and one sandbox payment with its IPN |
+| Payment gateway | Not proven | SSLCommerz sandbox credentials (`SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE=false`) and one sandbox payment with its IPN. Verification steps: `docs/payments/gateway-verification.md`; config check: `scripts/payment-gateway-check.mjs` |
 | Courier providers | Not proven | See `docs/shipping/phase4-courier-verification.md`; needs one merchant account per courier |
 | Load testing | Not run | Plan below |
 | Disaster recovery | Plan only | RPO/RTO and steps below |
@@ -132,6 +148,10 @@ Run against staging, never production, with the same provider keys disabled:
 5. Pass criteria to agree before running. A starting point: p95 under 1 s for
    catalogue reads, no 5xx, no connection-pool exhaustion, outbox backlog flat.
 6. Re-run after any index or query change; store the numbers with the release.
+7. Rate-limit path (script exists, not yet run against staging):
+   `node scripts/load/api-rate-limit-load.mjs --url <api>/api/v1/health/ready --requests 2000 --concurrency 50`.
+   It reports requests/second, p50/p95/p99 latency and status counts, and exits 1
+   on a network error or 5xx (KI-075, KI-002).
 
 ## What remains yours
 

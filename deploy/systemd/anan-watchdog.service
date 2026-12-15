@@ -1,0 +1,16 @@
+[Unit]
+Description=ANAN API watchdog
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/anan
+EnvironmentFile=/srv/anan/.env.production
+Environment=ANAN_API_URL=http://127.0.0.1/api/v1
+ExecStart=/usr/bin/node /srv/anan/scripts/watchdog.mjs
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

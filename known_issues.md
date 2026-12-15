@@ -1,10 +1,10 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-14 (Item 8 documentation reconciliation). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-15 (Shannon pentest workflow added, KI-077; Admin OpenUI Gateway assistant with model picker, persisted threads and mid-stream errors added, KI-078; security review and production hardening added, KI-079). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 ## How to read this register (Item 8 rule)
 
-- Every issue has a unique ID (`KI-001` … `KI-058`). Never reuse an ID.
+- Every issue has a unique ID (`KI-001` … `KI-079`). Never reuse an ID.
 - Each issue records the fix commit (or `none yet`), the test that proves it, and the
   highest environment reached: Local → CI → Staging → Production.
 - `feature_status.md` and `docs/platform/next-development-roadmap.md` must agree with
@@ -42,8 +42,13 @@
 - **Action:** run the plan against staging once it exists; store the numbers
   with the release notes.
 - **ID:** KI-002.
-- **Fix commit:** none yet — no load scenario in repo.
-- **Proof:** No k6/autocannon scenario exists; plan in docs/development/production-readiness.md.
+- **Fix commit:** none yet — no staging run; `scripts/load/api-rate-limit-load.mjs`
+  (rate-limit path), `scripts/load/body-memory.mjs` (body-parser and upload
+  concurrency), `scripts/db-connection-budget.mjs` (connection budget) and
+  `scripts/migration-drill.sh` (migration apply/status) now exist for the P0
+  checks.
+- **Proof:** `docs/development/production-readiness.md`; the load script was
+  smoke-tested against a local stub only, never against a running API with PostgreSQL.
 - **Verified:** None. Not verified: Local, CI, Staging, Production (no staging exists).
 - **State:** Open.
 
@@ -143,14 +148,14 @@
 
 ### P1 — KI-010 No verified production deployment or recovery exercise
 - **Area:** Infrastructure/operations.
-- **Evidence:** Repository has local Compose and target AWS architecture; no deployed ECS/RDS/CloudFront environment or backup/restore/DR exercise is recorded.
+- **Evidence:** Repository has local Compose and target AWS architecture; no deployed ECS/RDS/CloudFront environment or backup/restore/DR exercise is recorded. The production Compose file now runs `api` and `web` as scaled replicas behind an `nginx` reverse proxy/load balancer, with no published API/web ports and a 30 s graceful stop; PostgreSQL is still a single container.
 - **Impact:** Do not call ANAN production-launched or claim availability SLOs.
-- **Action:** Select provider; implement network/security, compute, managed DB, secrets, monitoring, backups, restore/DR and controlled migration release.
+- **Action:** Select provider; use a managed PostgreSQL service or a tested primary/standby pair, run more than one host behind a load balancer, configure secrets, monitoring, backups, restore/DR and controlled migration release, then exercise failover.
 - **ID:** KI-010.
-- **Fix commit:** none yet — no deployed environment exists.
-- **Proof:** Local Compose + CI only; see KI-022.
-- **Verified:** CI only. Not verified: Staging, Production.
-- **State:** Open; production not verified.
+- **Fix commit:** this branch (production Compose HA topology follow-up).
+- **Proof:** `docker-compose.prod.yml`, `deploy/nginx/`, and `docs/development/production-deployment.md` describe the multi-replica stack; no container was started here.
+- **Verified:** Local (file inspection). Not verified: Staging, Production, failover, load test.
+- **State:** Open; production not verified. Code now provides a multi-replica compose topology; managed database, host failover and load testing stay open (KI-002).
 
 ### P2 — KI-011 Wallet has a refund credit writer; top-up/payment still absent
 - **Area:** Customer account portal/commerce.
@@ -201,14 +206,14 @@
 
 ### P2 — KI-015 Variants have no seller or Admin editor, and demo barcodes are placeholders
 - **Area:** Catalogue data integrity.
-- **Evidence (corrected 2026-12-14):** seller builder edits colour/size/SKU/barcode/price/stock per row, upsert by (productId,colorName,size); seeded barcodes carry EAN-13 check digit (`ecbc811`). No dedicated Admin variant screen yet.
-- **Impact:** Real products would need direct database edits, and printed tags could not be scanned.
-- **Action:** Seller/Admin variant CRUD with SKU uniqueness conflict handling, EAN-13 check-digit validation/generation, and variant-level stock adjustments.
+- **Evidence (corrected 2026-12-15):** seller builder edits colour/size/SKU/barcode/price/stock per row, upsert by (productId,colorName,size); seeded barcodes carry EAN-13 check digit (`ecbc811`). Admin now has an editor for any existing listing at `/admin/products/[productId]` (`AdminProductEditor`: shared ProductBuilder variant rows + picture uploader through `/api/admin/products/:id/images/direct/stream`), backed by `GET`/`PATCH /api/admin/products/:id`. Admin edits reuse the seller validation rules (pricing, active category, variant plan, ordered-variant removal refusal), leave the status unchanged (`review` changes status) and write `ProductChangeLog` (actorRole ADMIN) plus `AdminAuditLog` `PRODUCT_UPDATED`. There is still no separate variant-only Admin screen; Admin edits variants in the shared builder.
+- **Impact:** Real products needed direct database edits for Admin corrections; this is now handled in the Admin editor. Printed tags are scannable from validated GTINs.
+- **Action:** Seller/Admin variant CRUD with SKU uniqueness conflict handling, EAN-13 check-digit validation/generation, and variant-level stock adjustments (done in the builder). Optional later: a compact variant-only stock adjustment screen.
 - **ID:** KI-015.
-- **Fix commit:** dee1916 seller builder variant rows + ecbc811 GTIN check digit.
-- **Proof:** variant-inventory 18/18 at 2026-12-08; Jest builder upsert.
-- **Verified:** Local, CI (build/unit). Not verified: dedicated Admin variant screen/browser.
-- **State:** Open.
+- **Fix commit:** dee1916 seller builder variant rows + ecbc811 GTIN check digit; this branch Admin product editor.
+- **Proof:** variant-inventory 18/18 at 2026-12-08; Jest builder upsert; new `apps/api/src/modules/sellers/admin-product-update.spec.ts` 2 tests (Admin edit keeps a live listing APPROVED and writes change + audit rows; a seller content edit still pauses a live listing). Full API Jest 82 suites / 648 tests pass; API `tsc --noEmit` 0; `nest build` 0; web `tsc` 0; web vitest 28/28; `next build` exit 0 with `/admin/products/[productId]` and `/api/admin/products/[id]`. Browser check (Playwright Chromium, `next start`, stub API): the Admin editor rendered product data, uploaded a JPEG picture through the admin stream route (200), and saved a name change through the real ProductBuilder + `PATCH /api/admin/products/p1` (200, success message, updated name kept).
+- **Verified:** Local (unit + browser against stub API). Not verified: live request against the real NestJS API + PostgreSQL, separate variant-only Admin screen, Staging, Production.
+- **State:** Open only for real API + PostgreSQL verification and UAT; code and stub-browser checks are done.
 
 ### P1 — KI-016 Online payment integration unverified against the real gateway
 - **Area:** Payments/finance.
@@ -307,9 +312,9 @@
 - **Action:** Migrate external side effects (SMS/email, courier, payment) one at a time with provider idempotency keys. The PostgreSQL suite runs in CI (`digital-fulfilment` job); confirm it stays green on the merged head. Staging kill (`SIGKILL`) and multi-replica verification remain open (see Digital recovery item).
 - **ID:** KI-024.
 - **Fix commit:** 30ab0cd dead-letter alerting on dispatcher foundation.
-- **Proof:** outbox-postgres.mjs 16/16 Local + CI digital-fulfilment job.
-- **Verified:** Local, CI. Not verified: Staging multi-replica; exactly-once not claimed.
-- **State:** Partially resolved; dispatcher, dead-letter alerting and PostgreSQL integration coverage implemented. Producer migration and staging crash/multi-replica verification pending.
+- **Proof:** outbox-postgres.mjs 16/16 Local + CI digital-fulfilment job; `scripts/load/outbox-soak.mjs` measures drain time through `/admin/outbox/run`.
+- **Verified:** Local, CI. Not verified: Staging multi-replica, soak result, exactly-once not claimed.
+- **State:** Partially resolved; dispatcher, dead-letter alerting, PostgreSQL integration coverage and soak/load tooling implemented. Producer migration and staging crash/multi-replica verification pending.
 
 ### P2 — KI-025 CI dependency installation is not frozen
 - **Area:** Reproducibility.
@@ -898,53 +903,352 @@ seed, the built NestJS API and the Next.js dev server. Results:
 
 ### KI-060 Media objects are never deleted (orphan storage growth)
 - **Severity:** Medium (storage cost, privacy residue).
-- **Evidence:** no `deleteObject`/`DeleteObject` driver exists anywhere in
-  `apps/api/src`; replaced/removed media objects stay in the bucket forever.
-- **Action:** add a delete path behind a retention sweep (only unreferenced
-  objects, after a grace window) — not done in the race pass.
+- **Evidence:** no `deleteObject`/`DeleteObject` driver existed anywhere in
+  `apps/api/src`; replaced or removed media objects stayed in the bucket
+  forever, so a "deleted" photo was still readable by its URL.
+- **Action:** a real delete path plus a retention sweep now exists:
+  `apps/api/src/modules/media/media-sweep.service.ts` lists storage (S3
+  ListObjectsV2 or the local media folder), compares it with every media table
+  (`ProductImage`, `SocialMedia`, `ChatAttachment`, `CmsMediaAsset`) and deletes
+  only objects that no row references and that are older than
+  `MEDIA_SWEEP_GRACE_HOURS` (default 24). Keys are validated (no `..`, no
+  absolute path, no backslash) before any storage call. `MediaSweepWorker` runs
+  the pass on a schedule only when `MEDIA_SWEEP_ENABLED=true`, takes a
+  transaction-scoped advisory lock so one replica does the work, and is a dry
+  run unless `MEDIA_SWEEP_APPLY=true`. The sweep needs `s3:ListBucket` and
+  `s3:DeleteObject` on the media prefix, which the upload-only role did not
+  have; grant them (or run the sweep with a separate principal).
 - **ID:** KI-060.
-- **Fix commit:** none.
-- **Proof:** code trace (Item 9 audit).
-- **Verified:** Local (trace). Not verified: production bucket contents.
-- **State:** Open.
+- **Fix commit:** this branch (media orphan cleanup follow-up).
+- **Proof:** new `apps/api/src/modules/media/media-sweep.spec.ts` (6 tests;
+  the grace-window and referenced-object guards fail without the fix), full
+  Jest 67 suites / 567 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake storage listing). Not verified: real bucket
+  contents, real S3 list/delete calls, Staging, Production.
+- **State:** Resolved in this branch; the worker ships disabled until an
+  operator sets `MEDIA_SWEEP_ENABLED=true` after a dry-run review.
 
-### KI-061 Signed URL expiry is storage-enforced, documented here
-- **Severity:** Low.
-- **Evidence:** `social-media-storage.service.ts` enforces preview URLs
-  (60 s) and upload URLs (300 s) — expiry is decided by the object-store
-  signature, not application state. No code path extends or ignores expiry.
-- **Action:** none unless a longer-lived public URL is ever needed; keep the
-  short windows.
+### KI-061 An old media URL kept giving access (no expiry on the open route)
+- **Severity:** High (private media readable by URL after access was lost).
+- **Evidence:** `social-media-storage.service.ts` signs its preview (60 s)
+  and upload (300 s) URLs, so those expire in the object store. But the open
+  local route `GET /media/*` served **every** file under the media root with
+  `Cache-Control: public, max-age=31536000, immutable`. A chat attachment key
+  (`chat/{userId}/...`) or a quarantined social upload (`social/quarantine/...`)
+  was therefore readable by anyone who had the URL, forever, even though the
+  authenticated route (`GET /api/chat/attachments/:id`) checks the reader on
+  every request. The one-year cache also kept a copy in the browser after
+  access was gone.
+- **Action:** `apps/api/src/modules/media/media-access.ts` now decides access.
+  `GET /media/*` serves public keys only (`products/`, `cms/`,
+  `social/approved/`); a private prefix (`chat/`, `social/quarantine/`,
+  `social/local/`, `attachments/`) answers 404 with `private, no-store`, so an
+  old URL stops working. The key check also rejects `..`, absolute paths,
+  backslashes and empty path parts before any file lookup. The authenticated
+  chat route now sends `private, no-store` instead of a 120-second browser
+  cache, so a reader who loses access keeps no copy.
 - **ID:** KI-061.
-- **Fix commit:** none (documented behaviour).
-- **Proof:** code trace (Item 9 audit).
-- **Verified:** Local (trace). Not verified: live S3 signing behaviour.
-- **State:** Open (documented).
+- **Fix commit:** this branch (signed URL expiry follow-up).
+- **Proof:** new `apps/api/src/modules/media/media-access.spec.ts` (5 tests)
+  and `apps/api/src/modules/sellers/media-route-access.spec.ts` (3 route
+  tests). Reverting the route guard makes the chat-attachment test fail
+  (only that test); restoring it makes all 8 pass. Full Jest 69 suites /
+  575 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit plus route test against a temp media folder). Not
+  verified: real browser caching, CloudFront behaviour, Staging, Production.
+- **State:** Resolved in this branch.
 
-### KI-062 Search offset paging can shift under concurrent inserts
-- **Severity:** Low (inherent to offset paging).
-- **Evidence:** relevance path uses a stable candidate window ordered by
-  `[{createdAt desc},{id desc}]` (`catalog.service.ts:707-731`); paging then
-  slices with `skip/take`. A new insert between page requests can shift later
-  pages (duplicate/missing rows across pages). The ordering itself is stable
-  and tested (`race-audit.spec.ts`).
-- **Action:** cursor pagination if exact cross-page stability is required —
-  not done in the race pass.
+### KI-062 Search offset paging repeated or skipped products
+- **Severity:** Medium (a shopper saw the same product twice, or missed one).
+- **Evidence:** every catalogue page used `skip: (page - 1) * limit` (plain
+  list, relevance window, typo fallback and popular sort all sliced by offset).
+  A product approved or removed between two page requests moves every later
+  row by one place, so page 2 repeats the last card of page 1 or drops one.
+- **Action:** `apps/api/src/modules/catalog/catalog-cursor.ts` adds keyset
+  paging. A page can be asked for with `?cursor=` (the `pagination.nextCursor`
+  of the previous page): the database path adds
+  `OR: [{sortKey < last}, {sortKey = last, id < lastId}]` and sends no `skip`;
+  the ranked paths (relevance, typo fallback, popular) cut the ranked list
+  strictly after the cursor row. `id` is now a tie-break in every sort, so the
+  order is total. A cursor from another sort is ignored, never applied. Offset
+  paging still works for clients that send only `page` (and for
+  page-numbered links, sitemaps and old URLs). The storefront Next link now
+  sends the cursor; Previous and filter changes use offset paging.
 - **ID:** KI-062.
+- **Fix commit:** this branch (search pagination follow-up).
+- **Proof:** new `apps/api/src/modules/catalog/catalog-cursor.spec.ts`
+  (10 tests) and `catalog-paging.spec.ts` (6 service tests against a fake
+  Prisma that applies the same where/orderBy/skip/take). Removing the keyset
+  branch fails 4 of those 6 tests (duplicate, boundary delete, full walk,
+  no-skip); restoring it passes all. Full Jest 71 suites / 591 tests PASS,
+  `tsc --noEmit` 0, `nest build` 0, `next build` 0.
+- **Verified:** Local (unit + service with fake Prisma). Not verified: real
+  PostgreSQL keyset plans, a live catalogue under writes, Staging, Production.
+- **State:** Resolved in this branch.
+
+### KI-063 Order cancel vs payment callback had unconditional transitions
+- **Severity:** High (a losing cancel could overwrite a newer order status; a cancelled order could be marked paid by a late payment callback).
+- **Evidence:** `CustomerCommerceService.cancelOrder()` (`customer-commerce.service.ts`) ended with an unconditional `tx.order.update({where:{id}})` setting the order CANCELLED even if the order status had moved on (for example seller acceptance or a payment callback committing first). Every online payment claim site (SSLCommerz validation confirm, bKash merchant, Admin review approve, mfs verify) set `order.paymentStatus = PAID` with `updateMany({where:{id, paymentStatus:{not:"PAID"}}})` without checking that the order was not CANCELLED, so a payment landing after a cancel marked a cancelled order paid.
+- **Action:** cancel now claims the order status conditionally (`updateMany({where:{id,status:{in:cancellable}}})` with a count check; count 0 → `ConflictException` 409) and checks the seller-order cancellation count; a new shared `claimOrderPaymentPaid()` (`apps/api/src/database/order-payment.ts`) is used by all online payment claim sites and throws when the order is cancelled or missing. The pre-order advance order update also skips cancelled orders.
+- **ID:** KI-063.
+- **Fix commit:** this branch (order cancel vs payment callback follow-up).
+- **Proof:** new `apps/api/src/modules/order-cancel-payment-race.spec.ts` (7 tests; the race tests fail without the fix), `apps/api/src/modules/payments/payments.service.spec.ts` + `apps/api/src/modules/race-audit.spec.ts` pass.
+- **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-064 Duplicate checkout replay was mislabelled as a new order
+- **Severity:** Medium (a concurrent duplicate of a checkout with the same idempotency key returned `replayed: false`, so the client could treat the replay as a new order).
+- **Evidence:** the in-transaction idempotency lookup in `CustomerCommerceService.checkout()` returned `{ order: replay, priced: null }` without a replay marker; the outer response then always set `replayed: false`, so a duplicate that reached that lookup (a request whose pre-check missed because the first request was still in flight) was reported as a new order even though no second order was created.
+- **Action:** the transaction result now carries `replayed: true` for the in-transaction replay, and the checkout response returns `{ order, replayed: true }` without the new-order `payment` block, matching the sequential pre-check path and the P2002 catch path.
+- **ID:** KI-064.
+- **Fix commit:** this branch (order cancel vs payment callback follow-up; duplicate order submission follow-up).
+- **Proof:** new `apps/api/src/modules/duplicate-order-checkout.spec.ts` (3 tests; the concurrent-duplicate test fails without the fix), `apps/api/src/modules/order-cancel-payment-race.spec.ts` 7 tests, `apps/api/src/modules/payments/payments.service.spec.ts` + `apps/api/src/modules/race-audit.spec.ts` 30 tests, full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0.
+- **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-065 Stock restoration ran without a guarded state transition
+- **Severity:** High (a restore could be applied for a state transition a concurrent writer had already moved past, double-restoring stock or cancelling an order that was already processing).
+- **Evidence:** the restore call sites ended with unconditional status writes: `SellerOrdersService.cancelOrder()` and `changeOrderStatus()` (`seller-orders.service.ts`), `SellerOrderExpiryWorker.expireOne()`, `MfsService.cancelUnpaid()` and `PaymentsService.releaseUnpaidOrder`/`releaseUnpaidOrderTx()` cancelled seller orders/orders with `update`/`updateMany` that did not require the status the read saw. A concurrent accept/reject/cancel between the read and the write let the loser overwrite the newer status and keep the restore.
+- **Action:** every restore path now claims its transition conditionally: the seller order claim requires the status the pre-check allowed (count must be 1, count 0 → `ConflictException` 409) and the seller-order counts must match, the order claim requires `PENDING_SELLER_ACCEPTANCE` with count 1, so a losing path throws and the transaction rolls back the restore.
+- **ID:** KI-065.
+- **Fix commit:** this branch (stock restoration vs refund race follow-up).
+- **Proof:** new `apps/api/src/modules/seller-cancel-restore-race.spec.ts` (2 tests; the race test fails without the fix), full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-066 Coupon release restored capacity twice
+- **Severity:** Medium (a coupon reservation that never got paid could be released twice when a payment failure and a cancel raced, restoring the campaign/code usage counters twice).
+- **Evidence:** `PromotionsService.release()` restored the discount usage counters for every redemption the (possibly stale) read saw as RESERVED/REDEEMED and then flipped the row status with an unconditional `promoRedemption.update`, so two concurrent release attempts for the same order both restored capacity.
+- **Action:** the release now claims the redemption status transition first (`updateMany` where `id` and the read status; count must be 1, count 0 → skip) and only the release that actually moves the row out of RESERVED/REDEEMED restores the usage counters; the counter restore must match exactly one row per scope key (count 0/2 → `ConflictException`).
+- **ID:** KI-066.
+- **Fix commit:** this branch (coupon reservation vs payment failure follow-up).
+- **Proof:** new `apps/api/src/modules/promotions/promotions-release-race.spec.ts` (2 tests; the exactly-once test fails without the fix), full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-067 Seller payout could pay money that a later refund already returned
+- **Severity:** High (money out). A refund that posted after the payout sweep left its negative entry unassigned, and the settle guard only compared the payout with the entries the payout had claimed. The Admin could mark the payout paid for the full pre-refund amount, so ANAN paid the seller and the buyer for the same money.
+- **Evidence:** `SellerFinanceService.requestPayout()` swept the available entries inside a Serializable transaction. `recordRefund()` and `recordSubsidyReversalDebit()` posted their negative entries into the same balance with no shared lock, and `AdminFinanceService.review()` (PAID) summed only the entries with `payoutId = id`. A refund, or a concurrent settle, could therefore read the balance before the other writer committed.
+- **Action:** one seller-scoped PostgreSQL advisory lock (`apps/api/src/modules/finance/seller-balance.ts`, `pg_advisory_xact_lock`) is now taken first by the payout request, the refund debit, the subsidy reversal debit and the payout settle, so those writers for one seller run one after the other and the second one sees the first one's rows. PAID also requires the payout to stay covered by the seller's whole un-withdrawn balance (`payoutCoveragePaisa`: the entries the payout holds plus unassigned entries past their hold). When a refund arrived after the request, the settle now fails with a 409 that tells Admin to reject the payout, so the seller requests the lower amount instead of being overpaid.
+- **ID:** KI-067.
+- **Fix commit:** this branch (seller payout vs refund follow-up).
+- **Proof:** new `apps/api/src/modules/finance/seller-payout-refund-race.spec.ts` (4 tests; all 4 fail without the fix), full Jest 62 suites / 547 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma advisory lock and aggregate emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-068 COD settlement and seller payout paid the same earnings
+- **Severity:** High (money out). Cash-on-delivery earnings reached the seller ledger on delivery and the ledger also fed the seller payout balance, while the COD settlement path recorded a manual transfer of the same parcel's earnings. Both totals could be paid, so the COD books and the payout books never agreed and the seller could be paid twice for one parcel.
+- **Evidence:** `SellerFinanceService.requestPayout()` swept every unassigned ledger row of the seller, including the SALE and COMMISSION rows of a `CASH_ON_DELIVERY` order. `DeliveryService.reconcileCod()` computed `sellerPayablePaisa` from the same ledger rows and recorded SETTLED without checking whether the rows already sat inside a payout. `summary()` reported those rows as available too, so the seller saw money that had already been paid out.
+- **Action:** one payout eligibility rule (`payoutEligibleEntryWhere` in `apps/api/src/modules/finance/seller-balance.ts`) now excludes the SALE and COMMISSION rows of a COD order from a payout sweep and from the pending/available balance; REFUND and ADJUSTMENT rows always count, so a refund debited after a COD payout still reduces what the seller is owed. The seller summary reports COD earnings released by a settled COD record separately (`codSettledPaisa`), so the two figures never add up twice. COD SETTLE now refuses when any ledger row of the parcel is already held in a payout, so the cash cannot leave twice in either order.
+- **ID:** KI-068.
+- **Fix commit:** this branch (COD collected vs settlement reconciliation follow-up).
+- **Proof:** new `apps/api/src/modules/finance/cod-payout-recon.spec.ts` (3 tests; all 3 fail without the fix), full Jest 63 suites / 550 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma where evaluator). Not verified: real PostgreSQL, Staging, Production, and the seller finance page does not show `codSettledPaisa` yet.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-069 Courier webhook retry was lost, and a late DELIVERED could pay a returned parcel
+- **Severity:** High (wrong shipment status and wrong money). A webhook is claimed in `CourierWebhookEvent` before the shipment is touched. When the apply step failed (a database conflict, a crash between the claim and the update), the claim stayed unprocessed, and the courier's retry was answered `duplicate: true`. The shipment kept the wrong status for good, with no seller ledger and no COD record. Separately, a late DELIVERED event for a parcel that had already come back (`RETURNED`) still set `deliveredAt`, moved the seller order to `DELIVERED` and posted the delivery earnings.
+- **Evidence:** `DeliveryService.handleWebhook()` returned a duplicate on any unique-key conflict. `applyStatusUpdate()` set `deliveredAt` and ran `recordDeliveredEffects()` from `mapped === "DELIVERED"` while the out-of-order guard only kept the stored status at `RETURNED`.
+- **Action:** on a unique-key conflict the handler now reads the stored claim. An unprocessed claim is retried (the courier retry applies its update); only a processed claim counts as a duplicate. The delivery step is now gated on `appliesDelivery` (the event really moves the shipment to `DELIVERED`, and the parcel is neither delivered nor returned), so a late or repeated DELIVERED event cannot set `deliveredAt`, mark the seller order delivered or post earnings twice. `alreadyDelivered` now covers `RETURNED` too.
+- **ID:** KI-069.
+- **Fix commit:** this branch (courier webhook replay follow-up).
+- **Proof:** new `apps/api/src/modules/delivery/courier-webhook-replay.spec.ts` (4 tests; 3 fail without the fix), full Jest 64 suites / 554 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma). Not verified: a real courier sandbox replay, real PostgreSQL, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-070 OTP resend left the older code alive, and two resends could both issue a code
+- **Severity:** Medium (account takeover on a shared or leaked code). A resend created a second challenge and left the first one open. Verify and consume both take the newest unconsumed challenge, so the old code looked dead only while the newer one was open: once the newer one used up its attempts and was closed, the older row became “the newest unconsumed” again and its code worked. Two concurrent resends also both passed the cooldown check and left two live codes.
+- **Evidence:** `OtpService.request()` counted the recent requests and created the new challenge without a lock or transaction, and never closed earlier challenges. `consume()` and `verify()` pick the newest challenge with `consumedAt: null`.
+- **Action:** the cooldown, the budget check and the create now run in one transaction behind a number-scoped advisory lock (`pg_advisory_xact_lock`), so two concurrent resends cannot both succeed. After a successful send, every older unconsumed challenge for that number and purpose is closed (`consumedAt`), so only one code is live at a time and an old code can never come back; a failed send still deletes only the new row, so a provider outage cannot kill the code the user already has.
+- **ID:** KI-070.
+- **Fix commit:** this branch (OTP resend vs verify follow-up).
+- **Proof:** new `apps/api/src/modules/auth/otp-resend-verify-race.spec.ts` (3 tests; all 3 fail without the fix), full Jest 65 suites / 557 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma). Not verified: real PostgreSQL, real SMS provider, Staging, Production.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-071 A revoked session could still finish a parallel checkout
+- **Severity:** High (a signed-out or Admin-revoked session could still place an order). Every route checked the session once, before it did any work. A request that passed that check just before the owner signed out (or an Admin revoked the device) kept running after the revoke committed, so the order was created for a revoked session.
+- **Evidence:** `CustomerCommerceService.customerId()` resolved the session and the `checkout` transaction then used the `userId` without looking at the session again. `SessionService.revoke()` wrote `revokedAt` with a plain `updateMany`, so nothing ordered the revoke against a write that was already in progress.
+- **Action:** a guarded write boundary now re-checks the session inside the writing transaction behind a per-session PostgreSQL advisory lock (`lockSessionForWrite` / `lockSessionKey` in `apps/api/src/modules/customers/customer-session.ts`). `logout`, `revokeOne` and the Admin revoke take the same lock first. Either the revoke commits first and the write refuses with 401, or the write finishes before the revoke can land. Checkout now runs this guard as the first statement of its transaction.
+- **ID:** KI-071.
+- **Fix commit:** this branch (session revocation vs parallel requests follow-up).
+- **Proof:** new `apps/api/src/modules/customers/session-revocation-write.spec.ts` (4 tests; the checkout test fails without the guard), full Jest 66 suites / 561 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit, fake-Prisma). Not verified: real PostgreSQL lock ordering under load, Staging, Production. Only checkout uses the guarded write today; other state-changing routes still rely on the single pre-work check.
+- **State:** Open (fix in this branch; pending merge/CI).
+
+### KI-072 A worker shutdown cut the job in flight (incomplete work)
+- **Severity:** High (a routine deploy could leave a half-done money, stock or order job).
+- **Evidence:** every background worker used `setInterval` and its
+  `onModuleDestroy` was a bare `clearInterval`. On SIGTERM Nest closed the
+  modules and Prisma disconnected while the run in flight was still working, so
+  a sweep could stop after restoring stock but before cancelling the order,
+  after a provider call but before marking the row, or between two rows of a
+  batch. `main.ts` does call `enableShutdownHooks()`, so the hook ran; it just
+  did not wait. Only `OutboxDispatcherService` awaited its in-flight dispatch.
+- **Action:** new `apps/api/src/database/background-worker.ts` (`WorkerRunner`):
+  one run at a time, `unref` timer, and a `stop()` that refuses new runs and
+  **waits** for the run in flight (20 s grace, then a warning in the log). All
+  12 periodic workers now use it: seller-order expiry, loyalty expiry, MFS and
+  online order expiry, promotion schedule, promotion reservation, digital
+  retry, CMS schedule, commission schedule, Meta conversions, Meta insights
+  and the media sweep. A crash that outlives the grace window is still covered
+  by the per-job recovery that already exists (outbox lease, digital claim
+  recovery, transaction-scoped advisory locks and transactional sweeps).
+- **ID:** KI-072.
+- **Fix commit:** this branch (worker shutdown follow-up).
+- **Proof:** new `apps/api/src/database/background-worker.spec.ts` (5 tests) and
+  `apps/api/src/database/worker-shutdown-wiring.spec.ts` (3 tests on real
+  workers). Returning `undefined` from one worker's destroy hook — the old
+  behaviour — fails the wiring test; restoring `runner.stop()` passes. Full
+  Jest 73 suites / 599 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit + module wiring, fake services). Not verified: a
+  real SIGTERM on a container with a long job, Kubernetes
+  `terminationGracePeriodSeconds`, Staging, Production.
+- **State:** Resolved in this branch.
+
+### KI-073 A typed date was read as UTC, so promotions and expiry ran at the wrong time
+- **Severity:** High (a promotion or a rate change started six hours late; a per-day report counted the wrong day).
+- **Evidence:** the API runs in UTC and the people who use it live in
+  Bangladesh (UTC+6). Admin and seller forms send a wall-clock string such as
+  `2026-12-20T20:00` with no offset, and `new Date(value)` read it as **server**
+  local time — 20:00 UTC, which is 02:00 the next morning in Dhaka. The same
+  mistake was in promotion windows, commission schedules, delivery rules,
+  pre-order dates and store announcement expiry. Separately, the seller 14-day
+  order and revenue chart bucketed with `toISOString().slice(0, 10)`, so a sale
+  at 00:30 Dhaka landed on the previous day.
+- **Action:** new `apps/api/src/database/platform-time.ts`:
+  `parsePlatformDateTime` reads a typed value as Dhaka wall-clock time (a value
+  that already carries `Z` or `+06:00` is kept exactly), `platformDayKey` gives
+  the Dhaka day of an instant, and `startOfPlatformDay` gives 00:00 Dhaka. A
+  value that is not a date returns `null`, so the caller answers 400 instead of
+  guessing a zone. Applied in `promotions.service.ts`, `commission.service.ts`,
+  `delivery.service.ts`, `preorder.service.ts` and `seller-store.service.ts`
+  (including the per-day chart). Asia/Dhaka has no DST, so a fixed +06:00 offset
+  is exact.
+- **ID:** KI-073.
+- **Fix commit:** this branch (timezone/date boundary follow-up).
+- **Proof:** new `apps/api/src/database/platform-time.spec.ts` (6 tests) and a
+  new commission test that stores a typed `2026-12-20T20:00` as
+  `2026-12-20T14:00:00.000Z`. Reverting that one call to `new Date(value)`
+  fails the test with `20:00:00.000Z`; restoring it passes. Full Jest 74
+  suites / 606 tests PASS, `tsc --noEmit` 0, `nest build` 0.
+- **Verified:** Local (unit + service). Not verified: a live Admin form that
+  sends a value without an offset, Staging, Production.
+- **State:** Resolved in this branch.
+
+### KI-074 Two migrations share one timestamp, and one was applied with `db push`
+- **Severity:** Medium (migration history can disagree with the schema on a database that was not built from empty).
+- **Evidence:** `apps/api/prisma/migrations/20261210120000_courier_delivery`
+  and `20261210120000_hybrid_delivery_free_rules` share the timestamp
+  `20261210120000`. Prisma applies them in folder-name order, so the result is
+  deterministic, but two migrations with one stamp are ambiguous to read and to
+  bisect. The second one says in its own header that it was created manually
+  and applied to the dev database with `prisma db push`, so the dev database may
+  not record it in `_prisma_migrations`.
+- **Action:** none yet. Renaming an applied migration would make it look
+  missing to `migrate status`, so the decision needs the owner. CI replays every
+  migration from empty, so CI and a fresh production database are not affected.
+- **ID:** KI-074.
 - **Fix commit:** none.
-- **Proof:** code trace + `race-audit.spec.ts` ordering test.
-- **Verified:** Local (trace/unit). Not verified: live catalog behaviour.
+- **Proof:** directory listing and the migration headers; `docs/development/priority-audit.md`.
+- **Verified:** Local (file inspection). Not verified: `_prisma_migrations` on
+  the dev, Staging and Production databases (no PostgreSQL server in this
+  environment).
 - **State:** Open.
 
-The remaining Item 9 investigations (order cancel vs payment callback,
-duplicate order submission, stock decrement vs checkout, stock restoration,
-coupon reservation vs payment failure, courier webhook replay, OTP resend vs
-verify, session revocation, worker shutdown, timezone/date boundary) were
-traced to existing safe patterns: conditional `updateMany` with count checks,
+### KI-075 Every API request did a PostgreSQL rate-limit lookup, and each counter check ran two queries
+- **Severity:** High (database load grows with all API traffic; a slow or small connection pool slows every ordinary request).
+- **Evidence:** `apps/api/src/main.ts` called `AuthRateLimitService.consume` on every request, so an ordinary `GET` made a database rate-limit query before the controller ran. In `auth-rate-limit.service.ts`, `consume()` did a `findUnique` SELECT and then an `INSERT ... ON CONFLICT ... DO UPDATE` — two round trips for every allowed request — so traffic multiplied database queries. `API_GENERAL_IP_LIMIT` (200) and `API_AUTH_IP_LIMIT` (20) were stored in the shared `AuthRateLimitBucket` table even for public browsing.
+- **Action:** the global API middleware now uses `LocalIpRateLimiter` (`apps/api/src/modules/auth/api-rate-limit.ts`): a bounded, fixed-window in-memory map with old-window pruning. It makes zero database calls per request (per replica; a flood shield, not a shared lockout). Authentication actions (`otp.*`, `password.*`, `admin.login.ip`, `demo.signin.ip`) keep the shared PostgreSQL counters. PostgreSQL `consume()` is now one statement: `ON CONFLICT DO UPDATE ... count = CASE WHEN count > limit THEN count ELSE LEAST(count + 1, limit + 1) END RETURNING count`, so a blocked retry still does not inflate the counter and the separate SELECT is gone. `api.general.ip` / `api.auth.ip` were removed from the PostgreSQL scope union. Added `scripts/load/api-rate-limit-load.mjs` (Node built-ins) to measure a running API later.
+- **ID:** KI-075.
+- **Fix commit:** this branch (rate-limit database-load follow-up).
+- **Proof:** new `apps/api/src/modules/auth/auth-rate-limit.spec.ts` (6 tests) and `api-rate-limit.spec.ts` (6 tests). Re-adding the pre-check `findUnique` SELECT fails 5 of the 6 service tests; removing it passes. Full Jest 77 suites / 624 tests PASS, `tsc --noEmit` 0, `nest build` 0. In-process micro-benchmark on this VM: 1,000,000 middleware calls in 418 ms (about 2.39 million calls/s) with no database. The load script ran against a local stub (40×200, 20×429, 0 network errors).
+- **Verified:** Local (unit + micro-benchmark + script smoke test). Not verified: `test/auth-rate-limit.integration.test.ts` on real PostgreSQL this pass (no PostgreSQL server here), a real load test of the running API and database (KI-002), multi-replica behaviour, Staging, Production. The SQL change must be re-checked by CI's PostgreSQL jobs.
+- **State:** Resolved in this branch for code and unit proof; real PostgreSQL and load-test verification stay open under KI-002.
+
+### KI-076 Streaming product image uploads were never wired (streamImageToFile unused)
+- **Severity:** Medium (the streaming upload path existed as a helper but no route used it, so a large image still had to be base64 in one JSON body).
+- **Evidence:** `apps/api/src/modules/sellers/stream-image.ts` exported `streamImageToFile` and `matchesImageSignature` (KI-076) with unit tests only; no controller route passed a request stream to them.
+- **Action:** added the upload route rules for `.../images/direct/stream` (seller and admin) so the upload concurrency gate applies; added `ProductImagesController.directUploadStream` / `adminDirectUploadStream` handlers that pass the raw request to a new `ProductImagesService.directUploadStream`; the service reads the content type from the request header, alt text and colour from the query, resolves the seller/admin context and product/colour rules, then streams the body to the storage key with `streamImageToFile` (10 MB cap, magic-byte check) and registers the image record through the shared `createImageRecord`/`registerDirectImage` helpers. A destroyed stream (client disconnect) is now rejected: the stream must end normally before the file is accepted. The base64 direct routes (`/sellers/me/products/:id/images/direct` and the admin twin), their DTO, service method and upload rule were removed because the stream route supersedes them. Follow-up review: the Next proxy routes now forward `request.body` as a stream (`duplex: "half"`) instead of buffering `arrayBuffer()`; the browser clients send raw bytes from a Blob (`prepareImageBlob`: JPEG up to 4 MB as-is, other images downscaled to JPEG; no base64). The base64 removal was re-checked and kept: the seller and admin clients and the load script all use the stream route, and no other caller of the old base64 route remains. Parity fixes from this review: the 8-image cap is checked before the file is written and the stored file is unlinked if the record transaction fails; the stream helper no longer leaves an error listener behind on each backpressure wait; the seller S3 branch now PUTs the prepared JPEG bytes instead of the original file, so the type and size match `complete`.
+- **ID:** KI-076.
+- **Fix commit:** this branch.
+- **Proof:** new `apps/api/src/modules/sellers/product-images-stream-route.spec.ts` (controller wiring: the raw request reaches the service with `asAdmin=false` for the seller route and `true` for the admin route); new assertions in `apps/api/src/modules/media/upload-limits.spec.ts` for the `product-image-direct-stream` rule and for the removal of the base64 route; `apps/api/src/modules/sellers/stream-image.spec.ts` (a destroyed stream is rejected). Full API Jest: 81 suites / 646 tests pass. `tsc --noEmit` 0 in `apps/api` and `apps/web`; web vitest 28/28; `next build` exit 0 with the two new `/direct/stream` proxy routes and `/privacy`. New Next proxy routes for the web client: `apps/web/src/app/api/seller/products/[productId]/images/direct/stream/route.ts` and `apps/web/src/app/api/admin/products/[id]/images/direct/stream/route.ts`; the seller and admin product image clients now stream the file to those routes. Follow-up: `scripts/load/body-memory.mjs` now streams a JPEG-marked body in 64 KiB chunks, treats `--accept` statuses (default 413,503) as expected and fails on any other status or network error; smoke-tested against a local stub (concurrency 8 / 16 requests / 13 MB: 16×413, exit 0; 1000-byte bodies with default accept: 2 unexpected 200, exit 1). Browser check (Chromium headless shell via Playwright, real `next start` production build, local stub API instead of NestJS/PostgreSQL): on `/seller/products/p1` the seller uploader sent a 518-byte JPEG and a 1x1 PNG through `/api/seller/products/p1/images/direct/stream`; both returned 200 and the list showed "Front view, black" and "Side view, black"; the PNG was converted by the browser to a 762-byte JPEG (`ffd8ff`). The stub received `Content-Type: image/jpeg`, `Authorization: Bearer <token>`, `altText=Front view, black`/`Side view, black`, `colorName=Black`; a 12 MB upload through the same proxy arrived in 193 chunks (streamed, not buffered). Re-run after the follow-up: full API Jest 81 suites / 646 tests pass, API `tsc --noEmit` 0, web `tsc --noEmit` 0, web vitest 28/28, web ESLint 0, `next build` exit 0.
+- **Verified:** Local (unit + load-script stub smoke test + Playwright browser upload against a stub API + streamed 12 MB request through the Next proxy). Not verified: a live request through the real NestJS API with a real request stream and PostgreSQL (no PostgreSQL server in this environment), S3 mode, admin page browser upload, Staging, Production.
+- **State:** Resolved in this branch for code, unit, script-stub and browser-against-stub proof; real API + PostgreSQL and S3 verification stay open.
+
+### KI-077 Shannon pentest workflow is added but has never run on GitHub
+- **Severity:** Low (manual security-testing tooling is prepared, but no pentest result exists yet).
+- **Evidence:** New `.github/workflows/shannon-pentest.yml` (manual `workflow_dispatch`) and `.shannon/ci.yaml`, documented in `docs/security/shannon-pentest.md`. The action is configured with `KeygraphHQ/shannon-action@v1`, `config: .shannon/ci.yaml`, `upload-sarif: true` and `fail-on-severity: high` by default. This workspace has no Docker, no provider API key and no reachable staging URL, so the workflow has not run.
+- **Action:** confirm the GitHub repository is private, add the `SHANNON_AI_API_KEY` repository secret and a disposable staging URL reachable from GitHub runners, complete the provider cyber-access check, then run **Actions → Shannon Pentest → Run workflow** and review the report artifacts. For signed-in coverage, add a private authentication config as described in the doc.
+- **ID:** KI-077.
+- **Fix commit:** this branch.
+- **Proof:** both YAML files parse with PyYAML and the expected keys are present; no GitHub Actions run, no Docker worker start and no report produced.
+- **Verified:** Local (static review). Not verified: GitHub Actions execution, Docker worker, provider key and cyber safeguards, staging target, scan findings.
+- **State:** Open.
+
+### KI-078 Admin OpenUI Gateway assistant is built but not verified against the live Gateway
+- **Severity:** Low (new Admin-only generative UI assistant; no live model call, Autofix correction, Reliability Monitoring data or real OpenUI Cloud thread reload has been observed).
+- **Evidence:** `/admin/assistant` and `POST /api/admin/assistant/chat` use OpenUI Gateway (`https://api.thesys.dev/v1`) with `generateSystemPrompt({ cloud: true, ... })`, an OpenAI SDK stream and OpenUI Cloud Gateway conversations for thread persistence (`POST /api/admin/assistant/frontend-token` mints browser tokens; the chat route loads history and saves completed turns). This workspace has no `THESYS_API_KEY`, so only stub auth, Gateway and conversations endpoints were used. Docs: `docs/admin/openui-assistant.md`.
+- **Action:** create a key at <https://console.thesys.dev/keys>, add `THESYS_API_KEY` (and optional `OPENUI_MODEL`, `OPENUI_APP_ID`, `OPENUI_GATEWAY_URL`) to the web runtime (never `NEXT_PUBLIC_`), open `/admin/assistant` as an ADMIN, send prompts, switch models, confirm cards stream and render, reload and confirm the thread and history come back, then check the Reliability dashboard and any Gateway error messages.
+- **ID:** KI-078.
+- **Fix commit:** this branch.
+- **Proof:** web `tsc --noEmit` 0; vitest 41/41 across 5 files (gateway, model allowlist, stream adapter); ESLint 0 on changed files; `next build` exit 0 (`/admin/assistant`, `/api/admin/assistant/chat`, `/api/admin/assistant/frontend-token`). Stub API checks: frontend token 401 no cookie, 403 seller, 200 Admin; chat 400 missing thread, 404 unknown/other Admin thread, 400 invalid model; turn 1 sent `[system,user]` and saved `[user,assistant]`; turn 2 sent `[system,user,assistant,user]` from saved items with spoofed browser history ignored and the chosen model; mid-stream error chunk forwarded and no `items.create` call; early stream error 429; browser model picker switched to `openai/gpt-6.2-sol` and showed the choice in the card; mid-stream message shown as-is in the chat error area.
+- **Verified:** Local (unit + API curl + browser against stub Gateway/auth/Cloud conversations only; browser cloud conversation create/list mocked in Playwright). Not verified: real `THESYS_API_KEY`/Gateway/Autofix, Reliability dashboard, real OpenUI Cloud reload in a browser, hosted env, multi-replica rate limiting, mobile viewport.
+- **State:** Open.
+
+The last Item 9 investigation was traced to an existing safe pattern: conditional `updateMany` with count checks,
 unique idempotency keys with P2002 replay, status-filtered transitions,
 per-request DB session lookup, dedupe-key webhook claims, single-use OTP
 consume, in-flight-awaiting shutdown hooks, and UTC-only date comparisons.
-Per-area detail is in the header of `apps/api/src/modules/race-audit.spec.ts`.
+The order cancel vs payment callback pair was hardened in the follow-up:
+the customer cancel now claims the order status conditionally, and every
+online payment claim goes through `claimOrderPaymentPaid`, which refuses a
+cancelled order (KI-063). The duplicate order submission path now reports
+the in-transaction replay with `replayed: true` (KI-064). The stock
+decrement loop is extracted into `reserveCartStock` (`apps/api/src/database/cart-stock.ts`)
+with count checks; proof `cart-stock.spec.ts` (4 tests). The coupon
+release path now claims the redemption status transition conditionally
+(only the release that actually moves the row out of RESERVED/REDEEMED
+restores capacity), so a payment-window sweep racing a cancel cannot
+restore the usage counter twice; proof `promotions-release-race.spec.ts`
+(2 tests). The seller payout path now takes one seller-scoped advisory lock
+in the payout request, the refund and subsidy debits and the payout settle,
+and a PAID action also requires the payout to stay covered by the seller's
+whole un-withdrawn balance, so a refund that lands after the request cannot
+be paid out too; proof `seller-payout-refund-race.spec.ts` (4 tests). The COD
+books now agree with the payout books: a payout sweep skips the COD order's
+SALE/COMMISSION rows (the COD settlement pays them), the seller balance leaves
+them out, and COD SETTLE refuses a parcel whose ledger rows are already held in
+a payout; proof `cod-payout-recon.spec.ts` (3 tests). The courier webhook
+claim is now retried when the first apply failed, and a late or repeated
+DELIVERED event cannot mark a returned parcel delivered or post its earnings
+twice; proof `courier-webhook-replay.spec.ts` (4 tests). An OTP resend now
+closes every older unconsumed challenge for that number and purpose, and the
+request decision runs behind a number-scoped lock, so only one code is live;
+proof `otp-resend-verify-race.spec.ts` (3 tests). A revoked session can no
+longer finish a checkout that was already in flight: the session is re-checked
+inside the order transaction behind a per-session lock that every revoke also
+takes; proof `session-revocation-write.spec.ts` (4 tests). The stock
+restoration paths (seller cancel, seller reject/acceptance timeout,
+mobile-money payment window expiry, unpaid online order release) now
+claim their status transitions conditionally before the restore can be
+kept: `SellerOrdersService.cancelOrder()`/`changeOrderStatus()`, the
+seller-order expiry worker, `MfsService.cancelUnpaid()` and
+`PaymentsService.releaseUnpaidOrder`/`releaseUnpaidOrderTx()` require
+the claim counts to match (count 0 → `ConflictException`) and the order
+claim requires `PENDING_SELLER_ACCEPTANCE` with count 1. Per-area detail
+is in the header of `apps/api/src/modules/race-audit.spec.ts`.
+
+### KI-079 Security review follow-ups: production hardening done, remaining dependency and staging checks
+- **Severity:** P1 (one high dependency advisory remains and the rewritten nginx/Compose routing is not runtime-verified in staging).
+- **Area:** Security / deployment.
+- **Evidence:** Production hardening on 2026-12-15: `deploy/nginx/conf.d/anan.conf` now sends `/api/v1/` to NestJS, `/api/` and `/` to Next.js, caps direct product-image streams at 12 MB with streaming buffers off, caps other `/api/` bodies at 1 MB, and hides server tokens. `apps/web/next.config.ts` sends CSP, HSTS, `nosniff`, frame, referrer and permissions headers. `apps/web/src/middleware.ts` applies one same-origin and Content-Length guard to all `/api/*` mutations (1 MiB JSON, 12 MiB image streams; public MFS webhook exempt; 10 Vitest cases). Root `pnpm.overrides` now pins patched `body-parser`, `lodash`, `form-data` 2.x, `postcss`, `qs`, `deepmerge-ts` and `effect`; `pnpm audit --prod` is down from 20 advisories to 5 (1 low, 3 moderate, 1 high). Remaining: high `zod@3.25.76` via `@openuidev/react-ui > @ag-ui/core`; moderate `file-type@20.4.1` (2) via `@nestjs/common`; moderate `@nestjs/core@10.4.22`; low `katex@0.16.47`. OpenUI Admin routes still have a per-replica 20/min limiter and no spend budget. Details: `docs/security/DEPENDENCY_AUDIT.md`, `docs/security/SECURITY_AUDIT.md`.
+- **Action:** Verify login/session/admin/assistant and uploads through the Compose/nginx proxy in staging; plan a compatible upgrade for the remaining high `zod` advisory and NestJS 11/`file-type`; add an OpenUI spend budget/alerting; keep TLS termination in front of nginx.
+- **ID:** KI-079.
+- **Fix commit:** this branch.
+- **Proof:** `pnpm install --frozen-lockfile` exit 0; `prisma validate` exit 0; API typecheck/build exit 0; API Jest 83 suites / 652 tests pass; auth tests 17/17; web typecheck/lint exit 0; Vitest 51/51; `next build` exit 0; local `next start` returned all security headers, HTTP 403 for a cross-origin POST to `/api/auth/demo`, and HTTP 413 for a 1.1 MB JSON POST. `pnpm audit --prod` exit 1 with 5 vulnerabilities (1 low, 3 moderate, 1 high). `node scripts/security-scan.mjs` exit 0.
+- **Verified:** Local builds/tests and local `next start` header/guard checks only. Not verified: Compose/nginx stack running (no Docker), CSP in a browser (local Chromium missing `libglib-2.0.so.0`), PostgreSQL-backed integration tests, staging/production, live OpenUI Gateway, actual exploitability of remaining advisories.
+- **State:** Open.
 
 ## Resolved in the 2026-12-13 passes
 

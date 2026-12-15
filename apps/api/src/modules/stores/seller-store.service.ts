@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
+import { parsePlatformDateTime, platformDayKey } from "../../database/platform-time";
 import { localMediaRoot } from "../sellers/product-images.service";
 import { mediaStorageIsLocal, publicMediaUrl } from "../sellers/media-url";
 import {
@@ -476,7 +477,7 @@ export class SellerStoreService {
     return {
       status,
       publishedAt: status === "PUBLISHED" ? new Date() : null,
-      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      expiresAt: input.expiresAt ? parsePlatformDateTime(input.expiresAt) : null,
     };
   }
 
@@ -602,12 +603,14 @@ export class SellerStoreService {
       }
     }
     const daily = new Map<string, { date: string; orders: number; revenuePaisa: bigint }>();
+    // A seller reads this chart in Dhaka time: a 00:30 sale belongs to the new
+    // day, not to the UTC day before (KI-073).
     for (let offset = 13; offset >= 0; offset -= 1) {
-      const date = new Date(Date.now() - offset * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const date = platformDayKey(new Date(Date.now() - offset * 24 * 60 * 60 * 1000));
       daily.set(date, { date, orders: 0, revenuePaisa: 0n });
     }
     for (const order of orders) {
-      const key = order.createdAt.toISOString().slice(0, 10);
+      const key = platformDayKey(order.createdAt);
       const row = daily.get(key);
       if (!row) continue;
       row.orders += 1;

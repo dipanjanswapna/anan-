@@ -11,10 +11,12 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, unlink } from "node:fs/promises";
 import * as path from "node:path";
+import type { Request } from "express";
 import { PrismaService } from "../../database/prisma.service";
 import { mediaStorageIsLocal, publicMediaUrl } from "./media-url";
+import { streamImageToFile } from "./stream-image";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -24,15 +26,6 @@ const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
   "image/avif": "avif",
 };
-
-/** Magic-byte check so a renamed non-image file cannot pass as a product photo. */
-function matchesImageSignature(buffer: Buffer, contentType: string): boolean {
-  if (contentType === "image/jpeg") return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
-  if (contentType === "image/png") return buffer.length > 8 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  if (contentType === "image/webp") return buffer.length > 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
-  if (contentType === "image/avif") return buffer.length > 12 && buffer.toString("ascii", 4, 8) === "ftyp" && buffer.toString("ascii", 8, 12).includes("avif");
-  return false;
-}
 
 export function localMediaRoot(): string {
   return process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media");
@@ -194,40 +187,23 @@ private adminAccess(): AdminAccessService {
     if (!product) throw new NotFoundException("Product not found in your store.");
     const storageKey = `products/${seller.id}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
     if (this.useLocalStorage()) {
-      // Local driver: the browser posts the bytes straight to the API below.
+      // Local driver: the browser streams the bytes to the /direct/stream route.
       return { storageKey, mode: "direct" as const, uploadUrl: null, expiresInSeconds: 0, publicUrl: null, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
     }
     const signed = this.createUploadUrl(storageKey, input.contentType);
     return { storageKey, mode: "signed" as const, ...signed, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
   }
 
-  private async storeLocalImage(input: { storageKey: string; contentType: string; dataBase64: string }) {
-    const base64 = input.dataBase64.includes(",") ? input.dataBase64.slice(input.dataBase64.indexOf(",") + 1) : input.dataBase64;
-    let buffer: Buffer;
-    try {
-      buffer = Buffer.from(base64, "base64");
-    } catch {
-      throw new ConflictException("The image payload could not be decoded.");
-    }
-    if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) throw new ConflictException("Use an image up to 10 MB.");
-    if (!matchesImageSignature(buffer, input.contentType)) throw new ConflictException("That file is not a valid JPEG, PNG, WebP or AVIF image.");
-    const root = path.resolve(localMediaRoot());
-    const target = path.resolve(root, input.storageKey);
-    if (!target.startsWith(root + path.sep)) throw new ConflictException("Invalid media path.");
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, buffer);
-    return buffer.length;
-  }
-
-  /** Direct upload used by the local media driver (development and preview). */
-  async directUpload(
-    authorization: string | undefined,
+  /**
+   * Shared validation for streamed direct uploads:
+   * content type, alt text, colour match, product ownership and storage key.
+   */
+  private async resolveImageUpload(
+    asAdmin: boolean,
+    seller: { id: string } | null,
     productId: string,
-    input: { contentType: string; altText: string; colorName?: string; dataBase64: string },
-    asAdmin = false,
+    input: { contentType: string; altText: string; colorName?: string | null },
   ) {
-    const admin = asAdmin ? await this.adminContext(authorization) : null;
-    const seller = asAdmin ? null : await this.sellerContext(authorization);
     if (!input || !ALLOWED_TYPES.has(input.contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
     const altText = typeof input.altText === "string" ? input.altText.trim() : "";
     if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
@@ -237,8 +213,6 @@ private adminAccess(): AdminAccessService {
       select: { id: true, sellerId: true, variants: { select: { colorName: true } } },
     });
     if (!product) throw new NotFoundException("Product not found.");
-    const storageKey = `products/${product.sellerId}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
-    const sizeBytes = await this.storeLocalImage({ storageKey, contentType: input.contentType, dataBase64: input.dataBase64 });
     const colours = new Set(product.variants.map((variant) => variant.colorName));
     if (colours.size > 0 && !colorName) {
       throw new ConflictException("Choose the colour this photo shows.");
@@ -246,31 +220,100 @@ private adminAccess(): AdminAccessService {
     if (colorName && colours.size > 0 && !colours.has(colorName)) {
       throw new ConflictException("That colour is not on this product. Add the colour and SKU first.");
     }
-    const image = await this.prisma.$transaction(async (tx) => {
-      const count = await tx.productImage.count({ where: { productId } });
+    const storageKey = `products/${product.sellerId}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
+    return { product, storageKey, altText, colorName, contentType: input.contentType };
+  }
+
+  /** Stores the image record for a streamed direct upload. */
+  private async createImageRecord(input: {
+    productId: string;
+    storageKey: string;
+    contentType: string;
+    sizeBytes: number;
+    altText: string;
+    colorName: string | null;
+    reviewedByUserId: string | null;
+  }) {
+    return this.prisma.$transaction(async (tx) => {
+      const count = await tx.productImage.count({ where: { productId: input.productId } });
       if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
       // The first photo is the default picture everywhere in the app.
-      const primary = await tx.productImage.count({ where: { productId, isPrimary: true } });
+      const primary = await tx.productImage.count({ where: { productId: input.productId, isPrimary: true } });
       return tx.productImage.create({
         data: {
-          productId,
-          storageKey,
+          productId: input.productId,
+          storageKey: input.storageKey,
           contentType: input.contentType,
-          sizeBytes,
-          altText,
-          colorName,
+          sizeBytes: input.sizeBytes,
+          altText: input.altText,
+          colorName: input.colorName,
           sortOrder: count,
           status: "APPROVED",
           isPrimary: primary === 0,
           reviewedAt: new Date(),
-          reviewedByUserId: asAdmin ? admin?.userId ?? null : null,
+          reviewedByUserId: input.reviewedByUserId,
         },
       });
     }, { isolationLevel: "Serializable" });
+  }
+
+  /** Writes the stored file to the product image record and returns the result. */
+  private async registerDirectImage(input: {
+    productId: string;
+    storageKey: string;
+    contentType: string;
+    sizeBytes: number;
+    altText: string;
+    colorName: string | null;
+    reviewedByUserId: string | null;
+  }) {
+    const image = await this.createImageRecord(input);
     return {
       image: { ...image, publicUrl: this.publicUrl(image.storageKey) },
       message: "Image added. It is live in the catalogue at once.",
     };
+  }
+
+  /**
+   * Streaming direct upload (KI-076): the browser sends the raw image bytes
+   * as the request body (Content-Type: image/jpeg, ...). Alt text and colour
+   * come as query parameters.
+   */
+  async directUploadStream(authorization: string | undefined, productId: string, request: Request, asAdmin: boolean) {
+    const admin = asAdmin ? await this.adminContext(authorization) : null;
+    const seller = asAdmin ? null : await this.sellerContext(authorization);
+    const rawContentType = request.headers["content-type"];
+    const contentType = typeof rawContentType === "string" ? rawContentType.split(";")[0].trim() : "";
+    if (!ALLOWED_TYPES.has(contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const altText = typeof query.altText === "string" ? (query.altText as string).trim() : "";
+    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
+    const colorNameRaw = typeof query.colorName === "string" ? (query.colorName as string).trim() : "";
+    const placement = await this.resolveImageUpload(asAdmin, seller, productId, {
+      contentType,
+      altText,
+      colorName: colorNameRaw ? colorNameRaw.slice(0, 40) : null,
+    });
+    const existing = await this.prisma.productImage.count({ where: { productId: placement.product.id } });
+    if (existing >= 8) throw new ConflictException("A product can have at most 8 images.");
+    const root = path.resolve(localMediaRoot());
+    const target = path.resolve(root, placement.storageKey);
+    const sizeBytes = await streamImageToFile({ stream: request, target, contentType, maxBytes: MAX_IMAGE_BYTES });
+    try {
+      return await this.registerDirectImage({
+        productId: placement.product.id,
+        storageKey: placement.storageKey,
+        contentType: placement.contentType,
+        sizeBytes,
+        altText: placement.altText,
+        colorName: placement.colorName,
+        reviewedByUserId: admin?.userId ?? null,
+      });
+    } catch (error) {
+      // The record was refused (for example the 8-image cap raced): remove the stored file.
+      await unlink(target).catch(() => undefined);
+      throw error;
+    }
   }
 
   async completeUpload(authorization: string | undefined, productId: string, input: { storageKey: string; contentType: string; sizeBytes: number; altText: string; colorName?: string }) {
@@ -312,6 +355,69 @@ private adminAccess(): AdminAccessService {
       });
     }, { isolationLevel: "Serializable" });
     return { image: { ...image, publicUrl: this.publicUrl(image.storageKey) }, message: "Image added. It is live in the catalogue at once." };
+  }
+
+  /**
+   * Shared ownership check for picture changes: a seller only touches their
+   * own product; an Admin may change any product's pictures.
+   */
+  private async imageTarget(authorization: string | undefined, productId: string, imageId: string, asAdmin: boolean) {
+    const seller = asAdmin ? null : await this.sellerContext(authorization);
+    if (asAdmin) await this.adminContext(authorization);
+    const product = await this.prisma.product.findFirst({
+      where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
+      select: { id: true, status: true, _count: { select: { images: true } } },
+    });
+    if (!product) throw new NotFoundException("Product not found.");
+    const image = await this.prisma.productImage.findFirst({
+      where: { id: imageId, productId },
+      select: { id: true, isPrimary: true },
+    });
+    if (!image) throw new NotFoundException("Image not found.");
+    return { product, image };
+  }
+
+  private async imageList(productId: string) {
+    const images = await this.prisma.productImage.findMany({
+      where: { productId },
+      orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+    });
+    return images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) }));
+  }
+
+  /** Make one picture the default picture across the catalogue. */
+  async setPrimaryImage(authorization: string | undefined, productId: string, imageId: string, asAdmin = false) {
+    await this.imageTarget(authorization, productId, imageId, asAdmin);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.productImage.updateMany({ where: { productId, isPrimary: true }, data: { isPrimary: false } });
+      await tx.productImage.update({ where: { id: imageId }, data: { isPrimary: true } });
+    });
+    return { images: await this.imageList(productId), message: "Default picture updated." };
+  }
+
+  /**
+   * Remove a picture from a product. A live or submitted listing keeps at
+   * least one picture. If the default picture is removed, the next picture
+   * becomes the default. The stored file is removed later by the media sweep
+   * once no database row points at it (KI-060).
+   */
+  async removeImage(authorization: string | undefined, productId: string, imageId: string, asAdmin = false) {
+    const { product, image } = await this.imageTarget(authorization, productId, imageId, asAdmin);
+    if (product._count.images <= 1 && (product.status === "APPROVED" || product.status === "PENDING_APPROVAL")) {
+      throw new ConflictException("A live or submitted listing needs at least one picture.");
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.productImage.delete({ where: { id: imageId } });
+      if (image.isPrimary) {
+        const next = await tx.productImage.findFirst({
+          where: { productId },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        if (next) await tx.productImage.update({ where: { id: next.id }, data: { isPrimary: true } });
+      }
+    });
+    return { images: await this.imageList(productId), message: "Picture removed." };
   }
 
   private publicUrl(storageKey: string) {

@@ -76,7 +76,7 @@ function buildFaqs(paymentText: string, deliveryText: string): { topic: string; 
   {
     topic: "Privacy & data",
     question: "Are ANAN’s legal policies final?",
-    answer: "Terms, the privacy policy, the seller agreement and the cookie policy are being prepared for public launch. This page describes current platform behaviour only; it is not a substitute for the published legal documents.",
+    answer: "Terms, the seller agreement and the cookie policy are being prepared for public launch. The current behaviour is described on the Privacy Policy page.",
   },
   ];
 }

@@ -109,6 +109,10 @@ with a `DEFAULT` fallback. All money is integer paisa.
   divisors need provider docs per partner.
 - Return-fee and COD settlement with courier partners stay manual; rider
   COD collection is recorded but settlement to the seller is still manual.
+  The COD settlement is the payment path for COD cash: a seller payout skips
+  the SALE/COMMISSION rows of a cash-on-delivery order, so one parcel's
+  earnings cannot be paid twice. COD SETTLE refuses a parcel whose ledger
+  rows are already held in a payout.
 - Delivery proof is a text note; photo upload is out of scope.
 
 ## Seller-controlled courier fulfillment (2026-12-10)

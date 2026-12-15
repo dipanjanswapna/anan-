@@ -1,0 +1,10 @@
+[Unit]
+Description=Run ANAN operations check every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=anan-ops-check.service
+
+[Install]
+WantedBy=timers.target

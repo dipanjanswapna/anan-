@@ -58,6 +58,9 @@ function makeCodService(initialStatus = "REMITTED", expected = 125000n, remitted
     // buyer's full cash amount.
     sellerLedgerEntry: {
       aggregate: jest.fn(async () => ({ _sum: { amountPaisa: 95000n } })),
+      // No ledger row of this order sits inside a seller payout here, so the
+      // COD settle guard lets the settlement through.
+      count: jest.fn(async () => 0),
     },
     orderEvent: { create: jest.fn(async () => ({})) },
     adminAuditLog: { create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => { audits.push(data); return data; }) },

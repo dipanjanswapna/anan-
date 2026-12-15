@@ -36,7 +36,9 @@ function sendFile(
 ) {
   res.setHeader("Content-Type", file.mimeType);
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Cache-Control", "private, max-age=120");
+  // No browser copy: an attachment is re-checked against the conversation on
+  // every read, so a reader who loses access must not keep the bytes.
+  res.setHeader("Cache-Control", "private, no-store");
   res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
   res.setHeader(
     "Content-Disposition",

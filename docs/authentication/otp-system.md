@@ -40,6 +40,10 @@ OtpService.verify
 A code issued for one purpose can never be verified as another purpose.
 `/auth/otp/request`, `/auth/otp/send` and `/auth/otp/resend` are aliases: the
 same cooldown and window rules apply, so "resend" cannot dodge the limits.
+The whole request decision (cooldown, budget, create) runs in one transaction
+behind a number-scoped advisory lock, so two concurrent resends cannot both
+issue a code. Once a code is delivered, every older unconsumed challenge for
+that number and purpose is closed, so only one code is live at a time.
 
 ## Free development setup
 

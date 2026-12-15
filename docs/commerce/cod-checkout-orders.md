@@ -13,7 +13,7 @@ The Next.js same-origin proxy reads the HttpOnly `anan_session` cookie. Browser 
 - Checkout accepts only a saved address owned by the signed-in customer.
 - The server reloads cart lines, approved product/seller/category state, current prices and stock. Client-supplied totals are never accepted.
 - One parent order is created and split into one seller order per seller. Product names and unit prices are snapshotted in integer paisa.
-- Stock is decremented with a conditional database update inside the same SERIALIZABLE transaction as order creation. Any failed stock check rolls back the whole order and all stock updates.
+- Stock is decremented with a conditional database update inside the same SERIALIZABLE transaction as order creation (the reservation loop is extracted into `reserveCartStock`, `apps/api/src/database/cart-stock.ts`). Any failed stock check rolls back the whole order and all stock updates.
 - An idempotency key unique to the customer prevents duplicate orders on retry. Successful retries return the original order.
 - The cart is cleared only after successful order creation.
 - COD is the only payment method. Payment starts as UNPAID.

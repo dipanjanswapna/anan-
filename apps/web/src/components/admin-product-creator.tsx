@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, ImagePlus, LoaderCircle, PackagePlus, Rocket } from "lucide-react";
 import { ProductBuilder, type BuilderCategory, type ProductPayload } from "@/components/product-builder";
-import { fileToDataUrl, prepareImage } from "@/lib/prepare-image";
+import { prepareImageBlob } from "@/lib/prepare-image";
 
 type Seller = { id: string; storeName: string; storeSlug: string; _count: { products: number } };
 type CreatedProduct = { id: string; productCode: string; nameEn: string; slug: string; status: string };
@@ -81,15 +81,17 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
     setUploading(true);
     setError("");
     try {
-      const prepared = file.type === "image/jpeg" && file.size <= 4 * 1024 * 1024
-        ? { dataUrl: await fileToDataUrl(file), contentType: file.type }
-        : await prepareImage(file);
-      const data = await api(`/api/admin/products/${created.id}/images/direct`, {
+      const prepared = await prepareImageBlob(file);
+      const params = new URLSearchParams({ altText: altText.trim() });
+      if (colour) params.set("colorName", colour);
+      const response = await fetch(`/api/admin/products/${created.id}/images/direct/stream?${params.toString()}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ contentType: prepared.contentType, altText: altText.trim(), ...(colour ? { colorName: colour } : {}), dataBase64: prepared.dataUrl.slice(prepared.dataUrl.indexOf(",") + 1) }),
+        headers: { "Content-Type": prepared.contentType },
+        body: prepared.blob,
       });
-      setImages((current) => [...current, data.image as UploadedImage]);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to store the image.");
+      setImages((current) => [...current, payload.image as UploadedImage]);
       setFile(null);
       setAltText("");
       const input = document.getElementById("admin-product-image-file") as HTMLInputElement | null;

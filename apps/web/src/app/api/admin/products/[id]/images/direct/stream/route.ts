@@ -7,14 +7,25 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ message: "Invalid product id." }, { status: 400 });
   const token = request.cookies.get("anan_session")?.value;
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
+  const body = request.body;
+  if (!body) return NextResponse.json({ message: "Image data is required." }, { status: 400 });
+  const url = new URL(`${apiBase()}/admin/products/${id}/images/direct/stream`);
+  for (const [key, value] of new URL(request.url).searchParams.entries()) url.searchParams.append(key, value);
+  const contentType = request.headers.get("content-type");
+  const contentLength = request.headers.get("content-length");
   try {
-    const body = await request.json().catch(() => ({}));
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}/images/direct`, {
+    // Forward the body as a stream so the proxy never holds the whole image in memory.
+    const upstream = await fetch(url, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(contentType ? { "content-type": contentType } : {}),
+        ...(contentLength ? { "content-length": contentLength } : {}),
+      },
+      body,
+      duplex: "half",
       cache: "no-store",
-    });
+    } as RequestInit & { duplex: "half" });
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
     if (upstream.status === 401) response.cookies.delete("anan_session");

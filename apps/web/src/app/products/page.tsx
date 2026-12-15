@@ -10,7 +10,7 @@ import { CategoryCascade } from "@/components/category-cascade";
 import { takaToPaisa } from "@/lib/format";
 import { getCategoryTree, type CatalogCategory } from "@/lib/category-tree";
 
-type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number } };
+type CatalogResponse = { items: CatalogProduct[]; pagination: { page: number; limit: number; total: number; totalPages: number; nextCursor?: string | null } };
 type CreatorPick = { id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; caption: string | null; creator: { handle: string; displayName: string }; products: { product: { id: string; nameEn: string; slug: string } }[] };
 type CreatorFeed = { items: CreatorPick[] };
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -113,6 +113,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const ratingParam = Number.parseInt(first(params.rating) ?? "", 10);
   const sellerRating = [1, 2, 3, 4, 5].includes(ratingParam) ? String(ratingParam) : "";
   const page = Math.max(1, Number.parseInt(first(params.page) ?? "1", 10) || 1);
+  // The cursor names the last product of the previous page, so a product added
+  // or removed between two requests cannot repeat or skip a card (KI-062).
+  const cursor = first(params.cursor) ?? "";
 
   const categories = await getCategories();
   const activeCategory = categories.find((item) => item.slug === category);
@@ -125,6 +128,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     .filter((entry) => entry.value);
 
   const query = new URLSearchParams({ page: String(page), limit: "24", sort });
+  if (cursor) query.set("cursor", cursor);
   if (q) query.set("search", q);
   if (category) query.set("category", category);
   const minPaisa = min ? takaToPaisa(min) : null;
@@ -161,6 +165,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
       brand: brand || undefined,
       rating: sellerRating || undefined,
       page: page > 1 ? String(page) : undefined,
+      // A cursor belongs to one page step only, so it is passed explicitly by
+      // the Next link and never carried into a filter change.
       ...Object.fromEntries(selectedFilters.map((entry) => [`attr_${entry.id}`, entry.value])),
     };
     for (const [key, value] of Object.entries({ ...current, ...overrides })) {
@@ -391,7 +397,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
                     )}
                     <span className="px-2 text-[11px] text-[#535766]">Page {page} of {totalPages}</span>
                     {page < totalPages ? (
-                      <Link href={hrefFor({ page: String(page + 1) })} rel="next" className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#D4D5D9] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F] hover:border-[#282C3F]">
+                      <Link href={hrefFor({ page: String(page + 1), cursor: data?.pagination.nextCursor ?? undefined })} rel="next" className="inline-flex h-9 items-center gap-1 rounded-[4px] border border-[#D4D5D9] px-3 text-[11px] font-bold uppercase tracking-[.04em] text-[#282C3F] hover:border-[#282C3F]">
                         Next <ChevronRight size={14} aria-hidden />
                       </Link>
                     ) : (
