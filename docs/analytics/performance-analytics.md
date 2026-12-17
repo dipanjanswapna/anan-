@@ -99,5 +99,13 @@ when good + needs-improvement reaches 75%, otherwise Poor.
   with 400, flushed rows into all four tables (two views by one visitor counted
   as one visitor), and `GET /admin/analytics?days=7` returned the totals with
   401 without a token and 403 for a customer token.
-- Not verified yet: a real browser session sending page views/vitals, two API
-  replicas flushing at the same time, Staging, Production.
+- Real browser check (2026-12-17, Playwright Chromium headless shell 159, web
+  dev server on :3000, API on :4000, PostgreSQL 16.2): no consent decision and
+  rejected analytics consent sent 0 analytics requests; clicking `Accept all`
+  sent pageview 202 for `/`, navigating to `/categories` sent a second pageview
+  202, and `pagehide` sent 3 vitals 202; with Do Not Track on and consent given
+  there were 0 calls. Real LCP/FCP/TTFB/INP values were stored with server
+  ratings, and `/admin/analytics` showed the totals and vitals table without
+  sending a pageview for `/admin/analytics`.
+- Not verified yet: two API replicas flushing at the same time, the full
+  Playwright suite, Staging, Production.
