@@ -1,12 +1,12 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-17 (in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-17 (customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
 ## How to read this register (Item 8 rule)
 
-- Every issue has a unique ID (`KI-001` … `KI-079`). Never reuse an ID.
+- Every issue has a unique ID (`KI-001` … `KI-083`). Never reuse an ID.
 - Each issue records the fix commit (or `none yet`), the test that proves it, and the
   highest environment reached: Local → CI → Staging → Production.
 - `feature_status.md` and `docs/platform/next-development-roadmap.md` must agree with
@@ -1284,6 +1284,17 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Proof:** `docs/analytics/performance-analytics.md`; unit tests listed above. PostgreSQL 16.2 replay on 2026-12-17: 97 migrations applied from empty with `prisma migrate deploy`; `migrate status` up to date; `migrate diff` from database and from migrations with shadow DB both exit 0 (no drift). API started against the migrated database and reported ready. `POST /analytics/pageview` (3 valid, 1 refused for `/admin/secret`) and `POST /analytics/vitals` (valid LCP 1500, invalid metric 400) returned as expected; flushed rows landed in all four tables with 1 unique visitor for two views; `GET /admin/analytics?days=7` returned 200 with totalViews 3, totalVisitors 2, LCP GOOD 1500, and 12 API requests; no token 401, customer token 403. Real browser check on 2026-12-17 (Playwright Chromium headless shell 159, web dev server on :3000, API on :4000, PostgreSQL 16.2): with no consent decision and with rejected analytics consent there were 0 analytics requests; clicking `Accept all` sent `POST /api/analytics/pageview` (202) for `/`, navigating to `/categories` sent a second pageview (202), and `pagehide` sent 3 `POST /api/analytics/vitals` (202, LCP/FCP/TTFB plus INP on the next load); with `navigator.doNotTrack = "1"` and analytics consent there were 0 calls. `WebVitalDaily` stored real browser values (e.g. LCP 876/4104 ms on `/`, 380/5480 ms on `/categories`) with server ratings; `/admin/analytics` rendered Page views 7, Unique visitors 3, API requests 76 and the vitals table, and opening it sent no pageview for `/admin/analytics`.
 - **Verified:** Local unit tests, typecheck, PostgreSQL migration replay, API runtime collection/Admin read, and real browser tracking plus Admin dashboard on PostgreSQL 16.2. Not verified: multi-replica flush and visitor dedupe, the full Playwright suite, Staging, Production.
 - **State:** Partly verified (database, API and browser flows); multi-replica, full Playwright suite, Staging and Production still open.
+
+### KI-083 Order history server-side filters and timeline are verified locally only
+- **Severity:** P3 (customer-facing history change; no schema change and no money flow).
+- **Area:** Orders / web / API.
+- **Evidence:** `GET /customers/me/orders` now validates and applies server-side paging, status, search, date range and sort, returns tab counts and stays ownership-scoped; `GET /customers/me/orders/:id` returns an allow-listed `history` timeline and no raw `events`. Web `/orders`, `/orders/[id]` and `/account` Orders & Returns use the server-side list and timeline.
+- **Action:** run the full Playwright suite and a Staging pass before calling it verified there.
+- **ID:** KI-083.
+- **Fix commit:** this branch.
+- **Proof:** `docs/orders/order-history.md`; API `order-history.spec.ts` 30/30, API typecheck + `nest build`, web `order-history.test.ts` 7/7, web typecheck/ESLint + `next build`. PostgreSQL 16.2 + API runtime check with 24 orders and Playwright Chromium check on `/orders`, `/orders/[id]` and `/account?section=orders` (tabs/counts 24/18/4/2/1, search, last-30-days, oldest sort, page 2, timeline hides `COD_SETTLED`, 0 page errors).
+- **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL, and real browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
+- **State:** Partly verified (local only); Staging and Production open.
 
 ## Resolved in the 2026-12-13 passes
 

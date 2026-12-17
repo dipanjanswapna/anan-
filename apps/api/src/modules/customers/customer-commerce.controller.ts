@@ -33,7 +33,9 @@ export class CustomerCommerceController {
   requestReturn(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: RequestReturnDto) { return this.commerce.requestReturn(authorization, sellerOrderId, input); }
 
   @Get("orders")
-  listOrders(@Headers("authorization") authorization?: string) { return this.commerce.listOrders(authorization); }
+  listOrders(@Headers("authorization") authorization?: string, @Query() query?: Record<string, unknown>) {
+    return this.commerce.listOrders(authorization, query ?? {});
+  }
 
   @Get("orders/:id")
   getOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) { return this.commerce.getOrder(authorization, id); }

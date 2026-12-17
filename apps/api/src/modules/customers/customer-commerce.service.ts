@@ -25,6 +25,13 @@ import { platformFundedShare } from "./platform-funding";
 import { readProofs } from "../finance/payment-journal";
 import { effectiveCommissionRate } from "../finance/commission-rate";
 import { BkashClient } from "../payments/bkash.client";
+import {
+  buildOrderHistory,
+  buildOrderHistoryCounts,
+  orderHistoryOrderBy,
+  orderHistoryWhere,
+  parseOrderHistoryQuery,
+} from "./order-history";
 
 @Injectable()
 export class CustomerCommerceService {
@@ -1104,12 +1111,27 @@ export class CustomerCommerceService {
     });
   }
 
-  async listOrders(authorization?: string) {
+  async listOrders(authorization?: string, rawQuery: Record<string, unknown> = {}) {
     const userId = await this.customerId(authorization);
-    const orders = await this.prisma.order.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      include: {
+    const parsed = parseOrderHistoryQuery(rawQuery);
+    if (!parsed.ok) throw new BadRequestException(parsed.message);
+    const query = parsed.query;
+
+    const where = orderHistoryWhere(userId, query);
+    // Tab counters keep the search and date range but not the selected tab.
+    const countsWhere = orderHistoryWhere(userId, {
+      status: "ALL",
+      search: query.search,
+      from: query.from,
+      to: query.to,
+    });
+    const [orders, total, grouped, returned] = await Promise.all([
+      this.prisma.order.findMany({
+        where,
+        orderBy: orderHistoryOrderBy(query.sort),
+        skip: query.skip,
+        take: query.limit,
+        include: {
         sellerOrders: {
           include: {
             seller: { select: { storeName: true, storeSlug: true } },
@@ -1131,8 +1153,14 @@ export class CustomerCommerceService {
             },
           },
         },
-      },
-    });
+        },
+      }),
+      this.prisma.order.count({ where }),
+      this.prisma.order.groupBy({ by: ["status"], where: countsWhere, _count: { _all: true } }),
+      this.prisma.order.count({
+        where: { AND: [countsWhere, { sellerOrders: { some: { returnRequest: { isNot: null } } } }] },
+      }),
+    ]);
     // Order items keep a product snapshot for the name and price, but the
     // account portal also needs a thumbnail and the live product link.
     return {
@@ -1165,6 +1193,17 @@ export class CustomerCommerceService {
           })),
         })),
       })),
+      pagination: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+        hasMore: query.page * query.limit < total,
+      },
+      counts: buildOrderHistoryCounts(
+        grouped.map((row) => ({ status: row.status, count: row._count._all })),
+        returned,
+      ),
     };
   }
 
@@ -1182,10 +1221,20 @@ export class CustomerCommerceService {
             returnRequest: true,
           },
         },
+        events: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, eventType: true, note: true, actorRole: true, createdAt: true },
+        },
       },
     });
     if (!order) throw new NotFoundException("Order not found.");
     const serialized = this.serializeOrder(order);
+    // The raw audit trail stays server-side: customers get only the
+    // allow-listed, customer-safe timeline.
+    const { events: rawEvents, ...serializedOrder } = serialized as typeof serialized & {
+      events?: Array<{ id: string; eventType: string; note: string | null; actorRole: string; createdAt: Date }>;
+    };
+    const history = buildOrderHistory(rawEvents ?? [], { id: order.id, createdAt: order.createdAt });
     // Customer-safe gateway refund step per return. Money status only;
     // provider IDs and internal references never leave the server.
     const returnIds = order.sellerOrders.map((row) => row.returnRequest?.id).filter(Boolean) as string[];
@@ -1197,7 +1246,8 @@ export class CustomerCommerceService {
     const proofs = await readProofs(this.prisma, order.sellerOrders.map((row) => row.id));
     return {
       order: {
-        ...serialized,
+        ...serializedOrder,
+        history,
         // Return-request refund amounts are BigInt in PostgreSQL; convert them
         // inside the nested relation too so the response keeps string money.
         sellerOrders: serialized.sellerOrders.map((sellerOrder, index) => {

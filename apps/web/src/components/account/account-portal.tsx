@@ -24,11 +24,20 @@ import {
   Wallet as WalletIcon,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { toast } from "@/components/toast";
 import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
+import {
+  hasActiveOrderHistoryFilters,
+  orderHistoryQuery,
+  orderHistoryRange,
+  type OrderHistoryCounts,
+  type OrderHistoryPagination,
+  type OrderHistoryPeriod,
+  type OrderHistoryStatus,
+} from "@/lib/order-history";
 
 type Profile = {
   id: string;
@@ -95,6 +104,8 @@ type SellerOrder = {
   } | null;
 };
 
+type OrderHistoryEntry = { id: string; type: string; title: string; detail: string | null; at: string; actor: string };
+
 type Order = {
   id: string;
   status: string;
@@ -104,6 +115,7 @@ type Order = {
   promoCode?: string | null;
   createdAt: string;
   sellerOrders: SellerOrder[];
+  history?: OrderHistoryEntry[];
 };
 
 type Coupon = {
@@ -255,6 +267,7 @@ export function AccountPortal() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [addresses, setAddresses] = useState<Address[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderTotal, setOrderTotal] = useState(0);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [loyalty, setLoyalty] = useState<LoyaltyData | null>(null);
@@ -276,7 +289,7 @@ export function AccountPortal() {
           await Promise.all([
             fetch("/api/account/me", { cache: "no-store" }),
             fetch("/api/account/me/addresses", { cache: "no-store" }),
-            fetch("/api/account/me/orders", { cache: "no-store" }),
+            fetch("/api/account/me/orders?limit=1", { cache: "no-store" }),
             fetch("/api/account/me/coupons", { cache: "no-store" }),
             fetch("/api/account/me/wallet", { cache: "no-store" }),
             fetch("/api/account/me/loyalty", { cache: "no-store" }),
@@ -295,6 +308,7 @@ export function AccountPortal() {
         setProfile(me.user);
         setAddresses(addressData.addresses ?? []);
         setOrders(orderData.orders ?? []);
+        setOrderTotal(orderData.pagination?.total ?? (orderData.orders ?? []).length);
         setCoupons(couponData.coupons ?? []);
         setWallet(walletData?.balancePaisa ? walletData : null);
         setLoyalty(loyaltyData?.membership ? loyaltyData : null);
@@ -376,6 +390,7 @@ export function AccountPortal() {
     addresses,
     setAddresses,
     orders,
+    orderTotal,
     coupons,
     wallet,
     loyalty,
@@ -392,7 +407,7 @@ export function AccountPortal() {
     section === "overview" ? (
       <OverviewSection {...shared} />
     ) : section === "orders" ? (
-      <OrdersSection profile={profile} orders={orders} setError={setError} setNotice={setNotice} />
+      <OrdersSection profile={profile} setError={setError} setNotice={setNotice} />
     ) : section === "coupons" ? (
       <CouponsSection coupons={coupons} />
     ) : section === "wallet" ? (
@@ -526,6 +541,7 @@ type Shared = {
   addresses: Address[];
   setAddresses: (addresses: Address[]) => void;
   orders: Order[];
+  orderTotal: number;
   coupons: Coupon[];
   wallet: WalletData | null;
   loyalty: LoyaltyData | null;
@@ -606,12 +622,12 @@ function MobileOverview({
   );
 }
 
-function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlistCount, go, logout }: Shared) {
+function OverviewSection({ profile, orders, orderTotal, coupons, wallet, addresses, wishlistCount, go, logout }: Shared) {
   const latest = orders[0];
   const cards: Array<{ label: string; detail: string; onClick: () => void }> = [
     {
       label: "Orders",
-      detail: orders.length ? `${orders.length} order${orders.length === 1 ? "" : "s"} placed` : "No orders yet",
+      detail: orderTotal ? `${orderTotal} order${orderTotal === 1 ? "" : "s"} placed` : "No orders yet",
       onClick: () => go("orders"),
     },
     {
@@ -720,42 +736,84 @@ function OverviewSection({ profile, orders, coupons, wallet, addresses, wishlist
 
 function OrdersSection({
   profile,
-  orders,
   setError,
   setNotice,
 }: {
   profile: Profile;
-  orders: Order[];
   setError: (value: string) => void;
   setNotice: (value: string) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const [status, setStatus] = useState<"ALL" | "ON_THE_WAY" | "DELIVERED" | "CANCELLED" | "RETURNED">("ALL");
-  const [period, setPeriod] = useState<"ALL" | "30" | "180">("ALL");
+  const [status, setStatus] = useState<OrderHistoryStatus>("ALL");
+  const [period, setPeriod] = useState<OrderHistoryPeriod>("ALL");
+  const [page, setPage] = useState(1);
   const [openOrder, setOpenOrder] = useState<string | null>(null);
+  const [data, setData] = useState<{
+    orders: Order[];
+    pagination: OrderHistoryPagination | null;
+    counts: OrderHistoryCounts | null;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
-  const filtered = useMemo(() => {
-    const now = Date.now();
-    const threshold = period === "ALL" ? null : now - Number(period) * 24 * 60 * 60 * 1000;
-    const needle = query.trim().toLowerCase();
-    return orders.filter((order) => {
-      if (threshold !== null && new Date(order.createdAt).getTime() < threshold) return false;
-      const onTheWay = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED"].includes(order.status);
-      const returned = order.sellerOrders.some((seller) => seller.returnStatus || seller.returnRequest);
-      if (status === "ON_THE_WAY" && !onTheWay) return false;
-      if (status === "DELIVERED" && order.status !== "DELIVERED") return false;
-      if (status === "CANCELLED" && order.status !== "CANCELLED") return false;
-      if (status === "RETURNED" && !returned) return false;
-      if (!needle) return true;
-      if (order.id.toLowerCase().includes(needle)) return true;
-      return order.sellerOrders.some(
-        (seller) =>
-          (seller.storeName ?? "").toLowerCase().includes(needle) ||
-          seller.items.some((item) => item.productNameEn.toLowerCase().includes(needle)),
-      );
-    });
-  }, [orders, query, status, period]);
+  // Server-side search with a short debounce; every filter resets to page 1.
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed === search) return;
+    const timer = setTimeout(() => {
+      setSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const qs = orderHistoryQuery({ status, search, period, sort: "newest", page });
+    setLoading(true);
+    setLoadError("");
+    void (async () => {
+      try {
+        const response = await fetch(`/api/account/me/orders${qs ? `?${qs}` : ""}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.message || "Unable to load your orders.");
+        if (!active) return;
+        setData({
+          orders: payload.orders ?? [],
+          pagination: payload.pagination ?? null,
+          counts: payload.counts ?? null,
+        });
+      } catch (cause) {
+        if (!active || (cause instanceof Error && cause.name === "AbortError")) return;
+        setLoadError(cause instanceof Error ? cause.message : "Unable to load your orders.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [status, search, period, page]);
+
+  const orders = data?.orders ?? [];
+  const totalOrders = data?.counts?.all ?? orders.length;
+  const range = orderHistoryRange(data?.pagination);
+  const filtersActive = hasActiveOrderHistoryFilters({ status, search, period });
+
+  function clearFilters() {
+    setStatus("ALL");
+    setPeriod("ALL");
+    setQuery("");
+    setSearch("");
+    setPage(1);
+  }
 
   if (openOrder) {
     return (
@@ -808,7 +866,10 @@ function OrdersSection({
               <button
                 key={value}
                 type="button"
-                onClick={() => setStatus(value)}
+                onClick={() => {
+                  setStatus(value);
+                  setPage(1);
+                }}
                 aria-pressed={status === value}
                 className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
                   status === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#C21847]" : "border-[#D4D5D9] text-[#535766]"
@@ -830,7 +891,10 @@ function OrdersSection({
               <button
                 key={value}
                 type="button"
-                onClick={() => setPeriod(value)}
+                onClick={() => {
+                  setPeriod(value);
+                  setPage(1);
+                }}
                 aria-pressed={period === value}
                 className={`rounded-full border px-3 py-1.5 text-[11px] font-bold transition ${
                   period === value ? "border-[#FF3F6C] bg-[#FFF0F4] text-[#C21847]" : "border-[#D4D5D9] text-[#535766]"
@@ -843,26 +907,57 @@ function OrdersSection({
         </div>
       ) : null}
 
-      {!filtered.length ? (
+      {loadError ? (
+        <p role="alert" className="mt-4 rounded-[4px] border border-[#FF3F6C]/30 bg-[#FFF5F7] px-3.5 py-2.5 text-[12px] text-[#C4244A]">
+          {loadError}
+        </p>
+      ) : null}
+
+      {range || filtersActive ? (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5F636E]">
+          <p role="status" aria-live="polite">
+            {range ? `Showing ${range.from}–${range.to} of ${range.total} order${range.total === 1 ? "" : "s"}` : loading ? "Loading orders…" : "No orders match"}
+            {loading && data ? " · Updating…" : ""}
+          </p>
+          {filtersActive ? (
+            <button type="button" onClick={clearFilters} className="font-bold text-[#C21847] hover:underline">
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {loading && !data ? (
+        <div className="mt-4 space-y-2" aria-hidden>
+          {[0, 1].map((index) => (
+            <div key={index} className="h-24 animate-pulse rounded-[4px] bg-[#F5F5F6]" />
+          ))}
+        </div>
+      ) : !orders.length ? (
         <div className="mt-4 rounded-[4px] border border-dashed border-[#D4D5D9] px-5 py-12 text-center">
           <Package className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
           <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">
-            {orders.length ? "No orders match this search or filter" : "You have not placed an order yet"}
+            {totalOrders ? "No orders match this search or filter" : "You have not placed an order yet"}
           </p>
           <p className="mx-auto mt-1 max-w-sm text-[11.5px] leading-5 text-[#5F636E]">
-            {orders.length
+            {totalOrders
               ? "Try clearing the search box or switching the status and time filters."
               : "When you place your first order it will appear here with live tracking."}
           </p>
-          {!orders.length ? (
+          {totalOrders ? (
+            <button type="button" onClick={clearFilters} className={`${pinkButton} mt-4`}>
+              Clear filters
+            </button>
+          ) : (
             <Link href="/products" className={`${pinkButton} mt-4`}>
               Start shopping
             </Link>
-          ) : null}
+          )}
         </div>
       ) : (
-        <ul className="mt-4 space-y-3">
-          {filtered.map((order) => {
+        <>
+        <ul className={`mt-4 space-y-3 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+          {orders.map((order) => {
             const badge = orderBadge(order.status);
             return (
               <li key={order.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
@@ -928,6 +1023,30 @@ function OrdersSection({
             );
           })}
         </ul>
+        {data?.pagination && data.pagination.total > 0 ? (
+          <nav className="mt-4 flex items-center justify-between gap-3" aria-label="Account order history pages">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1 || loading}
+              className={`${outlineButton} disabled:opacity-40`}
+            >
+              Previous
+            </button>
+            <span className="text-[11px] text-[#5F636E]">
+              Page {data.pagination.page} of {Math.max(1, data.pagination.totalPages)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => current + 1)}
+              disabled={!data.pagination.hasMore || loading}
+              className={`${outlineButton} disabled:opacity-40`}
+            >
+              Next
+            </button>
+          </nav>
+        ) : null}
+        </>
       )}
     </div>
   );
@@ -1076,6 +1195,20 @@ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#5F636E}
           })}
         </ol>
         {cancelled ? <p className="mt-1 text-[12px] font-semibold text-[#FF5722]">This order was cancelled.</p> : null}
+
+        {order.history?.length ? (
+          <div className="mt-4 border-t border-[#EAEAEC] pt-3">
+            <p className="text-[10.5px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Order history</p>
+            <ol className="mt-2 space-y-2">
+              {order.history.map((entry) => (
+                <li key={entry.id} className="text-[11.5px] text-[#535766]">
+                  <span className="font-semibold text-[#282C3F]">{entry.title}</span> · {formatDateTime(entry.at)} · {entry.actor}
+                  {entry.detail ? <span className="block text-[11px] text-[#5F636E]">{entry.detail}</span> : null}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ) : null}
 
         <button type="button" onClick={downloadInvoice} className={`${outlineButton} mt-4 w-full`}>
           <Download size={14} aria-hidden /> Download invoice

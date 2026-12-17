@@ -40,17 +40,22 @@ full-width pink `LOGOUT` button. Statistics are derived from the loaded data —
 no hard-coded counts.
 
 ### Orders & Returns
-Search box (order id, brand or item name) plus a `FILTER` panel with status
+Search box (order id, store or item name) plus a `FILTER` panel with status
 (On the way, Delivered, Cancelled, Returned) and time (Last 30 days, Last 6
-months) filters applied client-side over the fetched orders. Each card shows a
-status badge (Delivered `#03A685`, In transit `#FF905A`), the date, an 80×60
-`#F5F5F6` thumbnail (60×80 portrait), the seller store name, item title, quantity
-and line total, a `›` affordance, and an `Exchange | Return` footer that links to
-`/orders/[id]`, where those flows already live.
+months) filters. Filters, search, sort and paging are sent to
+`GET /customers/me/orders`, which returns the page and the tab counts; nothing
+is filtered only in the browser. The same server-side list powers the standalone
+`/orders` page. Each card shows a status badge (Delivered `#03A685`, In transit
+`#FF905A`), the order reference and date, an 80×60 `#F5F5F6` thumbnail (60×80
+portrait), the seller store name, item title, quantity and line total, page
+controls (20 per page), and a Track order link to `/orders/[id]`, where the
+cancel, return and chat actions live.
 
 Order detail shows a vertical stepper (completed steps `#03A685`, pending
-`#D4D5D9`), the per-seller items, courier shipment events when present, and a
-`DOWNLOAD INVOICE` button. The invoice is generated in the browser from the real
+`#D4D5D9`), the customer-safe `history` timeline (newest first, internal events
+hidden), the per-seller items, courier shipment events when present, and a
+`DOWNLOAD INVOICE` button. See
+[Customer order history](../orders/order-history.md). The invoice is generated in the browser from the real
 order payload (items, prices, address snapshot) and opened in a print window, so
 no invoice record is invented or stored.
 
@@ -117,8 +122,8 @@ and their address snapshots remain for accounting.
 | `GET /api/account/me` | `GET /customers/me` | profile |
 | `PATCH /api/account/me` | `PATCH /customers/me` | name and email |
 | `DELETE /api/account/me` | `DELETE /customers/me` | close account |
-| `GET /api/account/me/orders` | `GET /customers/me/orders` | now includes `storeName`, `productSlug`, `returnStatus` and a primary `image` per item |
-| `GET /api/account/me/orders/:id` | `GET /customers/me/orders/:id` | adds `storeName`, `storeSlug` |
+| `GET /api/account/me/orders` | `GET /customers/me/orders` | server-side `page`, `limit`, `status`, `search`, `from`, `to`, `sort`; returns `orders`, `pagination` and `counts`; items include `storeName`, `productSlug`, `returnStatus` and a primary `image` |
+| `GET /api/account/me/orders/:id` | `GET /customers/me/orders/:id` | adds `storeName`, `storeSlug` and the customer-safe `history` timeline (raw `events` removed) |
 | `GET /api/account/me/coupons` | `GET /customers/me/coupons` | active, unexpired coupons |
 | `GET /api/account/me/wallet` | `GET /customers/me/wallet` | derived balance and ledger |
 | `GET /api/account/me/loyalty` | `GET /customers/me/loyalty` | unchanged |
