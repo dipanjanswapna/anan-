@@ -55,6 +55,13 @@ Radii: `4px` for buttons/cards/inputs (`--radius-sm`), `9999px` only for pills
 and dot indicators. Shadows: nav `0 4px 12px rgba(0,0,0,.05)`, card hover
 `0 2px 16px 4px rgba(40,44,63,.07)`.
 
+**Commerce flow extension (December 2026).** Cart, checkout and the product
+delivery check use the `.commerce-*` classes in `globals.css`: outer panels may
+use `12px`, controls and high-emphasis buttons `8px`, and icon tiles `10px`.
+These radii stay limited to the buying flow; the rest of the product keeps the
+`4px` default. Totals use a soft `#FFF0F4 → #FFFFFF` wash with a `#FFE1E9`
+border; no glassmorphism and no new brand hues.
+
 ## Typography
 
 - Latin: Inter (Assistant-compatible vertical metrics). Bangla: Noto Sans Bengali.

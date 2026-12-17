@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, LoaderCircle, MapPin, Truck } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Clock, LoaderCircle, MapPin, ShieldCheck, Truck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { formatTaka } from "@/lib/format";
 
@@ -133,100 +133,158 @@ export function DeliveryPincodeCheck({
   const activeCourierLabels = onCouriers.map((courier) => courier.label).join(", ");
 
   return (
-    <div className="mt-5 rounded-[4px] border border-[#EAEAEC] p-3.5">
-      <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
-        <MapPin size={13} className="text-[#C21847]" aria-hidden /> Delivery options
-      </p>
-      <form onSubmit={onSubmit} className="mt-2.5 flex items-center gap-2">
-        <label className="flex h-10 flex-1 items-center gap-2 rounded-[4px] border border-[#D4D5D9] px-2.5 focus-within:border-[#FF3F6C]">
-          <span className="sr-only">Postcode</span>
-          <input
-            value={postcode}
-            onChange={(event) => setPostcode(event.target.value)}
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="Enter postcode"
-            className="w-full bg-transparent text-[13px] text-[#282C3F] outline-none placeholder:text-[#5F636E]"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={loading}
-          className="flex h-10 shrink-0 items-center gap-1.5 px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#C21847] transition hover:bg-[#FFF0F4] disabled:opacity-60"
-        >
-          {loading ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
-          Check
-        </button>
-      </form>
+    <div className="commerce-panel mt-5 overflow-hidden">
+      <div className="flex items-center justify-between gap-2 border-b border-[#F0EEF2] bg-gradient-to-r from-[#FFF7F9] via-white to-white px-4 py-3">
+        <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.09em] text-[#282C3F]">
+          <span className="commerce-icon-tile h-7 w-7 rounded-[8px]">
+            <MapPin size={13} aria-hidden />
+          </span>
+          Delivery options
+        </p>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D9F0E7] bg-[#F3FBF6] px-2.5 py-1 text-[9.5px] font-bold text-[#0b6b56]">
+          <span className="commerce-live-dot" aria-hidden /> Live rates
+        </span>
+      </div>
 
-      {error ? (
-        <p role="alert" className="mt-2 text-[11px] leading-5 text-[#FF5722]">
-          {error}
+      <div className="p-4">
+        <form
+          onSubmit={onSubmit}
+          className="flex items-center gap-2 rounded-[10px] border border-[#E4E4E9] bg-white p-1.5 pl-3 transition focus-within:border-[#FF89A9] focus-within:ring-4 focus-within:ring-[#FFF0F4]"
+        >
+          <MapPin size={15} className="shrink-0 text-[#C21847]" aria-hidden />
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Postcode</span>
+            <input
+              value={postcode}
+              onChange={(event) => setPostcode(event.target.value.replace(/\D/g, "").slice(0, 4))}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="Enter postcode"
+              autoComplete="postal-code"
+              className="h-9 w-full bg-transparent text-[13px] font-semibold tracking-[.02em] text-[#282C3F] outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-[#94969F]"
+            />
+          </label>
+          <button
+            type="submit"
+            disabled={loading}
+            className="commerce-btn-primary h-9 shrink-0 px-4 text-[11px] font-extrabold uppercase tracking-[.05em]"
+          >
+            {loading ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
+            Check
+          </button>
+        </form>
+        <p className="mt-2 flex items-center justify-between gap-2 text-[10.5px] leading-4 text-[#5F636E]">
+          <span>Enter your 4-digit postcode to see the charge and time for your area.</span>
+          <span className="hidden shrink-0 font-semibold text-[#94969F] sm:inline">e.g. 1207</span>
         </p>
-      ) : result ? (
-        <div role="status" className="mt-2.5 space-y-1.5 text-[11px] leading-5">
-          {result.found && result.place ? (
-            <>
-              <p className="flex items-start gap-1.5 text-[#03A685]">
-                <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden />
-                <span>
-                  Delivery is available to <strong>{result.postcode}</strong>
-                  {placeLine ? <> — {placeLine}</> : null}.
-                </span>
-              </p>
-              <div className="space-y-1 rounded-[4px] bg-[#F8F8FA] px-2.5 py-2">
-                {result.place.postOffice ? <Row label="Post office" value={result.place.postOffice} /> : null}
-                {result.place.thana ?? result.place.area ? (
-                  <Row label="Thana / area" value={(result.place.thana ?? result.place.area) as string} />
-                ) : null}
-                {result.place.upazila ? <Row label="Upazila" value={result.place.upazila} /> : null}
-                {result.place.city ? <Row label="City corporation" value={result.place.city} /> : null}
-                {result.place.district ? <Row label="District" value={result.place.district} /> : null}
-                {result.place.division ? <Row label="Division" value={result.place.division} /> : null}
-                {deliverySubsidy && deliveryBefore ? (
-                  <>
-                    <Row label="Delivery charge" value={deliveryBefore} />
-                    <Row label="Delivery offer" value={`−${deliverySubsidy}`} />
-                    <Row label="Delivery fee" value={deliveryFee ?? "—"} />
-                  </>
-                ) : deliveryFee ? (
-                  <Row label="Delivery charge" value={deliveryFee} />
-                ) : null}
-                {weightCharge ? <Row label="Includes weight charge" value={weightCharge} /> : null}
-                {deliveryDays ? <Row label="Delivery in" value={deliveryDays} /> : null}
-                {result.cashOnDelivery ? <Row label="Payment" value="Cash on delivery" /> : null}
-                {activeCourierLabels ? (
-                  <Row label="Courier" value={activeCourierLabels} />
-                ) : (
-                  <p className="flex items-start gap-1.5 pt-0.5 text-[#5F636E]">
-                    <Truck size={12} className="mt-0.5 shrink-0" aria-hidden />
-                    <span>{productName} ships after the seller confirms your order; the courier name and date are shared on tracking.</span>
-                  </p>
-                )}
-                {result.freeAboveSubtotalPaisa ? (
-                  <p className="pt-0.5 text-[#5F636E]">
-                    Free delivery on orders of {formatTaka(result.freeAboveSubtotalPaisa)} or more to this division.
-                  </p>
-                ) : null}
-                <p className="pt-0.5 text-[10px] leading-4 text-[#5F636E]">
-                  Estimate for one item. The final charge is calculated at checkout with your full cart, weight, offers or coupon.
-                </p>
+
+        <div aria-live="polite">
+          {loading ? (
+            <div className="commerce-fade mt-3.5 space-y-2.5">
+              <div className="commerce-skeleton h-10 w-full" />
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="commerce-skeleton h-20 w-full" />
+                <div className="commerce-skeleton h-20 w-full" />
               </div>
-            </>
-          ) : (
-            <p className="flex items-start gap-1.5 text-[#FF5722]">
-              <span>
-                We could not find postcode <strong>{result.postcode}</strong> in our Bangladesh post office list. Check the
-                number, or pick your full address at checkout. Delivery is available across all {result.districts} districts.
-              </span>
+              <p className="sr-only" role="status">Checking delivery options</p>
+            </div>
+          ) : error ? (
+            <p
+              role="alert"
+              className="commerce-rise mt-3.5 flex items-start gap-2 rounded-[9px] border border-rose-200 bg-rose-50 px-3 py-2.5 text-[11px] font-semibold leading-5 text-rose-700"
+            >
+              <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
+              {error}
             </p>
-          )}
+          ) : result ? (
+            <div role="status" className="commerce-rise mt-3.5 space-y-3">
+              {result.found && result.place ? (
+                <>
+                  <p className="flex items-start gap-2 rounded-[9px] border border-[#D9F0E7] bg-[#F3FBF6] px-3 py-2.5 text-[11.5px] leading-5 text-[#0b6b56]">
+                    <CheckCircle2 size={15} className="mt-0.5 shrink-0" aria-hidden />
+                    <span>
+                      Delivery is available to <strong>{result.postcode}</strong>
+                      {placeLine ? <> — {placeLine}</> : null}.
+                    </span>
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="commerce-panel-soft p-3">
+                      <p className="text-[9.5px] font-bold uppercase tracking-[.08em] text-[#5F636E]">Delivery charge</p>
+                      <p className="commerce-tabular mt-1 text-[20px] font-black leading-7 tracking-tight text-[#282C3F]">
+                        {deliveryFee ?? "—"}
+                      </p>
+                      <p className="mt-0.5 text-[10px] leading-4 text-[#5F636E]">
+                        {weightCharge ? `Includes ${weightCharge} weight charge` : deliverySubsidy ? `After ${deliverySubsidy} offer` : "For one item"}
+                      </p>
+                    </div>
+                    <div className="commerce-panel-soft p-3">
+                      <p className="flex items-center gap-1 text-[9.5px] font-bold uppercase tracking-[.08em] text-[#5F636E]">
+                        <Clock size={10} aria-hidden /> Delivery time
+                      </p>
+                      <p className="mt-1 text-[20px] font-black leading-7 tracking-tight text-[#282C3F]">{deliveryDays ?? "—"}</p>
+                      <p className="mt-0.5 text-[10px] leading-4 text-[#5F636E]">After the seller confirms</p>
+                    </div>
+                  </div>
+
+                  <details className="commerce-panel-soft group px-3 py-2.5">
+                    <summary className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#282C3F]">
+                      Post office &amp; area details
+                      <ChevronDown size={13} className="text-[#535766] transition group-open:rotate-180" aria-hidden />
+                    </summary>
+                    <div className="mt-2 space-y-1.5 border-t border-[#ECECEF] pt-2 text-[11px] leading-5">
+                      {result.place.postOffice ? <Row label="Post office" value={result.place.postOffice} /> : null}
+                      {result.place.thana ?? result.place.area ? (
+                        <Row label="Thana / area" value={(result.place.thana ?? result.place.area) as string} />
+                      ) : null}
+                      {result.place.upazila ? <Row label="Upazila" value={result.place.upazila} /> : null}
+                      {result.place.city ? <Row label="City corporation" value={result.place.city} /> : null}
+                      {result.place.district ? <Row label="District" value={result.place.district} /> : null}
+                      {result.place.division ? <Row label="Division" value={result.place.division} /> : null}
+                    </div>
+                  </details>
+
+                  <div className="commerce-panel-soft space-y-1.5 px-3 py-2.5 text-[11px] leading-5">
+                    {deliverySubsidy && deliveryBefore ? (
+                      <>
+                        <Row label="Charge before offer" value={deliveryBefore} />
+                        <Row label="Delivery offer" value={`−${deliverySubsidy}`} />
+                      </>
+                    ) : null}
+                    {weightCharge ? <Row label="Weight charge" value={`Included · ${weightCharge}`} /> : null}
+                    {result.cashOnDelivery ? <Row label="Payment" value="Cash on delivery" /> : null}
+                    {activeCourierLabels ? (
+                      <Row label="Courier" value={activeCourierLabels} />
+                    ) : (
+                      <p className="flex items-start gap-1.5 border-t border-[#ECECEF] pt-2 text-[#5F636E]">
+                        <Truck size={12} className="mt-0.5 shrink-0" aria-hidden />
+                        <span>{productName} ships after the seller confirms your order; the courier name and date are shared on tracking.</span>
+                      </p>
+                    )}
+                    {result.freeAboveSubtotalPaisa ? (
+                      <p className="flex items-start gap-1.5 border-t border-[#ECECEF] pt-2 text-[#5F636E]">
+                        <ShieldCheck size={12} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />
+                        <span>Free delivery on orders of {formatTaka(result.freeAboveSubtotalPaisa)} or more to this division.</span>
+                      </p>
+                    ) : null}
+                    <p className="border-t border-[#ECECEF] pt-2 text-[10px] leading-4 text-[#5F636E]">
+                      Estimate for one item. The final charge is calculated at checkout with your full cart, weight, offers or coupon.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <p className="flex items-start gap-2 rounded-[9px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[11px] leading-5 text-[#8A4B00]">
+                  <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
+                  <span>
+                    We could not find postcode <strong>{result.postcode}</strong> in our Bangladesh post office list. Check the
+                    number, or pick your full address at checkout. Delivery is available across all {result.districts} districts.
+                  </span>
+                </p>
+              )}
+            </div>
+          ) : null}
         </div>
-      ) : (
-        <p className="mt-2 text-[11px] leading-5 text-[#5F636E]">
-          Enter a postcode to see the delivery charge and time for your area.
-        </p>
-      )}
+      </div>
     </div>
   );
 }

@@ -1,12 +1,12 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-17 (dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-17 (cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
 ## How to read this register (Item 8 rule)
 
-- Every issue has a unique ID (`KI-001` … `KI-084`). Never reuse an ID.
+- Every issue has a unique ID (`KI-001` … `KI-085`). Never reuse an ID.
 - Each issue records the fix commit (or `none yet`), the test that proves it, and the
   highest environment reached: Local → CI → Staging → Production.
 - `feature_status.md` and `docs/platform/next-development-roadmap.md` must agree with
@@ -1294,6 +1294,17 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Fix commit:** this branch.
 - **Proof:** `docs/orders/order-history.md`; API `order-history.spec.ts` 30/30, API typecheck + `nest build`, web `order-history.test.ts` 7/7, web typecheck/ESLint + `next build`. PostgreSQL 16.2 + API runtime check with 24 orders and Playwright Chromium check on `/orders`, `/orders/[id]` and `/account?section=orders` (tabs/counts 24/18/4/2/1, search, last-30-days, oldest sort, page 2, timeline hides `COD_SETTLED`, 0 page errors).
 - **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL, and real browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
+- **State:** Partly verified (local only); Staging and Production open.
+
+### KI-085 Commerce flow UI refresh is verified locally only
+- **Severity:** P3 (visual and interaction polish only; money, stock, auth and API behaviour are unchanged).
+- **Area:** Web cart, checkout, product-page delivery check (`apps/web/src/components/customer-cart.tsx`, `customer-checkout.tsx`, `delivery-pincode-check.tsx`, `globals.css`).
+- **Evidence:** The three buying-flow surfaces now share the `.commerce-*` panel/button/motion classes in `globals.css`: 12px panels, 8px controls, tinted total card, live-estimate pill, shimmer skeletons, step progress bar, selected-option cards, fee/delivery-time highlight cards and a collapsible post-office detail block. Checkout quote refreshes are sequence-guarded so a slow earlier address cannot overwrite a newer one, and the summary shows "Updating live total…" while refreshing; the collapsed mobile summary header shows the payable total instead of only the goods subtotal. All existing labels and flows are kept.
+- **Action:** re-run a mobile and tablet Playwright interaction pass (checkout steps 2–3, mobile summary expand) in an environment with system fonts, then run the full Playwright suite, Staging and Production.
+- **ID:** KI-085.
+- **Fix commit:** this branch.
+- **Proof:** `docs/web/ui-ux-foundation.md`; web `tsc`, ESLint (0 errors), `next build`; Playwright Chromium desktop 1440x1000: `/cart` (Dhaka ৳70 / ৳2,560; Sylhet ৳120 / ৳2,610), `/checkout?address=...` preselect and review button `Place COD order · ৳2,610`, product postcode 1207 (৳70, 1–3 days); tablet 820x1180 and mobile 390x844: `/cart` and `/checkout` horizontal overflow 0; mobile product postcode 1207 overflow 0 with details toggle open; 0 page errors. Screenshots reviewed at all three sizes.
+- **Verified:** Local typecheck, lint, build and browser checks listed above. Not verified: mobile/tablet checkout steps 2–3 and mobile summary expand interaction (headless Chromium crashed on missing-font fallback during those clicks), full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
 ### KI-084 Dynamic delivery charge is verified locally only

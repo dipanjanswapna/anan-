@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   CreditCard,
   ImageOff,
@@ -18,7 +19,7 @@ import {
   Truck,
   Wallet,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { PhoneVerificationPanel } from "@/components/phone-verification";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
@@ -100,8 +101,24 @@ type MfsMethod = {
 
 const steps = ["Delivery", "Payment", "Review"] as const;
 const fieldClass =
-  "mt-1 h-11 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]";
+  "mt-1 h-11 w-full rounded-[8px] border border-[#E4E4E9] bg-white px-3 text-[13px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]";
 const labelClass = "block text-[11px] font-bold text-[#535766]";
+const optionCard = (selected: boolean) =>
+  `commerce-card-interactive flex cursor-pointer gap-3 rounded-[10px] border p-3.5 sm:p-4 ${
+    selected ? "commerce-card-selected" : "border-[#ECECF0] bg-white"
+  }`;
+
+function StepHeader({ id, icon, title, aside }: { id: string; icon: ReactNode; title: string; aside?: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2.5">
+        <span className="commerce-icon-tile">{icon}</span>
+        <h2 id={id} className="text-[15px] font-extrabold tracking-[-.01em] text-[#282C3F]">{title}</h2>
+      </div>
+      {aside}
+    </div>
+  );
+}
 const emptyAddress = {
   label: "Home",
   recipientName: "",
@@ -131,6 +148,8 @@ export function CustomerCheckout() {
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const quoteSeq = useRef(0);
   const [savingAddress, setSavingAddress] = useState(false);
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [addressForm, setAddressForm] = useState({ ...emptyAddress });
@@ -201,9 +220,12 @@ export function CustomerCheckout() {
   async function refreshQuote(code: string, quiet = false, targetAddressId = addressId) {
     if (!targetAddressId) {
       setCheckoutQuote(null);
+      setRefreshing(false);
       if (!quiet) setPromoError("Choose a delivery address to see delivery charges.");
       return;
     }
+    const requestId = ++quoteSeq.current;
+    setRefreshing(true);
     if (!quiet) {
       setPromoBusy(true);
       setPromoError("");
@@ -219,15 +241,20 @@ export function CustomerCheckout() {
         return;
       }
       const payload = await response.json().catch(() => ({}));
+      if (requestId !== quoteSeq.current) return;
       if (!response.ok) throw new Error(payload.message || "This order could not be priced.");
       const next = payload as CheckoutQuote;
       setCheckoutQuote(next);
       if (!quiet) setPromoInput(next.quote.promoCode ?? code.trim().toUpperCase());
     } catch (cause) {
+      if (requestId !== quoteSeq.current) return;
       setCheckoutQuote(null);
       if (!quiet) setPromoError(cause instanceof Error ? cause.message : "This order could not be priced.");
     } finally {
-      if (!quiet) setPromoBusy(false);
+      if (requestId === quoteSeq.current) {
+        if (!quiet) setPromoBusy(false);
+        setRefreshing(false);
+      }
     }
   }
 
@@ -390,11 +417,25 @@ export function CustomerCheckout() {
 
   if (loading) {
     return (
-      <div className="container-shell max-w-6xl py-10">
-        <div className="h-8 w-40 animate-pulse rounded-[4px] bg-[#F5F5F6]" />
-        <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_360px]">
-          <div className="h-80 animate-pulse rounded-[4px] bg-[#F5F5F6]" />
-          <div className="h-64 animate-pulse rounded-[4px] bg-[#F5F5F6]" />
+      <div className="container-shell max-w-6xl py-8 sm:py-12" aria-busy="true">
+        <div className="commerce-panel p-5 sm:p-6">
+          <div className="commerce-skeleton h-8 w-24 rounded-full" />
+          <div className="commerce-skeleton mt-4 h-8 w-44" />
+          <div className="commerce-skeleton mt-3 h-3 w-80 max-w-full" />
+        </div>
+        <div className="commerce-skeleton mt-4 h-14 w-full" />
+        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="commerce-panel space-y-3 p-5 sm:p-6">
+            <div className="commerce-skeleton h-9 w-48" />
+            <div className="commerce-skeleton h-24 w-full" />
+            <div className="commerce-skeleton h-24 w-full" />
+          </div>
+          <div className="commerce-panel space-y-3 p-5">
+            <div className="commerce-skeleton h-5 w-36" />
+            <div className="commerce-skeleton h-16 w-full" />
+            <div className="commerce-skeleton h-3 w-full" />
+            <div className="commerce-skeleton h-16 w-full" />
+          </div>
         </div>
         <p role="status" className="sr-only">Preparing checkout</p>
       </div>
@@ -405,6 +446,8 @@ export function CustomerCheckout() {
   const quote = checkoutQuote?.quote ?? null;
   const delivery = checkoutQuote?.delivery ?? null;
   const deliveryGross = delivery ? deliveryGrossPaisa(delivery) : 0n;
+  const deliveryDiscount = delivery?.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? delivery.shippingDiscountPaisa : null;
+  const freeDeliveryApplied = Boolean(delivery && (deliveryDiscount || (deliveryGross > 0n && delivery.totalPaisa === "0")));
   const subtotal = quote?.subtotalPaisa ?? cart?.subtotalPaisa ?? "0";
   const discount = quote?.discountPaisa ?? "0";
   // `quote.totalPaisa` already includes delivery; before a quote exists this is
@@ -427,42 +470,63 @@ export function CustomerCheckout() {
 
   return (
     <div className="container-shell max-w-6xl py-6 sm:py-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href="/cart" className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#535766] hover:text-[#C21847]">
-            <ArrowLeft size={13} aria-hidden /> Back to cart
-          </Link>
-          <h1 className="mt-2 text-[28px] font-extrabold tracking-[-1px] text-[#282C3F] sm:text-[34px]">Checkout</h1>
-          <p className="mt-1 text-[12.5px] text-[#535766]">Complete your order in three short steps.</p>
+      <header className="commerce-panel relative overflow-hidden p-5 sm:p-6">
+        <div className="pointer-events-none absolute -right-14 -top-20 h-48 w-48 rounded-full bg-[#FFE1E9] opacity-70 blur-3xl" aria-hidden />
+        <div className="relative flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <Link href="/cart" className="commerce-btn-quiet h-8 px-3 text-[11px] font-bold">
+              <ArrowLeft size={13} aria-hidden /> Back to cart
+            </Link>
+            <h1 className="mt-3 text-[28px] font-extrabold tracking-[-.03em] text-[#282C3F] sm:text-[34px]">Checkout</h1>
+            <p className="mt-1.5 text-[12.5px] leading-5 text-[#535766]">
+              Complete your order in three short steps. Delivery is priced live for your address.
+            </p>
+          </div>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <p className="inline-flex items-center gap-1.5 rounded-full border border-[#D9F0E7] bg-[#F3FBF6] px-3 py-1.5 text-[10px] font-bold text-[#0b6b56]">
+              <Lock size={12} aria-hidden /> Secure checkout
+            </p>
+            <p className="text-[10px] font-semibold text-[#5F636E]">Cash on delivery available · Server-priced total</p>
+          </div>
         </div>
-        <p className="inline-flex items-center gap-1.5 rounded-full bg-[#F5F5F6] px-3 py-1.5 text-[10px] font-bold text-[#535766]">
-          <Lock size={12} aria-hidden /> Secure checkout
-        </p>
-      </div>
+      </header>
 
-      <ol className="mt-6 flex items-center gap-1.5 sm:gap-3" aria-label="Checkout progress">
+      <ol className="commerce-panel mt-4 flex items-center gap-1.5 px-4 py-3.5 sm:gap-3 sm:px-5" aria-label="Checkout progress">
         {steps.map((label, index) => {
           const active = index === step;
           const done = index < step;
           return (
             <li key={label} className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
               <span
-                className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-extrabold transition ${
-                  active ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : done ? "bg-[#FFE1E9] text-[#C21847]" : "bg-[#F5F5F6] text-[#5F636E]"
+                className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11px] font-extrabold transition-all duration-300 ${
+                  active
+                    ? "bg-gradient-to-br from-[#D61C4E] to-[#C21847] text-white shadow-[0_6px_14px_-8px_rgba(194,24,71,.9)]"
+                    : done
+                      ? "bg-[#FFE1E9] text-[#C21847]"
+                      : "bg-[#F5F5F6] text-[#8A8FA3]"
                 }`}
                 aria-current={active ? "step" : undefined}
               >
-                {done ? <Check size={13} aria-hidden /> : index + 1}
+                {done ? <Check size={14} aria-hidden /> : index + 1}
               </span>
-              <span className={`hidden truncate text-[11px] font-bold sm:block ${active ? "text-[#282C3F]" : "text-[#5F636E]"}`}>{label}</span>
-              {index < steps.length - 1 ? <span className={`h-px flex-1 ${done ? "bg-brand-300" : "bg-[#eee7f6]"}`} aria-hidden /> : null}
+              <span className={`truncate text-[10.5px] font-bold sm:text-[11.5px] ${active ? "text-[#282C3F]" : done ? "text-[#535766]" : "text-[#8A8FA3]"}`}>{label}</span>
+              {index < steps.length - 1 ? (
+                <span className="relative h-[3px] flex-1 overflow-hidden rounded-full bg-[#F0EEF2]" aria-hidden>
+                  <span className={`absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#FF3F6C] to-[#FF905A] transition-all duration-500 ${done ? "w-full" : active ? "w-1/2" : "w-0"}`} />
+                </span>
+              ) : null}
             </li>
           );
         })}
+        {refreshing ? (
+          <li className="hidden shrink-0 items-center gap-1.5 rounded-full bg-[#FAFAFB] px-2.5 py-1 text-[10px] font-bold text-[#535766] sm:flex" aria-live="polite">
+            <LoaderCircle size={11} className="animate-spin text-[#C21847]" aria-hidden /> Updating total
+          </li>
+        ) : null}
       </ol>
 
       {verifyPhone !== undefined ? (
-        <div className="mt-5">
+        <div className="commerce-rise mt-5">
           <PhoneVerificationPanel
             phone={verifyPhone}
             onVerified={() => {
@@ -472,51 +536,55 @@ export function CustomerCheckout() {
           />
         </div>
       ) : null}
-      {error ? <p role="alert" className="mt-5 rounded-[4px] border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="commerce-rise mt-4 rounded-[10px] border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] font-semibold text-rose-700">
+          {error}
+        </p>
+      ) : null}
 
       {!cart?.items.length ? (
-        <div className="mt-6 rounded-[4px] border border-[#EAEAEC] bg-white px-6 py-14 text-center">
+        <div className="commerce-panel mt-5 px-6 py-14 text-center">
           <p className="text-lg font-extrabold text-[#282C3F]">Your cart is empty</p>
           <p className="mt-2 text-[12.5px] text-[#535766]">Add something you love before checking out.</p>
-          <Link href="/products" className="mt-5 inline-flex h-11 items-center rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-xs font-extrabold text-white">
+          <Link href="/products" className="commerce-btn-primary mt-5 h-11 px-5 text-xs font-extrabold">
             Browse products
           </Link>
         </div>
       ) : (
-        <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_350px] lg:gap-7">
+        <div className="mt-5 grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-7">
           <div className="min-w-0 space-y-4">
             {/* Step 1 — delivery */}
             {step === 0 ? (
-              <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5" aria-labelledby="delivery-heading">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 id="delivery-heading" className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-                    <MapPin size={15} className="text-[#C21847]" aria-hidden /> Delivery address
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddressForm((value) => !value)}
-                    className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#C21847]"
-                  >
-                    <Plus size={12} aria-hidden /> {showAddressForm ? "Hide form" : "New address"}
-                  </button>
-                </div>
+              <section className="commerce-panel commerce-rise p-4 sm:p-6" aria-labelledby="delivery-heading">
+                <StepHeader
+                  id="delivery-heading"
+                  icon={<MapPin size={16} aria-hidden />}
+                  title="Delivery address"
+                  aside={
+                    <button
+                      type="button"
+                      onClick={() => setShowAddressForm((value) => !value)}
+                      className="commerce-btn-quiet h-9 px-3 text-[11px] font-bold"
+                    >
+                      <Plus size={13} aria-hidden /> {showAddressForm ? "Hide form" : "New address"}
+                    </button>
+                  }
+                />
+                <p className="mt-1.5 text-[11.5px] leading-5 text-[#535766] sm:ml-[46px]">
+                  Pick where we should deliver. The delivery charge updates for the selected area.
+                </p>
 
                 {!addresses.length && !showAddressForm ? (
-                  <p className="mt-4 rounded-[4px] border border-dashed border-[#EAEAEC] bg-[#FAFBFC] px-4 py-6 text-center text-[12px] text-[#535766]">
+                  <p className="commerce-panel-soft mt-4 border-dashed px-4 py-6 text-center text-[12px] text-[#535766]">
                     You have no saved address yet. Add one to continue.
                   </p>
                 ) : null}
 
-                <div className="mt-3 space-y-2.5">
+                <div className="mt-4 space-y-2.5">
                   {addresses.map((address) => {
                     const selected = addressId === address.id;
                     return (
-                      <label
-                        key={address.id}
-                        className={`flex cursor-pointer gap-3 rounded-[4px] border p-3.5 transition ${
-                          selected ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
-                        }`}
-                      >
+                      <label key={address.id} className={optionCard(selected)}>
                         <input
                           type="radio"
                           name="delivery-address"
@@ -527,10 +595,10 @@ export function CustomerCheckout() {
                           }}
                           className="mt-1 h-4 w-4 accent-[#FF3F6C]"
                         />
-                        <span className="min-w-0 text-[12px]">
+                        <span className="min-w-0 text-[12.5px]">
                           <span className="flex flex-wrap items-center gap-2">
                             <span className="font-extrabold text-[#282C3F]">{address.label} · {address.recipientName}</span>
-                            {address.isDefault ? <span className="rounded-full bg-[#FFF0F4] px-2 py-0.5 text-[9px] font-extrabold text-[#C21847]">DEFAULT</span> : null}
+                            {address.isDefault ? <span className="rounded-full bg-white px-2 py-0.5 text-[9px] font-extrabold tracking-[.04em] text-[#C21847] ring-1 ring-[#FFD3E0]">DEFAULT</span> : null}
                           </span>
                           <span className="mt-1 block leading-5 text-[#535766]">
                             {address.addressLine}, {address.area}, {address.upazila}, {address.district}, {address.division}
@@ -544,7 +612,7 @@ export function CustomerCheckout() {
                 </div>
 
                 {showAddressForm ? (
-                  <form onSubmit={saveAddress} className="mt-3 rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-3.5">
+                  <form onSubmit={saveAddress} className="commerce-panel-soft commerce-rise mt-4 p-4">
                     <div className="grid grid-cols-2 gap-2.5">
                       {([
                         ["label", "Label", "Home"],
@@ -572,7 +640,7 @@ export function CustomerCheckout() {
                       <label className={`${labelClass} col-span-2`}>
                         House, road and full address
                         <textarea
-                          className="mt-1 w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[13px] outline-none focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]"
+                          className="mt-1 w-full rounded-[8px] border border-[#E4E4E9] bg-white px-3 py-2 text-[13px] outline-none transition placeholder:text-[#94969F] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]"
                           rows={2}
                           required
                           minLength={5}
@@ -596,7 +664,7 @@ export function CustomerCheckout() {
                       <button
                         type="submit"
                         disabled={savingAddress}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 text-[11.5px] font-extrabold text-white disabled:opacity-60"
+                        className="commerce-btn-primary h-10 px-4 text-[11.5px] font-extrabold"
                       >
                         {savingAddress ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
                         {savingAddress ? "Saving…" : "Save address"}
@@ -607,7 +675,7 @@ export function CustomerCheckout() {
                           setShowAddressForm(false);
                           setAddressForm({ ...emptyAddress });
                         }}
-                        className="h-10 rounded-[4px] border border-[#EAEAEC] px-4 text-[11.5px] font-semibold text-[#535766]"
+                        className="commerce-btn-quiet h-10 px-4 text-[11.5px] font-bold"
                       >
                         Cancel
                       </button>
@@ -615,8 +683,8 @@ export function CustomerCheckout() {
                   </form>
                 ) : null}
 
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <Link href="/account" className="text-[10.5px] font-bold text-[#535766] hover:text-[#C21847]">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#F0EEF2] pt-4">
+                  <Link href="/account" className="text-[11px] font-bold text-[#535766] transition hover:text-[#C21847]">
                     Manage addresses in your account
                   </Link>
                   <button
@@ -629,9 +697,9 @@ export function CustomerCheckout() {
                       setError("");
                       setStep(1);
                     }}
-                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
+                    className="commerce-btn-primary group h-11 px-5 text-[12px] font-extrabold"
                   >
-                    Continue to payment <ArrowRight size={14} aria-hidden />
+                    Continue to payment <ArrowRight size={15} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
                   </button>
                 </div>
               </section>
@@ -639,16 +707,13 @@ export function CustomerCheckout() {
 
             {/* Step 2 — payment */}
             {step === 1 ? (
-              <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5" aria-labelledby="payment-heading">
-                <h2 id="payment-heading" className="flex items-center gap-2 text-[14px] font-extrabold text-[#282C3F]">
-                  <Wallet size={15} className="text-[#C21847]" aria-hidden /> Payment method
-                </h2>
-                <div role="radiogroup" aria-label="Payment method" className="mt-3 space-y-2.5">
-                  <label
-                    className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
-                      method === "COD" ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
-                    }`}
-                  >
+              <section className="commerce-panel commerce-rise p-4 sm:p-6" aria-labelledby="payment-heading">
+                <StepHeader id="payment-heading" icon={<Wallet size={16} aria-hidden />} title="Payment method" />
+                <p className="mt-1.5 text-[11.5px] leading-5 text-[#535766] sm:ml-[46px]">
+                  Choose how you want to pay. Only methods that are live on ANAN are shown here.
+                </p>
+                <div role="radiogroup" aria-label="Payment method" className="mt-4 space-y-2.5">
+                  <label className={optionCard(method === "COD")}>
                     <input
                       type="radio"
                       name="payment-method"
@@ -664,12 +729,7 @@ export function CustomerCheckout() {
                     </span>
                   </label>
                   {mfsMethods.map((option) => (
-                    <label
-                      key={option.platform}
-                      className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
-                        method === option.platform ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
-                      }`}
-                    >
+                    <label key={option.platform} className={optionCard(method === option.platform)}>
                       <input
                         type="radio"
                         name="payment-method"
@@ -689,11 +749,7 @@ export function CustomerCheckout() {
                     </label>
                   ))}
                   {bkashMerchantAvailable ? (
-                    <label
-                      className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
-                        method === "BKASH_MERCHANT" ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
-                      }`}
-                    >
+                    <label className={optionCard(method === "BKASH_MERCHANT")}>
                       <input
                         type="radio"
                         name="payment-method"
@@ -712,11 +768,7 @@ export function CustomerCheckout() {
                     </label>
                   ) : null}
                   {onlineAvailable ? (
-                    <label
-                      className={`flex cursor-pointer gap-3 rounded-[4px] border p-4 transition ${
-                        method === "SSLCOMMERZ" ? "border-[#FF89A9] bg-[#FFF0F4] ring-1 ring-[#FFE1E9]" : "border-[#EAEAEC] hover:border-[#FFD3E0]"
-                      }`}
-                    >
+                    <label className={optionCard(method === "SSLCOMMERZ")}>
                       <input
                         type="radio"
                         name="payment-method"
@@ -734,13 +786,13 @@ export function CustomerCheckout() {
                       </span>
                     </label>
                   ) : (
-                    <p className="rounded-[4px] border border-dashed border-[#D4D5D9] px-3 py-2.5 text-[10.5px] leading-4 text-[#5F636E]">
+                    <p className="commerce-panel-soft border-dashed px-3.5 py-3 text-[11px] leading-5 text-[#5F636E]">
                       Card payment is not configured on this environment, so it is not offered here.
                     </p>
                   )}
                 </div>
                 {plannedPayments.length ? (
-                  <div className="mt-3 rounded-[4px] border border-dashed border-[#D4D5D9] p-3">
+                  <div className="commerce-panel-soft mt-3 border-dashed p-3.5">
                     <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Not available yet</p>
                     <ul className="mt-1.5 flex flex-wrap gap-1.5">
                       {plannedPayments.map((option) => (
@@ -754,16 +806,16 @@ export function CustomerCheckout() {
                 ) : mfsMethods.length ? null : (
                   <p className="mt-3 text-[10.5px] leading-5 text-[#5F636E]">No mobile money number is switched on right now.</p>
                 )}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                  <button type="button" onClick={() => setStep(0)} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#535766] hover:text-[#C21847]">
-                    <ArrowLeft size={13} aria-hidden /> Back to delivery
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#F0EEF2] pt-4">
+                  <button type="button" onClick={() => setStep(0)} className="commerce-btn-quiet h-10 px-4 text-[11.5px] font-bold">
+                    <ArrowLeft size={14} aria-hidden /> Back to delivery
                   </button>
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="inline-flex h-11 items-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-5 text-[12px] font-extrabold text-white hover:bg-[#E6325C]"
+                    className="commerce-btn-primary group h-11 px-5 text-[12px] font-extrabold"
                   >
-                    Review order <ArrowRight size={14} aria-hidden />
+                    Review order <ArrowRight size={15} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
                   </button>
                 </div>
               </section>
@@ -772,12 +824,15 @@ export function CustomerCheckout() {
             {/* Step 3 — review */}
             {step === 2 ? (
               <section className="space-y-4" aria-labelledby="review-heading">
-                <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
-                  <h2 id="review-heading" className="text-[14px] font-extrabold text-[#282C3F]">Review your order</h2>
-                  <div className="mt-3 space-y-2.5">
+                <div className="commerce-panel commerce-rise p-4 sm:p-6">
+                  <div className="flex items-center gap-2.5">
+                    <span className="commerce-icon-tile"><ShieldCheck size={16} aria-hidden /></span>
+                    <h2 id="review-heading" className="text-[15px] font-extrabold tracking-[-.01em] text-[#282C3F]">Review your order</h2>
+                  </div>
+                  <div className="commerce-panel-soft mt-4 space-y-3 p-3.5">
                     {cart.items.map((item) => (
-                      <div key={item.id} className="flex items-center gap-3">
-                        <span className="h-12 w-12 shrink-0 overflow-hidden rounded-[4px] bg-[#F5F5F6]">
+                      <div key={item.id} className="flex items-center gap-3.5">
+                        <span className="h-14 w-14 shrink-0 overflow-hidden rounded-[9px] border border-[#F0EEF2] bg-[#F5F5F6]">
                           {item.product.image?.url ? (
                             <img src={item.product.image.url} alt={item.product.image.altText || item.product.nameEn} className="h-full w-full object-cover" />
                           ) : (
@@ -785,29 +840,29 @@ export function CustomerCheckout() {
                           )}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[12px] font-bold text-[#282C3F]">{item.product.nameEn}</p>
+                          <p className="truncate text-[12.5px] font-bold text-[#282C3F]">{item.product.nameEn}</p>
                           {item.variant ? (
-                            <p className="truncate text-[10px] font-semibold text-[#535766]">
+                            <p className="truncate text-[10.5px] font-semibold text-[#535766]">
                               {item.variant.colorName} · Size {item.variant.size}
                             </p>
                           ) : null}
                           <p className="text-[10.5px] text-[#5F636E]">Qty {item.quantity} · {item.product.seller.storeName}</p>
                         </div>
-                        <p className="shrink-0 text-[12px] font-extrabold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
+                        <p className="commerce-tabular shrink-0 text-[12.5px] font-extrabold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
                       </div>
                     ))}
                   </div>
-                  <div className="mt-4 grid gap-2.5 border-t border-[#EAEAEC] pt-3 sm:grid-cols-2">
-                    <div className="rounded-[4px] bg-[#FAFBFC] p-3">
-                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Delivering to</p>
+                  <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                    <div className="commerce-panel-soft p-3.5">
+                      <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Delivering to</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#282C3F]">{selectedAddress?.recipientName}</p>
                       <p className="mt-0.5 text-[10.5px] leading-4 text-[#535766]">
                         {selectedAddress?.addressLine}, {selectedAddress?.area}, {selectedAddress?.district}
                       </p>
-                      <button type="button" onClick={() => setStep(0)} className="mt-1.5 text-[10px] font-bold text-[#C21847] underline">Edit</button>
+                      <button type="button" onClick={() => setStep(0)} className="mt-2 text-[10.5px] font-bold text-[#C21847] underline decoration-[#FFD3E0] underline-offset-2">Edit</button>
                     </div>
-                    <div className="rounded-[4px] bg-[#FAFBFC] p-3">
-                      <p className="text-[9.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Payment</p>
+                    <div className="commerce-panel-soft p-3.5">
+                      <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Payment</p>
                       <p className="mt-1 text-[11.5px] font-bold text-[#282C3F]">
                         {method === "SSLCOMMERZ" ? "SSLCommerz hosted checkout" : isBkashMerchant ? "bKash merchant checkout" : mfsChoice ? `${mfsChoice.label} · ${mfsChoice.accountNumber}` : paymentName}
                       </p>
@@ -822,11 +877,11 @@ export function CustomerCheckout() {
                               : "Send the amount to our number, then submit the transaction ID. An Admin verifies it."
                             : "Pay when the courier arrives."}
                       </p>
-                      <button type="button" onClick={() => setStep(1)} className="mt-1.5 text-[10px] font-bold text-[#C21847] underline">Edit</button>
+                      <button type="button" onClick={() => setStep(1)} className="mt-2 text-[10.5px] font-bold text-[#C21847] underline decoration-[#FFD3E0] underline-offset-2">Edit</button>
                     </div>
                   </div>
                   {unavailable ? (
-                    <p className="mt-3 rounded-[4px] bg-rose-50 px-3 py-2 text-[10.5px] font-semibold text-rose-700">
+                    <p className="mt-3 rounded-[8px] border border-rose-200 bg-rose-50 px-3 py-2 text-[10.5px] font-semibold text-rose-700">
                       One or more items exceed current stock. Return to your cart and adjust quantities.
                     </p>
                   ) : null}
@@ -834,7 +889,7 @@ export function CustomerCheckout() {
                     type="button"
                     onClick={() => void placeOrder()}
                     disabled={placing || unavailable}
-                    className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-[13px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
+                    className="commerce-btn-primary mt-4 h-12 w-full text-[13px] font-extrabold"
                   >
                     {placing ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <Check size={16} aria-hidden />}
                     {placing
@@ -858,25 +913,35 @@ export function CustomerCheckout() {
           </div>
 
           {/* Summary */}
-          <aside className="lg:sticky lg:top-[150px]">
-            <div className="rounded-[4px] border border-[#EAEAEC] bg-white">
+          <aside className="space-y-3 lg:sticky lg:top-[150px]">
+            <div className="commerce-panel overflow-hidden">
               <button
                 type="button"
                 onClick={() => setSummaryOpen((value) => !value)}
                 aria-expanded={summaryOpen}
-                className="flex w-full items-center justify-between gap-2 p-4 lg:pointer-events-none"
+                className="flex w-full items-center justify-between gap-2 p-5 pb-4 text-left lg:pointer-events-none"
               >
-                <span className="text-[14px] font-extrabold text-[#282C3F]">Order summary</span>
-                <span className="flex items-center gap-2 text-[11px] font-bold text-[#535766]">
-                  {formatTaka(subtotal)}
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-[16px] font-extrabold tracking-[-.01em] text-[#282C3F]">Order summary</span>
+                  <span className="commerce-chip border border-[#EAEAEC] bg-[#FAFAFB] text-[#535766]">
+                    {cart?.itemCount ?? 0} item{(cart?.itemCount ?? 0) === 1 ? "" : "s"}
+                  </span>
+                </span>
+                <span key={payable} className="commerce-tabular commerce-fade flex items-center gap-2 text-[11px] font-bold text-[#535766]">
+                  {formatTaka(payable)}
                   <ChevronDown size={15} className={`transition lg:hidden ${summaryOpen ? "rotate-180" : ""}`} aria-hidden />
                 </span>
               </button>
-              <div className={`${summaryOpen ? "block" : "hidden"} border-t border-[#EAEAEC] p-4 lg:block lg:border-t-0 lg:pt-0`}>
+              {refreshing ? (
+                <p className="flex items-center gap-1.5 px-5 pb-2 text-[10px] font-bold text-[#535766]" aria-live="polite">
+                  <LoaderCircle size={11} className="animate-spin text-[#C21847]" aria-hidden /> Updating live total…
+                </p>
+              ) : null}
+              <div className={`${summaryOpen ? "block" : "hidden"} border-t border-[#F0EEF2] px-5 pb-5 pt-4 lg:block lg:border-t-0 lg:pt-0`}>
                 <div className="space-y-3">
                   {cart.items.map((item) => (
-                    <div key={item.id} className="flex items-center gap-2.5">
-                      <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[4px] bg-[#F5F5F6]">
+                    <div key={item.id} className="flex items-center gap-3">
+                      <span className="h-12 w-12 shrink-0 overflow-hidden rounded-[9px] border border-[#F0EEF2] bg-[#F5F5F6]">
                         {item.product.image?.url ? (
                           <img src={item.product.image.url} alt={item.product.image.altText || item.product.nameEn} className="h-full w-full object-cover" />
                         ) : (
@@ -884,15 +949,15 @@ export function CustomerCheckout() {
                         )}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[11px] font-semibold text-[#282C3F]">{item.product.nameEn}</p>
+                        <p className="truncate text-[12px] font-semibold text-[#282C3F]">{item.product.nameEn}</p>
                         {item.variant ? (
-                          <p className="truncate text-[9px] font-semibold text-[#535766]">
+                          <p className="truncate text-[10px] font-semibold text-[#535766]">
                             {item.variant.colorName} · {item.variant.size}
                           </p>
                         ) : null}
-                        <p className="text-[9.5px] text-[#5F636E]">Qty {item.quantity}</p>
+                        <p className="text-[10px] text-[#5F636E]">Qty {item.quantity}</p>
                       </div>
-                      <p className="shrink-0 text-[11px] font-bold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
+                      <p className="commerce-tabular shrink-0 text-[11.5px] font-bold text-[#282C3F]">{formatTaka(BigInt(item.product.pricePaisa) * BigInt(item.quantity))}</p>
                     </div>
                   ))}
                 </div>
@@ -905,13 +970,13 @@ export function CustomerCheckout() {
                       onChange={(event) => setPromoInput(event.target.value.toUpperCase())}
                       placeholder="e.g. AIWELCOME"
                       maxLength={40}
-                      className="h-9 min-w-0 flex-1 rounded-[4px] border border-[#EAEAEC] px-2.5 font-mono text-[12px] text-[#282C3F] outline-none focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]"
+                      className="h-10 min-w-0 flex-1 rounded-[8px] border border-[#E4E4E9] bg-white px-3 font-mono text-[12px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]"
                     />
                     <button
                       type="button"
                       onClick={() => void refreshQuote(promoInput)}
                       disabled={promoBusy || !promoInput.trim()}
-                      className="h-9 shrink-0 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#E6325C] disabled:opacity-50"
+                      className="commerce-btn-primary h-10 shrink-0 px-4 text-[11px] font-extrabold"
                     >
                       {promoBusy ? "Checking…" : "Apply"}
                     </button>
@@ -943,12 +1008,12 @@ export function CustomerCheckout() {
                       value={loyaltyInput}
                       onChange={(e) => setLoyaltyInput(e.target.value.replace(/[^0-9]/g, ""))}
                       placeholder={quote?.loyaltyBalancePaisa ? `Balance: ${Math.floor(Number(quote.loyaltyBalancePaisa) / 100)} pts` : "Points to spend"}
-                      className="h-9 min-w-0 flex-1 rounded-[4px] border border-[#EAEAEC] px-2.5 text-[12px] font-semibold text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+                      className="h-10 min-w-0 flex-1 rounded-[8px] border border-[#E4E4E9] bg-white px-3 text-[12px] font-semibold text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FFF0F4]"
                     />
                     <button
                       type="button"
                       onClick={() => void refreshQuote(quote?.promoCode ?? "")}
-                      className="h-9 shrink-0 rounded-[4px] bg-[#282C3F] px-3 text-[11px] font-extrabold text-white transition hover:bg-[#141824] disabled:opacity-50"
+                      className="h-10 shrink-0 rounded-[8px] bg-[#282C3F] px-3.5 text-[11px] font-extrabold text-white transition hover:bg-[#141824] disabled:opacity-50"
                     >
                       Apply points
                     </button>
@@ -967,8 +1032,8 @@ export function CustomerCheckout() {
                   ) : null}
                   <p className="mt-1 text-[9.5px] leading-4 text-[#5F636E]">Points are spent when the order is placed and returned if you cancel before the seller accepts. The server caps them at your balance and goods total.</p>
                 </div>
-                <dl className="mt-3 space-y-2 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
-                  <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>
+                <dl className="mt-4 space-y-2 border-t border-[#F0EEF2] pt-4 text-[12px]">
+                  <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="commerce-tabular font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#535766]">Delivery charge{delivery && deliveryGross > 0n ? " (before offers)" : ""}</dt>
                     <dd className="font-semibold text-[#535766]">
@@ -992,14 +1057,14 @@ export function CustomerCheckout() {
                         const sellerGross = deliveryGrossPaisa(seller);
                         const label = sellerDeliveryLabel(seller);
                         return (
-                          <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
-                            <dt className="text-[#5F636E]">
+                          <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10.5px]">
+                            <dt className="min-w-0 text-[#5F636E]">
                               {seller.storeName}
                               {seller.subsidy
                                 ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
                                 : ""}
                             </dt>
-                            <dd className="text-[#535766]">
+                            <dd className="commerce-tabular shrink-0 text-right text-[#535766]">
                               {label === "Free delivery"
                                 ? "Free delivery"
                                 : seller.shippingDiscountPaisa && seller.shippingDiscountPaisa !== "0"
@@ -1010,6 +1075,12 @@ export function CustomerCheckout() {
                         );
                       })
                     : null}
+                  {freeDeliveryApplied ? (
+                    <p className="flex items-center gap-1.5 rounded-[7px] bg-[#F3FBF6] px-2.5 py-1.5 text-[10.5px] font-bold text-[#0b6b56]">
+                      <CheckCircle2 size={12} className="shrink-0" aria-hidden />
+                      {deliveryDiscount ? `You save ${formatTaka(deliveryDiscount)} on delivery` : "Free delivery applied"}
+                    </p>
+                  ) : null}
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#535766]">Discount</dt>
                     {discount !== "0" ? <dd className="font-bold text-[#0b6b56]">−{formatTaka(discount)}</dd> : <dd className="font-semibold text-[#535766]">None applied</dd>}
@@ -1027,16 +1098,16 @@ export function CustomerCheckout() {
                     </div>
                   ))}
                 </dl>
-                <div className="mt-3 flex items-baseline justify-between border-t border-[#EAEAEC] pt-3">
-                  <span className="text-[12px] font-extrabold text-[#282C3F]">Total</span>
-                  <span className="text-lg font-black text-[#282C3F]">{formatTaka(payable)}</span>
+                <div className="mt-4 flex items-baseline justify-between gap-2 rounded-[10px] border border-[#FFE1E9] bg-gradient-to-r from-[#FFF0F4] via-[#FFF7F9] to-white px-4 py-3.5">
+                  <span className="text-[12.5px] font-extrabold text-[#282C3F]">Total</span>
+                  <span key={payable} className="commerce-tabular commerce-fade text-[22px] font-black tracking-tight text-[#282C3F]">{formatTaka(payable)}</span>
                 </div>
-                <p className="mt-2 text-[9.5px] leading-4 text-[#5F636E]">
+                <p className="mt-2.5 text-[10px] leading-4 text-[#5F636E]">
                   {delivery
                     ? `Delivery ${delivery.minDays}–${delivery.maxDays} days by division, charged per seller. Free delivery applies per seller above its threshold. The server re-prices the cart, promotions and delivery when the order is placed.`
                     : "Select a delivery address to calculate the delivery fee and total. ANAN re-prices everything on the server when the order is placed."}
                 </p>
-                <div className="mt-3 space-y-1.5 border-t border-[#EAEAEC] pt-3 text-[10px] text-[#535766]">
+                <div className="mt-3 space-y-1.5 border-t border-[#F0EEF2] pt-3 text-[10.5px] text-[#535766]">
                   <p className="flex items-center gap-1.5"><ShieldCheck size={12} className="text-[#C21847]" aria-hidden /> Approved sellers · stock revalidated</p>
                   <p className="flex items-center gap-1.5"><Truck size={12} className="text-[#C21847]" aria-hidden /> {commercePolicy ? paymentSummary(commercePolicy) : "Delivery charges are confirmed at checkout"}</p>
                 </div>

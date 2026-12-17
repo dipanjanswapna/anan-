@@ -97,3 +97,45 @@ Copy must match implemented behaviour: cash on delivery only, no online payments
 - Seller Centre navigation receives a stronger active state, consistent mark, sticky translucent shell and larger touch targets.
 - Shared CSS primitives are available for future Seller/Admin sidebars: `.anan-sidebar`, `.anan-nav-link`, `.anan-panel`, `.anan-button-primary`.
 - This increment is a design-system and shell refresh, not a claim that every individual route has been visually audited. Browser screenshots, keyboard walkthrough and WCAG contrast checks remain required before production sign-off.
+
+## Commerce flow UI refresh (December 2026)
+
+Scope: `components/customer-cart.tsx`, `components/customer-checkout.tsx`,
+`components/delivery-pincode-check.tsx`, `app/cart/page.tsx`,
+`app/checkout/page.tsx` and the `.commerce-*` block in `app/globals.css`. No API,
+money or schema logic changed.
+
+- **Shared primitives:** `.commerce-page` (soft pink-to-white canvas),
+  `.commerce-panel` (white 12px card, two-layer soft shadow), `.commerce-panel-soft`
+  (tinted inner block), `.commerce-icon-tile`, `.commerce-chip`,
+  `.commerce-btn-primary` (gradient brand CTA with hover lift),
+  `.commerce-btn-quiet`, `.commerce-card-interactive`, `.commerce-card-selected`,
+  `.commerce-live-dot`, `.commerce-skeleton`, `.commerce-rise` / `.commerce-fade`.
+  All motion is disabled under `prefers-reduced-motion`.
+- **Cart (`/cart`):** hero panel with eyebrow and item count; item cards with
+  discount badge, `Save ৳…`, stock dot, pill quantity stepper; summary shows a
+  live-estimate pill ("Live estimate" / "Updating estimate" / "Address needed"),
+  styled address card and native select, grouped delivery breakdown, free-delivery
+  savings note, delivery days and a tinted total block. Empty and loading states
+  use the same panels and shimmer skeletons.
+- **Checkout (`/checkout`):** hero header with back pill and secure badge;
+  progress stepper with animated fill and labels on every size; selected option
+  cards for addresses and payment methods; review step with soft item panel and
+  edit links; sticky summary with item-count pill, guarded quote refresh
+  ("Updating live total…"), tinted total block and trust rows. The collapsed
+  mobile summary header shows the payable total. All existing button labels
+  (`Continue to payment`, `Review order`, `Place COD order…`) are unchanged.
+- **Product delivery check:** bordered card with a `Live rates` badge, pill
+  postcode input, `Delivery charge` and `Delivery time` highlight cards,
+  collapsible post office/area details, payment/courier/free-delivery notes and
+  the one-item estimate note. Numeric input accepts digits only (max 4).
+- **Responsive evidence (local dev, Playwright Chromium):** no horizontal overflow
+  at desktop 1440x1000 (`/cart`, `/checkout` through review, product page with
+  1207 result), tablet 820x1180 (`/cart`, `/checkout`) and mobile 390x844
+  (`/cart`, `/checkout`, product delivery result + details toggle). Desktop
+  interaction flow and mobile/tablet screenshots were reviewed. Mobile/tablet
+  checkout steps 2–3 and the mobile summary expand click could not be completed
+  because the headless browser crashed on missing-font fallback; register KI-085.
+- **Figma:** the connected Figma account was checked, but no design file link was
+  supplied in the session. This pass follows `docs/brand/brand-guidelines.md`;
+  share a Figma file/team link to align to specific frames or tokens.
