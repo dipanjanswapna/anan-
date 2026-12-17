@@ -10,7 +10,8 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { CartItemDto } from "./dto/cart-item.dto";
 import { assertPhoneVerified, lockSessionForWrite } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
-import { priceDelivery, resolveDeliveryRate } from "./delivery-pricing";
+import { resolveDeliveryRate } from "./delivery-pricing";
+import { parseWeightGrams, quotePublicDelivery } from "../delivery/public-delivery-quote";
 import { assertNotPreOrder } from "../preorder/preorder-policy";
 import {
   priceShipmentDelivery,
@@ -120,7 +121,7 @@ export class CustomerCommerceService {
         product: {
           select: {
             id: true, nameEn: true, nameBn: true, slug: true, pricePaisa: true, compareAtPricePaisa: true, stockOnHand: true, status: true,
-            seller: { select: { status: true, storeName: true, storeSlug: true } },
+            seller: { select: { id: true, status: true, storeName: true, storeSlug: true } },
             category: { select: { isActive: true } },
             images: { where: { status: "APPROVED" }, orderBy: { sortOrder: "asc" }, take: 1, select: { storageKey: true, altText: true } },
           },
@@ -135,17 +136,24 @@ export class CustomerCommerceService {
       where: {
         kind: "PRODUCT",
         isActive: true,
-        OR: [{ startsAt: null }, { startsAt: { lte: now } }],
-        AND: { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        // Only approved rules price at checkout; a pending seller offer must
+        // not show a FREE DELIVERY badge the order will not honour.
+        status: "ACTIVE",
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        ],
       },
       include: { targets: { where: { mode: "INCLUDE" } } },
     });
-    const freeDeliveryProductIds = new Set<string>();
+    const freeDeliveryKeys = new Set<string>();
     for (const rule of activeProductRules) {
       for (const target of rule.targets) {
-        if (target.kind === "PRODUCT") freeDeliveryProductIds.add(target.targetId);
+        if (target.kind === "PRODUCT") freeDeliveryKeys.add(`${rule.sellerId ?? "*"}:${target.targetId}`);
       }
     }
+    const hasFreeDeliveryRule = (product: { id: string; seller: { id: string } }) =>
+      freeDeliveryKeys.has(`*:${product.id}`) || freeDeliveryKeys.has(`${product.seller.id}:${product.id}`);
     const stockFor = (item: (typeof available)[number]) => (item.variant ? item.variant.stockOnHand : item.product.stockOnHand);
     // The exact colour/size row can override the product price; the checkout
     // charges the same effective price (pricedCheckout), so cart and order agree.
@@ -172,7 +180,7 @@ export class CustomerCommerceService {
             compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
             stockOnHand: stock,
             image: this.primaryImage(product.images),
-            freeDelivery: freeDeliveryProductIds.has(product.id),
+            freeDelivery: hasFreeDeliveryRule(product),
             seller: { storeName: product.seller.storeName, storeSlug: product.seller.storeSlug },
           },
           available: stock >= item.quantity,
@@ -296,18 +304,26 @@ export class CustomerCommerceService {
 
   /**
    * Public product-page check for one postcode: the real delivery fee and
-   * window for a destination division. This is the same table and the same
-   * rules the checkout uses, so the fee shown here cannot drift from the
-   * fee charged later. It reveals nothing private — only a public price
-   * for a public destination the caller already typed.
+   * window for a destination division, priced by the same engine the checkout
+   * uses (zone fee + weight steps + free-delivery rules). It reveals nothing
+   * private — only a public price for a public destination the caller typed.
    */
-  async postcodeCheck(postcode: string, division: string | null | undefined, subtotalPaisa?: string) {
+  async postcodeCheck(
+    postcode: string,
+    division: string | null | undefined,
+    subtotalPaisa?: string,
+    weightGrams?: string,
+    productId?: string,
+    variantId?: string,
+    categoryId?: string,
+    sellerId?: string,
+  ) {
     const code = (postcode ?? "").trim();
     if (!/^\d{4}$/.test(code)) throw new BadRequestException("Enter a 4-digit Bangladeshi postcode.");
     const subtotal = subtotalPaisa && /^\d{1,18}$/.test(subtotalPaisa) ? BigInt(subtotalPaisa) : 0n;
     const rates = await this.prisma.deliveryRate.findMany({
       where: { active: true },
-      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
+      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
     });
     const rate = resolveDeliveryRate(rates, division);
     if (!rate) {
@@ -316,22 +332,52 @@ export class CustomerCommerceService {
         division: division?.trim() || null,
         feePaisa: null,
         feePaisaBase: null,
+        weightFeePaisa: null,
+        feeBeforeDiscountPaisa: null,
         freeAboveSubtotalPaisa: null,
         freeShippingApplied: false,
+        billableWeightGrams: null,
+        subsidy: null,
         minDays: null,
         maxDays: null,
       };
     }
-    const priced = priceDelivery(rate, subtotal);
+    const now = new Date();
+    const rules = await this.prisma.deliveryFreeRule.findMany({
+      where: {
+        isActive: true,
+        status: "ACTIVE",
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        ],
+      },
+      include: { targets: true },
+    });
+    const clamp = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null);
+    const estimate = quotePublicDelivery({
+      rate,
+      subtotalPaisa: subtotal,
+      weightGrams: parseWeightGrams(weightGrams),
+      product: { productId: clamp(productId), variantId: clamp(variantId), categoryId: clamp(categoryId), sellerId: clamp(sellerId) },
+      minOrderRules: rules,
+      productRules: rules,
+    });
     return {
       postcode: code,
       division: division?.trim() || null,
-      feePaisa: priced.feePaisa.toString(),
-      feePaisaBase: rate.feePaisa.toString(),
+      feePaisa: estimate.feePaisa.toString(),
+      feePaisaBase: estimate.baseFeePaisa.toString(),
+      weightFeePaisa: estimate.weightFeePaisa.toString(),
+      feeBeforeDiscountPaisa: estimate.feeBeforeDiscountPaisa.toString(),
       freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
-      freeShippingApplied: priced.freeShippingApplied,
-      minDays: priced.minDays,
-      maxDays: priced.maxDays,
+      freeShippingApplied: estimate.freeShippingApplied,
+      billableWeightGrams: estimate.billableWeightGrams,
+      subsidy: estimate.subsidy
+        ? { source: estimate.subsidy.source, ruleId: estimate.subsidy.ruleId, amountPaisa: estimate.subsidy.amountPaisa.toString(), funding: estimate.subsidy.funding }
+        : null,
+      minDays: estimate.minDays,
+      maxDays: estimate.maxDays,
     };
   }
 
@@ -749,6 +795,7 @@ export class CustomerCommerceService {
         },
         delivery: {
           totalPaisa: priced.deliveryFeePaisa.toString(),
+          grossFeePaisa: priced.groups.reduce((sum, group) => sum + group.deliveryFeePaisa + group.shippingDiscountPaisa, BigInt(0)).toString(),
           shippingDiscountPaisa: priced.groups.reduce((sum, group) => sum + group.shippingDiscountPaisa, BigInt(0)).toString(),
           minDays,
           maxDays,
@@ -757,6 +804,7 @@ export class CustomerCommerceService {
             storeName: group.storeName,
             subtotalPaisa: group.subtotalPaisa.toString(),
             deliveryFeePaisa: group.deliveryFeePaisa.toString(),
+            grossFeePaisa: (group.deliveryFeePaisa + group.shippingDiscountPaisa).toString(),
             baseFeePaisa: group.baseFeePaisa.toString(),
             shippingDiscountPaisa: group.shippingDiscountPaisa.toString(),
             subsidy: group.subsidy

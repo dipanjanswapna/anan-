@@ -24,7 +24,8 @@ function requirePlatformDate(value: string, label: string): Date {
 }
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { LoyaltyService } from "../customers/loyalty.service";
-import { priceDelivery, resolveDeliveryRate } from "../customers/delivery-pricing";
+import { resolveDeliveryRate } from "../customers/delivery-pricing";
+import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
@@ -925,64 +926,24 @@ export class DeliveryService {
   }
 
   /**
-   * Postcode lookup for the product page: the delivery fee, the delivery
-   * window (in days) and the couriers that are on, all for one postcode.
-   * The caller passes the division name resolved from its own geo data;
-   * the fee comes from the same DeliveryRate table the checkout prices
-   * with, so the number shown here is the number charged at checkout.
+   * Shared public estimate: active zone rate (fee, weight steps, days) and
+   * active free-delivery rules, priced by the same engine as checkout.
    */
-  async postcodeCheck(postcode: string, divisionName?: string, subtotalPaisa?: string) {
-    const code = (postcode ?? "").trim();
-    if (!/^\d{4}$/.test(code)) {
-      throw new BadRequestException("Enter a 4-digit Bangladeshi postcode.");
-    }
-    const subtotal = subtotalPaisa && /^\d{1,18}$/.test(subtotalPaisa) ? BigInt(subtotalPaisa) : 0n;
-    const rates = await this.prisma.deliveryRate.findMany({
-      where: { active: true },
-      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, minDays: true, maxDays: true },
-    });
-    const rate = resolveDeliveryRate(rates, divisionName);
-    const priced = rate ? priceDelivery(rate, subtotal) : null;
-    const rows = await this.settings();
-    const creds = credentialStatus();
-    return {
-      postcode: code,
-      division: divisionName?.trim() || null,
-      feePaisa: priced ? priced.feePaisa.toString() : null,
-      feePaisaBase: rate ? rate.feePaisa.toString() : null,
-      freeAboveSubtotalPaisa: rate?.freeAboveSubtotalPaisa?.toString() ?? null,
-      freeShippingApplied: priced?.freeShippingApplied ?? false,
-      minDays: priced?.minDays ?? null,
-      maxDays: priced?.maxDays ?? null,
-      couriers: rows.map((row) => ({
-        provider: row.provider,
-        slug: COURIER_SLUGS[row.provider],
-        label: COURIER_LABELS[row.provider],
-        enabled: row.enabled,
-        ready: row.enabled && creds[row.provider],
-      })),
-    };
-  }
-
-  /**
-   * Public delivery quote for one division and subtotal. Uses the same
-   * DeliveryRate + free-rule data the checkout prices with, so the fee shown
-   * before checkout is the fee charged at checkout. Product/coupon offers
-   * that need a specific cart are resolved at checkout quote instead.
-   */
-  async deliveryQuote(divisionInput: string, subtotalPaisaInput: string) {
-    const division = (divisionInput ?? "").trim();
-    const subtotal = /^\d{1,18}$/.test(subtotalPaisaInput ?? "") ? BigInt(subtotalPaisaInput) : 0n;
+  private async publicDeliveryEstimate(
+    divisionInput: string | null | undefined,
+    subtotalPaisaInput?: string,
+    options: { weightGrams?: string; productId?: string; variantId?: string; categoryId?: string; sellerId?: string } = {},
+  ) {
+    const subtotal = subtotalPaisaInput && /^\d{1,18}$/.test(subtotalPaisaInput) ? BigInt(subtotalPaisaInput) : 0n;
     const rates = await this.prisma.deliveryRate.findMany({
       where: { active: true },
       select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
     });
-    const rate = resolveDeliveryRate(rates as never, division || undefined);
-    if (!rate) throw new BadRequestException("Delivery is not available for this area yet.");
+    const rate = resolveDeliveryRate(rates as never, divisionInput || undefined);
+    if (!rate) return null;
     const now = new Date();
-    const minRules = await this.prisma.deliveryFreeRule.findMany({
+    const rules = await this.prisma.deliveryFreeRule.findMany({
       where: {
-        kind: "MIN_ORDER",
         isActive: true,
         status: "ACTIVE",
         AND: [
@@ -992,21 +953,119 @@ export class DeliveryService {
       },
       include: { targets: true },
     });
-    const eligible = minRules.filter((rule) => {
-      if (rule.divisions.length && !rule.divisions.some((d) => d.trim().toUpperCase() === String(rate.division).trim().toUpperCase())) return false;
-      return rule.thresholdPaisa !== null && subtotal >= rule.thresholdPaisa;
+    const clamp = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null);
+    const estimate = quotePublicDelivery({
+      rate,
+      subtotalPaisa: subtotal,
+      weightGrams: parseWeightGrams(options.weightGrams),
+      product: {
+        productId: clamp(options.productId),
+        variantId: clamp(options.variantId),
+        categoryId: clamp(options.categoryId),
+        sellerId: clamp(options.sellerId),
+      },
+      minOrderRules: rules,
+      productRules: rules,
     });
-    const legacyFree = rate.freeAboveSubtotalPaisa !== null && subtotal >= rate.freeAboveSubtotalPaisa;
-    const free = eligible.length > 0 || legacyFree;
+    return { rate, estimate, rules };
+  }
+
+  private serializeEstimate(estimate: PublicDeliveryEstimate) {
+    return {
+      feePaisa: estimate.feePaisa.toString(),
+      baseFeePaisa: estimate.baseFeePaisa.toString(),
+      weightFeePaisa: estimate.weightFeePaisa.toString(),
+      feeBeforeDiscountPaisa: estimate.feeBeforeDiscountPaisa.toString(),
+      freeShippingApplied: estimate.freeShippingApplied,
+      billableWeightGrams: estimate.billableWeightGrams,
+      subsidy: estimate.subsidy
+        ? { source: estimate.subsidy.source, ruleId: estimate.subsidy.ruleId, amountPaisa: estimate.subsidy.amountPaisa.toString(), funding: estimate.subsidy.funding }
+        : null,
+      minDays: estimate.minDays,
+      maxDays: estimate.maxDays,
+    };
+  }
+
+  /**
+   * Postcode lookup for the product page: the same zone + weight + free-rule
+   * estimate the checkout uses, one item, plus the couriers that are on.
+   */
+  async postcodeCheck(
+    postcode: string,
+    divisionName?: string,
+    subtotalPaisa?: string,
+    weightGrams?: string,
+    productId?: string,
+    variantId?: string,
+    categoryId?: string,
+    sellerId?: string,
+  ) {
+    const code = (postcode ?? "").trim();
+    if (!/^\d{4}$/.test(code)) {
+      throw new BadRequestException("Enter a 4-digit Bangladeshi postcode.");
+    }
+    const rows = await this.settings();
+    const creds = credentialStatus();
+    const couriers = rows.map((row) => ({
+      provider: row.provider,
+      slug: COURIER_SLUGS[row.provider],
+      label: COURIER_LABELS[row.provider],
+      enabled: row.enabled,
+      ready: row.enabled && creds[row.provider],
+    }));
+    const result = await this.publicDeliveryEstimate(divisionName, subtotalPaisa, { weightGrams, productId, variantId, categoryId, sellerId });
+    if (!result) {
+      return {
+        postcode: code,
+        division: divisionName?.trim() || null,
+        feePaisa: null,
+        feePaisaBase: null,
+        weightFeePaisa: null,
+        feeBeforeDiscountPaisa: null,
+        freeAboveSubtotalPaisa: null,
+        freeShippingApplied: false,
+        billableWeightGrams: null,
+        subsidy: null,
+        minDays: null,
+        maxDays: null,
+        couriers,
+      };
+    }
+    return {
+      postcode: code,
+      division: divisionName?.trim() || null,
+      ...this.serializeEstimate(result.estimate),
+      feePaisaBase: result.estimate.baseFeePaisa.toString(),
+      freeAboveSubtotalPaisa: result.rate.freeAboveSubtotalPaisa?.toString() ?? null,
+      couriers,
+    };
+  }
+
+  /**
+   * Public delivery quote for one division, subtotal, optional weight and
+   * product. Uses the exact engine the checkout prices with (zone fee, weight
+   * steps, legacy threshold, minimum-order and product rules). Coupon shipping
+   * benefits need a real cart and are resolved at `/checkout/quote`.
+   */
+  async deliveryQuote(
+    divisionInput: string,
+    subtotalPaisaInput: string,
+    options: { weightGrams?: string; productId?: string; variantId?: string; categoryId?: string; sellerId?: string } = {},
+  ) {
+    const division = (divisionInput ?? "").trim();
+    const result = await this.publicDeliveryEstimate(division, subtotalPaisaInput, options);
+    if (!result) throw new BadRequestException("Delivery is not available for this area yet.");
+    const { rate, estimate, rules } = result;
+    const winnerRule = estimate.subsidy?.source === "MIN_ORDER" && estimate.subsidy.ruleId
+      ? rules.find((rule) => rule.id === estimate.subsidy?.ruleId)
+      : null;
     return {
       division: rate.division,
-      feePaisa: free ? "0" : rate.feePaisa.toString(),
-      baseFeePaisa: rate.feePaisa.toString(),
-      freeShippingApplied: free,
+      ...this.serializeEstimate(estimate),
       freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
-      minOrderRule: eligible[0] ? { id: eligible[0].id, name: eligible[0].name, thresholdPaisa: eligible[0].thresholdPaisa?.toString() ?? null } : null,
-      minDays: rate.minDays,
-      maxDays: rate.maxDays,
+      minOrderRule: winnerRule
+        ? { id: winnerRule.id, name: winnerRule.name, thresholdPaisa: winnerRule.thresholdPaisa?.toString() ?? null }
+        : null,
     };
   }
 

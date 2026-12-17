@@ -1,12 +1,12 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-17 (customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-17 (dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
 ## How to read this register (Item 8 rule)
 
-- Every issue has a unique ID (`KI-001` … `KI-083`). Never reuse an ID.
+- Every issue has a unique ID (`KI-001` … `KI-084`). Never reuse an ID.
 - Each issue records the fix commit (or `none yet`), the test that proves it, and the
   highest environment reached: Local → CI → Staging → Production.
 - `feature_status.md` and `docs/platform/next-development-roadmap.md` must agree with
@@ -1294,6 +1294,17 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Fix commit:** this branch.
 - **Proof:** `docs/orders/order-history.md`; API `order-history.spec.ts` 30/30, API typecheck + `nest build`, web `order-history.test.ts` 7/7, web typecheck/ESLint + `next build`. PostgreSQL 16.2 + API runtime check with 24 orders and Playwright Chromium check on `/orders`, `/orders/[id]` and `/account?section=orders` (tabs/counts 24/18/4/2/1, search, last-30-days, oldest sort, page 2, timeline hides `COD_SETTLED`, 0 page errors).
 - **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL, and real browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
+- **State:** Partly verified (local only); Staging and Production open.
+
+### KI-084 Dynamic delivery charge is verified locally only
+- **Severity:** P3 (customer-facing pricing display and public estimates; checkout total logic itself was already authoritative).
+- **Area:** Delivery pricing / cart / checkout / product page.
+- **Evidence:** Public `/delivery/quote`, `/delivery/postcode` and `/customers/delivery-check` now share `quotePublicDelivery` (zone fee, weight steps, legacy threshold, active minimum-order/product rules with caps, seller rule scope). Checkout quote returns `grossFeePaisa` so cart and checkout summaries show delivery charge before offers, free-delivery discount and payable fee that add up. Cart now calls the quote endpoint per selected address; product postcode check sends product id and one-item weight and labels the result as an estimate. Cart FREE DELIVERY badges require an ACTIVE approved rule from the product's seller or platform.
+- **Action:** run the full Playwright suite and a Staging pass before calling it verified there.
+- **ID:** KI-084.
+- **Fix commit:** this branch.
+- **Proof:** `docs/commerce/cart-checkout-and-delivery.md`; API `public-delivery-quote.spec.ts` 7/7, delivery pricing/free-engine specs pass (29 tests across 3 suites), API typecheck + `nest build`; web `delivery-summary.test.ts` 5/5, web typecheck; PostgreSQL 16.2 + API check of weight fee + capped rule (৳70 + ৳5 − ৳30 = ৳45, before-offer ৳75) on all three public endpoints; Playwright Chromium on `/cart` (Dhaka ৳70/৳2,560 → Sylhet ৳120/৳2,610), `/checkout?address=...` preselect and total, product postcode 1207 (৳70, 1–3 days), 0 page errors.
+- **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL and browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
 ## Resolved in the 2026-12-13 passes

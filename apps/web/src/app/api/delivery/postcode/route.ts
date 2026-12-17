@@ -16,6 +16,11 @@ const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1"
 export async function GET(request: NextRequest) {
   const postcode = (request.nextUrl.searchParams.get("postcode") ?? "").trim();
   const subtotalPaisa = (request.nextUrl.searchParams.get("subtotalPaisa") ?? "").trim();
+  const weightGrams = (request.nextUrl.searchParams.get("weightGrams") ?? "").trim();
+  const productId = (request.nextUrl.searchParams.get("productId") ?? "").trim();
+  const variantId = (request.nextUrl.searchParams.get("variantId") ?? "").trim();
+  const categoryId = (request.nextUrl.searchParams.get("categoryId") ?? "").trim();
+  const sellerId = (request.nextUrl.searchParams.get("sellerId") ?? "").trim();
   if (!/^\d{4}$/.test(postcode)) {
     return NextResponse.json({ message: "Enter a 4-digit Bangladeshi postcode." }, { status: 400 });
   }
@@ -88,15 +93,22 @@ export async function GET(request: NextRequest) {
   const query = new URLSearchParams({ postcode });
   if (divisionName) query.set("division", divisionName);
   if (/^\d{1,18}$/.test(subtotalPaisa)) query.set("subtotalPaisa", subtotalPaisa);
+  if (/^\d{1,7}$/.test(weightGrams)) query.set("weightGrams", weightGrams);
+  if (productId && productId.length <= 80) query.set("productId", productId);
+  if (variantId && variantId.length <= 80) query.set("variantId", variantId);
+  if (categoryId && categoryId.length <= 80) query.set("categoryId", categoryId);
+  if (sellerId && sellerId.length <= 80) query.set("sellerId", sellerId);
 
   try {
-    const [rateResponse, courierResponse] = await Promise.all([
-      fetch(`${apiBase()}/customers/delivery-check?${query.toString()}`, { cache: "no-store" }),
-      fetch(`${apiBase()}/delivery/postcode?${query.toString()}`, { cache: "no-store" }),
-    ]);
-    const ratePayload = (await rateResponse.json().catch(() => ({}))) as Record<string, unknown>;
-    const courierPayload = (await courierResponse.json().catch(() => ({}))) as Record<string, unknown>;
-    const couriers = Array.isArray(courierPayload.couriers) ? courierPayload.couriers : [];
+    // One API call now answers both halves: the delivery charge from the same
+    // engine the checkout uses (zone fee, weight steps, free-delivery rules)
+    // and the courier switchboard.
+    const response = await fetch(`${apiBase()}/delivery/postcode?${query.toString()}`, { cache: "no-store" });
+    if (!response.ok) {
+      return NextResponse.json({ message: "The delivery service is temporarily unavailable. Please try again." }, { status: 503 });
+    }
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    const couriers = Array.isArray(payload.couriers) ? payload.couriers : [];
     const numOrNull = (value: unknown) => {
       if (value === null || value === undefined || value === "") return null;
       const parsed = Number(value);
@@ -106,12 +118,16 @@ export async function GET(request: NextRequest) {
       postcode,
       found: place !== null,
       place,
-      feePaisa: ratePayload.feePaisa ?? null,
-      feePaisaBase: ratePayload.feePaisaBase ?? null,
-      freeAboveSubtotalPaisa: ratePayload.freeAboveSubtotalPaisa ?? null,
-      freeShippingApplied: Boolean(ratePayload.freeShippingApplied),
-      minDays: numOrNull(ratePayload.minDays),
-      maxDays: numOrNull(ratePayload.maxDays),
+      feePaisa: payload.feePaisa ?? null,
+      feePaisaBase: payload.feePaisaBase ?? null,
+      weightFeePaisa: payload.weightFeePaisa ?? null,
+      feeBeforeDiscountPaisa: payload.feeBeforeDiscountPaisa ?? null,
+      freeAboveSubtotalPaisa: payload.freeAboveSubtotalPaisa ?? null,
+      freeShippingApplied: Boolean(payload.freeShippingApplied),
+      billableWeightGrams: numOrNull(payload.billableWeightGrams),
+      subsidy: payload.subsidy ?? null,
+      minDays: numOrNull(payload.minDays),
+      maxDays: numOrNull(payload.maxDays),
       cashOnDelivery: true,
       districts: 64,
       couriers,

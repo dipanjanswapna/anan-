@@ -23,6 +23,7 @@ import { PhoneVerificationPanel } from "@/components/phone-verification";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { formatTaka } from "@/lib/format";
+import { deliveryGrossPaisa, sellerDeliveryLabel } from "@/lib/delivery-summary";
 import { paymentSummary } from "@/lib/commerce-policy";
 
 type Address = {
@@ -66,6 +67,7 @@ type PromoQuote = {
 };
 type DeliveryQuote = {
   totalPaisa: string;
+  grossFeePaisa?: string;
   shippingDiscountPaisa?: string;
   minDays: number;
   maxDays: number;
@@ -74,6 +76,7 @@ type DeliveryQuote = {
     storeName: string;
     subtotalPaisa: string;
     deliveryFeePaisa: string;
+    grossFeePaisa?: string;
     baseFeePaisa?: string;
     shippingDiscountPaisa?: string;
     subsidy?: { source: string; amountPaisa: string; funding: string } | null;
@@ -170,10 +173,14 @@ export function CustomerCheckout() {
         }
         const list = (addressData.addresses ?? []) as Address[];
         setAddresses(list);
-        setAddressId(list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "");
+        // The cart page can hand over the address the shopper already chose
+        // for the delivery estimate; otherwise use the default/first address.
+        const requestedAddressId = new URLSearchParams(window.location.search).get("address");
+        const picked = requestedAddressId && list.some((address) => address.id === requestedAddressId) ? requestedAddressId : null;
+        const initialAddressId = picked ?? list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "";
+        setAddressId(initialAddressId);
         setCart(cartData);
         if (!list.length) setShowAddressForm(true);
-        const initialAddressId = list.find((address) => address.isDefault)?.id ?? list[0]?.id ?? "";
         // The delivery fee is address-dependent, so quote as soon as we know
         // which saved address is selected.
         if (initialAddressId) void refreshQuote("", true, initialAddressId);
@@ -397,6 +404,7 @@ export function CustomerCheckout() {
   const selectedAddress = addresses.find((address) => address.id === addressId) ?? null;
   const quote = checkoutQuote?.quote ?? null;
   const delivery = checkoutQuote?.delivery ?? null;
+  const deliveryGross = delivery ? deliveryGrossPaisa(delivery) : 0n;
   const subtotal = quote?.subtotalPaisa ?? cart?.subtotalPaisa ?? "0";
   const discount = quote?.discountPaisa ?? "0";
   // `quote.totalPaisa` already includes delivery; before a quote exists this is
@@ -962,32 +970,45 @@ export function CustomerCheckout() {
                 <dl className="mt-3 space-y-2 border-t border-[#EAEAEC] pt-3 text-[11.5px]">
                   <div className="flex justify-between gap-2"><dt className="text-[#535766]">Subtotal</dt><dd className="font-bold text-[#282C3F]">{formatTaka(subtotal)}</dd></div>
                   <div className="flex justify-between gap-2">
-                    <dt className="text-[#535766]">Delivery fee</dt>
+                    <dt className="text-[#535766]">Delivery charge{delivery && deliveryGross > 0n ? " (before offers)" : ""}</dt>
                     <dd className="font-semibold text-[#535766]">
-                      {delivery ? (delivery.totalPaisa === "0" ? "Free" : formatTaka(delivery.totalPaisa)) : "Choose an address"}
+                      {delivery ? (deliveryGross === 0n ? "Free" : formatTaka(deliveryGross.toString())) : "Choose an address"}
                     </dd>
                   </div>
-                  {delivery?.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
+                  {delivery && delivery.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
                     <div className="flex justify-between gap-2 pl-2 text-[10px]">
                       <dt className="text-[#5F636E]">Free delivery discount</dt>
                       <dd className="font-bold text-[#0b6b56]">−{formatTaka(delivery.shippingDiscountPaisa)}</dd>
                     </div>
                   ) : null}
+                  {delivery && delivery.shippingDiscountPaisa && delivery.shippingDiscountPaisa !== "0" ? (
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[#535766]">Delivery fee</dt>
+                      <dd className="font-semibold text-[#535766]">{delivery.totalPaisa === "0" ? "Free" : formatTaka(delivery.totalPaisa)}</dd>
+                    </div>
+                  ) : null}
                   {delivery
-                    ? delivery.sellers.map((seller) => (
-                        <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
-                          <dt className="text-[#5F636E]">
-                            {seller.storeName}
-                            {seller.subsidy
-                              ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
-                              : ""}
-                          </dt>
-                          <dd className="text-[#535766]">
-                            {seller.freeShippingApplied ? "Free delivery" : formatTaka(seller.deliveryFeePaisa)}
-                            {seller.subsidy && seller.deliveryFeePaisa !== "0" && seller.subsidy.source === "PRODUCT" ? ` (−${formatTaka(seller.subsidy.amountPaisa)} product offer)` : ""}
-                          </dd>
-                        </div>
-                      ))
+                    ? delivery.sellers.map((seller) => {
+                        const sellerGross = deliveryGrossPaisa(seller);
+                        const label = sellerDeliveryLabel(seller);
+                        return (
+                          <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10px]">
+                            <dt className="text-[#5F636E]">
+                              {seller.storeName}
+                              {seller.subsidy
+                                ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
+                                : ""}
+                            </dt>
+                            <dd className="text-[#535766]">
+                              {label === "Free delivery"
+                                ? "Free delivery"
+                                : seller.shippingDiscountPaisa && seller.shippingDiscountPaisa !== "0"
+                                  ? `${formatTaka(sellerGross.toString())} → ${formatTaka(label)}`
+                                  : formatTaka(label)}
+                            </dd>
+                          </div>
+                        );
+                      })
                     : null}
                   <div className="flex justify-between gap-2">
                     <dt className="text-[#535766]">Discount</dt>

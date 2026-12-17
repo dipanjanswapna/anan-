@@ -30,8 +30,22 @@ the server from the live cart and the delivery rate table.
 - Each seller in a multi-seller cart ships separately and is charged the rate
   once, against that seller's discounted subtotal. Free delivery applies per
   seller above its threshold.
+- Each active `DeliveryRate` also has a per-500 g weight step
+  (`weightFeePerStepPaisa`) and daily/active flags. The shipment fee before
+  offers is zone fee + weight steps; the free-delivery engine then subtracts
+  the single highest eligible benefit (minimum-order rule, product rule, coupon
+  shipping discount or the legacy per-zone threshold). The fee never goes
+  negative.
 - `Order.deliveryFeePaisa` is the sum. Each `SellerOrder.deliveryFeePaisa` holds
-  its own share.
+  its own share; the quote also returns `grossFeePaisa` (before offers),
+  `shippingDiscountPaisa` and `totalPaisa` (payable), so the cart and checkout
+  rows add up exactly.
+- Public estimates use the same engine. `GET /delivery/quote` and
+  `GET /delivery/postcode` (also `GET /customers/delivery-check`) accept
+  `division`, `subtotalPaisa`, optional `weightGrams` and optional
+  `productId`/`variantId`/`categoryId`/`sellerId`, and run the active rate +
+  active free rules through `quotePublicDelivery`. Coupon shipping needs a real
+  cart and is resolved by the checkout quote.
 
 ## Quote before checkout
 
@@ -42,9 +56,19 @@ the server from the live cart and the delivery rate table.
   - `delivery`: total fee, per-seller breakdown with fee and free-delivery flag,
     and the delivery window.
   - `itemCount`.
+- The cart page (`/cart`) loads the customer's addresses, selects the default
+  (or the shopper's choice) and calls this endpoint to show the live delivery
+  charge, any free-delivery discount, per-seller rows, delivery days and the
+  running total. Changing the address re-prices immediately; the chosen address
+  is passed to `/checkout?address=<id>` so checkout starts with the same one.
 - The checkout page calls this endpoint whenever the address or promo code
   changes. The order is created from the same `pricedCheckout` function, so the
-  displayed and stored totals cannot drift.
+  displayed and stored totals cannot drift. The summary shows delivery charge
+  before offers, the free-delivery discount and the payable delivery fee as
+  separate lines.
+- The product-page postcode check sends the product id and weight (one item)
+  and shows the same zone + weight + offer estimate, labelled as an estimate
+  until the full cart is priced at checkout.
 
 ## Checkout
 

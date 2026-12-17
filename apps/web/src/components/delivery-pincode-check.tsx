@@ -28,6 +28,9 @@ type CheckResult = {
   place: Place | null;
   feePaisa: string | null;
   feePaisaBase: string | null;
+  weightFeePaisa: string | null;
+  feeBeforeDiscountPaisa: string | null;
+  subsidy: { source: string; amountPaisa: string; funding?: string } | null;
   freeAboveSubtotalPaisa: string | null;
   freeShippingApplied: boolean;
   minDays: number | null;
@@ -57,7 +60,17 @@ function Row({ label, value }: { label: string; value: string }) {
  * and the couriers are the same switchboard the seller and the Admin use,
  * so nothing shown here can disagree with checkout later.
  */
-export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName: string; pricePaisa?: string }) {
+export function DeliveryPincodeCheck({
+  productName,
+  pricePaisa,
+  productId,
+  weightGrams,
+}: {
+  productName: string;
+  pricePaisa?: string;
+  productId?: string;
+  weightGrams?: number | null;
+}) {
   const [postcode, setPostcode] = useState("");
   const [result, setResult] = useState<CheckResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +89,8 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
     try {
       const query = new URLSearchParams({ postcode: value });
       if (pricePaisa) query.set("subtotalPaisa", pricePaisa);
+      if (productId) query.set("productId", productId);
+      if (weightGrams && weightGrams > 0) query.set("weightGrams", String(Math.round(weightGrams)));
       const response = await fetch(`/api/delivery/postcode?${query.toString()}`, { cache: "no-store" });
       const payload = (await response.json().catch(() => ({}))) as CheckResult & { message?: string };
       if (!response.ok) {
@@ -102,9 +117,12 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
   const deliveryFee =
     result?.feePaisa === null || result?.feePaisa === undefined
       ? null
-      : result.freeShippingApplied
+      : result.feePaisa === "0"
         ? "Free"
         : formatTaka(result.feePaisa);
+  const deliveryBefore = result?.feeBeforeDiscountPaisa ? formatTaka(result.feeBeforeDiscountPaisa) : null;
+  const deliverySubsidy = result?.subsidy && result.subsidy.amountPaisa !== "0" ? formatTaka(result.subsidy.amountPaisa) : null;
+  const weightCharge = result?.weightFeePaisa && result.weightFeePaisa !== "0" ? formatTaka(result.weightFeePaisa) : null;
   const deliveryDays =
     result && result.minDays !== null && result.maxDays !== null
       ? result.minDays === result.maxDays
@@ -165,7 +183,16 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
                 {result.place.city ? <Row label="City corporation" value={result.place.city} /> : null}
                 {result.place.district ? <Row label="District" value={result.place.district} /> : null}
                 {result.place.division ? <Row label="Division" value={result.place.division} /> : null}
-                {deliveryFee ? <Row label="Delivery charge" value={deliveryFee} /> : null}
+                {deliverySubsidy && deliveryBefore ? (
+                  <>
+                    <Row label="Delivery charge" value={deliveryBefore} />
+                    <Row label="Delivery offer" value={`−${deliverySubsidy}`} />
+                    <Row label="Delivery fee" value={deliveryFee ?? "—"} />
+                  </>
+                ) : deliveryFee ? (
+                  <Row label="Delivery charge" value={deliveryFee} />
+                ) : null}
+                {weightCharge ? <Row label="Includes weight charge" value={weightCharge} /> : null}
                 {deliveryDays ? <Row label="Delivery in" value={deliveryDays} /> : null}
                 {result.cashOnDelivery ? <Row label="Payment" value="Cash on delivery" /> : null}
                 {activeCourierLabels ? (
@@ -181,6 +208,9 @@ export function DeliveryPincodeCheck({ productName, pricePaisa }: { productName:
                     Free delivery on orders of {formatTaka(result.freeAboveSubtotalPaisa)} or more to this division.
                   </p>
                 ) : null}
+                <p className="pt-0.5 text-[10px] leading-4 text-[#5F636E]">
+                  Estimate for one item. The final charge is calculated at checkout with your full cart, weight, offers or coupon.
+                </p>
               </div>
             </>
           ) : (

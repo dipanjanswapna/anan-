@@ -9,8 +9,17 @@ export class PublicDeliveryController {
   constructor(private readonly commerce: CustomerCommerceService) {}
 
   @Get("delivery-check")
-  deliveryCheck(@Query("postcode") postcode: string, @Query("division") division?: string, @Query("subtotalPaisa") subtotalPaisa?: string) {
-    return this.commerce.postcodeCheck(postcode ?? "", division, subtotalPaisa);
+  deliveryCheck(
+    @Query("postcode") postcode: string,
+    @Query("division") division?: string,
+    @Query("subtotalPaisa") subtotalPaisa?: string,
+    @Query("weightGrams") weightGrams?: string,
+    @Query("productId") productId?: string,
+    @Query("variantId") variantId?: string,
+    @Query("categoryId") categoryId?: string,
+    @Query("sellerId") sellerId?: string,
+  ) {
+    return this.commerce.postcodeCheck(postcode ?? "", division, subtotalPaisa, weightGrams, productId, variantId, categoryId, sellerId);
   }
 }
 

@@ -50,6 +50,14 @@ Billable weight is the higher of actual weight and volumetric weight
 zone base fee + weight fee per step. `DeliveryRate` rows are per division
 with a `DEFAULT` fallback. All money is integer paisa.
 
+The public `GET /delivery/quote` and `GET /delivery/postcode` estimates now run
+the exact same engine as checkout through `quotePublicDelivery` (active zone
+rate, weight steps, legacy threshold, minimum-order and product rules, with
+`maxSubsidyPaisa` caps). The cart page shows a live per-address estimate from
+`/customers/me/checkout/quote`; the product postcode check sends the product id
+and one-item weight and labels its result as an estimate. Coupon shipping
+remains cart-specific and is priced only at checkout quote.
+
 ## Hybrid operations
 
 - **Own rider.** Admin adds riders (name, phone, vehicle, coverage area),
@@ -83,9 +91,11 @@ with a `DEFAULT` fallback. All money is integer paisa.
 
 ## API (existing convention)
 
-- `GET /delivery/quote?division=&subtotalPaisa=` — public quote, same data
-  the checkout prices with.
-- `GET /delivery/postcode` — postcode fee, days and live couriers.
+- `GET /delivery/quote?division=&subtotalPaisa=&weightGrams=&productId=` —
+  public estimate, same engine the checkout prices with.
+- `GET /delivery/postcode?postcode=&division=&subtotalPaisa=&weightGrams=&productId=` —
+  postcode fee (before offers, weight charge, offer subsidy, payable fee),
+  days and live couriers.
 - `GET /admin/delivery/rates`, `PATCH /admin/delivery/rates/:division`
 - `GET/POST/PATCH /admin/delivery/promotions` — free-delivery rules
   (PATCH also approves/rejects seller offers via `status`).
