@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, Noto_Sans_Bengali } from "next/font/google";
 import { CmsAnnouncementBar } from "@/components/cms/cms-announcement-bar";
 import { MetaPixel } from "@/components/meta-pixel";
+import { AnalyticsTracker } from "@/components/analytics-tracker";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
 import { ToastHost } from "@/components/toast";
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(websiteStructuredData) }} />
         <CmsAnnouncementBar />
         <MetaPixel />
+        <AnalyticsTracker />
         <div id="content">{children}</div>
         <ConfirmDialogHost />
         <ToastHost />

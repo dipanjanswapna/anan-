@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
+  Activity, BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
   Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone, KeyRound,
 } from "lucide-react";
@@ -60,6 +60,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/payments-review", label: "Payment review", icon: ShieldAlert },
         { href: "/admin/delivery", label: "Delivery settings", icon: Truck },
         { href: "/admin/meta-ads", label: "Meta Ads Center", icon: Megaphone },
+        { href: "/admin/analytics", label: "Performance & analytics", icon: Activity },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
         { href: "/admin/assistant", label: "UI assistant", icon: Sparkles },
       ],

@@ -1,0 +1,88 @@
+{
+  "generatedAt": "2026-12-17T05:40:31.528Z",
+  "gitHead": "283e365a804e78fd231f2442f16cb41863c1f014",
+  "skippedBuild": true,
+  "failed": 0,
+  "results": [
+    {
+      "name": "api-typecheck",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 46547,
+      "tail": "> @anan/api@0.1.0 typecheck /workspace/chats/889c84308aabaff5792a6729/apps/api\n> tsc --noEmit"
+    },
+    {
+      "name": "api-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 63507,
+      "tail": "Test Suites: 83 passed, 83 total\nTests:       652 passed, 652 total\nSnapshots:   0 total\nTime:        59.556 s\nRan all test suites."
+    },
+    {
+      "name": "api-build",
+      "status": "skipped",
+      "reason": "--no-build"
+    },
+    {
+      "name": "web-typecheck",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 41466,
+      "tail": "> @anan/web@0.1.0 typecheck /workspace/chats/889c84308aabaff5792a6729/apps/web\n> tsc --noEmit"
+    },
+    {
+      "name": "web-lint",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 67096,
+      "tail": "> @anan/web@0.1.0 lint /workspace/chats/889c84308aabaff5792a6729/apps/web\n> eslint ."
+    },
+    {
+      "name": "web-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 14518,
+      "tail": "Tests  51 passed (51)\n   Start at  05:40:16\n   Duration  11.85s (transform 224ms, setup 0ms, collect 7.89s, tests 67ms, environment 1ms, prepare 1.26s)\n\n\u001b[33mThe CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.\u001b[39m"
+    },
+    {
+      "name": "web-build",
+      "status": "skipped",
+      "reason": "--no-build"
+    },
+    {
+      "name": "security-scan",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 293,
+      "tail": "[security-scan] no obvious secrets found."
+    },
+    {
+      "name": "ops-script-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 1175,
+      "tail": "ℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 1103.491949"
+    },
+    {
+      "name": "worker-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 725,
+      "tail": ".................\n----------------------------------------------------------------------\nRan 17 tests in 0.037s\n\nOK"
+    },
+    {
+      "name": "social-ai-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 83,
+      "tail": "...........\n----------------------------------------------------------------------\nRan 11 tests in 0.003s\n\nOK"
+    },
+    {
+      "name": "autopromotion-tests",
+      "status": "pass",
+      "exitCode": 0,
+      "durationMs": 69,
+      "tail": "............\n----------------------------------------------------------------------\nRan 12 tests in 0.002s\n\nOK"
+    }
+  ]
+}

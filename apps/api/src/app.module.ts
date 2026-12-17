@@ -24,6 +24,7 @@ import { DeliveryModule } from "./modules/delivery/delivery.module";
 import { CommissionModule } from "./modules/commission/commission.module";
 import { MetaAdsModule } from "./modules/meta-ads/meta.module";
 import { MediaModule } from "./modules/media/media.module";
+import { AnalyticsModule } from "./modules/analytics/analytics.module";
 
 @Module({
   imports: [
@@ -193,6 +194,11 @@ import { MediaModule } from "./modules/media/media.module";
         META_CREDENTIAL_SECRET: Joi.string().min(32).optional(),
         META_CONVERSIONS_WORKER: Joi.string().valid("true", "false", "0").optional(),
         META_CONVERSIONS_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).optional(),
+        // In-house performance and analytics system. Flush buffered counters
+        // on an interval, keep daily rows for the retention window.
+        ANALYTICS_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
+        ANALYTICS_FLUSH_INTERVAL_MS: Joi.number().integer().min(5000).max(300000).default(30000),
+        ANALYTICS_RETENTION_DAYS: Joi.number().integer().min(7).max(365).default(90),
       }),
     }),
     PrismaModule,
@@ -218,6 +224,7 @@ import { MediaModule } from "./modules/media/media.module";
     CommissionModule,
     MetaAdsModule,
     MediaModule,
+    AnalyticsModule,
   ],
 })
 export class AppModule {}

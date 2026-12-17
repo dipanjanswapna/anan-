@@ -1,6 +1,8 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-15 (Shannon pentest workflow added, KI-077; Admin OpenUI Gateway assistant with model picker, persisted threads and mid-stream errors added, KI-078; security review and production hardening added, KI-079). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-17 (in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+
+> 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
 ## How to read this register (Item 8 rule)
 
@@ -1260,6 +1262,28 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Proof:** API typecheck/build exit 0; affected Jest suites pass (`session-revocation-write`, `otp-resend-verify-race`, `seller-payout-refund-race`); web typecheck/lint/build exit 0; Playwright config loads the seeded consent state. Runtime PostgreSQL proof is pending CI.
 - **Verified:** Local build/typecheck/test only. Not verified: PostgreSQL advisory-lock call (no PostgreSQL here), full Playwright suite (local Chromium missing `libglib-2.0.so.0`).
 - **State:** Fixed in code; CI verification pending.
+
+### KI-081 Web build warnings: unresolved `ai` import and missing Next ESLint plugin
+- **Severity:** P3 (the build still exits 0; the warnings can hide a real breakage later).
+- **Area:** Web build / Admin OpenUI assistant.
+- **Evidence:** `next build` on 2026-12-17 completed with exit 0 and warned `Module not found: Can't resolve 'ai'` from `@openuidev/react-headless` imported through `@openuidev/react-ui` in `admin-openui-assistant.tsx`, and `The Next.js plugin was not detected in your ESLint configuration`. The review runner passes else; no runtime error was reproduced.
+- **Action:** check whether `@openuidev/react-headless` needs the `ai` package as a peer dependency for the assistant; add `ai` only if the path is executed and a test covers it. Configure the Next ESLint plugin or confirm `eslint-config-next` is intentional.
+- **ID:** KI-081.
+- **Fix commit:** none yet.
+- **Proof:** `docs/reviews/code-review-2026-12-17.md`; full-app review output.
+- **Verified:** Local build warning only. Not verified: browser assistant flow, Staging, Production.
+- **State:** Open.
+
+### KI-082 Performance and analytics system is built but not runtime-verified
+- **Severity:** P3 (additive observability; no existing flow depends on it, but the new migration and tracking are unproven at runtime).
+- **Area:** Analytics / web / API / database.
+- **Evidence:** New `modules/analytics` (aggregator, service, controllers, global `ApiMetricsInterceptor`), web `AnalyticsTracker` in the root layout, `/api/analytics/*` and `/api/admin/analytics` relays, Admin page `/admin/analytics`, and migration `20261217120000_performance_analytics` adding `PageViewDaily`, `AnalyticsVisitorDaily`, `WebVitalDaily`, `ApiMetricDaily`. Tracking starts only after Analytics cookie consent, respects Do Not Track, skips `/admin`, `/seller`, `/api`, `/_next`, stores no raw IP, user agent, query string or account id, and prunes rows past `ANALYTICS_RETENTION_DAYS` (default 90). Proof: API `analytics.spec.ts` 15/15, full API Jest 84 suites / 667 tests, API typecheck + `nest build`, web `analytics-client.test.ts` 4/4, web Vitest 55/55, web typecheck + ESLint + `next build`.
+- **Action:** apply the new migration on a disposable PostgreSQL, open the storefront in a real browser to confirm pageview/vitals flushes, check the Admin dashboard with real rows, and run two API replicas to confirm visitor dedupe; then run Playwright before calling it verified.
+- **ID:** KI-082.
+- **Fix commit:** none yet (uncommitted working tree change).
+- **Proof:** `docs/analytics/performance-analytics.md`; unit tests listed above.
+- **Verified:** Local unit tests and typecheck only. Not verified: PostgreSQL migration replay, real browser tracking, multi-replica behaviour, Staging, Production.
+- **State:** Open.
 
 ## Resolved in the 2026-12-13 passes
 

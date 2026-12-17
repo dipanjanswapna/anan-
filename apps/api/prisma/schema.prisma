@@ -4696,3 +4696,70 @@ model MetaCatalogSyncLog {
   @@index([createdAt])
   @@index([sellerId, createdAt])
 }
+
+// ---------------------------------------------------------------------------
+// Performance and analytics (in-house, no external provider)
+// ---------------------------------------------------------------------------
+
+/// Daily storefront page views per path and host-only referrer.
+model PageViewDaily {
+  id           String   @id @default(cuid())
+  dayKey       String
+  path         String
+  referrerHost String   @default("")
+  views        Int      @default(0)
+  visitors     Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([dayKey, path, referrerHost])
+  @@index([dayKey])
+}
+
+/// Pseudonymous daily visitor hashes used to count unique visitors once per
+/// day and path. Pruned with the rest of the analytics rows.
+model AnalyticsVisitorDaily {
+  id           String   @id @default(cuid())
+  dayKey       String
+  path         String
+  referrerHost String   @default("")
+  visitorHash  String
+  createdAt    DateTime @default(now())
+
+  @@unique([dayKey, path, referrerHost, visitorHash])
+  @@index([dayKey])
+  @@index([createdAt])
+}
+
+/// Daily Core Web Vitals samples grouped by page, metric and server rating.
+model WebVitalDaily {
+  id        String   @id @default(cuid())
+  dayKey    String
+  path      String
+  metric    String
+  rating    String
+  count     Int      @default(0)
+  sumValue  Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([dayKey, path, metric, rating])
+  @@index([dayKey, metric])
+}
+
+/// Daily API request counters grouped by route pattern and status class.
+model ApiMetricDaily {
+  id              String   @id @default(cuid())
+  dayKey          String
+  method          String
+  route           String
+  statusClass     String
+  count           Int      @default(0)
+  totalDurationMs Float    @default(0)
+  slowCount       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([dayKey, method, route, statusClass])
+  @@index([dayKey, route])
+}

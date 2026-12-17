@@ -16,6 +16,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Repository structure and ownership map](architecture/repository-map.md)
 - [Architecture overview](architecture/overview.md)
 - [Scaling and runtime](architecture/scaling-and-runtime.md)
+- [Performance and analytics](analytics/performance-analytics.md) — in-house anonymous storefront traffic, Core Web Vitals and API timings, Admin dashboard at `/admin/analytics`, consent and retention rules.
 - [Transactional outbox](architecture/transactional-outbox.md) — enqueue contract, dispatcher with leases/retries/dead letters, registered handlers and Admin operations API.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
