@@ -1278,12 +1278,12 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Severity:** P3 (additive observability; no existing flow depends on it, but the new migration and tracking are unproven at runtime).
 - **Area:** Analytics / web / API / database.
 - **Evidence:** New `modules/analytics` (aggregator, service, controllers, global `ApiMetricsInterceptor`), web `AnalyticsTracker` in the root layout, `/api/analytics/*` and `/api/admin/analytics` relays, Admin page `/admin/analytics`, and migration `20261217120000_performance_analytics` adding `PageViewDaily`, `AnalyticsVisitorDaily`, `WebVitalDaily`, `ApiMetricDaily`. Tracking starts only after Analytics cookie consent, respects Do Not Track, skips `/admin`, `/seller`, `/api`, `/_next`, stores no raw IP, user agent, query string or account id, and prunes rows past `ANALYTICS_RETENTION_DAYS` (default 90). Proof: API `analytics.spec.ts` 15/15, full API Jest 84 suites / 667 tests, API typecheck + `nest build`, web `analytics-client.test.ts` 4/4, web Vitest 55/55, web typecheck + ESLint + `next build`.
-- **Action:** apply the new migration on a disposable PostgreSQL, open the storefront in a real browser to confirm pageview/vitals flushes, check the Admin dashboard with real rows, and run two API replicas to confirm visitor dedupe; then run Playwright before calling it verified.
+- **Action:** open the storefront in a real browser to confirm pageview/vitals flushes, run two API replicas to confirm visitor dedupe, and run Playwright before calling it verified.
 - **ID:** KI-082.
-- **Fix commit:** none yet (uncommitted working tree change).
-- **Proof:** `docs/analytics/performance-analytics.md`; unit tests listed above.
-- **Verified:** Local unit tests and typecheck only. Not verified: PostgreSQL migration replay, real browser tracking, multi-replica behaviour, Staging, Production.
-- **State:** Open.
+- **Fix commit:** `5a1920d`.
+- **Proof:** `docs/analytics/performance-analytics.md`; unit tests listed above. PostgreSQL 16.2 replay on 2026-12-17: 97 migrations applied from empty with `prisma migrate deploy`; `migrate status` up to date; `migrate diff` from database and from migrations with shadow DB both exit 0 (no drift). API started against the migrated database and reported ready. `POST /analytics/pageview` (3 valid, 1 refused for `/admin/secret`) and `POST /analytics/vitals` (valid LCP 1500, invalid metric 400) returned as expected; flushed rows landed in all four tables with 1 unique visitor for two views; `GET /admin/analytics?days=7` returned 200 with totalViews 3, totalVisitors 2, LCP GOOD 1500, and 12 API requests; no token 401, customer token 403.
+- **Verified:** Local unit tests, typecheck, PostgreSQL migration replay and API runtime collection/Admin read on PostgreSQL 16.2. Not verified: real browser tracking and Web Vitals, multi-replica flush, Staging, Production.
+- **State:** Partly verified (database and API write/read path); real browser and multi-replica checks still open.
 
 ## Resolved in the 2026-12-13 passes
 

@@ -90,6 +90,14 @@ when good + needs-improvement reaches 75%, otherwise Poor.
 - Migration: `apps/api/prisma/migrations/20261217120000_performance_analytics`.
   Apply with `pnpm --filter @anan/api exec prisma migrate deploy` on a real
   database before using the dashboard.
-- Not verified yet: PostgreSQL migration replay on a real server, a real
-  browser session sending page views/vitals, two API replicas flushing at the
-  same time, Staging, Production.
+- PostgreSQL 16.2 replay (2026-12-17): 97 migrations applied from an empty
+  database; `prisma migrate status` reported up to date; `prisma migrate diff`
+  from the database URL and from the migration history with a shadow database
+  both reported no difference. The four tables and their indexes exist.
+- API runtime on that database: the API reported ready, accepted page views
+  and an LCP vital, refused `/admin/secret`, rejected an unknown vital metric
+  with 400, flushed rows into all four tables (two views by one visitor counted
+  as one visitor), and `GET /admin/analytics?days=7` returned the totals with
+  401 without a token and 403 for a customer token.
+- Not verified yet: a real browser session sending page views/vitals, two API
+  replicas flushing at the same time, Staging, Production.
