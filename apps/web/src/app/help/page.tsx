@@ -97,6 +97,9 @@ export default async function HelpPage() {
           <p className="mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Here when you need us</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-[-1.2px] text-[#26183c] sm:text-[40px]">Help centre</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f849e]">Straight answers about shopping, delivery, cash on delivery, returns and how ANAN reviews sellers and products.</p>
+          <Link href="/user-manual" className="mt-4 inline-flex text-sm font-bold text-brand-700 underline underline-offset-4">
+            বাংলা ব্যবহার নির্দেশিকা
+          </Link>
         </div>
       </section>
 
