@@ -1307,6 +1307,17 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local typecheck, lint, build and browser checks listed above. Not verified: mobile/tablet checkout steps 2–3 and mobile summary expand interaction (headless Chromium crashed on missing-font fallback during those clicks), full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
+### KI-086 Auth UI refresh is verified locally only
+- **Severity:** P3 (visual and interaction polish only; auth, session, OTP and password behaviour are unchanged).
+- **Area:** Web auth shell and forms (`apps/web/src/components/auth-layout.tsx`, `customer-auth-form.tsx`, `password-auth-form.tsx`, `globals.css`).
+- **Evidence:** Sign-in/sign-up shell now uses `.auth-*` primitives (ken-burns background, floating accent orbs, staggered entrance, smooth step-indicator transitions, gentle card hover lift, reduced-motion-safe). Both OTP and password forms keep their ids, labels, aria and submit flows; only class names and motion were added. No auth logic changed.
+- **Action:** run a desktop-width browser render (left panel), mobile/tablet interaction pass and the full Playwright suite; add a Figma file link for frame-level matching.
+- **ID:** KI-086.
+- **Fix commit:** this branch.
+- **Proof:** `docs/web/ui-ux-foundation.md`; web `tsc` exit 0, ESLint 0 errors, `next build` exit 0; browser render of `/login` and `/signup` at 500px width with 0 page errors (console: expected 401 session + 403 manifest).
+- **Verified:** Local typecheck, build and mobile-width browser render. Not verified: desktop left-panel render, mobile/tablet interaction, full Playwright E2E suite, Staging, Production, Figma frame-level matching.
+- **State:** Partly verified (local only); Staging and Production open.
+
 ### KI-084 Dynamic delivery charge is verified locally only
 - **Severity:** P3 (customer-facing pricing display and public estimates; checkout total logic itself was already authoritative).
 - **Area:** Delivery pricing / cart / checkout / product page.

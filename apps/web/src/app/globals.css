@@ -747,3 +747,50 @@ body.social-dark-body { background-color: #0f1014; }
   .commerce-live-dot::before { animation: none; }
   .commerce-skeleton::after { animation: none; }
 }
+
+/* ── Auth (sign-in / sign-up) polish ─────────────────────────────────────
+   Split-screen auth shell motion. Reuses commerce rise/fade keyframes. */
+.auth-page { background: #fff; }
+.auth-rise { animation: commerce-rise .42s cubic-bezier(.2, .7, .2, 1) both; }
+.auth-rise-1 { animation-delay: .06s; }
+.auth-rise-2 { animation-delay: .12s; }
+.auth-rise-3 { animation-delay: .18s; }
+.auth-fade { animation: commerce-fade .32s ease both; }
+.auth-card { transition: box-shadow .25s ease, transform .25s ease; }
+.auth-card:hover { box-shadow: 0 6px 24px -12px rgba(40, 44, 63, .18); }
+.auth-kenburns { animation: auth-kenburns 22s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes auth-kenburns {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.08) translate3d(-1.5%, -1%, 0); }
+}
+.auth-orb {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(40px);
+  opacity: .35;
+  pointer-events: none;
+}
+.auth-orb-1 {
+  top: 18%;
+  right: 8%;
+  width: 220px;
+  height: 220px;
+  background: radial-gradient(circle, rgba(255, 63, 108, .55), transparent 70%);
+  animation: auth-float 9s ease-in-out infinite;
+}
+.auth-orb-2 {
+  bottom: 12%;
+  left: 6%;
+  width: 160px;
+  height: 160px;
+  background: radial-gradient(circle, rgba(255, 144, 90, .45), transparent 70%);
+  animation: auth-float 11s ease-in-out infinite reverse;
+}
+@keyframes auth-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -18px, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-rise, .auth-fade, .auth-kenburns, .auth-orb-1, .auth-orb-2 { animation: none; }
+  .auth-card:hover { transform: none; }
+}

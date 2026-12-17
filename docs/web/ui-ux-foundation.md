@@ -139,3 +139,27 @@ money or schema logic changed.
 - **Figma:** the connected Figma account was checked, but no design file link was
   supplied in the session. This pass follows `docs/brand/brand-guidelines.md`;
   share a Figma file/team link to align to specific frames or tokens.
+
+## Auth UI refresh (December 2026)
+
+Scope: `components/auth-layout.tsx`, `components/customer-auth-form.tsx`,
+`components/password-auth-form.tsx` and the `.auth-*` block in
+`app/globals.css`. No auth, session, OTP or password logic changed.
+
+- **Shared primitives:** `.auth-rise` / `.auth-fade` (entrance motion, reusing
+  the commerce keyframes), `.auth-card` (hover lift), `.auth-kenburns` and
+  `.auth-orb*` (subtle left-panel drift/floating accents), all disabled under
+  `prefers-reduced-motion`.
+- **Layout (`AuthLayout`):** split screen kept; left panel gains a slow
+  ken-burns background, soft floating accent orbs and staggered entrance for
+  the eyebrow, heading, body and benefit list; right panel form container fades
+  in. Mobile/tablet show the compact header logo and full-width form (left panel
+  hidden below `lg`).
+- **Forms:** step indicator circles and connector now transition smoothly;
+  cards keep the 4px brand radius with a gentle hover lift; loading spinners
+  unchanged. All ids, labels, aria and submit flows are unchanged.
+- **Responsive:** left panel hidden below `lg`; form container max width 440px;
+  mobile single column with 16px side padding.
+- **Figma:** no design file link supplied in the session; this pass follows
+  `docs/brand/brand-guidelines.md`. Share a Figma file/team link to align to
+  specific frames or tokens. Frame-level matching is **not verified**.

@@ -172,7 +172,7 @@ export function PasswordAuthForm({
   const submitLabel = mode === "signin" ? "Sign in" : mode === "signup" ? "Create my account" : "Send reset code";
 
   return (
-    <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+    <div className="auth-card rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7 commerce-rise">
       <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
 
       {step === "code" ? (

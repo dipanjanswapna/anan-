@@ -135,19 +135,19 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
   const codeLabel = mode === "signup" ? "Verify & create account" : mode === "admin" ? "Verify & open admin console" : "Verify & sign in";
 
   return (
-    <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+    <div className="auth-card rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7 commerce-rise">
       <div className="flex items-center gap-2" aria-hidden>
         <span
           className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
-            step === "details" ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#FFF0F4] text-[#C21847]"
-          }`}
+            step === "details" ? "bg-[#D61C4E] text-white" : "bg-[#FFF0F4] text-[#C21847]"
+          } transition-all duration-300`}
         >
           {step === "code" ? <Check size={12} /> : "1"}
         </span>
-        <span className={`h-px flex-1 ${step === "code" ? "bg-[#D61C4E] hover:bg-[#C21847]" : "bg-[#EAEAEC]"}`} />
+        <span className={`h-px flex-1 transition-colors duration-300 ${step === "code" ? "bg-[#D61C4E]" : "bg-[#EAEAEC]"}`} />
         <span
-          className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold ${
-            step === "code" ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#F5F5F6] text-[#5F636E]"
+          className={`grid h-6 w-6 place-items-center rounded-full text-[10.5px] font-extrabold transition-all duration-300 ${
+            step === "code" ? "bg-[#D61C4E] text-white" : "bg-[#F5F5F6] text-[#5F636E]"
           }`}
         >
           2
