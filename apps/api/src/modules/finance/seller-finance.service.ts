@@ -704,7 +704,7 @@ export class AdminFinanceService {
     // read it back. This is idempotent and bounded by the page size.
     await ensureDeliveryProofs(this.prisma, sellerOrderIds);
     const proofs = await readProofs(this.prisma, sellerOrderIds);
-    const changesByOrder = new Map<string, Array<{ at: Date; oldPaisa: string | null; newPaisa: string | null; actorUserId: string }>>();
+    const changesByOrder = new Map<string, Array<{ at: Date; oldPaisa: string | null; newPaisa: string | null; actorUserId: string | null }>>();
     for (const audit of audits) {
       const meta = (audit.metadata ?? {}) as { oldPaisa?: unknown; newPaisa?: unknown };
       const list = changesByOrder.get(audit.targetId) ?? [];
