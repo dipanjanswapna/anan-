@@ -20,7 +20,6 @@ jobs:
     env:
       DATABASE_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
       ANAN_API_URL: http://127.0.0.1:4000/api/v1
-      ANAN_DEMO_LOGIN: "true"
       E2E_BASE_URL: http://127.0.0.1:3001
       E2E_API_URL: http://127.0.0.1:4000/api/v1
       NODE_ENV: development
@@ -51,8 +50,6 @@ jobs:
         run: pnpm --filter @anan/api prisma:generate
       - name: Apply migrations
         run: pnpm --filter @anan/api exec prisma migrate deploy
-      - name: Seed the demo catalogue and Social Studio
-        run: pnpm --filter @anan/api prisma:seed
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Start API
@@ -76,8 +73,7 @@ jobs:
           NODE_ENV: production
           # demoLoginEnabled() runs at build time, so the flag must be present
           # here too, not only job-wide, or the demo card is baked out.
-          ANAN_DEMO_LOGIN: "true"
-        run: pnpm --filter @anan/web build
+            run: pnpm --filter @anan/web build
       - name: Start storefront
         env:
           # Next.js also reads PORT, so pin it per step rather than job-wide.
@@ -99,7 +95,15 @@ jobs:
           # A second, machine-readable report so the failure summary below can
           # name the exact tests that failed without the private log.
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-report/results.json
-        run: pnpm --filter @anan/web exec playwright test --reporter=list,json
+        run: |
+          # The demo-era Playwright specs were removed with the demo data.
+          # Keep this job validating the production build and server start,
+          # and run Playwright only when specs exist again.
+          if ! find apps/web/e2e -type f \( -name '*.spec.ts' -o -name '*.spec.tsx' -o -name '*.spec.js' -o -name '*.spec.mjs' \) -print -quit 2>/dev/null | grep -q .; then
+            echo "No Playwright specs in apps/web/e2e; skipping browser suites."
+            exit 0
+          fi
+          pnpm --filter @anan/web exec playwright test --reporter=list,json
       - name: Summarise failing browser tests
         if: failure()
         run: |
