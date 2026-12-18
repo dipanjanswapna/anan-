@@ -1263,16 +1263,16 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local build/typecheck/test only. Not verified: PostgreSQL advisory-lock call (no PostgreSQL here), full Playwright suite (local Chromium missing `libglib-2.0.so.0`).
 - **State:** Fixed in code; CI verification pending.
 
-### KI-081 Web build warnings: unresolved `ai` import and missing Next ESLint plugin
+### KI-081 Web build warnings: unresolved `ai` import and missing Next ESLint plugin — RESOLVED
 - **Severity:** P3 (the build still exits 0; the warnings can hide a real breakage later).
 - **Area:** Web build / Admin OpenUI assistant.
 - **Evidence:** `next build` on 2026-12-17 completed with exit 0 and warned `Module not found: Can't resolve 'ai'` from `@openuidev/react-headless` imported through `@openuidev/react-ui` in `admin-openui-assistant.tsx`, and `The Next.js plugin was not detected in your ESLint configuration`. The review runner passes else; no runtime error was reproduced.
-- **Action:** the Next ESLint plugin warning is fixed: `@next/eslint-plugin-next` is a direct devDependency and is registered in `apps/web/eslint.config.js` (including a config block for the config file so Next detects it); the one error it raised (`<a href="/products">` in `creator-follow-button.tsx`) now uses `next/link`. For `ai`: `@openuidev/react-headless` marks `ai` as an optional peer and imports it only inside `parseUIMessageStream` for `vercelAIAdapter`; the app uses `fetchLLM` with `openAIMessageFormat` and never calls that adapter, so `ai` was not added (per this item's rule). If the assistant later uses `vercelAIAdapter`, add `ai@^6 || ^7` with a test.
+- **Action:** the Next ESLint plugin warning is fixed: `@next/eslint-plugin-next` is a direct devDependency and is registered in `apps/web/eslint.config.js` (including a config block for the config file so Next detects it); the one error it raised (`<a href="/products">` in `creator-follow-button.tsx`) now uses `next/link`. For `ai`: `@openuidev/react-headless` marks `ai` as an optional peer and imports it only inside `parseUIMessageStream` for `vercelAIAdapter`; the app uses `fetchLLM` with `openAIMessageFormat` and never calls that adapter. `apps/web/next.config.ts` now maps the optional `ai` module to an empty module in webpack, so the build warning is gone without adding the unused SDK. If the assistant later uses `vercelAIAdapter`, add `ai@^6 || ^7`, remove that alias and add a test.
 - **ID:** KI-081.
 - **Fix commit:** this branch.
-- **Proof:** `docs/reviews/code-review-2026-12-17.md`; `pnpm --filter @anan/web lint` exit 0 (0 errors, 74 `@next/next/no-img-element` warnings); `pnpm --filter @anan/web typecheck` exit 0; `pnpm --filter @anan/web build` exit 0 and the Next ESLint plugin warning is gone, with only the `ai` module warning left.
+- **Proof:** `docs/reviews/code-review-2026-12-17.md`; `pnpm --filter @anan/web lint` exit 0 (0 errors, 74 `@next/next/no-img-element` warnings); `pnpm --filter @anan/web typecheck` exit 0; `pnpm --filter @anan/web build` exit 0 with no ESLint plugin warning and no `ai` module warning (webpack alias to an empty module in `apps/web/next.config.ts`).
 - **Verified:** Local lint, typecheck and build. Not verified: the admin assistant flow in a browser (the `vercelAIAdapter` path is not used by the app), Staging, Production.
-- **State:** Partly fixed (ESLint plugin warning resolved; `ai` warning remains, non-blocking).
+- **State:** Resolved in code; Staging and Production verification stay open.
 
 ### KI-082 Performance and analytics system is built but not runtime-verified
 - **Severity:** P3 (additive observability; no existing flow depends on it, but the new migration and tracking are unproven at runtime).
@@ -1307,7 +1307,31 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local typecheck, lint, build and browser checks listed above. Not verified: mobile/tablet checkout steps 2–3 and mobile summary expand interaction (headless Chromium crashed on missing-font fallback during those clicks), full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
-### KI-086 Auth UI refresh is verified locally only
+### KI-090 — Resend email is coded but live API needs the API key and a verified domain
+
+- **Severity:** P2 (email verification links, order emails and commission notices stay unavailable or skipped on the live API until configured).
+- **Area:** Transactional email / Resend.
+- **Evidence (2026-12-18):** `EmailDeliveryService` supports `EMAIL_PROVIDER=resend` and the unit tests pass. The connected Resend account has only a send-only key, so a new key could not be created from the integration. `RESEND_API_KEY` is not set on Render. A test email from `onboarding@resend.dev` to the account owner was accepted (`id 01a289f2-41a4-7ccb-8f2b-6a3c0d598362`), but Resend refused other recipients with `403` because no sending domain is verified. The code changes are not pushed, so Render still runs the old build.
+- **Next action:** verify a domain in Resend, create a sending API key, set `RESEND_API_KEY`, `EMAIL_FROM` and `EMAIL_PROVIDER=resend` on Render, push the code, redeploy, then send one real verification email.
+
+### KI-089 — Uptime alerts are email only; no escalation or status page
+
+- **Severity:** P3 (monitoring exists and detects outages, but paging depends on one email inbox).
+- **Area:** Better Stack uptime monitoring.
+- **Evidence (2026-12-18):** Both live monitors (`ANAN Web — Homepage` id `5442378`, `ANAN API — Readiness` id `5443495`) report `up`. They were created from the connected Better Stack account, so the repo script `scripts/better-stack-uptime.mjs` has not been run against the live API with `BETTER_STACK_API_TOKEN` yet. Alerts use the account email only (`sms`, `call`, `push` off), there is no escalation policy, and no public status page exists. The 300 s API check also keeps the Render free instance awake, which uses most of the 750 monthly free instance hours.
+- **Next action:** add an SMS/call escalation policy or on-call channel in Better Stack, run the sync script once with a Uptime API token to prove live idempotency, and decide on a status page and the Render free-hour budget.
+
+### KI-088 — Sentry is configured but the live sites do not run it yet
+
+- Evidence (2026-12-18): Sentry org `anan-49` projects `anan-web` and `anan-api` exist and the DSN env vars are set on Vercel and Render. The SDK code passes local tests/builds, and a direct smoke exception reached the `anan-api` DSN. The changes are not committed/pushed to `main`, so Render and Vercel still serve the older code without Sentry.
+- Next action: commit and push the changes, redeploy Render and Vercel, then load a page and API route to confirm events appear in Sentry.
+
+## KI-087 — Google One Tap sign-in has no Google OAuth client id yet
+
+- Evidence (2026-12-18): `GoogleOneTapService` and the One Tap UI exist, but `GOOGLE_CLIENT_ID` (Render) and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (Vercel) are unset, so the button is hidden and `POST /api/v1/auth/google/one-tap` answers 503. The real Google prompt has not been run.
+- Next action: create a Web OAuth client id in Google Cloud Console with origin `https://anan-web.vercel.app`, set it on Render and Vercel, redeploy both, and try Google sign-in on `/login`.
+
+## KI-086 Auth UI refresh is verified locally only
 - **Severity:** P3 (visual and interaction polish only; auth, session, OTP and password behaviour are unchanged).
 - **Area:** Web auth shell and forms (`apps/web/src/components/auth-layout.tsx`, `customer-auth-form.tsx`, `password-auth-form.tsx`, `globals.css`).
 - **Evidence:** Sign-in/sign-up shell now uses `.auth-*` primitives (ken-burns background, floating accent orbs, staggered entrance, smooth step-indicator transitions, gentle card hover lift, reduced-motion-safe). Both OTP and password forms keep their ids, labels, aria and submit flows; only class names and motion were added. No auth logic changed.

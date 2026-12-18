@@ -22,6 +22,7 @@
     "@nestjs/core": "^10.4.15",
     "@nestjs/platform-express": "^10.4.15",
     "@prisma/client": "^6.19.3",
+    "@sentry/node": "^11.28.0",
     "argon2": "^0.41.1",
     "bkash-payment-gateway": "^2.0.1",
     "class-transformer": "^0.5.1",
@@ -50,6 +51,5 @@
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },
-  "prisma": {
-  }
+  "prisma": {}
 }

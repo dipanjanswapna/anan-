@@ -10,8 +10,12 @@ import { createApiRateLimitMiddleware, LocalIpRateLimiter } from "./modules/auth
 import { AuthRateLimitService } from "./modules/auth/auth-rate-limit.service";
 import { PrismaService } from "./database/prisma.service";
 import { installRequestBodyLimits } from "./modules/media/upload-limits";
+import { captureServerError, flushSentry, initSentry } from "./observability/sentry";
 
 async function bootstrap(): Promise<void> {
+  // Error tracking starts before Nest so startup and request failures are
+  // reported. With no SENTRY_DSN the call is a no-op.
+  initSentry();
   // Logs are not buffered: a logger is never attached later, so buffering would
   // silently swallow startup and fatal errors in production.
   // Body parsing is installed by hand: ordinary requests have a small limit,
@@ -102,14 +106,19 @@ async function bootstrap(): Promise<void> {
 
 process.on("uncaughtException", (error: Error) => {
   Logger.error("Uncaught exception; exiting for restart.", error.stack, "Bootstrap");
-  process.exit(1);
+  captureServerError(error, { fatal: true, kind: "uncaughtException" });
+  void flushSentry(2000).finally(() => process.exit(1));
 });
 process.on("unhandledRejection", (reason: unknown) => {
   Logger.error("Unhandled rejection; exiting for restart.", reason instanceof Error ? reason.stack : String(reason), "Bootstrap");
-  process.exit(1);
+  captureServerError(reason, { fatal: true, kind: "unhandledRejection" });
+  void flushSentry(2000).finally(() => process.exit(1));
 });
 
 bootstrap().catch((error: unknown) => {
   Logger.error("ANAN API failed to start.", error instanceof Error ? error.stack : String(error), "Bootstrap");
-  process.exitCode = 1;
+  captureServerError(error, { fatal: true, kind: "startup" });
+  void flushSentry(2000).finally(() => {
+    process.exitCode = 1;
+  });
 });

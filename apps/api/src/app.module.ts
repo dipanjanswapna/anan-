@@ -104,9 +104,18 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         OTP_MOCK_ALLOWED_PHONES: Joi.string().allow("").optional(),
         // BulkSMSBD (bulksmsbd.net) OTP delivery. Both values must be present;
         // BulkSMSBD wins over the generic adapter when both are configured.
-        // Optional transactional email for seller rate notices (Resend API).
+        // Transactional email delivery. `auto` picks Resend when RESEND_API_KEY
+        // and EMAIL_FROM are set, then SMTP, else stays unconfigured.
+        EMAIL_PROVIDER: Joi.string().valid("auto", "resend", "smtp", "mock", "none").default("auto"),
         RESEND_API_KEY: Joi.string().allow("").optional(),
+        RESEND_API_URL: Joi.string().allow("").uri({ scheme: ["https"] }).optional(),
         EMAIL_FROM: Joi.string().allow("").max(200).optional(),
+        SMTP_HOST: Joi.string().allow("").optional(),
+        SMTP_PORT: Joi.number().port().optional(),
+        SMTP_SECURE: Joi.string().valid("true", "false").optional(),
+        SMTP_USER: Joi.string().allow("").optional(),
+        SMTP_PASS: Joi.string().allow("").optional(),
+        SMTP_FROM: Joi.string().allow("").max(200).optional(),
         BULKSMSBD_API_KEY: Joi.string().allow("").optional(),
         BULKSMSBD_SENDER_ID: Joi.string().allow("").max(60).optional(),
         BULKSMSBD_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
@@ -195,6 +204,15 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         ANALYTICS_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
         ANALYTICS_FLUSH_INTERVAL_MS: Joi.number().integer().min(5000).max(300000).default(30000),
         ANALYTICS_RETENTION_DAYS: Joi.number().integer().min(7).max(365).default(90),
+        // Google One Tap sign-in. Empty keeps the Google button hidden and the
+        // endpoint answers 503 instead of accepting unverifiable tokens.
+        GOOGLE_CLIENT_ID: Joi.string().allow("").max(200).optional(),
+        // Sentry error tracking. Empty keeps reporting off; no other setup key
+        // is needed because source maps are not uploaded from this process.
+        SENTRY_DSN: Joi.string().allow("").max(500).optional(),
+        SENTRY_ENVIRONMENT: Joi.string().allow("").max(60).optional(),
+        SENTRY_RELEASE: Joi.string().allow("").max(120).optional(),
+        SENTRY_TRACES_SAMPLE_RATE: Joi.string().allow("").max(10).optional(),
       }),
     }),
     PrismaModule,
