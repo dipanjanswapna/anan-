@@ -6,6 +6,7 @@ import { CustomerAuthForm } from "@/components/customer-auth-form";
 import { PasswordAuthForm } from "@/components/password-auth-form";
 import { GoogleOneTap } from "@/components/google-one-tap";
 import { currentViewer, homeForRole } from "@/lib/session";
+import { getAuthFeatures } from "@/lib/auth-features";
 
 // The page reads the session cookie, so it must never be cached as static.
 export const dynamic = "force-dynamic";
@@ -26,12 +27,12 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   // An existing account has nothing to sign up for: continue to that account.
   const viewer = await currentViewer();
   if (viewer) redirect(homeForRole(viewer.role, safeNext(params.next)));
-  const commerce = await getCommercePolicy();
-  const codeMode = one(params.code) === "1";
+  const [commerce, features] = await Promise.all([getCommercePolicy(), getAuthFeatures()]);
+  const codeMode = features.smsOtpEnabled && one(params.code) === "1";
   return (
     <AuthLayout deliveryDetail={deliverySummary(commerce)}
       heading="Create your account."
-      subheading="One account with your email address or mobile number. A verified mobile number is needed before your first purchase."
+      subheading={features.smsOtpEnabled ? "One account with your email address or mobile number. A verified mobile number is needed before your first purchase." : "One account with your email address or mobile number. A mobile number is needed before your first purchase."}
     >
       {codeMode ? (
         <>
@@ -44,12 +45,14 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
         </>
       ) : (
         <>
-          <PasswordAuthForm mode="signup" nextPath={safeNext(params.next)} />
-          <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/signup?code=1" className="font-bold text-[#C21847] hover:underline">
-              Sign up with a one-time SMS code
-            </Link>
-          </p>
+          <PasswordAuthForm mode="signup" nextPath={safeNext(params.next)} smsEnabled={features.smsOtpEnabled} />
+          {features.smsOtpEnabled ? (
+            <p className="mt-3 text-center text-[11.5px] text-[#535766]">
+              <Link href="/signup?code=1" className="font-bold text-[#C21847] hover:underline">
+                Sign up with a one-time SMS code
+              </Link>
+            </p>
+          ) : null}
         </>
       )}
       <GoogleOneTap clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? ""} nextPath={safeNext(params.next)} />

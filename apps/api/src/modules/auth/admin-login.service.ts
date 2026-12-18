@@ -6,6 +6,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
 import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
+import { AuthSettingsService } from "./auth-settings.service";
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -139,6 +140,7 @@ export class AdminLoginService {
     private readonly prisma: PrismaService,
     private readonly config?: ConfigService,
     private readonly otp?: OtpService,
+    private readonly authSettings?: AuthSettingsService,
   ) {}
 
   private get mfaEnabled(): boolean {
@@ -161,7 +163,12 @@ export class AdminLoginService {
     // A verified phone is only a usable second factor when an SMS provider is
     // actually configured. Without one, the account falls through to TOTP
     // setup instead of failing on delivery.
-    if (method === "OTP" && (!this.otp || this.otp.smsConfigured === false)) return null;
+    if (
+      method === "OTP" &&
+      (!this.otp || this.otp.smsConfigured === false || (this.authSettings && !(await this.authSettings.isSmsOtpEnabled())))
+    ) {
+      return null;
+    }
     const phone = user.normalizedPhone ?? user.phone;
     if (method === "OTP") {
       await this.otp!.request(phone!, OtpPurpose.ADMIN_LOGIN);

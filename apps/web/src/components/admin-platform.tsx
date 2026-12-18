@@ -27,6 +27,7 @@ type Payload = {
     outboxPending: number; outboxDeadLetter: number; oldestOutboxPendingSeconds: number;
     digitalReview: number;
   };
+  auth: { smsOtpEnabled: boolean; smsProviderConfigured: boolean };
 };
 
 const statuses: CapabilityStatus[] = ["LIVE", "PARTIAL", "PLANNED", "TARGET"];
@@ -55,7 +56,8 @@ export function AdminPlatform() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-    const [drafts, setDrafts] = useState<Record<string, { status: CapabilityStatus; summary: string }>>({});
+  const [smsBusy, setSmsBusy] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, { status: CapabilityStatus; summary: string }>>({});
 
   const load = useCallback(async () => {
     setError("");
@@ -74,6 +76,25 @@ export function AdminPlatform() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function toggleSms(enabled: boolean) {
+    setSmsBusy(true); setError("");
+    try {
+      const response = await fetch("/api/admin/platform/auth/sms", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to change the SMS setting.");
+      toast(payload.message || (enabled ? "SMS OTP is on." : "SMS OTP is off."));
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to change the SMS setting.");
+    } finally {
+      setSmsBusy(false);
+    }
+  }
 
   function draftFor(capability: Capability) {
     return drafts[capability.key] ?? { status: capability.status, summary: capability.summary };
@@ -121,6 +142,40 @@ export function AdminPlatform() {
       </header>
 
       {error ? <p role="alert" className="flex items-center gap-2 rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] p-3 text-[11.5px] text-[#B23A18]"><AlertCircle size={14} aria-hidden />{error}</p> : null}
+
+      <section aria-label="Login and SMS verification" className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 max-w-2xl">
+            <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">Login</p>
+            <h2 className="mt-1 text-[16px] font-extrabold text-[#282C3F]">SMS OTP sign-in and verification</h2>
+            <p className="mt-1.5 text-[11.5px] leading-5 text-[#535766]">
+              Turn this off to hide SMS code sign-in, SMS password reset and phone verification. Password sign-in still works, and checkout accepts a saved mobile number without an SMS code. Turn it on after the SMS provider credentials are added to the API server.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px]">
+              <span className={`rounded-[4px] px-2 py-1 font-bold uppercase tracking-[.06em] ${data?.auth?.smsOtpEnabled ? "bg-[#EAF7F3] text-[#037A62]" : "bg-[#F5F5F6] text-[#535766]"}`}>
+                SMS OTP: {data?.auth?.smsOtpEnabled ? "ON" : "OFF"}
+              </span>
+              <span className={`rounded-[4px] px-2 py-1 font-bold uppercase tracking-[.06em] ${data?.auth?.smsProviderConfigured ? "bg-[#EAF7F3] text-[#037A62]" : "bg-[#FFF6F3] text-[#B23A18]"}`}>
+                Provider: {data?.auth?.smsProviderConfigured ? "Configured" : "Not configured"}
+              </span>
+            </div>
+            {!data?.auth?.smsProviderConfigured ? (
+              <p className="mt-2 text-[11px] leading-5 text-[#8A5A00]">
+                Add <code>BULKSMSBD_API_KEY</code> and <code>BULKSMSBD_SENDER_ID</code> on the API server and deploy before turning SMS on.
+              </p>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            disabled={smsBusy || (!data?.auth?.smsOtpEnabled && !data?.auth?.smsProviderConfigured)}
+            onClick={() => void toggleSms(!data?.auth?.smsOtpEnabled)}
+            className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-[4px] px-4 text-[11px] font-bold uppercase tracking-[.06em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${data?.auth?.smsOtpEnabled ? "bg-[#282C3F] hover:bg-[#3A3F55]" : "bg-[#D61C4E] hover:bg-[#C21847]"}`}
+          >
+            {smsBusy ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : null}
+            {data?.auth?.smsOtpEnabled ? "Turn SMS off" : "Turn SMS on"}
+          </button>
+        </div>
+      </section>
 
       <section aria-label="Live operational queues">
         <h2 className="text-[16px] font-extrabold text-[#282C3F]">Live operational queues</h2>

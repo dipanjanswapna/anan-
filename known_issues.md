@@ -1371,6 +1371,14 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL and browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
+## Resolved in the 2026-12-18 SMS switch pass
+
+- **Admin on/off switch for SMS OTP:** stored in `PlatformPolicy` key `auth.sms_otp` (default OFF, no migration). Admin console → Platform → "SMS OTP sign-in and verification" shows the toggle, SMS provider configured status, and refuses ON until `BULKSMSBD_API_KEY` + `BULKSMSBD_SENDER_ID` are configured on the API. Every change writes an `AUTH_SMS_OTP_UPDATED` audit row and needs `PLATFORM_MANAGE`. Public flag: `GET /auth/sms-policy`.
+- **When OFF:** login, signup and seller login hide SMS-code links; `/login/reset` shows an off notice; phone sign-up signs in immediately without a code; SMS password reset and phone verification return `503 SMS verification is currently switched off.`; checkout requires a saved mobile number but skips SMS verification; account security hides the SMS panel. Password sign-in and Google One Tap are unchanged.
+- **When ON:** requires a configured SMS provider; OTP sign-in, phone verification, SMS password reset and the checkout verification gate work as before. Admin/Staff phone-OTP second factor falls back to TOTP setup while SMS is off.
+- **Proof:** `sms-otp-policy.spec.ts` 5 tests + `phone-change-passwordless.spec.ts` 2 tests; full API Jest 18 suites / 78 tests pass; API + web `tsc --noEmit` 0; web `next build` 0. Docs: `docs/authentication/dual-login.md`.
+- **Still not verified:** live SMS delivery and toggling ON against production (provider still `OTP_PROVIDER=none`; the switch stays OFF until BulkSMSBD credentials are added).
+
 ## Resolved in the 2026-12-18 customer login pass
 
 - **Customer login shared-IP 429 (`Too many requests. Please try again later.`):** Next.js auth proxies call the API server-to-server, so every visitor shared the Vercel egress IP against the API flood shield and per-IP auth counters. Render production now sets `API_AUTH_IP_LIMIT=2000` and raises the per-IP auth counters (`AUTH_OTP_REQUEST_IP_LIMIT=1000`, `AUTH_OTP_VERIFY_IP_LIMIT=1000`, `AUTH_PASSWORD_LOGIN_IP_LIMIT=1000`, `AUTH_PASSWORD_SIGNUP_IP_LIMIT=500`, `AUTH_PASSWORD_RESET_IP_LIMIT=500`). Per-phone (6), per-purpose (3), per-challenge (5 wrong codes) and per-account (5 failed passwords) limits are unchanged. See `docs/auth/rate-limiting.md`.

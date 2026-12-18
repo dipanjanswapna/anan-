@@ -93,6 +93,23 @@ commits. Other state-changing routes still use the single pre-work check.
 Web bridge: `/api/auth/password/{signup,login,reset/request,reset,phone/*,email/add}`
 keeps the opaque token in the `httpOnly` `anan_session` cookie.
 
+## Admin SMS switch (2026-12-18)
+
+SMS OTP is controlled from **Admin console → Platform readiness & policies →
+SMS OTP sign-in and verification** (`PATCH /admin/platform/auth/sms`). The
+value is stored in `PlatformPolicy` key `auth.sms_otp`; missing row means OFF.
+
+- **OFF:** login/signup/seller login hide the SMS-code options and password
+  reset by SMS shows a short off notice. Password sign-in and Google One Tap
+  work normally. Phone sign-up signs in immediately without a code. Checkout
+  requires a saved mobile number but does not require SMS verification, and
+  the security page hides the SMS verify panel.
+- **ON:** requires a configured SMS provider (`auth.sms_otp` cannot be turned
+  on without `BULKSMSBD_API_KEY` + `BULKSMSBD_SENDER_ID`); then OTP sign-in,
+  phone verification and SMS password reset are available again.
+- Every change writes an `AUTH_SMS_OTP_UPDATED` Admin audit row and needs the
+  `PLATFORM_MANAGE` permission. Public flag: `GET /auth/sms-policy`.
+
 ## OTP service
 
 - Codes are 6 random digits from a CSPRNG, stored only as an HMAC-SHA256 hash

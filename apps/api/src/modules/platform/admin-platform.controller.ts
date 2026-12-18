@@ -15,6 +15,14 @@ export class AdminPlatformController {
     return this.platform.getAuditLog(authorization, Number(page) || 1, Math.min(Number(limit) || 50, 200));
   }
 
+  @Patch("platform/auth/sms")
+  updateSmsOtp(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { enabled?: boolean },
+  ) {
+    return this.platform.updateSmsOtp(authorization, input?.enabled === true);
+  }
+
   @Patch("platform/capabilities/:key")
   updateCapability(
     @Headers("authorization") authorization: string | undefined,

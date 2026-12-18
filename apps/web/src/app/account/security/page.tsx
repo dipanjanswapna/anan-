@@ -19,6 +19,7 @@ type Profile = {
 export default function AccountSecurityPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [smsOtpEnabled, setSmsOtpEnabled] = useState(false);
 
   async function load() {
     const response = await fetch("/api/account/me", { cache: "no-store" });
@@ -33,6 +34,10 @@ export default function AccountSecurityPage() {
 
   useEffect(() => {
     void load();
+    fetch("/api/auth/sms-policy", { cache: "no-store" })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => setSmsOtpEnabled((data as { smsOtpEnabled?: boolean }).smsOtpEnabled === true))
+      .catch(() => setSmsOtpEnabled(false));
   }, []);
 
   return (
@@ -40,8 +45,7 @@ export default function AccountSecurityPage() {
       <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">Account security</p>
       <h1 className="mt-1 text-[24px] font-extrabold tracking-[-.02em] text-[#282C3F]">Identity and verification</h1>
       <p className="mt-1.5 text-[12.5px] leading-6 text-[#535766]">
-        One ANAN account works with both an email address and a mobile number. A verified mobile number is required before
-        you can place an order.
+        One ANAN account works with both an email address and a mobile number. {smsOtpEnabled ? "A verified mobile number" : "A mobile number"} is required before you can place an order.
       </p>
 
       {loading ? (
@@ -90,7 +94,7 @@ export default function AccountSecurityPage() {
             />
           ) : null}
 
-          {profile?.phone && !profile.phoneVerifiedAt ? (
+          {smsOtpEnabled && profile?.phone && !profile.phoneVerifiedAt ? (
             <PhoneVerificationPanel phone={profile.phone} onVerified={() => void load()} />
           ) : null}
 

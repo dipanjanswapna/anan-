@@ -1,4 +1,5 @@
 import { AdminAccessService } from "../auth/admin-access.service";
+import { AuthSettingsService } from "../auth/auth-settings.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
   ConflictException, ForbiddenException, Injectable, Optional, NotFoundException, UnauthorizedException,
@@ -47,6 +48,7 @@ export class PlatformService {
     private readonly payments: PaymentsService,
     private readonly mfs: MfsPaymentsService,
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly authSettings?: AuthSettingsService,
   ) {}
 
   private adminAccess(): AdminAccessService {
@@ -181,7 +183,16 @@ export class PlatformService {
         verification: await this.capabilityEvidence(capability.key),
       })),
     );
-    return { ...overview, capabilities: verifiedCapabilities, counts };
+    const auth = this.authSettings
+      ? await this.authSettings.status()
+      : { smsOtpEnabled: false, smsProviderConfigured: false };
+    return { ...overview, capabilities: verifiedCapabilities, counts, auth };
+  }
+
+  /** Admin console switch for SMS OTP sign-in, phone verification and password reset. */
+  async updateSmsOtp(authorization: string | undefined, enabled: boolean) {
+    if (!this.authSettings) throw new ConflictException("Auth settings service is not available.");
+    return this.authSettings.setSmsOtpEnabled(authorization, Boolean(enabled));
   }
 
   /**
