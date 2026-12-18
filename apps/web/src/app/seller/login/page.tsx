@@ -4,6 +4,7 @@ import { PasswordAuthForm } from "@/components/password-auth-form";
 import { SellerOtpForm } from "@/components/seller-otp-form";
 import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
 import { currentViewer } from "@/lib/session";
+import { getAuthFeatures } from "@/lib/auth-features";
 
 // Reads the session cookie: a signed-in seller skips this page.
 export const dynamic = "force-dynamic";
@@ -16,12 +17,13 @@ export default async function SellerLoginPage({ searchParams }: { searchParams: 
   if (viewer?.role === "SELLER") redirect("/seller/dashboard");
   if (viewer?.role === "ADMIN" || viewer?.role === "STAFF") redirect("/admin");
   const raw = params.code;
-  const codeMode = (Array.isArray(raw) ? raw[0] : raw) === "1";
+  const features = await getAuthFeatures();
+  const codeMode = features.smsOtpEnabled && (Array.isArray(raw) ? raw[0] : raw) === "1";
   return (
     <StaffAuthLayout
       app="seller"
       heading="Seller sign-in."
-      subheading="Use the email address or mobile number on your approved ANAN seller account with your password. A one-time SMS code also works."
+      subheading={features.smsOtpEnabled ? "Use the email address or mobile number on your approved ANAN seller account with your password. A one-time SMS code also works." : "Use the email address or mobile number on your approved ANAN seller account with your password."}
     >
       {codeMode ? (
         <>
@@ -34,12 +36,14 @@ export default async function SellerLoginPage({ searchParams }: { searchParams: 
         </>
       ) : (
         <>
-          <PasswordAuthForm mode="signin" workspace="SELLER" nextPath="/seller/dashboard" />
-          <p className="mt-3 text-center text-[11.5px] text-[#535766]">
-            <Link href="/seller/login?code=1" className="font-bold text-[#C21847] hover:underline">
-              Sign in with a one-time SMS code
-            </Link>
-          </p>
+          <PasswordAuthForm mode="signin" workspace="SELLER" nextPath="/seller/dashboard" smsEnabled={features.smsOtpEnabled} />
+          {features.smsOtpEnabled ? (
+            <p className="mt-3 text-center text-[11.5px] text-[#535766]">
+              <Link href="/seller/login?code=1" className="font-bold text-[#C21847] hover:underline">
+                Sign in with a one-time SMS code
+              </Link>
+            </p>
+          ) : null}
         </>
       )}
     </StaffAuthLayout>

@@ -2,6 +2,7 @@ import type { PrismaService } from "../../database/prisma.service";
 import type { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { readSmsOtpEnabled } from "../auth/sms-otp-policy";
 
 /** Advisory-lock class for one session row (see lockSessionKey). */
 export const SESSION_LOCK_CLASS = 831_709;
@@ -74,10 +75,22 @@ export async function assertPhoneVerified(prisma: PrismaService, userId: string)
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true, phoneVerifiedAt: true } });
   if (!user) throw new UnauthorizedException("Your session has expired. Please sign in again.");
   if (user.phoneVerifiedAt) return;
+  const hasPhone = Boolean(user.normalizedPhone ?? user.phone);
+  // When SMS OTP is switched off from the admin console, a saved mobile
+  // number is enough to order: there is no code channel to verify it with.
+  if (!(await readSmsOtpEnabled(prisma as never))) {
+    if (hasPhone) return;
+    throw new ForbiddenException({
+      code: "PHONE_UNVERIFIED",
+      message: "Add a mobile number before you place this order.",
+      hasPhone: false,
+      phone: null,
+    });
+  }
   throw new ForbiddenException({
     code: "PHONE_UNVERIFIED",
     message: "Verify your mobile number with a one-time code before you place this order.",
-    hasPhone: Boolean(user.normalizedPhone ?? user.phone),
+    hasPhone,
     phone: user.normalizedPhone ?? user.phone,
   });
 }

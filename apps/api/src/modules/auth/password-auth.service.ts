@@ -19,6 +19,7 @@ import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyP
 import { OtpService } from "./otp.service";
 import { AdminLoginService, privilegedAccountNeedsSecondFactor } from "./admin-login.service";
 import { EmailVerificationService } from "./email-verification.service";
+import { AuthSettingsService } from "./auth-settings.service";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
@@ -91,7 +92,13 @@ export class PasswordAuthService {
     // falls back to the pre-TOTP phone challenge below.
     private readonly adminLogin?: AdminLoginService,
     private readonly emailVerification?: EmailVerificationService,
+    private readonly authSettings?: AuthSettingsService,
   ) {}
+
+  /** Admin-controlled SMS channel. Missing in direct-construction tests = off. */
+  private async smsOtpEnabled(): Promise<boolean> {
+    return this.authSettings ? this.authSettings.isSmsOtpEnabled() : false;
+  }
 
   /** `ON_SIGNUP` asks for the code during sign-up; the default defers it to the first purchase. */
   get verificationPolicy(): VerificationPolicy {
@@ -181,11 +188,12 @@ export class PasswordAuthService {
     await this.logIdentity({ userId: user.id, action: "SIGNUP", outcome: "success", identifier: email ?? phone, ip });
 
     const session = await this.issueSession(user.id);
+    const smsEnabled = await this.smsOtpEnabled();
     let otpSent = false;
-    if (phone) {
-      // Every customer proves the mobile number at sign-up, whatever the
-      // purchase policy says. A delivery failure must not lose the new
-      // account: the code screen can ask for another code.
+    if (phone && smsEnabled) {
+      // When SMS OTP is on, every customer proves the mobile number at
+      // sign-up, whatever the purchase policy says. A delivery failure must
+      // not lose the new account: the code screen can ask for another code.
       try {
         await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
         otpSent = true;
@@ -198,7 +206,7 @@ export class PasswordAuthService {
       ...session,
       user: publicUser(user),
       verificationPolicy: this.verificationPolicy,
-      requiresPhoneVerification: Boolean(phone) && !user.phoneVerifiedAt,
+      requiresPhoneVerification: Boolean(phone) && !user.phoneVerifiedAt && smsEnabled,
       otpSent,
       message: "Your ANAN account is ready.",
     };
@@ -343,7 +351,7 @@ export class PasswordAuthService {
       expiresAt: session.expiresAt,
       authenticated: true,
       user: publicUser(user),
-      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt,
+      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt && (await this.smsOtpEnabled()),
       message: "You are signed in to ANAN.",
     };
   }
@@ -381,6 +389,9 @@ export class PasswordAuthService {
   }
 
   async requestPasswordReset(identifier: string, ip?: string | null) {
+    if (!(await this.smsOtpEnabled())) {
+      throw new ServiceUnavailableException("Password reset by SMS is switched off. Contact ANAN support.");
+    }
     // Only an existing password account gets a code; the response is the same
     // either way so the endpoint cannot be used to list account owners.
     const user = await this.resetTarget(identifier);
@@ -398,6 +409,9 @@ export class PasswordAuthService {
   }
 
   async resetPassword(input: { identifier: string; code: string; newPassword: string }, ip?: string | null) {
+    if (!(await this.smsOtpEnabled())) {
+      throw new ServiceUnavailableException("Password reset by SMS is switched off. Contact ANAN support.");
+    }
     const user = await this.resetTarget(input.identifier);
     if (!user) throw new BadRequestException("The code is invalid or expired.");
     const phone = user.phone;
@@ -414,6 +428,9 @@ export class PasswordAuthService {
 
   /** Prove the saved number. This also marks a legacy account as verified. */
   async verifyPhone(userId: string, code: string, ip?: string | null) {
+    if (!(await this.smsOtpEnabled())) {
+      throw new ServiceUnavailableException("SMS verification is currently switched off.");
+    }
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true } });
     const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
     if (!phone) throw new BadRequestException("Add a mobile number to your account first.");
@@ -429,6 +446,9 @@ export class PasswordAuthService {
 
   /** Ask for a code for the signed-in account's own number. */
   async requestOwnPhoneCode(userId: string) {
+    if (!(await this.smsOtpEnabled())) {
+      throw new ServiceUnavailableException("SMS verification is currently switched off. Your saved number is used for delivery.");
+    }
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true, phoneVerifiedAt: true } });
     const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
     if (!phone) throw new BadRequestException("Add a mobile number to your account first.");

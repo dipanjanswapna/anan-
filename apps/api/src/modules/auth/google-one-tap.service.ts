@@ -12,6 +12,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 import { isEmailShape, maskIdentifier, normalizeEmail } from "./identity";
+import { AuthSettingsService } from "./auth-settings.service";
 
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -83,6 +84,7 @@ export class GoogleOneTapService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly authSettings?: AuthSettingsService,
   ) {}
 
   /** The OAuth web client id from Google Cloud, shared by web and API. */
@@ -267,7 +269,7 @@ export class GoogleOneTapService {
       expiresAt: session.expiresAt,
       authenticated: true,
       user: publicUser(user),
-      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt,
+      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt && Boolean(this.authSettings && (await this.authSettings.isSmsOtpEnabled())),
       message: created ? "Your ANAN account is ready. You are signed in with Google." : "You are signed in with Google.",
     };
   }

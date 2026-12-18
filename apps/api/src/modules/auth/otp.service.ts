@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -15,6 +16,7 @@ import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 
 import { OtpDeliveryService } from "./otp-delivery.service";
+import { AuthSettingsService } from "./auth-settings.service";
 import { bdPhoneVariants, toE164Bd } from "./phone";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
@@ -39,11 +41,19 @@ export class OtpService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly delivery: OtpDeliveryService,
+    @Optional() private readonly authSettings?: AuthSettingsService,
   ) {}
 
   /** True when a real or mock SMS provider is active on this deployment. */
   get smsConfigured(): boolean {
     return this.delivery.isConfigured();
+  }
+
+  private async assertSmsEnabled(): Promise<void> {
+    if (!this.authSettings) return;
+    if (!(await this.authSettings.isSmsOtpEnabled())) {
+      throw new HttpException("SMS verification is currently switched off.", HttpStatus.SERVICE_UNAVAILABLE);
+    }
   }
 
   private limit(envName: string, fallback: number): number {
@@ -78,6 +88,7 @@ export class OtpService {
   }
 
   async request(phoneInput: string, purpose: OtpPurpose) {
+    await this.assertSmsEnabled();
     // Challenges are always stored in E.164, while seeded demo accounts still
     // use the local `01XXXXXXXXX` form. Lookups accept both shapes.
     const phone = toE164Bd(phoneInput);
@@ -189,6 +200,7 @@ export class OtpService {
    * which account the number belongs to.
    */
   async consume(phoneInput: string, purpose: OtpPurpose, code: string): Promise<void> {
+    await this.assertSmsEnabled();
     // ADMIN_LOGIN is allowed here only when the caller already proved the
     // password (admin password login's second factor) or is the operator-run
     // bootstrap CLI. It stays out of the session-creating `verify` path.
@@ -246,6 +258,7 @@ export class OtpService {
   }
 
   async verify(phoneInput: string, purpose: OtpPurpose, code: string) {
+    await this.assertSmsEnabled();
     const sessionPurposes: OtpPurpose[] = [
       OtpPurpose.CUSTOMER_LOGIN,
       OtpPurpose.CUSTOMER_SIGNUP,

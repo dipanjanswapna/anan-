@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, HttpException, HttpStatus, No
 import type { Request, Response } from "express";
 import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
+import { AuthSettingsService } from "./auth-settings.service";
 import { AdminMfaVerifyDto } from "./dto/admin-mfa.dto";
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
 import { AdminTotpSetupBeginDto, AdminTotpSetupConfirmDto } from "./dto/admin-totp.dto";
@@ -40,7 +41,14 @@ export class AuthController {
     private readonly passwordAuth: PasswordAuthService,
     private readonly emailVerification: EmailVerificationService,
     private readonly googleOneTap: GoogleOneTapService,
+    private readonly authSettings: AuthSettingsService,
   ) {}
+
+  /** Public: tells the login, signup and checkout screens whether SMS OTP is on. */
+  @Get("sms-policy")
+  smsPolicy() {
+    return this.authSettings.status();
+  }
 
   /**
    * Apply the IP limit for an authentication action. Uses only the client

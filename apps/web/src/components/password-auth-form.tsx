@@ -39,10 +39,12 @@ export function PasswordAuthForm({
   mode,
   nextPath = "/account",
   workspace = "CUSTOMER",
+  smsEnabled = false,
 }: {
   mode: Mode;
   nextPath?: string;
   workspace?: Workspace;
+  smsEnabled?: boolean;
 }) {
   const router = useRouter();
   const [identity, setIdentity] = useState<Identity>(workspace === "ADMIN" ? "email" : "phone");
@@ -105,8 +107,9 @@ export function PasswordAuthForm({
           password,
         });
         if (!response.ok) throw new Error(String(data.message ?? "We could not create your account."));
-        if (identity === "phone") {
-          // Every phone account verifies the number at sign-up.
+        if (identity === "phone" && (smsEnabled || data.otpSent === true)) {
+          // When SMS OTP is on, a phone account verifies the number at sign-up.
+          // With SMS switched off, the account is signed in immediately.
           setStep("code");
           setNotice(
             data.otpSent === true
@@ -336,7 +339,9 @@ export function PasswordAuthForm({
             {mode === "signin" ? (
               <>
                 <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Create an account</Link>
-                <Link href="/login/reset" className="font-bold text-[#C21847] hover:underline">Forgot password?</Link>
+                {smsEnabled ? (
+                  <Link href="/login/reset" className="font-bold text-[#C21847] hover:underline">Forgot password?</Link>
+                ) : null}
               </>
             ) : mode === "signup" ? (
               <Link href="/login" className="font-bold text-[#C21847] hover:underline">Already have an account? Sign in</Link>
@@ -348,7 +353,7 @@ export function PasswordAuthForm({
       )}
 
       <p className="mt-5 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#5F636E]">
-        One account works with both email and mobile number. A verified mobile number is required before your first purchase.
+        One account works with both email and mobile number. {smsEnabled ? "A verified mobile number" : "A mobile number"} is required before your first purchase.
       </p>
     </div>
   );
