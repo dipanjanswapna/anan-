@@ -1371,6 +1371,12 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL and browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
+## Resolved in the 2026-12-18 customer login pass
+
+- **Customer login shared-IP 429 (`Too many requests. Please try again later.`):** Next.js auth proxies call the API server-to-server, so every visitor shared the Vercel egress IP against the API flood shield and per-IP auth counters. Render production now sets `API_AUTH_IP_LIMIT=2000` and raises the per-IP auth counters (`AUTH_OTP_REQUEST_IP_LIMIT=1000`, `AUTH_OTP_VERIFY_IP_LIMIT=1000`, `AUTH_PASSWORD_LOGIN_IP_LIMIT=1000`, `AUTH_PASSWORD_SIGNUP_IP_LIMIT=500`, `AUTH_PASSWORD_RESET_IP_LIMIT=500`). Per-phone (6), per-purpose (3), per-challenge (5 wrong codes) and per-account (5 failed passwords) limits are unchanged. See `docs/auth/rate-limiting.md`.
+- **Adding a mobile number before the first purchase:** `POST /auth/phone/change` now accepts an optional password. Accounts with a password still must supply it; Google One Tap accounts (no password) can add a number from **Account → Account security** with only their signed-in session. The new number stays unverified until the SMS code is confirmed, and checkout still refuses a payable order until `phoneVerifiedAt` is set. `/api/account/me` now returns `hasPassword` so the form hides the password box for Google-only accounts. Proof: `phone-change-passwordless.spec.ts` 2 tests, API `tsc --noEmit` 0, web `tsc --noEmit` 0, web `next build` 0.
+- **Blocked on SMS provider:** Render still has `OTP_PROVIDER=none`, and a live `POST /api/auth/otp/request` returned `503 Phone verification is not configured yet.` SMS sign-in and phone verification cannot send codes until `BULKSMSBD_API_KEY` and `BULKSMSBD_SENDER_ID` are set on Render and `OTP_PROVIDER=bulksmsbd` is enabled (or another supported SMS provider is configured).
+
 ## Resolved in the 2026-12-18 best-practices pass
 
 - **Anonymous console 401s on `/api/account/me/cart` and `/api/chat/unread`:** the site header now loads those protected counters only after `/api/auth/session` reports a signed-in visitor, so anonymous page loads make no 401 requests.
