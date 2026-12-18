@@ -1311,7 +1311,7 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 
 - **Severity:** P2 (email verification links, order emails and commission notices stay unavailable or skipped on the live API until configured).
 - **Area:** Transactional email / Resend.
-- **Evidence (2026-12-18):** `EmailDeliveryService` supports `EMAIL_PROVIDER=resend` and the unit tests pass. The connected Resend account has only a send-only key, so a new key could not be created from the integration. `RESEND_API_KEY` is not set on Render. A test email from `onboarding@resend.dev` to the account owner was accepted (`id 01a289f2-41a4-7ccb-8f2b-6a3c0d598362`), but Resend refused other recipients with `403` because no sending domain is verified. The code changes are not pushed, so Render still runs the old build.
+- **Evidence (2026-12-18):** `EmailDeliveryService` supports `EMAIL_PROVIDER=resend` and the unit tests pass. The code is now merged and live (PR #68, Render `dep-dcim0td9fdbs73cbgo1g`), with `EMAIL_PROVIDER=resend` and `EMAIL_FROM=ANAN <onboarding@resend.dev>` set on Render. The connected Resend account has only a send-only key, so a new key could not be created from the integration. `RESEND_API_KEY` is still not set on Render. A test email from `onboarding@resend.dev` to the account owner was accepted (`id 01a289f2-41a4-7ccb-8f2b-6a3c0d598362`), but Resend refused other recipients with `403` because no sending domain is verified.
 - **Next action:** verify a domain in Resend, create a sending API key, set `RESEND_API_KEY`, `EMAIL_FROM` and `EMAIL_PROVIDER=resend` on Render, push the code, redeploy, then send one real verification email.
 
 ### KI-089 — Uptime alerts are email only; no escalation or status page
@@ -1321,10 +1321,17 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Evidence (2026-12-18):** Both live monitors (`ANAN Web — Homepage` id `5442378`, `ANAN API — Readiness` id `5443495`) report `up`. They were created from the connected Better Stack account, so the repo script `scripts/better-stack-uptime.mjs` has not been run against the live API with `BETTER_STACK_API_TOKEN` yet. Alerts use the account email only (`sms`, `call`, `push` off), there is no escalation policy, and no public status page exists. The 300 s API check also keeps the Render free instance awake, which uses most of the 750 monthly free instance hours.
 - **Next action:** add an SMS/call escalation policy or on-call channel in Better Stack, run the sync script once with a Uptime API token to prove live idempotency, and decide on a status page and the Render free-hour budget.
 
-### KI-088 — Sentry is configured but the live sites do not run it yet
+### KI-088 — Sentry is configured and deployed to the live sites — RESOLVED
 
-- Evidence (2026-12-18): Sentry org `anan-49` projects `anan-web` and `anan-api` exist and the DSN env vars are set on Vercel and Render. The SDK code passes local tests/builds, and a direct smoke exception reached the `anan-api` DSN. The changes are not committed/pushed to `main`, so Render and Vercel still serve the older code without Sentry.
-- Next action: commit and push the changes, redeploy Render and Vercel, then load a page and API route to confirm events appear in Sentry.
+- **Severity:** P3 (observability only; no user flow depends on it).
+- **Area:** Error tracking / deployment.
+- **Evidence (2026-12-18):** Sentry org `anan-49` projects `anan-web` and `anan-api` exist and the DSN env vars are present in the Vercel and Render builds. The code was merged in PR #68 (`bcd2ecb`) and deployed: Render `dep-dcim0td9fdbs73cbgo1g` is `live`, Vercel deployment `dpl_8vBx2LtweqMKkmqjXrT9svqU4Qrn` is `READY` on `https://anan-web.vercel.app`. Live `/api/v1/health/ready` answers ready, the new Google endpoint answers 400 for a short credential, and the web home page is 200 with CSP/HSTS headers. Sentry shows the earlier `anan-api` smoke test event. A real production error event after deploy has not been triggered yet.
+- **Action:** next time a 5xx error occurs or after a deliberate staging test, confirm the event reaches `anan-api` / `anan-web`. No code change is pending.
+- **ID:** KI-088.
+- **Fix commit:** PR #68 merge `bcd2ecb`.
+- **Proof:** live deploy status above; local `sentry.spec.ts` 4/4 and API/web builds from the PR.
+- **Verified:** Local tests/builds and live deployment. Not verified: a post-deploy production error event, source map upload.
+- **State:** Resolved in code and deployed; live event observation stays open.
 
 ## KI-087 — Google One Tap sign-in has no Google OAuth client id yet
 
