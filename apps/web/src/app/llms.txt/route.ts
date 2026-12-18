@@ -103,16 +103,16 @@ export async function GET() {
     lines.push("");
   }
   lines.push("## Start here");
-  lines.push(`- Homepage: ${absolute("/")}`);
-  lines.push(`- All products (${totalProducts}): ${absolute("/products")}`);
-  lines.push(`- Categories: ${absolute("/categories")}`);
-  lines.push(`- Deals: ${absolute("/deals")}`);
-  lines.push(`- Stores: ${absolute("/stores")}`);
-  lines.push(`- Digital products: ${absolute("/digital")}`);
-  lines.push(`- Blog: ${absolute("/blog")}`);
-  lines.push(`- Sell on ANAN: ${absolute("/sell")}`);
-  lines.push(`- Help and contact: ${absolute("/help")}`);
-  lines.push(`- Full sitemap (every public URL): ${absolute("/sitemap.xml")}`);
+  lines.push(`- [ANAN homepage](${absolute("/")})`);
+  lines.push(`- [All products (${totalProducts})](${absolute("/products")})`);
+  lines.push(`- [Categories](${absolute("/categories")})`);
+  lines.push(`- [Deals](${absolute("/deals")})`);
+  lines.push(`- [Stores](${absolute("/stores")})`);
+  lines.push(`- [Digital products](${absolute("/digital")})`);
+  lines.push(`- [Blog](${absolute("/blog")})`);
+  lines.push(`- [Sell on ANAN](${absolute("/sell")})`);
+  lines.push(`- [Help and contact](${absolute("/help")})`);
+  lines.push(`- [Full sitemap (every public URL)](${absolute("/sitemap.xml")})`);
   lines.push("");
 
   if (categories?.length) {
@@ -171,7 +171,7 @@ export async function GET() {
   if (cmsPages.length) {
     lines.push("## Information pages");
     for (const entry of cmsPages.slice(0, 40)) {
-      lines.push(`- ${absolute(entry.path)} (updated ${entry.updatedAt.slice(0, 10)})`);
+      lines.push(`- [${oneLine(entry.path.replace(/^\/p\//, "").replace(/[-/]+/g, " "), 80) || entry.path}](${absolute(entry.path)}) (updated ${entry.updatedAt.slice(0, 10)})`);
     }
     lines.push("");
   }
@@ -210,8 +210,8 @@ export async function GET() {
   lines.push("- When unsure, send the reader to the live page or to https://anan.com/help .");
   lines.push("");
   lines.push("## Contact");
-  lines.push(`- Help centre: ${absolute("/help")}`);
-  lines.push(`- Sell on ANAN: ${absolute("/sell")}`);
+  lines.push(`- [Help centre](${absolute("/help")})`);
+  lines.push(`- [Sell on ANAN](${absolute("/sell")})`);
   lines.push("");
 
   const body = lines.join("\n");
