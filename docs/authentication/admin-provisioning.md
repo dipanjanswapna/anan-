@@ -7,7 +7,7 @@ Anan has one role field, not three parallel account systems. `User.role` is the
 |---|---|---|---|
 | `CUSTOMER` | shopper | `/account`, cart, orders | public signup (OTP); the default for every new user |
 | `SELLER` | vendor | `/seller/*`, own products, orders, earnings | approved seller application (Admin review) |
-| `ADMIN` | platform staff | `/admin/*` | secure seed or `pnpm admin:create` |
+| `ADMIN` | platform staff | `/admin/*` | `pnpm admin:bootstrap` or `pnpm admin:create` |
 | `STAFF` | limited platform staff | `/admin/*`, only where an `AdminPermission` row allows | existing ADMIN via the database/CLI |
 
 `isSuperAdmin` marks the platform owner. Only a super admin may create another
@@ -49,47 +49,19 @@ After sign-in the browser goes to `/account` (customer), `/seller/dashboard`
 (seller) or `/admin` (admin). The redirect is a convenience only: every API
 route checks the role again on the server.
 
-## First admin: secure seed
+## Local first admin
 
-> Production: prefer **`pnpm admin:bootstrap`** below. It proves the mobile
-> number with an SMS code over Argon2id inside a locked transaction. The seed
-> remains for local development and older servers.
-
-1. Put your own values in the API environment (never in Git):
+Demo seed scripts no longer exist. The first administrator is created with the
+CLI only (never by public signup):
 
 ```bash
-INITIAL_ADMIN_EMAIL=you@example.com
-INITIAL_ADMIN_PASSWORD=a long password you keep private
-# optional: INITIAL_ADMIN_NAME="Your Name"
+pnpm --filter @anan/api admin:create
 ```
 
-2. Run the seed:
-
-```bash
-pnpm --filter @anan/api prisma:seed        # full seed, includes the admin step
-# or only the admin step
-pnpm admin:seed
-```
-
-3. Sign in at `/admin/login` with that email and password.
-
-Behaviour:
-
-- Creates the account with `role=ADMIN`, `isSuperAdmin=true`, an **Argon2id**
-  hash and `emailVerifiedAt`.
-- Re-running with the same email changes nothing and does **not** reset the
-  password.
-- If the email belongs to a customer or seller, the run fails and nothing is
-  promoted.
-- If another super admin already exists, the run fails and points to the CLI.
-- The password policy is 12+ characters with upper case, lower case, a number
-  and a symbol, and it may not contain the email name.
-- Writes `ADMIN_PROVISION_BOOTSTRAP` to `AdminAuditLog`.
-- In production it refuses unless `ALLOW_INITIAL_ADMIN_SEED=true` is set for
-  that one run.
-
-The seed is plain code in `apps/api/prisma/seed-admin.ts`, so it can also run on
-a server with `pnpm admin:seed` after the database is migrated.
+The CLI offers the bootstrap path when no super admin exists and asks for the
+email, name and password interactively (password typed twice, never echoed).
+In production use the SMS-verified `pnpm admin:bootstrap` flow below, then
+`pnpm admin:create --actor <super-admin-email>` for later admins.
 
 ## Production first admin: `pnpm admin:bootstrap`
 
@@ -181,9 +153,6 @@ super-admin password, email, name, password, password.
 
 | Variable | Purpose |
 |---|---|
-| `INITIAL_ADMIN_EMAIL` | founder email, read by the seed only |
-| `INITIAL_ADMIN_PASSWORD` | founder password, read by the seed only |
-| `INITIAL_ADMIN_NAME` | optional display name |
 | `ALLOW_INITIAL_ADMIN_SEED` | must be `true` for a production bootstrap run |
 | `AUTH_ADMIN_LOGIN_IP_LIMIT` | password sign-in attempts per IP per 15 min (default 10) |
 

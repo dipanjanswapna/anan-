@@ -13,9 +13,8 @@ test before it can be routed to.
   Suppliers, Subscriptions, Finance & ledger)
 - Migrations: `20261130100000_digital_commerce_engine`,
   `..._digital_code_hash`, `20261130110000_digital_subscriptions_finance`
-- Seed: `apps/api/prisma/seed-digital.ts` (six categories + manual supplier)
-- End-to-end scripts: `apps/api/test/digital-commerce.e2e.mjs` (26 assertions)
-  and `apps/api/test/digital-advanced.e2e.mjs` (22 assertions, mock provider)
+- Demo seed and end-to-end scripts were removed with the demo data cleanup
+  (`8ba7798`); configure product types, categories and suppliers in `/admin/digital`.
 
 ## Product categories
 

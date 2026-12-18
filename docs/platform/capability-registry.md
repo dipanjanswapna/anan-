@@ -28,11 +28,11 @@ the affected row is consumed.
 - `LaunchPhase` — private test → beta → public, with
   `PENDING | IN_PROGRESS | DONE`.
 
-Seed (`apps/api/prisma/seed.ts`, `seedPlatformPolicies`) writes 29 capabilities (the three digital rows were added in Phase 7)
-across trust, payments, orders, fulfilment, returns, seller earnings, catalogue,
-growth, Social Studio, security/legal and support/launch. Re-running the seed
-refreshes copy and ordering but **does not overwrite a status chosen in the
-Admin console**.
+The demo seed that wrote the initial capability rows was removed with the demo
+data cleanup (`8ba7798`). Manage capability rows in the Admin console; an Admin
+status change is recorded in `AdminAuditLog` and does not overwrite other
+capabilities. See the coverage map below for which public surfaces read these
+rows.
 
 ## API
 

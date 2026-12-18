@@ -77,18 +77,9 @@ OTP verification creates (or updates) the customer/admin/seller account and issu
 
 ## Development demo login
 
-`POST /auth/demo` (and the web bridge `POST /api/auth/demo`) issue a normal
-30-day session for a seeded demo account so local development and review do not
-need a working SMS adapter. It accepts `{ "role": "CUSTOMER" | "ADMIN" | "SELLER" }`
-and returns the same `{ sessionToken, expiresAt, user }` shape as OTP verification,
-so every screen behaves exactly as it does for a real user.
-
-- Refused with 404 in production unless `DEMO_LOGIN_ENABLED=true` is set deliberately.
-- Only the three seeded phone numbers (`01700000000`, `01700000001`, `01700000002`)
-  can ever receive a session through this route; arbitrary numbers are rejected.
-- The demo card on `/login`, `/admin/login` and `/seller/login` is rendered only when
-  `ANAN_DEMO_LOGIN` is not explicitly false in non-production builds.
-- Seeded accounts are created by `apps/api/prisma/seed.ts` (`seedDemoAccounts`).
+Demo sign-in and its seeded demo accounts were removed in commit `8ba7798`.
+There is no demo login route or fixed-code OTP shortcut; every customer and
+seller sign-in uses a real SMS OTP through the configured provider.
 
 ## Proxied and non-localhost origins
 
