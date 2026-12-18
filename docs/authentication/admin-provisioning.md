@@ -256,7 +256,7 @@ session:
 2. The form calls `POST /api/auth/admin/totp/setup/begin` with the setup token
    and the password again. The API stores an encrypted pending secret and
    returns the base32 secret and `otpauth://` URI.
-3. The owner adds the secret to an authenticator app, then the form calls
+3. The owner scans the QR code with Google Authenticator (or another TOTP app), or copies/enters the secret key with the Copy button, then the form calls
    `POST /api/auth/admin/totp/setup/confirm` with the setup token, password and
    the first 6-digit code. Only now is the session created (`anan_session`
    cookie), TOTP switched on (recovery codes shown once) and the setup token

@@ -12,7 +12,7 @@ implemented in this repository; use TOTP plus recovery codes.
 
 1. Sign in as ADMIN or STAFF.
 2. Call `POST /auth/admin/totp/begin` with the account password.
-3. Scan the returned `otpauth://` URI in an authenticator app.
+3. Scan the QR code drawn from the returned `otpauth://` URI in Google Authenticator or another TOTP app, or use the Copy button and enter the secret key manually.
 4. Call `POST /auth/admin/totp/confirm` with the password and the first code.
 5. Store the returned recovery codes in a safe place.
 
