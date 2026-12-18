@@ -57,7 +57,10 @@ The checkout screen then shows a code form and retries the same checkout. The
 idempotency key is stable, so a retry cannot create two orders.
 
 Changing the number through `POST /auth/phone/change` stores it unverified, so
-the next order asks for a code again.
+the next order asks for a code again. Accounts with a password must include it
+in that request. Accounts created through Google One Tap have no password, so
+their signed-in session is enough to add a number; the number still starts
+unverified and needs an SMS code before a purchase.
 
 ## Session revocation and parallel requests
 

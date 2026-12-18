@@ -87,6 +87,27 @@ AUTH_TRUSTED_PROXY_HOPS=1
 Misconfigured trust fails closed (limits key on the proxy address, which is
 strictly less usable, never more permissive).
 
+### Vercel web proxy deployment (live 2026-12-18)
+
+The web app's Next.js auth proxies call the API server-to-server and do not
+forward the browser's address, so the API sees the Vercel egress address for
+every visitor. Per-IP limits then act as one shared budget and real customers
+can get `429 Too many requests. Please try again later.`. The production API
+keeps the flood shield but raises the shared IP budgets:
+
+| Env var | Value | Why |
+|---|---|---|
+| `API_AUTH_IP_LIMIT` | 2000 | shared Vercel egress flood shield per 15 min |
+| `AUTH_OTP_REQUEST_IP_LIMIT` | 1000 | shared IP request budget; per-phone 6 and per-purpose 3 stay strict |
+| `AUTH_OTP_VERIFY_IP_LIMIT` | 1000 | shared IP verify budget; 5 wrong codes per challenge stays strict |
+| `AUTH_PASSWORD_LOGIN_IP_LIMIT` | 1000 | shared IP failures; per-account 5-failure lockout stays strict |
+| `AUTH_PASSWORD_SIGNUP_IP_LIMIT` | 500 | shared IP |
+| `AUTH_PASSWORD_RESET_IP_LIMIT` | 500 | shared IP; per-phone OTP limits stay strict |
+
+Per-phone, per-purpose, per-challenge and per-account limits remain the real
+abuse controls. If the web proxy later forwards a trustworthy client address
+(trusted proxy CIDRs), these raised IP budgets can return to defaults.
+
 ## Migration
 
 `apps/api/prisma/migrations/20261201120000_auth_rate_limit_bucket/migration.sql`

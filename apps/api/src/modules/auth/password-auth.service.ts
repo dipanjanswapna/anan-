@@ -441,13 +441,21 @@ export class PasswordAuthService {
    * Change the saved number. The new number starts unverified, so a purchase
    * must verify it first. The account keeps its id, cart, orders and wallet.
    */
-  async changePhone(userId: string, input: { phone: string; password: string }, ip?: string | null) {
+  async changePhone(userId: string, input: { phone: string; password?: string }, ip?: string | null) {
     const phone = normalizePhoneKey(input.phone);
     if (!isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number, for example 01712345678.");
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true, isActive: true } });
-    if (!user?.passwordHash) throw new UnauthorizedException("Set a password before changing your number.");
-    if (!(await verifyPassword(input.password, user.passwordHash))) {
-      throw new UnauthorizedException("The password is incorrect.");
+    if (!user || !user.isActive) throw new UnauthorizedException("Please sign in to continue.");
+    // Accounts with a password must prove it before changing the number, so a
+    // stolen session alone cannot swap the number. Accounts created through
+    // Google One Tap have no password; their valid session is the proof. The
+    // new number still starts unverified and must pass an SMS code before any
+    // purchase or password reset can use it.
+    if (user.passwordHash) {
+      if (!input.password) throw new UnauthorizedException("Enter your password to change your mobile number.");
+      if (!(await verifyPassword(input.password, user.passwordHash))) {
+        throw new UnauthorizedException("The password is incorrect.");
+      }
     }
     const taken = await this.prisma.user.findFirst({ where: { normalizedPhone: phone }, select: { id: true } });
     if (taken && taken.id !== userId) throw new BadRequestException("This mobile number is already linked to another account.");

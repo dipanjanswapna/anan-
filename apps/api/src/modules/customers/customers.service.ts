@@ -40,10 +40,11 @@ export class CustomersService {
     const userId = await this.customerId(authorization);
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true },
+      select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true, passwordHash: true },
     });
     if (!user) throw new UnauthorizedException("Customer account not found.");
-    return { user };
+    const { passwordHash, ...safeUser } = user;
+    return { user: { ...safeUser, hasPassword: Boolean(passwordHash) } };
   }
 
   async updateProfile(authorization: string | undefined, input: UpdateCustomerProfileDto) {

@@ -12,6 +12,7 @@ type Profile = {
   phone: string | null;
   phoneVerifiedAt: string | null;
   emailVerifiedAt?: string | null;
+  hasPassword?: boolean;
   role?: string | null;
 };
 
@@ -71,9 +72,11 @@ export default function AccountSecurityPage() {
                 <dt className="text-[#535766]">Mobile number</dt>
                 <dd className="font-bold text-[#282C3F]">
                   {profile?.phone ?? "Not added"}{" "}
-                  <span className={`ml-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold ${profile?.phoneVerifiedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
-                    {profile?.phoneVerifiedAt ? "VERIFIED" : "UNVERIFIED"}
-                  </span>
+                  {profile?.phone ? (
+                    <span className={`ml-1 rounded-full px-2 py-0.5 text-[9px] font-extrabold ${profile?.phoneVerifiedAt ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
+                      {profile?.phoneVerifiedAt ? "VERIFIED" : "UNVERIFIED"}
+                    </span>
+                  ) : null}
                 </dd>
               </div>
             </dl>
@@ -91,7 +94,7 @@ export default function AccountSecurityPage() {
             <PhoneVerificationPanel phone={profile.phone} onVerified={() => void load()} />
           ) : null}
 
-          <ChangePhoneForm currentPhone={profile?.phone} onSaved={() => void load()} />
+          <ChangePhoneForm currentPhone={profile?.phone} hasPassword={profile?.hasPassword !== false} onSaved={() => void load()} />
 
           <p className="text-[11.5px] text-[#535766]">
             <Link href="/account" className="font-bold text-[#C21847] hover:underline">

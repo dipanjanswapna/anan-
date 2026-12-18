@@ -68,10 +68,12 @@ export class ChangePhoneDto {
   @Length(5, 30)
   phone!: string;
 
+  /** Required only when the account has a password; Google-only accounts omit it. */
+  @IsOptional()
   @IsString()
   @MinLength(1)
   @MaxLength(200)
-  password!: string;
+  password?: string;
 }
 
 export class AddEmailDto {

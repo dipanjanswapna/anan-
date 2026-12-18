@@ -143,7 +143,15 @@ export function PhoneVerificationPanel({
 }
 
 /** Save a new number. The new number starts unverified, so a purchase asks for a code again. */
-export function ChangePhoneForm({ currentPhone, onSaved }: { currentPhone?: string | null; onSaved?: () => void }) {
+export function ChangePhoneForm({
+  currentPhone,
+  hasPassword = true,
+  onSaved,
+}: {
+  currentPhone?: string | null;
+  hasPassword?: boolean;
+  onSaved?: () => void;
+}) {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -156,7 +164,7 @@ export function ChangePhoneForm({ currentPhone, onSaved }: { currentPhone?: stri
     setError("");
     setNotice("");
     try {
-      const { response, data } = await post("phone/change", { phone, password });
+      const { response, data } = await post("phone/change", hasPassword ? { phone, password } : { phone });
       if (!response.ok) throw new Error(String(data.message ?? "We could not save this number."));
       setPhone("");
       setPassword("");
@@ -171,26 +179,32 @@ export function ChangePhoneForm({ currentPhone, onSaved }: { currentPhone?: stri
 
   return (
     <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5">
-      <h2 className="text-[14px] font-extrabold text-[#282C3F]">Change mobile number</h2>
+      <h2 className="text-[14px] font-extrabold text-[#282C3F]">{currentPhone ? "Change mobile number" : "Add mobile number"}</h2>
       <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">
-        Current number: {currentPhone || "not added"}. A new number must be verified with a code before your next order.
+        {currentPhone ? `Current number: ${currentPhone}. ` : ""}A verified mobile number is required before your first purchase. The new number must be verified with a code before your next order.
       </p>
       <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
         <div>
-          <label className={label} htmlFor="change-phone">New mobile number</label>
+          <label className={label} htmlFor="change-phone">Mobile number</label>
           <input id="change-phone" type="tel" inputMode="tel" className={field} value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="01712345678" />
         </div>
-        <div>
-          <label className={label} htmlFor="change-phone-password">Password</label>
-          <input
-            id="change-phone-password"
-            type="password"
-            autoComplete="current-password"
-            className={field}
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </div>
+        {hasPassword ? (
+          <div>
+            <label className={label} htmlFor="change-phone-password">Password</label>
+            <input
+              id="change-phone-password"
+              type="password"
+              autoComplete="current-password"
+              className={field}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </div>
+        ) : (
+          <p className="text-[11px] leading-4 text-[#535766]">
+            You sign in with Google, so no password is needed to add your number. We will send a 6-digit code to verify it.
+          </p>
+        )}
         {error ? <p role="alert" className={errorText}>{error}</p> : null}
         {notice ? <p role="status" className="text-[11.5px] leading-5 text-[#535766]">{notice}</p> : null}
         <button type="submit" disabled={busy} className="cta-primary h-11 w-full">
