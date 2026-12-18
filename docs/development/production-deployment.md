@@ -201,14 +201,21 @@ later. Do not deploy production until staging passes the checks below.
     `prisma migrate deploy`. Migrations must not run through transaction
     pooling. If the direct host is IPv6-only in your account, use the
     session pooler URL (port 5432) as `DIRECT_URL`.
+- `apps/api/prisma/schema.prisma` reads both URLs: Prisma Client uses
+  `DATABASE_URL` at runtime, and `prisma migrate deploy` / `migrate status`
+  automatically use `DIRECT_URL`, so migrations never go through transaction
+  pooling.
 - The app validates `DATABASE_URL` itself; without it in production the API
   refuses to start.
 
 Run migrations from CI or a one-off job (never on every boot):
 
 ```bash
-DATABASE_URL="$DIRECT_URL" pnpm --filter @anan/api exec prisma migrate deploy
+pnpm --filter @anan/api exec prisma migrate deploy
 ```
+
+For older scripts or one-off shells that only set `DATABASE_URL`, you can still
+override explicitly: `DATABASE_URL="$DIRECT_URL" pnpm --filter @anan/api exec prisma migrate deploy`.
 
 ### 2. Cloudflare R2 (media)
 

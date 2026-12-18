@@ -80,6 +80,12 @@ export type ApiRateLimitMiddlewareOptions = {
 export function createApiRateLimitMiddleware(options: ApiRateLimitMiddlewareOptions) {
   const now = options.now ?? Date.now;
   return (req: Request, res: Response, next: NextFunction): void => {
+    // Health checks are polled by Render, uptime monitors and load balancers.
+    // Rate-limiting them turns a shared NAT IP into false "unhealthy" alerts.
+    if (req.path === "/api/v1/health" || req.path.startsWith("/api/v1/health/")) {
+      next();
+      return;
+    }
     const ip = options.resolveIp(req) ?? "unknown";
     const authPath = req.path.startsWith("/api/v1/auth");
     const decision = options.limiter.consume(

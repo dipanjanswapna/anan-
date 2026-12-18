@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 35
     env:
       DATABASE_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
+      DIRECT_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
       ANAN_API_URL: http://127.0.0.1:4000/api/v1
       E2E_BASE_URL: http://127.0.0.1:3001
       E2E_API_URL: http://127.0.0.1:4000/api/v1
