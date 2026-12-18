@@ -71,9 +71,7 @@ jobs:
       - name: Build storefront
         env:
           NODE_ENV: production
-          # demoLoginEnabled() runs at build time, so the flag must be present
-          # here too, not only job-wide, or the demo card is baked out.
-            run: pnpm --filter @anan/web build
+        run: pnpm --filter @anan/web build
       - name: Start storefront
         env:
           # Next.js also reads PORT, so pin it per step rather than job-wide.
