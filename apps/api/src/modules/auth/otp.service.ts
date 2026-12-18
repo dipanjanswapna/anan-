@@ -13,7 +13,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
-import { DEFAULT_MOCK_FIXED_PHONES, mockFixedCodeApplies, parsePhoneList } from "./mock-otp";
+
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { bdPhoneVariants, toE164Bd } from "./phone";
 
@@ -62,17 +62,6 @@ export class OtpService {
   private get cooldownMs(): number {
     const seconds = this.limit("OTP_RESEND_COOLDOWN_SECONDS", OTP_COOLDOWN_MS / 1000);
     return Math.min(Math.max(seconds, 30), 600) * 1000;
-  }
-
-  /** Development fixed code, or undefined when it is not set. */
-  private get mockFixedCode(): string | undefined {
-    const raw = this.config.get<string>("OTP_MOCK_FIXED_CODE");
-    return raw && /^\d{6}$/.test(raw.trim()) ? raw.trim() : undefined;
-  }
-
-  private get mockAllowedPhones(): string[] {
-    const configured = parsePhoneList(this.config.get<string>("OTP_MOCK_ALLOWED_PHONES"));
-    return configured.length > 0 ? configured : DEFAULT_MOCK_FIXED_PHONES;
   }
 
   private digest(challengeId: string, code: string): string {
@@ -227,17 +216,7 @@ export class OtpService {
     const expected = Buffer.from(challenge.codeHash, "hex");
     const supplied = Buffer.from(this.digest(challenge.id, code), "hex");
     const digestMatches = expected.length === supplied.length && timingSafeEqual(expected, supplied);
-    const fixedCodeAccepted =
-      !digestMatches &&
-      mockFixedCodeApplies({
-        provider: this.delivery.provider,
-        nodeEnv: this.config.get<string>("NODE_ENV") ?? process.env.NODE_ENV,
-        phone,
-        code,
-        fixedCode: this.mockFixedCode,
-        allowedPhones: this.mockAllowedPhones,
-      });
-    if (!digestMatches && !fixedCodeAccepted) {
+    if (!digestMatches) {
       auditAuth(this.logger, "otp.consume", "failure", {
         reason: "incorrect-code",
         purpose,
@@ -300,17 +279,7 @@ export class OtpService {
     // Development shortcut: a fixed code still has to belong to a real,
     // unexpired challenge and to an allowlisted test number. The helper refuses
     // everything when the provider is not `mock` or the env is production.
-    const fixedCodeAccepted =
-      !digestMatches &&
-      mockFixedCodeApplies({
-        provider: this.delivery.provider,
-        nodeEnv: this.config.get<string>("NODE_ENV") ?? process.env.NODE_ENV,
-        phone,
-        code,
-        fixedCode: this.mockFixedCode,
-        allowedPhones: this.mockAllowedPhones,
-      });
-    const valid = digestMatches || fixedCodeAccepted;
+    const valid = digestMatches;
 
     if (!valid) {
       auditAuth(this.logger, "otp.verify", "failure", {

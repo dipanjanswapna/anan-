@@ -9,15 +9,11 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "test": "jest --config jest.config.js",
-    "test:auth": "node --test test/demo-auth.cjs && tsx --test test/auth-hardening.test.ts test/client-ip.test.ts",
-    "test:auth:integration": "tsx --test test/auth-rate-limit.integration.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
-    "prisma:seed": "prisma db seed",
     "admin:create": "tsx scripts/admin-create.ts",
     "admin:bootstrap": "tsx scripts/admin-bootstrap.ts",
-    "admin:seed": "tsx prisma/seed-admin.ts",
     "staging:smoke": "node scripts/staging-smoke.mjs"
   },
   "dependencies": {
@@ -55,6 +51,5 @@
     "typescript": "^5.7.2"
   },
   "prisma": {
-    "seed": "tsx prisma/seed-all.ts"
   }
 }

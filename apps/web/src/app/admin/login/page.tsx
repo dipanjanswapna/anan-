@@ -1,9 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminPasswordForm } from "@/components/admin-password-form";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
-import { DemoSignIn } from "@/components/demo-signin";
 import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
-import { demoLoginEnabled } from "@/lib/demo";
 import { currentViewer } from "@/lib/session";
 
 // Reads the session cookie: signed-in staff skip this page.
@@ -35,11 +33,6 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
         <AdminPasswordForm nextPath={safeNext(params.next)} />
       </div>
       <CustomerAuthForm mode="admin" nextPath={safeNext(params.next)} />
-      {demoLoginEnabled() ? (
-        <div className="mt-3">
-          <DemoSignIn roles={["ADMIN"]} nextPath={safeNext(params.next)} />
-        </div>
-      ) : null}
     </StaffAuthLayout>
   );
 }

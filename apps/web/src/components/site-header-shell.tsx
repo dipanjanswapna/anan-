@@ -23,26 +23,6 @@ import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { CHAT_UNREAD_EVENT } from "@/lib/chat-events";
 import { buildCategoryTree, type CatalogCategory, type CategoryNode } from "@/lib/category-tree";
 
-/** Shown only when the catalogue API cannot be reached, so the shop stays navigable. */
-const fallbackTree: CategoryNode[] = [
-  "Fashion",
-  "Electronics",
-  "Beauty",
-  "Home & Living",
-  "Grocery",
-  "Books",
-].map((nameEn, index) => ({
-  id: `fallback-${index}`,
-  nameEn,
-  nameBn: null,
-  slug: ["fashion", "electronics", "beauty", "home-kitchen", "grocery", "books"][index] ?? "fashion",
-  parentId: null,
-  sortOrder: index,
-  level: 1,
-  productCount: 0,
-  ownProductCount: 0,
-  children: [],
-}));
 
 function MegaPanel({ node }: { node: CategoryNode }) {
   const columns = node.children.slice(0, 5);
@@ -121,7 +101,7 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   const [viewer, setViewer] = useState<{ name: string; role: string } | null>(null);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
   const [categoryScroll, setCategoryScroll] = useState({ overflow: false, left: false, right: false });
-  const tree = categories.length ? buildCategoryTree(categories) : fallbackTree;
+  const tree = categories.length ? buildCategoryTree(categories) : [];
 
   const refreshCategoryScroll = useCallback(() => {
     const element = categoryScrollRef.current;
@@ -194,27 +174,31 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
     return () => window.removeEventListener(CHAT_UNREAD_EVENT, handler);
   }, [refreshChatUnread]);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const response = await fetch("/api/auth/session", { cache: "no-store" });
-        if (!response.ok) {
-          if (active) setViewer(null);
-          return;
-        }
-        const payload = (await response.json()) as { signedIn?: boolean; name?: string; role?: string };
-        if (active) {
-          setViewer(payload.signedIn ? { name: payload.name ?? "", role: payload.role ?? "CUSTOMER" } : null);
-        }
-      } catch {
-        if (active) setViewer(null);
+  const refreshViewer = useCallback(async () => {
+    try {
+      const response = await fetch("/api/auth/session", { cache: "no-store" });
+      if (!response.ok) {
+        setViewer(null);
+        return;
       }
-    })();
+      const payload = (await response.json()) as { signedIn?: boolean; name?: string; role?: string };
+      setViewer(payload.signedIn ? { name: payload.name ?? "", role: payload.role ?? "CUSTOMER" } : null);
+    } catch {
+      setViewer(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshViewer();
+    const onAuthChanged = () => void refreshViewer();
+    const onFocus = () => void refreshViewer();
+    window.addEventListener("anan:auth-changed", onAuthChanged);
+    window.addEventListener("focus", onFocus);
     return () => {
-      active = false;
+      window.removeEventListener("anan:auth-changed", onAuthChanged);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [pathname]);
+  }, [pathname, refreshViewer]);
 
   useEffect(() => {
     setMenuOpen(false);

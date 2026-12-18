@@ -55,6 +55,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
         setPassword("");
         return;
       }
+      window.dispatchEvent(new Event("anan:auth-changed"));
       router.replace(nextPath);
       router.refresh();
     } catch (cause) {
@@ -76,6 +77,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "The code is wrong. Check the number again.");
+      window.dispatchEvent(new Event("anan:auth-changed"));
       router.replace(nextPath);
       router.refresh();
     } catch (cause) {

@@ -26,7 +26,6 @@ export type AuthRateLimits = {
   otpRequestPurpose: number;
   otpVerifyIp: number;
   otpAttempts: number;
-  demoLoginIp: number;
   adminLoginIp: number;
   passwordLoginIp: number;
   passwordSignupIp: number;
@@ -40,7 +39,6 @@ const DEFAULTS: AuthRateLimits = {
   otpRequestPurpose: 3,
   otpVerifyIp: 20,
   otpAttempts: 5,
-  demoLoginIp: 10,
   adminLoginIp: 10,
   passwordLoginIp: 20,
   passwordSignupIp: 10,
@@ -83,7 +81,6 @@ export class AuthRateLimitService {
       otpRequestPurpose: number("otpRequestPurpose"),
       otpVerifyIp: number("otpVerifyIp"),
       otpAttempts: number("otpAttempts"),
-      demoLoginIp: number("demoLoginIp"),
       adminLoginIp: number("adminLoginIp"),
       passwordLoginIp: number("passwordLoginIp"),
       passwordSignupIp: number("passwordSignupIp"),
@@ -105,8 +102,6 @@ export class AuthRateLimitService {
         return "AUTH_OTP_VERIFY_IP_LIMIT";
       case "otpAttempts":
         return "AUTH_OTP_MAX_ATTEMPTS";
-      case "demoLoginIp":
-        return "AUTH_DEMO_LOGIN_IP_LIMIT";
       case "adminLoginIp":
         return "AUTH_ADMIN_LOGIN_IP_LIMIT";
       case "passwordLoginIp":

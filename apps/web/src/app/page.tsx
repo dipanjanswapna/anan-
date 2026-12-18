@@ -160,24 +160,6 @@ export default async function HomePage() {
         />
         <CategoryShowcase
           categories={activeCategories}
-          fallback={
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                { name: "Electronics", slug: "electronics" },
-                { name: "Fashion", slug: "fashion" },
-                { name: "Beauty", slug: "beauty" },
-                { name: "Home & Kitchen", slug: "home-kitchen" },
-              ].map((category) => (
-                <Link
-                  key={category.slug}
-                  href={`/categories/${category.slug}`}
-                  className="rounded-[4px] border border-[#EAEAEC] bg-[#FAFBFC] p-4 text-sm font-bold text-[#282C3F] hover:border-[#FF3F6C]"
-                >
-                  {category.name}
-                </Link>
-              ))}
-            </div>
-          }
         />
       </section>
 

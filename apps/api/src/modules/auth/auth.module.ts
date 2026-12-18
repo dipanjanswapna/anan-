@@ -9,7 +9,6 @@ import { AdminTotpController } from "./admin-totp.controller";
 import { AdminTotpService } from "./admin-totp.service";
 import { AuthController } from "./auth.controller";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
-import { DemoLoginService } from "./demo-login.service";
 import { EmailVerificationService } from "./email-verification.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
@@ -30,7 +29,6 @@ import { SessionService } from "./session.service";
     OtpService,
     PasswordAuthService,
     SessionService,
-    DemoLoginService,
     AuthRateLimitService,
   ],
   exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, EmailVerificationService, OtpService, OtpDeliveryService, AuthRateLimitService, SessionService, AdminAccessService],

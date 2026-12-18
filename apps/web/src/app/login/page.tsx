@@ -3,9 +3,7 @@ import { redirect } from "next/navigation";
 import { AuthLayout } from "@/components/auth-layout";
 import { deliverySummary, getCommercePolicy } from "@/lib/commerce-policy";
 import { CustomerAuthForm } from "@/components/customer-auth-form";
-import { DemoSignIn } from "@/components/demo-signin";
 import { PasswordAuthForm } from "@/components/password-auth-form";
-import { demoLoginEnabled } from "@/lib/demo";
 import { currentViewer, homeForRole } from "@/lib/session";
 
 // The page reads the session cookie, so it must never be cached as static.
@@ -55,11 +53,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           </p>
         </>
       )}
-      {demoLoginEnabled() ? (
-        <div className="mt-3">
-          <DemoSignIn nextPath={safeNext(params.next)} />
-        </div>
-      ) : null}
     </AuthLayout>
   );
 }

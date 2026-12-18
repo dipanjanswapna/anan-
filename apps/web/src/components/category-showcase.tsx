@@ -37,6 +37,7 @@ export function CategoryShowcase({
   title = "Find your something",
   detail = "A little inspiration for every part of your day.",
   showHeading = false,
+  grid = false,
   fallback,
 }: {
   categories: CatalogCategory[];
@@ -45,6 +46,7 @@ export function CategoryShowcase({
   title?: string;
   detail?: string;
   showHeading?: boolean;
+  grid?: boolean;
   fallback?: ReactNode;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -198,8 +200,12 @@ export function CategoryShowcase({
         ref={trackRef}
         role="region"
         aria-label="Shop by category"
-        tabIndex={0}
-        className="soft-scrollbar -mx-3 flex gap-2.5 overflow-x-auto px-3 pb-2 sm:mx-0 sm:gap-4 sm:px-0"
+        tabIndex={grid ? undefined : 0}
+        className={
+          grid
+            ? "grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5"
+            : "soft-scrollbar -mx-3 flex gap-2.5 overflow-x-auto px-3 pb-2 sm:mx-0 sm:gap-4 sm:px-0"
+        }
       >
         {Children.toArray(
           roots.map((category) => {
@@ -211,7 +217,11 @@ export function CategoryShowcase({
               <Link
                 key={category.id}
                 href={`/categories/${encodeURIComponent(category.slug)}`}
-                className="group block w-[calc(50%-5px)] shrink-0 overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
+                className={
+                  grid
+                    ? "group block w-full overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]"
+                    : "group block w-[calc(50%-5px)] shrink-0 overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
+                }
               >
                 <span className="relative block aspect-square w-full overflow-hidden bg-[#F5F5F6]">
                   {art ? (

@@ -124,6 +124,7 @@ export function CustomerAuthForm({ mode, nextPath = "/account" }: { mode: Mode; 
       }
 
       setNotice(mode === "admin" ? "Verified. Opening the admin console…" : "You are signed in. Taking you to your account…");
+      window.dispatchEvent(new Event("anan:auth-changed"));
       router.push(nextPath);
       router.refresh();
     } catch (cause) {

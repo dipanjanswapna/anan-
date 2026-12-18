@@ -4,7 +4,7 @@ import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
 import { AdminMfaVerifyDto } from "./dto/admin-mfa.dto";
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
-import { DemoLoginDto } from "./dto/demo-login.dto";
+
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
 import {
   AddEmailDto,
@@ -18,7 +18,7 @@ import {
 } from "./dto/password-auth.dto";
 import { RequestOtpDto } from "./dto/request-otp.dto";
 import { VerifyOtpDto } from "./dto/verify-otp.dto";
-import { DemoLoginService } from "./demo-login.service";
+
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
 import { PasswordAuthService } from "./password-auth.service";
@@ -31,7 +31,6 @@ export class AuthController {
   constructor(
     private readonly otp: OtpService,
     private readonly sessions: SessionService,
-    private readonly demo: DemoLoginService,
     private readonly rateLimits: AuthRateLimitService,
     private readonly delivery: OtpDeliveryService,
     private readonly adminLogin: AdminLoginService,
@@ -155,20 +154,6 @@ export class AuthController {
     return verified;
   }
 
-  @Post("demo")
-  @HttpCode(HttpStatus.OK)
-  async demoSignIn(
-    @Body() input: DemoLoginDto,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const ip = await this.enforceIpLimit(request, response, "demo.signin.ip", this.rateLimits.limits.demoLoginIp);
-    const signedIn = await this.demo.signIn(input.role);
-    // Demo sign-in is a fixed account with no secret to guess, so a success
-    // must never eat the budget. Only failures count against the limit.
-    await this.rateLimits.refund("demo.signin.ip", ip);
-    return signedIn;
-  }
 
   /** Public customer sign-up. The server always creates a CUSTOMER. */
   @Post("signup")

@@ -1,10 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DemoSignIn } from "@/components/demo-signin";
 import { PasswordAuthForm } from "@/components/password-auth-form";
 import { SellerOtpForm } from "@/components/seller-otp-form";
 import { StaffAuthLayout } from "@/components/workspace/staff-auth-layout";
-import { demoLoginEnabled } from "@/lib/demo";
 import { currentViewer } from "@/lib/session";
 
 // Reads the session cookie: a signed-in seller skips this page.
@@ -44,11 +42,6 @@ export default async function SellerLoginPage({ searchParams }: { searchParams: 
           </p>
         </>
       )}
-      {demoLoginEnabled() ? (
-        <div className="mt-3">
-          <DemoSignIn roles={["SELLER"]} />
-        </div>
-      ) : null}
     </StaffAuthLayout>
   );
 }

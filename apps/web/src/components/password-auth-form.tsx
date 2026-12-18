@@ -93,6 +93,7 @@ export function PasswordAuthForm({
         });
         if (!response.ok) throw new Error(String(data.message ?? "Sign-in failed."));
         const user = data.user as { role?: string } | undefined;
+        window.dispatchEvent(new Event("anan:auth-changed"));
         router.push(homeFor(user?.role ?? "", nextPath));
         router.refresh();
         return;
@@ -114,6 +115,7 @@ export function PasswordAuthForm({
           );
           return;
         }
+        window.dispatchEvent(new Event("anan:auth-changed"));
         router.push("/account");
         router.refresh();
         return;
@@ -145,6 +147,7 @@ export function PasswordAuthForm({
       if (mode === "signup") {
         const { response, data } = await post("phone/verify", { code });
         if (!response.ok) throw new Error(String(data.message ?? "That code could not be verified."));
+        window.dispatchEvent(new Event("anan:auth-changed"));
         router.push("/account");
         router.refresh();
         return;

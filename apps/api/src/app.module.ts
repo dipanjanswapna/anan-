@@ -56,9 +56,6 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
           then: Joi.required(),
           otherwise: Joi.optional(),
         }),
-        // Demo sign-in is shared between the API and the web bridge.
-        ANAN_DEMO_LOGIN: Joi.string().valid("true", "false").optional(),
-        DEMO_LOGIN_ENABLED: Joi.string().valid("true", "false").optional(),
         // Authentication rate limiting (PostgreSQL-backed, safe across replicas).
         AUTH_RATE_LIMIT_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
         AUTH_RATE_LIMIT_WINDOW_MS: Joi.number().integer().min(60000).max(3600000).default(900000),
@@ -67,7 +64,6 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         AUTH_OTP_REQUEST_PURPOSE_LIMIT: Joi.number().integer().min(1).max(1000).default(3),
         AUTH_OTP_VERIFY_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_OTP_MAX_ATTEMPTS: Joi.number().integer().min(1).max(100).default(5),
-        AUTH_DEMO_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(60),
         AUTH_PASSWORD_LOGIN_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(60),
         AUTH_PASSWORD_SIGNUP_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),
         AUTH_PASSWORD_RESET_IP_LIMIT: Joi.number().integer().min(1).max(10000).default(20),

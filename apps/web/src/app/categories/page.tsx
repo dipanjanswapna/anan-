@@ -65,7 +65,7 @@ export default async function CategoriesPage() {
             </Link>
           </div>
         ) : (
-          <CategoryShowcase categories={tree} title="Find your something" detail="A little inspiration for every part of your day." />
+          <CategoryShowcase categories={tree} title="Find your something" detail="A little inspiration for every part of your day." grid />
         )}
       </section>
       <SiteFooter />
