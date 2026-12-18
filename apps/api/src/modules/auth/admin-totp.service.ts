@@ -1,8 +1,9 @@
-import { BadRequestException, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
-import { createHash } from "node:crypto";
+import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
 import { verifyPassword } from "./password";
+import { adminMfaPolicy, type AdminMfaPolicy } from "./admin-mfa-policy";
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -21,6 +22,11 @@ export interface TotpStatusView {
   enabled: boolean;
   enrolledAt: string | null;
   recoveryCodesRemaining: number;
+  hasPassword: boolean;
+  mfaMandatory: boolean;
+  roleLabel: string;
+  policyReason: string;
+  canDisable: boolean;
 }
 
 /**
@@ -30,12 +36,16 @@ export interface TotpStatusView {
  * `mfaEnabled=false` and hands back the otpauth URI plus the plaintext
  * secret for manual entry; `confirm` only flips `mfaEnabled` after the
  * first correct code, and generates the recovery codes at that moment. A
- * half-finished enrolment therefore never locks the account out, and the
- * login challenge keeps using the phone OTP until confirmation succeeds.
+ * half-finished enrolment therefore never locks the account out.
  *
- * Every state change needs the account password, writes an AdminAuditLog
- * row, and revokes all other sessions: turning the second factor on or off
- * is exactly the moment when an old, possibly-stolen session must die.
+ * Policy is enforced here as well as at login: mandatory accounts (Super
+ * Admin, full-access Main Admin, Finance Admin, Security Admin) can never
+ * turn TOTP off. Optional accounts can turn it off with the current password
+ * (or a current code for Google-only accounts) plus a current code/recovery
+ * code.
+ *
+ * Every state change needs re-authentication, writes an AdminAuditLog row,
+ * sends an admin security notification, and revokes all other sessions.
  */
 @Injectable()
 export class AdminTotpService {
@@ -71,15 +81,52 @@ export class AdminTotpService {
         mfaEnabled: true,
         mfaEnrolledAt: true,
         mfaRecoveryCodes: true,
+        adminPermissions: { select: { permission: true } },
       },
     });
-    if (!user?.passwordHash) throw new UnauthorizedException("This account has no password to protect with two-step sign-in.");
-    return { session, user };
+    if (!user) throw new UnauthorizedException("An active administrator session is required.");
+    const permissions = user.adminPermissions?.map((row) => row.permission) ?? [];
+    return { session, user, permissions };
+  }
+
+  private policyFor(user: { role: string; isSuperAdmin: boolean }, permissions: readonly string[]): AdminMfaPolicy {
+    return adminMfaPolicy({ role: user.role, isSuperAdmin: user.isSuperAdmin, permissions });
+  }
+
+  private async reauth(
+    user: { id: string; passwordHash: string | null },
+    password: string | undefined,
+    action: string,
+  ): Promise<void> {
+    // Passwordless (Google-only) admins prove ownership with the current
+    // authenticator/recovery code requested by the caller. Accounts with a
+    // password must present it again.
+    if (!user.passwordHash) return;
+    if (!password || !(await verifyPassword(password, user.passwordHash))) {
+      auditAuth(this.logger, action, "denied", { reason: "wrong-password", userId: user.id });
+      throw new UnauthorizedException("The password is incorrect.");
+    }
   }
 
   private async audit(userId: string, action: string, metadata?: Record<string, string | number | boolean>) {
     await this.prisma.adminAuditLog
       .create({ data: { actorUserId: userId, action, targetType: "USER", targetId: userId, metadata } })
+      .catch(() => undefined);
+  }
+
+  /** In-app security notification read by the admin team. Best-effort. */
+  private async securityNotice(userId: string, action: string, title: string, message: string) {
+    await this.prisma.adminNotification
+      .create({
+        data: {
+          type: "ADMIN_SECURITY",
+          title,
+          message,
+          targetType: "USER",
+          targetId: userId,
+          dedupeKey: `${action}:${userId}:${randomBytes(8).toString("hex")}`,
+        },
+      })
       .catch(() => undefined);
   }
 
@@ -90,38 +137,49 @@ export class AdminTotpService {
     });
   }
 
-  statusView(user: {
-    mfaEnabled: boolean;
-    mfaEnrolledAt: Date | null;
-    mfaRecoveryCodes: string | null;
-    mfaSecret: string | null;
-  }): TotpStatusView {
+  statusView(
+    user: {
+      mfaEnabled: boolean;
+      mfaEnrolledAt: Date | null;
+      mfaRecoveryCodes: string | null;
+      mfaSecret: string | null;
+      role?: string;
+      isSuperAdmin?: boolean;
+      passwordHash?: string | null;
+    },
+    policy?: AdminMfaPolicy,
+  ): TotpStatusView {
     const remaining = parseRecoveryCodes(user.mfaRecoveryCodes).filter((entry) => !entry.usedAt).length;
+    const resolved =
+      policy ??
+      adminMfaPolicy({ role: user.role, isSuperAdmin: user.isSuperAdmin, permissions: [] });
     return {
       enrolled: Boolean(user.mfaEnabled && user.mfaEnrolledAt),
       enabled: Boolean(user.mfaEnabled && user.mfaSecret),
       enrolledAt: user.mfaEnrolledAt?.toISOString() ?? null,
       recoveryCodesRemaining: remaining,
+      hasPassword: Boolean(user.passwordHash),
+      mfaMandatory: resolved.mandatory,
+      roleLabel: resolved.roleLabel,
+      policyReason: resolved.reason,
+      canDisable: resolved.canDisable,
     };
   }
 
   async status(authorization?: string): Promise<TotpStatusView> {
-    const { user } = await this.staffUser(authorization);
-    return this.statusView(user);
+    const { user, permissions } = await this.staffUser(authorization);
+    return this.statusView(user, this.policyFor(user, permissions));
   }
 
   /** Start enrolment. Replaces any pending (unconfirmed) secret. */
-  async begin(authorization: string | undefined, password: string) {
+  async begin(authorization: string | undefined, password?: string) {
     if (!mfaCryptoAvailable()) {
       throw new BadRequestException(
         "Two-step sign-in cannot start on this server: MFA_ENCRYPTION_SECRET (or OTP_HASH_SECRET) is not set.",
       );
     }
     const { session, user } = await this.staffUser(authorization);
-    if (!(await verifyPassword(password, user.passwordHash!))) {
-      auditAuth(this.logger, "admin.totp.begin", "denied", { reason: "wrong-password", userId: user.id });
-      throw new UnauthorizedException("The password is incorrect.");
-    }
+    await this.reauth(user, password, "admin.totp.begin");
     const secret = generateTotpSecret();
     const label = user.email ?? user.normalizedEmail ?? user.id;
     if (user.mfaEnabled) {
@@ -149,15 +207,12 @@ export class AdminTotpService {
    * Confirm enrolment with the first code. On success the account gets its
    * recovery codes (shown once) and every other session is revoked.
    */
-  async confirm(authorization: string | undefined, input: { password: string; code: string }) {
+  async confirm(authorization: string | undefined, input: { password?: string; code: string }) {
     if (!mfaCryptoAvailable()) {
       throw new BadRequestException("Two-step sign-in is not available on this server.");
     }
     const { session, user } = await this.staffUser(authorization);
-    if (!(await verifyPassword(input.password, user.passwordHash!))) {
-      auditAuth(this.logger, "admin.totp.confirm", "denied", { reason: "wrong-password", userId: user.id });
-      throw new UnauthorizedException("The password is incorrect.");
-    }
+    await this.reauth(user, input.password, "admin.totp.confirm");
     if (!user.mfaSecret) {
       throw new BadRequestException("Start two-step sign-in setup first.");
     }
@@ -189,6 +244,12 @@ export class AdminTotpService {
       }),
     ]);
     await this.revokeOtherSessions(user.id, session.id);
+    await this.securityNotice(
+      user.id,
+      "MFA_ENROLLED",
+      "Two-factor authentication turned on",
+      "An authenticator app was added to your admin account. If this was not you, contact the Super Admin immediately.",
+    );
     auditAuth(this.logger, "admin.totp.confirm", "success", { userId: user.id });
     return {
       recoveryCodes: codes,
@@ -196,13 +257,20 @@ export class AdminTotpService {
     };
   }
 
-  /** Turn TOTP off. Needs the password and a current code or a recovery code. */
-  async disable(authorization: string | undefined, input: { password: string; code: string }) {
-    const { session, user } = await this.staffUser(authorization);
-    if (!(await verifyPassword(input.password, user.passwordHash!))) {
-      auditAuth(this.logger, "admin.totp.disable", "denied", { reason: "wrong-password", userId: user.id });
-      throw new UnauthorizedException("The password is incorrect.");
+  /**
+   * Turn TOTP off. Blocked by policy for mandatory accounts. Otherwise needs
+   * the password (when the account has one) and a current code or recovery code.
+   */
+  async disable(authorization: string | undefined, input: { password?: string; code: string }) {
+    const { session, user, permissions } = await this.staffUser(authorization);
+    const policy = this.policyFor(user, permissions);
+    if (policy.mandatory || !policy.canDisable) {
+      auditAuth(this.logger, "admin.totp.disable", "denied", { reason: "policy-mandatory", userId: user.id });
+      throw new ForbiddenException(
+        `${policy.roleLabel} accounts must keep two-factor authentication on. ${policy.reason}`,
+      );
     }
+    await this.reauth(user, input.password, "admin.totp.disable");
     if (!user.mfaEnabled || !user.mfaSecret) {
       throw new BadRequestException("Two-step sign-in is not on for this account.");
     }
@@ -236,16 +304,20 @@ export class AdminTotpService {
       }),
     ]);
     await this.revokeOtherSessions(user.id, session.id);
+    await this.securityNotice(
+      user.id,
+      "MFA_DISABLED",
+      "Two-factor authentication turned off",
+      "Two-factor authentication was turned off for your admin account. Sign-in now uses your password alone. If this was not you, contact the Super Admin immediately.",
+    );
     auditAuth(this.logger, "admin.totp.disable", "success", { userId: user.id });
     return { message: "Two-step sign-in is off. Your other sessions were signed out." };
   }
 
   /** Issue a fresh set of recovery codes (the old set stops working). */
-  async regenerateRecoveryCodes(authorization: string | undefined, input: { password: string; code: string }) {
+  async regenerateRecoveryCodes(authorization: string | undefined, input: { password?: string; code: string }) {
     const { session, user } = await this.staffUser(authorization);
-    if (!(await verifyPassword(input.password, user.passwordHash!))) {
-      throw new UnauthorizedException("The password is incorrect.");
-    }
+    await this.reauth(user, input.password, "admin.totp.recovery_regenerate");
     if (!user.mfaEnabled || !user.mfaSecret) {
       throw new BadRequestException("Turn on two-step sign-in first.");
     }
@@ -268,6 +340,12 @@ export class AdminTotpService {
       }),
     ]);
     await this.revokeOtherSessions(user.id, session.id);
+    await this.securityNotice(
+      user.id,
+      "MFA_RECOVERY_REGENERATED",
+      "Recovery codes replaced",
+      "New two-factor recovery codes were issued for your admin account. The previous codes no longer work.",
+    );
     auditAuth(this.logger, "admin.totp.recovery_regenerate", "success", { userId: user.id });
     return {
       recoveryCodes: codes,

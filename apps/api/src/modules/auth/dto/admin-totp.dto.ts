@@ -1,19 +1,20 @@
-import { IsString, Length, MaxLength, MinLength } from "class-validator";
+import { IsOptional, IsString, Length, MaxLength, MinLength } from "class-validator";
 
 /** Start (or restart) TOTP enrolment. The password proves it is the owner. */
 export class AdminTotpBeginDto {
+  /** Not needed for Google-only accounts; required when the account has a password. */
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(256)
-  password!: string;
+  password?: string;
 }
 
 /** Confirm enrolment with the first authenticator code. */
 export class AdminTotpConfirmDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(256)
-  password!: string;
+  password?: string;
 
   @IsString()
   @Length(6, 6)
@@ -27,10 +28,11 @@ export class AdminTotpSetupBeginDto {
   @MaxLength(200)
   setupToken!: string;
 
+  /** Required for password setup; omitted/empty for a Google-verified setup token. */
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(256)
-  password!: string;
+  password?: string;
 }
 
 /** Confirm first-time TOTP setup and receive the first admin session. */
@@ -40,10 +42,10 @@ export class AdminTotpSetupConfirmDto {
   @MaxLength(200)
   setupToken!: string;
 
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(256)
-  password!: string;
+  password?: string;
 
   @IsString()
   @Length(6, 6)
@@ -53,10 +55,10 @@ export class AdminTotpSetupConfirmDto {
 /** Turn TOTP off, or regenerate recovery codes. Code may be a TOTP code or
  * (for disable) an unused recovery code. */
 export class AdminTotpCodeDto {
+  @IsOptional()
   @IsString()
-  @MinLength(1)
   @MaxLength(256)
-  password!: string;
+  password?: string;
 
   @IsString()
   @Length(6, 9)

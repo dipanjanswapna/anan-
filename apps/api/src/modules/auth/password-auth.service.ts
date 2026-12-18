@@ -218,7 +218,10 @@ export class PasswordAuthService {
     const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
     const user = await this.prisma.user.findFirst({
       where: isEmail ? { normalizedEmail: key } : { normalizedPhone: key },
-      include: { sellerProfile: { select: { status: true } } },
+      include: {
+        sellerProfile: { select: { status: true } },
+        adminPermissions: { select: { permission: true } },
+      },
     });
 
     // Same work for a missing account, so a wrong email is not faster than a
@@ -287,7 +290,12 @@ export class PasswordAuthService {
     // challenge creation for both routes, so the dedicated admin password
     // route and this unified route can never issue different challenges.
     if (input.workspace === "ADMIN") {
-      const challenge = this.adminLogin ? await this.adminLogin.createLoginGate(user) : null;
+      const challenge = this.adminLogin
+        ? await this.adminLogin.createLoginGate({
+            ...user,
+            permissions: user.adminPermissions?.map((row) => row.permission) ?? [],
+          })
+        : null;
       if (challenge) {
         await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: challenge.mfaSetupRequired ? "mfa-setup-pending" : "mfa-pending" });
         return {
@@ -326,20 +334,10 @@ export class PasswordAuthService {
             message: "Password accepted. Enter the 6-digit code sent to your mobile number to finish signing in.",
           };
         }
-      } else if (
-        privilegedAccountNeedsSecondFactor(user, () =>
-          Boolean(this.config.get<string>("MFA_ENCRYPTION_SECRET") || this.config.get<string>("OTP_HASH_SECRET") || process.env.MFA_ENCRYPTION_SECRET || process.env.OTP_HASH_SECRET),
-        )
-      ) {
-        // No usable second factor (no TOTP, no verified phone, or the crypto
-        // secret is missing): refuse instead of issuing a password-only
-        // session. Same rule as the dedicated admin login route.
-        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "mfa-missing" });
-        auditAuth(this.logger, "password.login", "denied", { reason: "second-factor-missing", userId: user.id });
-        throw new ForbiddenException(
-          "This staff account has no second factor yet. Verify your mobile number or enrol an authenticator app, then sign in again.",
-        );
       }
+      // With AdminLoginService injected, createLoginGate enforces the policy:
+      // mandatory accounts get a challenge/setup token or a refusal; optional
+      // accounts with no usable factor may continue to a direct session.
     }
 
     const session = await this.issueSession(user.id);

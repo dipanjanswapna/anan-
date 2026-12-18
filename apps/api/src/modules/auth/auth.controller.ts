@@ -5,6 +5,7 @@ import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit
 import { AuthSettingsService } from "./auth-settings.service";
 import { AdminMfaVerifyDto } from "./dto/admin-mfa.dto";
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
+import { AdminGoogleLoginDto } from "./dto/admin-google-login.dto";
 import { AdminTotpSetupBeginDto, AdminTotpSetupConfirmDto } from "./dto/admin-totp.dto";
 
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
@@ -142,6 +143,24 @@ export class AuthController {
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
     const loggedIn = await this.adminLogin.login(input.email, input.password);
+    await this.rateLimits.refund("admin.login.ip", ip);
+    return loggedIn;
+  }
+
+  /**
+   * Google sign-in for administrators. The Google ID token is verified on the
+   * backend and matched to an existing active ADMIN/STAFF account, then the
+   * same 2FA policy gate runs. Google never creates an admin account.
+   */
+  @Post("admin/google")
+  @HttpCode(HttpStatus.OK)
+  async adminGoogleLogin(
+    @Body() input: AdminGoogleLoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    const loggedIn = await this.adminLogin.loginWithGoogle(input.credential, this.rateLimits.clientIp(request));
     await this.rateLimits.refund("admin.login.ip", ip);
     return loggedIn;
   }

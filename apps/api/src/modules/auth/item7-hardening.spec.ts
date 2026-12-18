@@ -31,6 +31,7 @@ function staffPrisma(overrides: Record<string, unknown> = {}) {
     failedLoginCount: 0,
     lockedUntil: null,
     sellerProfile: null,
+    adminPermissions: [] as Array<{ permission: string }>,
     ...overrides,
   };
   const sessions: Array<Record<string, unknown>> = [];
@@ -75,19 +76,17 @@ describe("Item 7 — Argon2id for every new password", () => {
 });
 
 describe("Item 7 — staff second factor is enforced, not optional", () => {
-  it("blocks a STAFF password-only login when no second factor exists: only a TOTP setup token is issued, no session", async () => {
+  it("allows a STAFF password login when 2FA is still off by default", async () => {
     const hash = await hashPassword(PASSWORD);
     const { prisma, sessions } = staffPrisma({ passwordHash: hash, phone: null, normalizedPhone: null, phoneVerifiedAt: null });
     const adminLogin = new AdminLoginService(prisma, configMock(), otpMock() as never);
     const passwordAuth = new PasswordAuthService(prisma, configMock(), otpMock() as never, adminLogin);
     const result = await passwordAuth.login({ identifier: "staff@anan.test", password: PASSWORD, workspace: "ADMIN" });
-    expect(result.authenticated).toBe(false);
-    expect(result.mfaSetupRequired).toBe(true);
-    expect(result.mfaSetupToken).toBeTruthy();
-    expect(sessions).toHaveLength(0);
+    expect(result.authenticated).toBe(true);
+    expect(sessions).toHaveLength(1);
   });
 
-  it("blocks a STAFF password-only login when the crypto secret is missing (fail closed)", async () => {
+  it("allows a STAFF password login when 2FA is off, even without a crypto secret", async () => {
     const hash = await hashPassword(PASSWORD);
     const { prisma, sessions } = staffPrisma({ passwordHash: hash });
     const saved = process.env.OTP_HASH_SECRET;
@@ -97,10 +96,9 @@ describe("Item 7 — staff second factor is enforced, not optional", () => {
       const otp = otpMock();
       const adminLogin = new AdminLoginService(prisma, { get: () => undefined } as never, otp as never);
       const passwordAuth = new PasswordAuthService(prisma, configMock(), otp as never, adminLogin);
-      await expect(
-        passwordAuth.login({ identifier: "staff@anan.test", password: PASSWORD, workspace: "ADMIN" }),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(sessions).toHaveLength(0);
+      const result = await passwordAuth.login({ identifier: "staff@anan.test", password: PASSWORD, workspace: "ADMIN" });
+      expect(result.authenticated).toBe(true);
+      expect(sessions).toHaveLength(1);
     } finally {
       process.env.OTP_HASH_SECRET = saved;
     }

@@ -22,11 +22,6 @@ type GoogleIdentity = {
   };
 };
 
-declare global {
-  interface Window {
-    google?: GoogleIdentity;
-  }
-}
 
 const homeFor = (role: string, nextPath: string) => {
   if (nextPath && nextPath !== "/account") return nextPath;
@@ -77,7 +72,7 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
 
     function init() {
       if (cancelled) return;
-      const api = window.google?.accounts?.id;
+      const api = (window as unknown as { google?: GoogleIdentity }).google?.accounts?.id;
       if (!api) return;
       api.initialize({
         client_id: clientId,
@@ -99,7 +94,7 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
 
     const existing = document.querySelector<HTMLScriptElement>('script[data-google-gsi="1"]');
     if (existing) {
-      if (window.google?.accounts?.id) init();
+      if ((window as unknown as { google?: GoogleIdentity }).google?.accounts?.id) init();
       else existing.addEventListener("load", init, { once: true });
     } else {
       const script = document.createElement("script");

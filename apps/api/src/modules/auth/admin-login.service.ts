@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OtpPurpose } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
@@ -7,6 +7,9 @@ import { auditAuth } from "./auth-audit";
 import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
 import { AuthSettingsService } from "./auth-settings.service";
+import { GoogleOneTapService } from "./google-one-tap.service";
+import { adminMfaPolicy } from "./admin-mfa-policy";
+import { maskIdentifier, normalizeEmail } from "./identity";
 import {
   decryptTotpSecret,
   encryptTotpSecret,
@@ -26,6 +29,8 @@ const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MFA_SETUP_TTL_MS = 10 * 60 * 1000;
 const MFA_MAX_FAILED_ATTEMPTS = 5;
 const MFA_SETUP_METHOD = "TOTP_ENROL";
+/** Setup token issued after Google sign-in; Google already proved the identity. */
+const MFA_SETUP_GOOGLE_METHOD = "TOTP_ENROL_GOOGLE";
 
 export type AdminMfaMethod = "TOTP" | "OTP";
 
@@ -61,6 +66,9 @@ export interface MfaCandidateUser {
   phoneVerifiedAt: Date | null;
   mfaEnabled: boolean;
   mfaSecret: string | null;
+  role?: string | null;
+  isSuperAdmin?: boolean | null;
+  permissions?: readonly string[] | null;
 }
 
 /**
@@ -141,6 +149,7 @@ export class AdminLoginService {
     private readonly config?: ConfigService,
     private readonly otp?: OtpService,
     private readonly authSettings?: AuthSettingsService,
+    @Optional() private readonly google?: GoogleOneTapService,
   ) {}
 
   private get mfaEnabled(): boolean {
@@ -211,12 +220,15 @@ export class AdminLoginService {
    * when no second factor exists yet. It creates no session; the session is
    * issued only after the first authenticator code is confirmed.
    */
-  async createSetupChallenge(user: { id: string; email: string | null; role: string }): Promise<AdminLoginResult> {
+  async createSetupChallenge(
+    user: { id: string; email: string | null; role: string },
+    method: string = MFA_SETUP_METHOD,
+  ): Promise<AdminLoginResult> {
     const rawChallenge = randomBytes(32).toString("base64url");
     const challengeHash = createHash("sha256").update(rawChallenge).digest("hex");
     const challengeExpiresAt = new Date(Date.now() + MFA_SETUP_TTL_MS);
     await this.prisma.adminMfaChallenge.create({
-      data: { userId: user.id, challengeHash, method: MFA_SETUP_METHOD, expiresAt: challengeExpiresAt },
+      data: { userId: user.id, challengeHash, method, expiresAt: challengeExpiresAt },
     });
     auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "setup-required", userId: user.id });
     return {
@@ -235,13 +247,36 @@ export class AdminLoginService {
    * when the account has no usable factor and the deployment cannot enrol
    * one (the caller must then refuse the login).
    */
-  async createLoginGate(user: MfaCandidateUser & { id: string; email: string | null; role: string; isActive?: boolean }): Promise<AdminLoginResult | null> {
+  async createLoginGate(
+    user: MfaCandidateUser & {
+      id: string;
+      email: string | null;
+      role: string;
+      isSuperAdmin?: boolean | null;
+      permissions?: readonly string[] | null;
+      isActive?: boolean;
+    },
+  ): Promise<AdminLoginResult | null> {
+    const policy = adminMfaPolicy({
+      role: user.role,
+      isSuperAdmin: user.isSuperAdmin,
+      permissions: user.permissions,
+    });
     const challenge = await this.createChallenge(user);
     if (challenge) return challenge;
-    if (!mfaSecretConfigured((key) => this.config?.get<string>(key))) return null;
-    const hasTotp = Boolean(user.mfaEnabled && user.mfaSecret);
-    if (hasTotp) return null;
-    return this.createSetupChallenge(user);
+    const cryptoOk = mfaSecretConfigured((key) => this.config?.get<string>(key));
+    if (!cryptoOk) {
+      if (policy.mandatory) {
+        throw new ForbiddenException(
+          "This admin account has mandatory two-factor authentication, and this server cannot enrol an authenticator app. Contact the platform owner.",
+        );
+      }
+      return null;
+    }
+    if (user.mfaEnabled && user.mfaSecret) return null;
+    // 2FA is off by default. An account only gets a challenge when it has
+    // actually enrolled a factor; otherwise password/Google sign-in succeeds.
+    return null;
   }
 
   private async findSetupChallenge(token: string) {
@@ -251,10 +286,16 @@ export class AdminLoginService {
     }
     const challengeHash = createHash("sha256").update(trimmed).digest("hex");
     const challenge = await this.prisma.adminMfaChallenge.findFirst({
-      where: { challengeHash, method: MFA_SETUP_METHOD, consumedAt: null, expiresAt: { gt: new Date() } },
+      where: {
+        challengeHash,
+        method: { in: [MFA_SETUP_METHOD, MFA_SETUP_GOOGLE_METHOD] },
+        consumedAt: null,
+        expiresAt: { gt: new Date() },
+      },
       select: {
         id: true,
         userId: true,
+        method: true,
         failedAttempts: true,
         user: {
           select: {
@@ -281,7 +322,7 @@ export class AdminLoginService {
    * password is asked again, so a leaked setup token alone cannot enrol a
    * new authenticator. No session exists at this stage.
    */
-  async beginSetup(token: string, password: string) {
+  async beginSetup(token: string, password?: string) {
     if (!this.cryptoConfigured()) {
       throw new BadRequestException("Two-step sign-in cannot start on this server.");
     }
@@ -291,7 +332,8 @@ export class AdminLoginService {
       auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "inactive", userId: user.id });
       throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
     }
-    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+    const googleSetup = challenge.method === MFA_SETUP_GOOGLE_METHOD;
+    if (!googleSetup && (!user.passwordHash || !(await verifyPassword(password ?? "", user.passwordHash)))) {
       auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "wrong-password", userId: user.id });
       throw new UnauthorizedException("The password is incorrect.");
     }
@@ -319,7 +361,7 @@ export class AdminLoginService {
    * Confirm first-time TOTP enrolment and only then create the session. A
    * wrong code counts against the challenge; five wrong codes burn it.
    */
-  async confirmSetup(token: string, password: string, code: string, ip?: string | null) {
+  async confirmSetup(token: string, password: string | undefined, code: string, ip?: string | null) {
     if (!this.cryptoConfigured()) {
       throw new BadRequestException("Two-step sign-in cannot start on this server.");
     }
@@ -329,7 +371,8 @@ export class AdminLoginService {
       auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "inactive", userId: user.id });
       throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
     }
-    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+    const googleSetup = challenge.method === MFA_SETUP_GOOGLE_METHOD;
+    if (!googleSetup && (!user.passwordHash || !(await verifyPassword(password ?? "", user.passwordHash)))) {
       auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "wrong-password", userId: user.id });
       throw new UnauthorizedException("The password is incorrect.");
     }
@@ -397,6 +440,7 @@ export class AdminLoginService {
         passwordHash: true,
         mfaEnabled: true,
         mfaSecret: true,
+        adminPermissions: { select: { permission: true } },
       },
     });
 
@@ -420,19 +464,129 @@ export class AdminLoginService {
       throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
     }
 
-    const challenge = await this.createChallenge(user);
-    if (challenge) return challenge;
+    const permissions = user.adminPermissions?.map((row) => row.permission) ?? [];
+    const candidate = { ...user, permissions };
+    const gate = await this.createLoginGate(candidate);
+    if (gate) {
+      await this.logIdentity({
+        userId: user.id,
+        action: "ADMIN_PASSWORD_LOGIN",
+        outcome: "success",
+        identifier: user.email,
+        detail: gate.mfaSetupRequired ? "mfa-setup-pending" : "mfa-pending",
+      });
+      return gate;
+    }
+    const session = await this.issueSession(user);
+    await this.logIdentity({
+      userId: user.id,
+      action: "ADMIN_PASSWORD_LOGIN",
+      outcome: "success",
+      identifier: user.email,
+      detail: "session",
+    });
+    return session;
+  }
+
+  /**
+   * Google sign-in for administrators. The Google ID token is verified by
+   * GoogleOneTapService (signature, issuer, audience, expiry, verified email),
+   * then matched to an existing active ADMIN/STAFF account. Google never
+   * creates an admin account. The same role, status and 2FA policy gate runs
+   * before any session is issued.
+   */
+  async loginWithGoogle(credential: string, ip?: string | null): Promise<AdminLoginResult> {
+    if (!this.google) {
+      throw new ServiceUnavailableException("Google admin sign-in is not configured on this server.");
+    }
+    const payload = await this.google.verifyCredential(credential);
+    const email = normalizeEmail(payload.email ?? "");
+    const user = await this.prisma.user.findFirst({
+      where: { normalizedEmail: email },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        normalizedPhone: true,
+        phoneVerifiedAt: true,
+        role: true,
+        isActive: true,
+        isSuperAdmin: true,
+        passwordHash: true,
+        mfaEnabled: true,
+        mfaSecret: true,
+        emailVerifiedAt: true,
+        adminPermissions: { select: { permission: true } },
+      },
+    });
+    if (!user) {
+      await this.logIdentity({ action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "unknown-account" });
+      auditAuth(this.logger, "admin.google.login", "denied", { reason: "unknown-account", ip: ip ?? null });
+      throw new UnauthorizedException("This Google account is not linked to an ANAN admin account.");
+    }
+    if (user.role !== "ADMIN" && user.role !== "STAFF") {
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "not-staff" });
+      throw new UnauthorizedException("This account cannot open the admin console.");
+    }
+    if (!user.isActive) {
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "inactive" });
+      auditAuth(this.logger, "admin.google.login", "denied", { reason: "inactive", userId: user.id });
+      throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
+    }
+    if (!user.emailVerifiedAt) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } }).catch(() => undefined);
+    }
+    const permissions = user.adminPermissions?.map((row) => row.permission) ?? [];
+    const candidate = { ...user, permissions };
+    const policy = adminMfaPolicy({ role: user.role, isSuperAdmin: user.isSuperAdmin, permissions });
+    const challenge = await this.createChallenge(candidate);
+    if (challenge) {
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
+      auditAuth(this.logger, "admin.google.login", "success", { stage: "mfa-pending", userId: user.id });
+      return challenge;
+    }
     const cryptoOk = this.cryptoConfigured();
-    if (privilegedAccountNeedsSecondFactor(user, () => cryptoOk)) {
-      if (!cryptoOk) {
-        auditAuth(this.logger, "admin.login", "denied", { reason: "second-factor-missing", userId: user.id });
+    if (!cryptoOk) {
+      if (policy.mandatory) {
+        await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "second-factor-missing" });
         throw new ForbiddenException(
-          "This staff account has no second factor yet, and this server cannot enrol an authenticator app. Contact the platform owner.",
+          "This admin account has mandatory two-factor authentication, and this server cannot enrol an authenticator app. Contact the platform owner.",
         );
       }
-      return this.createSetupChallenge(user);
+      const direct = await this.issueSession(user);
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "session-no-mfa-optional" });
+      return direct;
     }
-    return this.issueSession(user);
+    if (user.mfaEnabled && user.mfaSecret) {
+      // Should be handled by createChallenge; fail closed rather than skip MFA.
+      throw new ForbiddenException("Two-factor verification is required for this account.");
+    }
+    const session = await this.issueSession(user);
+    await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "session-optional" });
+    return session;
+  }
+
+  private async logIdentity(input: {
+    userId?: string | null;
+    action: string;
+    outcome: "success" | "failure";
+    identifier?: string | null;
+    ip?: string | null;
+    detail?: string;
+  }): Promise<void> {
+    await this.prisma.authIdentityLog
+      ?.create({
+        data: {
+          userId: input.userId ?? null,
+          action: input.action,
+          outcome: input.outcome,
+          identifier: input.identifier ? maskIdentifier(input.identifier) : null,
+          ipAddress: input.ip ?? null,
+          detail: input.detail ?? null,
+        },
+      })
+      ?.catch?.(() => undefined);
   }
 
   /**

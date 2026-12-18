@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { TotpSetupDetails } from "@/components/totp-setup-details";
 
 const fieldClass =
@@ -26,8 +26,28 @@ const labelClass = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07
  * the session is created only after the first 6-digit code is confirmed. This
  * keeps the rule that a password alone never opens the admin console.
  */
+type GoogleIdentity = {
+  accounts?: {
+    id?: {
+      initialize: (options: {
+        client_id: string;
+        callback: (response: { credential?: string }) => void;
+        auto_select?: boolean;
+        cancel_on_tap_outside?: boolean;
+      }) => void;
+      renderButton: (
+        parent: HTMLElement,
+        options: { theme?: string; size?: string; shape?: string; text?: string; width?: number },
+      ) => void;
+      prompt?: () => void;
+    };
+  };
+};
+
 export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }) {
   const router = useRouter();
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+  const googleClientId = (process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "").trim();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -44,6 +64,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
   const [setupSecret, setSetupSecret] = useState("");
   const [setupUri, setSetupUri] = useState("");
   const [setupHint, setSetupHint] = useState("");
+  const [setupAuthPassword, setSetupAuthPassword] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
 
   async function postJson(path: string, body: unknown) {
@@ -57,6 +78,41 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
     return data as Record<string, unknown>;
   }
 
+  async function applyLoginData(data: Record<string, unknown>, usedPassword: string) {
+    // Two-step accounts: identity was accepted but no session exists yet.
+    if (typeof data?.mfaChallengeToken === "string") {
+      setMfaToken(data.mfaChallengeToken);
+      setMfaMethod(typeof data.mfaMethod === "string" ? data.mfaMethod : null);
+      setMfaHint(typeof data.message === "string" ? data.message : "Sign-in accepted. Enter your code to finish signing in.");
+      setPassword("");
+      setBusy(false);
+      return;
+    }
+    // First sign-in for a mandatory account with no second factor yet: no
+    // session exists until the first authenticator code is confirmed.
+    if (data?.mfaSetupRequired === true && typeof data?.mfaSetupToken === "string") {
+      const begin = await postJson("/api/auth/password/admin/totp/setup/begin", {
+        setupToken: data.mfaSetupToken,
+        password: usedPassword,
+      });
+      setSetupToken(data.mfaSetupToken);
+      setSetupAuthPassword(usedPassword);
+      setSetupSecret(typeof begin.secret === "string" ? begin.secret : "");
+      setSetupUri(typeof begin.otpauthUri === "string" ? begin.otpauthUri : "");
+      setSetupHint(
+        typeof begin.message === "string"
+          ? begin.message
+          : "Add this secret to your authenticator app, then enter the 6-digit code it shows.",
+      );
+      setCode("");
+      setBusy(false);
+      return;
+    }
+    window.dispatchEvent(new Event("anan:auth-changed"));
+    router.replace(nextPath);
+    router.refresh();
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
@@ -67,41 +123,70 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
         password,
         workspace: "ADMIN",
       });
-      // Two-step accounts: the API accepted the password but created no
-      // session yet. Show the code field and wait for the mobile/TOTP code.
-      if (typeof data?.mfaChallengeToken === "string") {
-        setMfaToken(data.mfaChallengeToken);
-        setMfaMethod(typeof data.mfaMethod === "string" ? data.mfaMethod : null);
-        setMfaHint(typeof data.message === "string" ? data.message : "Password accepted. Enter your code to finish signing in.");
-        setPassword("");
-        return;
-      }
-      // First sign-in for an account with no second factor: no session yet.
-      // Start authenticator enrolment with the setup token and the password.
-      if (data?.mfaSetupRequired === true && typeof data?.mfaSetupToken === "string") {
-        const begin = await postJson("/api/auth/password/admin/totp/setup/begin", {
-          setupToken: data.mfaSetupToken,
-          password,
-        });
-        setSetupToken(data.mfaSetupToken);
-        setSetupSecret(typeof begin.secret === "string" ? begin.secret : "");
-        setSetupUri(typeof begin.otpauthUri === "string" ? begin.otpauthUri : "");
-        setSetupHint(
-          typeof begin.message === "string"
-            ? begin.message
-            : "Add this secret to your authenticator app, then enter the 6-digit code it shows.",
-        );
-        setCode("");
-        return;
-      }
-      window.dispatchEvent(new Event("anan:auth-changed"));
-      router.replace(nextPath);
-      router.refresh();
+      await applyLoginData(data, password);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Sign-in failed. Check your details and password.");
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!googleClientId) return;
+    let cancelled = false;
+
+    async function handleCredential(response: { credential?: string }) {
+      if (!response.credential) return;
+      setBusy(true);
+      setError("");
+      try {
+        const data = await postJson("/api/auth/admin/google", { credential: response.credential });
+        await applyLoginData(data, "");
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Google sign-in failed. Try again.");
+        setBusy(false);
+      }
+    }
+
+    function init() {
+      if (cancelled) return;
+      const api = (window as unknown as { google?: GoogleIdentity }).google?.accounts?.id;
+      if (!api) return;
+      api.initialize({
+        client_id: googleClientId,
+        callback: (response) => void handleCredential(response),
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      if (googleButtonRef.current) {
+        api.renderButton(googleButtonRef.current, {
+          theme: "outline",
+          size: "large",
+          shape: "rectangular",
+          text: "continue_with",
+          width: 320,
+        });
+      }
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-google-gsi="1"]');
+    if (existing) {
+      if ((window as unknown as { google?: GoogleIdentity }).google?.accounts?.id) init();
+      else existing.addEventListener("load", init, { once: true });
+    } else {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.dataset.googleGsi = "1";
+      script.addEventListener("load", init, { once: true });
+      script.addEventListener("error", () => setError("Google sign-in could not be loaded."));
+      document.head.appendChild(script);
+    }
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleClientId]);
 
   async function submitCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,7 +212,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
     try {
       const result = await postJson("/api/auth/password/admin/totp/setup/confirm", {
         setupToken,
-        password,
+        password: setupAuthPassword,
         code: code.trim(),
       });
       const codes = Array.isArray(result.recoveryCodes) ? result.recoveryCodes.map(String) : [];
@@ -135,9 +220,11 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       setSetupSecret("");
       setSetupUri("");
       setPassword("");
+      setSetupAuthPassword("");
       window.dispatchEvent(new Event("anan:auth-changed"));
       if (codes.length) {
         setRecoveryCodes(codes);
+        setBusy(false);
         return;
       }
       router.replace(nextPath);
@@ -153,9 +240,9 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
       <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
         <ShieldCheck size={12} aria-hidden /> Owner and staff sign-in
       </p>
-      <h2 className="mt-1.5 text-[15px] font-extrabold text-[#282C3F]">Email or mobile number and password</h2>
+      <h2 className="mt-1.5 text-[15px] font-extrabold text-[#282C3F]">Email &amp; password or Google</h2>
       <p className="mt-1 text-[11px] leading-4 text-[#5F636E]">
-        Use the administrator account created by the secure seed or the admin CLI.
+        Sign in with your approved ANAN admin email and password, or continue with Google. The backend checks role, permissions, account status and 2FA policy for both methods.
       </p>
 
       {recoveryCodes.length ? (
@@ -300,6 +387,20 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
           {busy ? "Signing in…" : "Sign in to admin console"}
         </button>
       </form>
+
+      {!mfaToken && !setupToken && !recoveryCodes.length && googleClientId ? (
+        <div className="mt-4">
+          <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-[.12em] text-[#5F636E]">
+            <span className="h-px flex-1 bg-[#EAEAEC]" />
+            or
+            <span className="h-px flex-1 bg-[#EAEAEC]" />
+          </div>
+          <div ref={googleButtonRef} className="mt-3 flex min-h-[40px] justify-center" />
+          <p className="mt-2 text-center text-[10.5px] leading-4 text-[#5F636E]">
+            Only Google accounts already linked to an active ANAN admin account can sign in. Google sign-in still follows the 2FA policy.
+          </p>
+        </div>
+      ) : null}
     </section>
   );
 }
