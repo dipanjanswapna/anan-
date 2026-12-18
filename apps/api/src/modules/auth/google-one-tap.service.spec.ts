@@ -188,6 +188,50 @@ describe("GoogleOneTapService", () => {
     expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
+  it.each(["ADMIN", "STAFF"])('refuses an existing %s account so admin MFA cannot be bypassed', async (role) => {
+    const prisma = makePrisma();
+    prisma.user.findFirst.mockResolvedValue({
+      id: "user-privileged",
+      name: "Privileged",
+      email: "ayesha@example.com",
+      phone: "+8801712345678",
+      role,
+      isSuperAdmin: false,
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: new Date(),
+      isActive: true,
+      sellerProfile: null,
+    });
+
+    await expect(makeService(prisma).login(signToken(validPayload()))).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.customerSession.create).not.toHaveBeenCalled();
+  });
+
+  it("reuses the account when a concurrent first sign-in creates it first", async () => {
+    const prisma = makePrisma();
+    const existing = {
+      id: "user-raced",
+      name: "Ayesha Rahman",
+      email: "ayesha@example.com",
+      phone: null,
+      role: "CUSTOMER",
+      isSuperAdmin: false,
+      emailVerifiedAt: new Date(),
+      phoneVerifiedAt: null,
+      isActive: true,
+      sellerProfile: null,
+    };
+    prisma.user.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce(existing);
+    prisma.user.create.mockRejectedValue(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
+
+    const result = await makeService(prisma).login(signToken(validPayload()));
+
+    expect(result.user.id).toBe("user-raced");
+    expect(prisma.customerSession.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ userId: "user-raced" }) }),
+    );
+  });
+
   it("answers 503 when no Google client id is configured", async () => {
     const prisma = makePrisma();
     await expect(makeService(prisma, "").login(signToken(validPayload()))).rejects.toBeInstanceOf(ServiceUnavailableException);

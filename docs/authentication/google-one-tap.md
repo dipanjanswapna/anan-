@@ -1,6 +1,6 @@
 # Google One Tap sign-in
 
-Status: **code added; waiting for a Google OAuth client id.** The flow stays
+Status: **code merged; waiting for a Google OAuth client id.** The flow stays
 hidden and the API answers 503 until `GOOGLE_CLIENT_ID` is set.
 
 ## How it works
@@ -49,14 +49,22 @@ before their first checkout, like any other account.
 - Tokens with a wrong key id, bad signature, wrong audience, wrong issuer,
   expired time or unverified email are refused; new accounts are always
   CUSTOMER, never ADMIN or SELLER.
+- Existing ADMIN and STAFF accounts are always refused and must use the admin
+  sign-in path with its MFA step; One Tap never creates a privileged session.
 - Existing SELLER accounts that are not yet approved and inactive accounts are
   refused, matching password login.
+- Concurrent first sign-ins for the same email are safe: the unique email
+  constraint picks the winner and the other request reuses that account.
 
 ## Evidence
 
 - API unit tests: `apps/api/src/modules/auth/google-one-tap.service.spec.ts`
-  (valid token creates account and session; existing account linked; inactive
-  refused; wrong audience, expired token, bad signature, unverified email
+  (11 tests: valid token creates account and session; existing account linked;
+  inactive refused; ADMIN/STAFF refused; concurrent first sign-in reuses the
+  raced account; wrong audience, expired token, bad signature, unverified email
   refused; unconfigured returns 503).
+- Live API check (2026-12-18): `POST /api/v1/auth/google/one-tap` with a short
+  dummy credential answers 400 validation, so the route is deployed. The
+  configured-client-id path answers 503 until the env keys exist.
 - Not verified: a real Google account One Tap prompt, because no Google OAuth
   client id exists in this environment.

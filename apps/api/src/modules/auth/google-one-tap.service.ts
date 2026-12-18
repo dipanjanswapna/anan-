@@ -205,23 +205,40 @@ export class GoogleOneTapService {
     let created = false;
     if (!user) {
       const name = typeof payload.name === "string" ? payload.name.trim().slice(0, 100) || null : null;
-      user = await this.prisma.user.create({
-        data: {
-          name,
-          email,
-          normalizedEmail: email,
-          role: UserRole.CUSTOMER,
-          isActive: true,
-          emailVerifiedAt: new Date(),
-        },
-        include,
-      });
-      created = true;
-      await ensureCreatorProfile(this.prisma, { id: user.id, phone: user.phone, name: user.name, email: user.email }).catch(() => undefined);
-    } else {
+      try {
+        user = await this.prisma.user.create({
+          data: {
+            name,
+            email,
+            normalizedEmail: email,
+            role: UserRole.CUSTOMER,
+            isActive: true,
+            emailVerifiedAt: new Date(),
+          },
+          include,
+        });
+        created = true;
+      } catch (error) {
+        // Two first sign-ins can race. The unique email constraint picks one
+        // winner; the other request reuses that account instead of failing.
+        if ((error as { code?: string }).code !== "P2002") throw error;
+        user = await this.prisma.user.findFirst({ where: { normalizedEmail: email }, include });
+        if (!user) throw error;
+      }
+      if (created) {
+        await ensureCreatorProfile(this.prisma, { id: user.id, phone: user.phone, name: user.name, email: user.email }).catch(() => undefined);
+      }
+    }
+    if (!created) {
       if (!user.isActive) {
         await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "inactive" });
         throw new ForbiddenException("This account is not active. Contact ANAN support.");
+      }
+      // Admin and staff sessions are only created after the admin MFA flow.
+      // One Tap must never mint a full admin session from a Google email.
+      if (user.role === UserRole.ADMIN || user.role === UserRole.STAFF) {
+        await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "privileged-role" });
+        throw new ForbiddenException("Use the ANAN admin sign-in page for this account.");
       }
       if (user.role === UserRole.SELLER && user.sellerProfile?.status !== "APPROVED") {
         await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "seller-not-approved" });
