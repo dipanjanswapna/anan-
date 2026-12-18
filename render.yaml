@@ -10,6 +10,7 @@
 # Secrets are never written here. Set them in the Render dashboard
 # (Environment tab) or with `render.yaml` sync prompts:
 #   DATABASE_URL, DIRECT_URL, OTP_HASH_SECRET, OTP_PROVIDER (bulksmsbd),
+#   EMAIL_PROVIDER=resend, RESEND_API_KEY, EMAIL_FROM,
 #   BULKSMSBD_API_KEY, BULKSMSBD_SENDER_ID, AWS_ACCESS_KEY_ID,
 #   AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET, AWS_REGION=auto,
 #   S3_ENDPOINT_URL (https://<ACCOUNT_ID>.r2.cloudflarestorage.com),

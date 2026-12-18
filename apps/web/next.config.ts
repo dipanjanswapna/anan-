@@ -11,7 +11,7 @@ const dev = process.env.NODE_ENV === "development";
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' https://accounts.google.com${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
@@ -39,6 +39,15 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  webpack(config) {
+    // `@openuidev/react-headless` imports the optional `ai` peer only for its
+    // `vercelAIAdapter`. The Admin assistant uses `fetchLLM` with
+    // `openAIMessageFormat` and never calls that adapter, so map the optional
+    // peer to an empty module instead of shipping an unused SDK.
+    config.resolve = config.resolve ?? {};
+    config.resolve.alias = { ...(config.resolve.alias ?? {}), ai: false };
+    return config;
   },
 };
 

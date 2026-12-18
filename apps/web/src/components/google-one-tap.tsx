@@ -1,0 +1,141 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+
+type GoogleIdentity = {
+  accounts?: {
+    id?: {
+      initialize: (options: {
+        client_id: string;
+        callback: (response: { credential?: string }) => void;
+        auto_select?: boolean;
+        cancel_on_tap_outside?: boolean;
+      }) => void;
+      renderButton: (
+        parent: HTMLElement,
+        options: { theme?: string; size?: string; shape?: string; text?: string; width?: number },
+      ) => void;
+      prompt: () => void;
+    };
+  };
+};
+
+declare global {
+  interface Window {
+    google?: GoogleIdentity;
+  }
+}
+
+const homeFor = (role: string, nextPath: string) => {
+  if (nextPath && nextPath !== "/account") return nextPath;
+  if (role === "SELLER") return "/seller/dashboard";
+  if (role === "ADMIN" || role === "STAFF") return "/admin";
+  return "/account";
+};
+
+/**
+ * Google One Tap sign-in.
+ *
+ * Loads Google Identity Services only when a client id is configured. Google
+ * shows its One Tap prompt and button; the returned ID token is posted to the
+ * same-origin bridge, which sets the httpOnly ANAN session cookie. Nothing
+ * loads when NEXT_PUBLIC_GOOGLE_CLIENT_ID is empty.
+ */
+export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: string; nextPath?: string }) {
+  const router = useRouter();
+  const buttonRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!clientId) return;
+    let cancelled = false;
+
+    async function handleCredential(response: { credential?: string }) {
+      if (!response.credential) return;
+      setBusy(true);
+      setError("");
+      try {
+        const result = await fetch("/api/auth/google/one-tap", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ credential: response.credential }),
+        });
+        const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string } };
+        if (!result.ok) throw new Error(data.message ?? "Google sign-in failed. Try again.");
+        window.dispatchEvent(new Event("anan:auth-changed"));
+        router.push(homeFor(data.user?.role ?? "", nextPath));
+        router.refresh();
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Google sign-in failed. Try again.");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function init() {
+      if (cancelled) return;
+      const api = window.google?.accounts?.id;
+      if (!api) return;
+      api.initialize({
+        client_id: clientId,
+        callback: (response) => void handleCredential(response),
+        auto_select: false,
+        cancel_on_tap_outside: true,
+      });
+      if (buttonRef.current) {
+        api.renderButton(buttonRef.current, {
+          theme: "outline",
+          size: "large",
+          shape: "rectangular",
+          text: "continue_with",
+          width: 320,
+        });
+      }
+      api.prompt();
+    }
+
+    const existing = document.querySelector<HTMLScriptElement>('script[data-google-gsi="1"]');
+    if (existing) {
+      if (window.google?.accounts?.id) init();
+      else existing.addEventListener("load", init, { once: true });
+    } else {
+      const script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      script.dataset.googleGsi = "1";
+      script.addEventListener("load", init, { once: true });
+      script.addEventListener("error", () => setError("Google sign-in could not be loaded."));
+      document.head.appendChild(script);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, nextPath, router]);
+
+  if (!clientId) return null;
+
+  return (
+    <div className="mt-4">
+      <div className="flex items-center gap-3 text-[10px] font-bold uppercase tracking-[.12em] text-[#5F636E]">
+        <span className="h-px flex-1 bg-[#EAEAEC]" />
+        or
+        <span className="h-px flex-1 bg-[#EAEAEC]" />
+      </div>
+      <div ref={buttonRef} className="mt-3 flex min-h-[40px] justify-center" />
+      {busy ? (
+        <p role="status" className="mt-2 flex items-center justify-center gap-1.5 text-[11.5px] text-[#535766]">
+          <LoaderCircle size={13} className="animate-spin" aria-hidden /> Signing in with Google…
+        </p>
+      ) : null}
+      {error ? (
+        <p role="alert" className="mt-2 rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}

@@ -23,6 +23,8 @@ import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
 import { PasswordAuthService } from "./password-auth.service";
 import { EmailVerificationService } from "./email-verification.service";
+import { GoogleOneTapDto } from "./dto/google-one-tap.dto";
+import { GoogleOneTapService } from "./google-one-tap.service";
 import { toE164Bd } from "./phone";
 import { SessionService } from "./session.service";
 
@@ -36,6 +38,7 @@ export class AuthController {
     private readonly adminLogin: AdminLoginService,
     private readonly passwordAuth: PasswordAuthService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly googleOneTap: GoogleOneTapService,
   ) {}
 
   /**
@@ -181,6 +184,23 @@ export class AuthController {
   ) {
     const ip = await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
     const loggedIn = await this.passwordAuth.login(input, this.rateLimits.clientIp(request));
+    await this.rateLimits.refund("password.login.ip", ip);
+    return loggedIn;
+  }
+
+  /**
+   * Google One Tap sign-in. The browser sends the Google ID token; the API
+   * verifies it and issues the same opaque session token as password login.
+   */
+  @Post("google/one-tap")
+  @HttpCode(HttpStatus.OK)
+  async googleOneTapLogin(
+    @Body() input: GoogleOneTapDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
+    const loggedIn = await this.googleOneTap.login(input.credential, this.rateLimits.clientIp(request));
     await this.rateLimits.refund("password.login.ip", ip);
     return loggedIn;
   }

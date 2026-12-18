@@ -2,12 +2,66 @@ import { Injectable, Logger, ServiceUnavailableException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config";
 import * as nodemailer from "nodemailer";
 
+const DEFAULT_RESEND_URL = "https://api.resend.com/emails";
+const DELIVERY_TIMEOUT_MS = 10_000;
+
 /**
- * Transactional email delivery over SMTP (env-configured). Fail-closed like
- * the OTP path: when SMTP_HOST/SMTP_FROM are missing the provider reports
- * unconfigured and `send()` throws, so an outbox handler can record SKIPPED
- * instead of pretending a mail went out. In `mock` mode (NODE_ENV not
- * production and EMAIL_PROVIDER=mock) messages stay in memory for tests.
+ * Which path delivers transactional email.
+ *
+ * - `resend`: Resend HTTP API (`RESEND_API_KEY` + `EMAIL_FROM`). Preferred when
+ *   configured, needs no SMTP credentials.
+ * - `smtp`: classic SMTP (`SMTP_HOST` + `SMTP_FROM` or `EMAIL_FROM`).
+ * - `mock`: stays in process for tests; never allowed in production.
+ * - `none`: not configured, so `send()` throws and callers record SKIPPED.
+ */
+export type EmailProvider = "mock" | "resend" | "smtp" | "none";
+
+export interface EmailProviderInput {
+  /** Raw `EMAIL_PROVIDER`. Empty or `auto` means "choose by configured credentials". */
+  requested?: string | null;
+  resendApiKey?: string | null;
+  emailFrom?: string | null;
+  smtpHost?: string | null;
+  smtpFrom?: string | null;
+  nodeEnv?: string | null;
+}
+
+function present(value: string | null | undefined): boolean {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+/** Resolve the provider from the environment. Unknown values fail closed. */
+export function resolveEmailProvider(input: EmailProviderInput): EmailProvider {
+  const requested = (input.requested ?? "").trim().toLowerCase();
+  const production = input.nodeEnv === "production";
+  const resendReady = present(input.resendApiKey) && present(input.emailFrom);
+  const smtpReady = present(input.smtpHost) && (present(input.smtpFrom) || present(input.emailFrom));
+
+  switch (requested) {
+    case "mock":
+      return production ? "none" : "mock";
+    case "resend":
+      return resendReady ? "resend" : "none";
+    case "smtp":
+      return smtpReady ? "smtp" : "none";
+    case "none":
+      return "none";
+    case "":
+    case "auto":
+      if (resendReady) return "resend";
+      if (smtpReady) return "smtp";
+      return "none";
+    default:
+      return "none";
+  }
+}
+
+/**
+ * Transactional email delivery (env-configured). Fail-closed like the OTP
+ * path: when no provider is configured the service reports unconfigured and
+ * `send()` throws, so an outbox handler can record SKIPPED instead of
+ * pretending a mail went out. In `mock` mode (NODE_ENV not production and
+ * EMAIL_PROVIDER=mock) messages stay in memory for tests.
  */
 @Injectable()
 export class EmailDeliveryService {
@@ -23,20 +77,28 @@ export class EmailDeliveryService {
     return trimmed.length > 0 ? trimmed : undefined;
   }
 
+  get provider(): EmailProvider {
+    return resolveEmailProvider({
+      requested: this.value("EMAIL_PROVIDER"),
+      resendApiKey: this.value("RESEND_API_KEY"),
+      emailFrom: this.value("EMAIL_FROM"),
+      smtpHost: this.value("SMTP_HOST"),
+      smtpFrom: this.value("SMTP_FROM"),
+      nodeEnv: this.value("NODE_ENV") ?? process.env.NODE_ENV,
+    });
+  }
+
   /** Mock only when explicitly requested and never in production. */
   isMockActive(): boolean {
-    const nodeEnv = this.value("NODE_ENV") ?? process.env.NODE_ENV;
-    const requested = (this.value("EMAIL_PROVIDER") ?? "").toLowerCase();
-    return requested === "mock" && nodeEnv !== "production";
+    return this.provider === "mock";
   }
 
   isConfigured(): boolean {
-    if (this.isMockActive()) return true;
-    return Boolean(this.value("SMTP_HOST") && this.value("SMTP_FROM"));
+    return this.provider !== "none";
   }
 
   providerName(): string {
-    return this.isMockActive() ? "mock" : "smtp";
+    return this.provider;
   }
 
   lastMockMessage(): { to: string; subject: string; text: string } | undefined {
@@ -54,15 +116,45 @@ export class EmailDeliveryService {
     if (!to || !/.+@.+\..+/.test(to)) {
       throw new ServiceUnavailableException("Email delivery needs a valid recipient address.");
     }
-    if (this.isMockActive()) {
+    const provider = this.provider;
+    if (provider === "mock") {
       this.mockInbox.push({ to, subject, text, createdAt: new Date() });
       if (this.mockInbox.length > 200) this.mockInbox.splice(0, this.mockInbox.length - 200);
       this.logger.debug(`Mock email captured for ${to} (subject: ${subject}).`);
       return;
     }
-    if (!this.isConfigured()) {
-      throw new ServiceUnavailableException("Email delivery is not configured yet.");
+    if (provider === "resend") return this.sendResend(to, subject, text);
+    if (provider === "smtp") return this.sendSmtp(to, subject, text);
+    throw new ServiceUnavailableException("Email delivery is not configured yet.");
+  }
+
+  private async sendResend(to: string, subject: string, text: string): Promise<void> {
+    const endpoint = this.value("RESEND_API_URL") ?? DEFAULT_RESEND_URL;
+    const key = this.value("RESEND_API_KEY") as string;
+    const from = (this.value("EMAIL_FROM") ?? this.value("SMTP_FROM")) as string;
+    let response: Response | null = null;
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${key}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ from, to: [to], subject, text }),
+        signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+      });
+    } catch {
+      this.logger.warn("Resend email delivery failed: network error or timeout.");
+      throw new ServiceUnavailableException("Unable to deliver the email. Please try again later.");
     }
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      this.logger.warn(`Resend email delivery failed: HTTP ${response.status} ${body.slice(0, 200)}`);
+      throw new ServiceUnavailableException("Unable to deliver the email. Please try again later.");
+    }
+  }
+
+  private async sendSmtp(to: string, subject: string, text: string): Promise<void> {
     const portRaw = Number(this.value("SMTP_PORT") ?? "587");
     const port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 587;
     const secure = (this.value("SMTP_SECURE") ?? "").toLowerCase() === "true" || port === 465;
@@ -76,7 +168,7 @@ export class EmailDeliveryService {
     });
     try {
       await transporter.sendMail({
-        from: this.value("SMTP_FROM"),
+        from: this.value("SMTP_FROM") ?? this.value("EMAIL_FROM"),
         to,
         subject,
         text,

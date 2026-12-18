@@ -16,6 +16,9 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Repository structure and ownership map](architecture/repository-map.md)
 - [Architecture overview](architecture/overview.md)
 - [Scaling and runtime](architecture/scaling-and-runtime.md)
+- [Uptime monitoring — Better Stack](observability/uptime-monitoring.md) — live external monitors for the storefront homepage and API readiness, env-driven sync script and alert limits.
+- [Error tracking — Sentry](observability/sentry.md) — env-driven API and web error reporting with scrubbing.
+- [Transactional email — Resend](platform/email-delivery.md) — one env-driven email provider for verification links, order notices and seller notices.
 - [Performance and analytics](analytics/performance-analytics.md) — in-house anonymous storefront traffic, Core Web Vitals and API timings, Admin dashboard at `/admin/analytics`, consent and retention rules.
 - [Transactional outbox](architecture/transactional-outbox.md) — enqueue contract, dispatcher with leases/retries/dead letters, registered handlers and Admin operations API.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)

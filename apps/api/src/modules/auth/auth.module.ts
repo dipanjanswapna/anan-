@@ -10,6 +10,7 @@ import { AdminTotpService } from "./admin-totp.service";
 import { AuthController } from "./auth.controller";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { EmailVerificationService } from "./email-verification.service";
+import { GoogleOneTapService } from "./google-one-tap.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { OtpService } from "./otp.service";
 import { PasswordAuthService } from "./password-auth.service";
@@ -25,6 +26,7 @@ import { SessionService } from "./session.service";
     AdminProvisioningService,
     AdminTotpService,
     EmailVerificationService,
+    GoogleOneTapService,
     OtpDeliveryService,
     OtpService,
     PasswordAuthService,

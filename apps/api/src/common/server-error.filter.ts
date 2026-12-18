@@ -1,5 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service";
+import { captureServerError } from "../observability/sentry";
 
 /**
  * Global exception filter: catches unexpected errors, logs them (so they never
@@ -34,6 +35,11 @@ export class ServerErrorFilter implements ExceptionFilter {
     // Log ALL 5xx errors (actorUserId is nullable now), so unexpected server
     // issues are always recorded for review.
     if (status >= 500) {
+      captureServerError(exception, {
+        method: request?.method,
+        path: request?.url,
+        status,
+      });
       const actorId = (request as { user?: { id?: string } })?.user?.id ?? null;
       this.prisma.adminAuditLog
         .create({

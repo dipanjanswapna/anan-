@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import { EmailDeliveryService } from "../outbox/email-delivery.service";
 
 type RateNotice = {
   email: string;
@@ -10,19 +10,19 @@ type RateNotice = {
 };
 
 /**
- * Best-effort email for a commission rate change. Uses the Resend HTTP API so
- * the API needs no mail library. Without `RESEND_API_KEY` and `EMAIL_FROM` it
- * sits idle: the in-app notice is still written. A failed email never fails the
- * rate change.
+ * Best-effort email for a commission rate change. Uses the shared
+ * `EmailDeliveryService` (Resend when `RESEND_API_KEY` and `EMAIL_FROM` are
+ * set, SMTP otherwise). Without a configured provider it sits idle: the
+ * in-app notice is still written. A failed email never fails the rate change.
  */
 @Injectable()
 export class RateNoticeEmailService {
   private readonly logger = new Logger(RateNoticeEmailService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly email: EmailDeliveryService) {}
 
   enabled() {
-    return Boolean(this.config.get<string>("RESEND_API_KEY")?.trim() && this.config.get<string>("EMAIL_FROM")?.trim());
+    return this.email.isConfigured();
   }
 
   /** One day before a scheduled rate starts. */
@@ -59,28 +59,12 @@ export class RateNoticeEmailService {
   }
 
   private async post(to: string, subject: string, text: string) {
-    const key = this.config.get<string>("RESEND_API_KEY")!.trim();
-    const from = this.config.get<string>("EMAIL_FROM")!.trim();
     try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({
-          from,
-          to: [to],
-          subject,
-          text,
-        }),
-      });
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        this.logger.warn(`Commission email was refused (${response.status}): ${body.slice(0, 200)}`);
-        return { sent: false as const, reason: `http-${response.status}` };
-      }
+      await this.email.send(to, subject, text);
       return { sent: true as const };
     } catch (error) {
       this.logger.warn(`Commission email failed: ${error instanceof Error ? error.message : String(error)}`);
-      return { sent: false as const, reason: "network" };
+      return { sent: false as const, reason: "delivery-failed" };
     }
   }
 }
