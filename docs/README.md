@@ -16,6 +16,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Repository structure and ownership map](architecture/repository-map.md)
 - [Architecture overview](architecture/overview.md)
 - [Scaling and runtime](architecture/scaling-and-runtime.md)
+- [Cloudflare integration audit and implementation plan](cloudflare/implementation-plan.md) — Cloudflare DNS/TLS/CDN/WAF/rate limits/Turnstile + R2 storage plan, current R2/upload gaps and phased rollout.
 - [Uptime monitoring — Better Stack](observability/uptime-monitoring.md) — live external monitors for the storefront homepage and API readiness, env-driven sync script and alert limits.
 - [Error tracking — Sentry](observability/sentry.md) — env-driven API and web error reporting with scrubbing.
 - [Transactional email — Resend](platform/email-delivery.md) — one env-driven email provider for verification links, order notices and seller notices.
