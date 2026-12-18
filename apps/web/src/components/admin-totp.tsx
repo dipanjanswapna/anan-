@@ -11,6 +11,11 @@ type TotpStatus = {
   enabled: boolean;
   enrolledAt: string | null;
   recoveryCodesRemaining: number;
+  hasPassword: boolean;
+  mfaMandatory: boolean;
+  roleLabel: string;
+  policyReason: string;
+  canDisable: boolean;
 };
 
 const fieldClass =
@@ -110,7 +115,7 @@ export function AdminTotp() {
   }
 
   async function disable() {
-    if (!password) {
+    if (status?.hasPassword && !password) {
       setError("Enter your password to turn two-step sign-in off.");
       return;
     }
@@ -158,6 +163,8 @@ export function AdminTotp() {
 
   const enabled = Boolean(status?.enabled);
   const enrolling = Boolean(secret) && !enabled;
+  const mandatory = Boolean(status?.mfaMandatory);
+  const canDisable = Boolean(status?.canDisable);
 
   return (
     <div className="min-w-0">
@@ -168,8 +175,15 @@ export function AdminTotp() {
             Two-step sign-in
           </h1>
           <p className="mt-1 text-sm text-[#535766]">
-            An authenticator app code after your password. Recovery codes cover a lost phone.
+            An authenticator app code after your password. Recovery codes cover a lost phone. Your account policy: {status?.roleLabel ?? "—"}.
           </p>
+          {status ? (
+            <p className={`mt-3 rounded-[4px] border px-3.5 py-2.5 text-[11.5px] leading-5 ${mandatory ? "border-[#FFD4C7] bg-[#FFF6F3] text-[#FF5722]" : "border-[#EAEAEC] bg-[#F5F5F6] text-[#535766]"}`}>
+              {mandatory
+                ? `Two-factor authentication is mandatory for ${status.roleLabel} accounts and cannot be turned off. ${status.policyReason}`
+                : `Two-factor authentication is optional for ${status.roleLabel} accounts. You may turn it on or off here. ${status.policyReason}`}
+            </p>
+          ) : null}
         </div>
         <button
           onClick={() => void load()}
@@ -311,14 +325,20 @@ export function AdminTotp() {
                     {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <RefreshCw size={16} aria-hidden />}
                     New recovery codes
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void disable()}
-                    className="inline-flex h-11 items-center gap-1.5 rounded-[4px] border border-[#FFD4C7] bg-white px-3 text-[12px] font-bold text-[#FF5722]"
-                  >
-                    <ShieldOff size={14} aria-hidden /> Turn off
-                  </button>
+                  {canDisable ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void disable()}
+                      className="inline-flex h-11 items-center gap-1.5 rounded-[4px] border border-[#FFD4C7] bg-white px-3 text-[12px] font-bold text-[#FF5722]"
+                    >
+                      <ShieldOff size={14} aria-hidden /> Turn off
+                    </button>
+                  ) : (
+                    <p className="text-[11px] leading-4 text-[#5F636E]">
+                      Turn off is disabled by policy for {status?.roleLabel ?? "this account"}.
+                    </p>
+                  )}
                 </div>
                 <p className="text-[11px] leading-4 text-[#5F636E]">
                   To turn off, enter your password above and a current code (or an unused recovery code), then press Turn off.

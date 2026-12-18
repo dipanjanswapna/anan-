@@ -1445,3 +1445,15 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** Cloudflare account/zones/R2/Turnstile checks and repository inspection; plan in `docs/cloudflare/implementation-plan.md`.
 - **Verified:** Audit only. Not verified: domain, DNS proxy, TLS mode, WAF rules, Turnstile live verification (blocked on domain/Cloudflare token/R2 enablement/Turnstile keys).
 - **State:** Open; blocked on external setup.
+
+### P2 — KI-093 Admin flexible 2FA is partial: step-up, device alerts and suspicious-login checks are not implemented
+- **Severity:** P2 (admin auth core is implemented; high-risk action step-up and advanced detection are not).
+- **Area:** Admin authentication / two-factor security.
+- **Evidence:** `docs/authentication/admin-auth-2fa.md` specifies new-device login alerts, suspicious-login extra verification and step-up authentication before payment refund, payout and role change. The implemented code covers email/password and Google admin sign-in, mandatory/optional TOTP policy, self-service TOTP settings, recovery codes, session revocation and security notifications. No step-up token, device alert or suspicious-login logic exists yet.
+- **Impact:** A signed-in admin can perform refunds, payouts and role changes without a fresh second factor. New devices and suspicious logins are not separately alerted.
+- **Action:** Add a short-lived step-up challenge and guard for refund, payout and role-change endpoints; add device fingerprint/IP comparison and security notifications for new devices; add rate-limit and anomaly checks for suspicious logins.
+- **ID:** KI-093.
+- **Fix commit:** none — specification and core implementation only.
+- **Proof:** `docs/authentication/admin-auth-2fa.md`; code in `admin-login.service.ts`, `admin-totp.service.ts`, `admin-mfa-policy.ts`.
+- **Verified:** API Jest 18 suites / 78 tests pass; API and web typecheck pass; web build passes. Not verified: real Google admin sign-in, live security notifications delivery and browser click-through.
+- **State:** Open; core implemented, advanced controls pending.
