@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { AlertCircle, KeyRound, LoaderCircle, RefreshCw, ShieldCheck, ShieldOff } from "lucide-react";
 import { toast } from "@/components/toast";
 import { confirmAction } from "@/components/confirm-dialog";
+import { TotpSetupDetails } from "@/components/totp-setup-details";
 
 type TotpStatus = {
   enrolled: boolean;
@@ -237,18 +238,7 @@ export function AdminTotp() {
 
             {enrolling ? (
               <div className="mt-4 space-y-3">
-                <div>
-                  <p className={labelClass}>Secret key — type it into your authenticator app</p>
-                  <p className="rounded-[4px] bg-[#F5F5F6] px-3 py-2 font-mono text-[13px] tracking-[.12em] text-[#282C3F]">{secret}</p>
-                </div>
-                {uri ? (
-                  <div>
-                    <p className={labelClass}>Or open this link on the phone with the app</p>
-                    <a href={uri} className="break-all text-[11px] text-[#C21847] underline">
-                      {uri}
-                    </a>
-                  </div>
-                ) : null}
+                <TotpSetupDetails secret={secret ?? ""} uri={uri ?? ""} />
                 <form onSubmit={confirm} className="space-y-3">
                   <div>
                     <label className={labelClass} htmlFor="totp-password-confirm">Your password</label>

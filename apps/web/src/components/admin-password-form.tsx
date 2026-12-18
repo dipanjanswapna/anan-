@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { TotpSetupDetails } from "@/components/totp-setup-details";
 
 const fieldClass =
   "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
@@ -186,26 +187,7 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
           <p className="rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#535766]">
             {setupHint || "Add this secret to your authenticator app, then enter the 6-digit code it shows."}
           </p>
-          <div>
-            <label className={labelClass} htmlFor="admin-setup-secret">
-              Authenticator secret
-            </label>
-            <input
-              id="admin-setup-secret"
-              type="text"
-              readOnly
-              className={`${fieldClass} font-mono text-[12px]`}
-              value={setupSecret}
-            />
-            {setupUri ? (
-              <a
-                href={setupUri}
-                className="mt-1.5 inline-block text-[11px] font-bold text-[#C21847] hover:underline"
-              >
-                Open in authenticator app
-              </a>
-            ) : null}
-          </div>
+          <TotpSetupDetails secret={setupSecret} uri={setupUri} />
           <div>
             <label className={labelClass} htmlFor="admin-setup-code">
               6-digit code from the app
