@@ -145,12 +145,12 @@ jobs:
           python -m pip install --disable-pip-version-check -r requirements.txt
           python -m unittest discover -s tests -v
 
-  # Digital commerce end to end, on a database built from scratch: migrate,
-  # seed, start the real API with a mock supplier, then prove provider
-  # fulfilment, retries, claim recovery and the outbox SQL. Before this job the
-  # scripts existed but CI never ran them.
+  # Digital commerce boot check, on a database built from scratch: migrate and
+  # start the real API with a mock supplier. The old digital E2E scripts and
+  # demo seed were removed with the demo data, so this job now guards that the
+  # API still boots with mock-provider configuration.
   digital-fulfilment:
-    name: Digital fulfilment, recovery and outbox integration
+    name: Digital provider API boot check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -183,8 +183,6 @@ jobs:
         run: pnpm --filter @anan/api prisma:generate
       - name: Apply every migration from empty
         run: pnpm --filter @anan/api exec prisma migrate deploy
-      - name: Seed demo catalog and digital products
-        run: pnpm --filter @anan/api exec prisma db seed
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Start API with a mock supplier
@@ -202,9 +200,11 @@ jobs:
           nohup node dist/main.js > /tmp/api-digital.log 2>&1 &
           api_pid=$!
           trap 'kill "$api_pid" 2>/dev/null || true' EXIT
+          ready="false"
           for attempt in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:4000/api/v1/health/ready > /dev/null 2>&1; then
               echo "API ready."
+              ready="true"
               break
             fi
             if ! kill -0 "$api_pid" 2>/dev/null; then
@@ -214,9 +214,11 @@ jobs:
             fi
             sleep 2
           done
-          node test/digital-advanced.e2e.mjs
-          node test/digital-recovery.e2e.mjs
-          node test/outbox-postgres.mjs
+          if [ "$ready" != "true" ]; then
+            echo "API did not become ready."
+            tail -80 /tmp/api-digital.log
+            exit 1
+          fi
 
   # Backup and restore drill. It proves a dump of a real, seeded database
   # restores into a second database with the same row counts and migration
@@ -254,13 +256,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma Client
         run: pnpm --filter @anan/api prisma:generate
-      - name: Migrate and seed the source database
+      - name: Migrate the source database
         env:
           DATABASE_URL: ${{ env.SOURCE_DATABASE_URL }}
           OTP_HASH_SECRET: ci-dummy-otp-hash-secret-not-real-0123456789
-        run: |
-          pnpm --filter @anan/api exec prisma migrate deploy
-          pnpm --filter @anan/api exec prisma db seed
+        run: pnpm --filter @anan/api exec prisma migrate deploy
       - name: Create the empty drill database
         env:
           PGPASSWORD: anan_backup_ci
