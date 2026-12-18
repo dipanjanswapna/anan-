@@ -3,10 +3,10 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * End-to-end suites for the storefront and catalogue.
  *
- * The suite expects a running stack (API on :4000, web on :3001): seed the demo
- * catalogue with `pnpm --filter @anan/api prisma:seed`, start both servers, then
- * run `pnpm --filter @anan/web test:e2e`. Point E2E_BASE_URL / E2E_API_URL at
- * another origin when needed. See e2e/README.md for the full sequence.
+ * The suite expects a running stack (API on :4000, web on :3001). Demo seed
+ * and Playwright specs were removed with the demo data cleanup; add a fresh
+ * non-demo suite under apps/web/e2e before running `pnpm --filter @anan/web
+ * test:e2e`. Point E2E_BASE_URL / E2E_API_URL at another origin when needed.
  */
 const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3001";
 const origin = new URL(baseURL).origin;

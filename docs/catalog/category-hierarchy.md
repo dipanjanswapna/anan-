@@ -61,14 +61,11 @@ clients rebuild the breadcrumb trail from the tree.
 | `components/seller-product-form.tsx` | indented category picker so sellers choose the leaf |
 | `app/sitemap.ts` | every active node |
 
-## Seeded tree
+## Category data
 
-`apps/api/prisma/seed.ts` upserts the tree idempotently (slug-keyed, parents
-before children, `sortOrder` by index): 6 mother categories, 47 nodes in total —
-Fashion (Men/Women/Kids with leaves such as Punjabi, Shirts, Saree), Electronics,
-Beauty, Home & Living, Grocery and Books. Run it with
-`corepack pnpm --filter @anan/api exec prisma db seed` (or `tsx prisma/seed.ts`)
-after `prisma migrate deploy`.
+The demo category seed was removed with the demo data cleanup (`8ba7798`).
+Create and organise the three-level tree in Admin (`/admin/categories`); the
+storefront reads it from `/api/v1/catalog/categories`.
 
 ## Rules for future work
 

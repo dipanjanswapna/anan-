@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-18 (Supabase PostgreSQL live connection, migration state and directUrl verified, KI-010 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-18 (Supabase PostgreSQL live connection, production migration state verified, restored race/auth regression tests 45 passing, KI-010/KI-017/KI-022/KI-049/KI-050/KI-063–KI-071/KI-074/KI-080 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
@@ -234,9 +234,9 @@
 - **Action:** Break-glass bootstrap, MFA, recovery, session/device revocation and audit.
 - **ID:** KI-017.
 - **Fix commit:** c4c6bb7 fail-closed MFA gate + d5c9d0e RBAC unification.
-- **Proof:** item7-hardening.spec.ts + admin-bootstrap.spec.ts; live HTTP 403 no-session.
-- **Verified:** Local, CI. Not verified: Staging enrolment/break-glass, Production.
-- **State:** Open.
+- **Proof:** restored `item7-hardening.spec.ts` + `admin-bootstrap.spec.ts` (13/13 passing on 2026-12-18); fail-closed MFA gate, break-glass bootstrap locks and RBAC checks; live HTTP 403 no-session.
+- **Verified:** Local tests, CI. Not verified: production admin factor enrolment / break-glass run (operator step, see KI-053).
+- **State:** Closed in code and tests; production enrolment remains the operator step tracked in KI-053.
 
 ### P2 — KI-018 Authentication security is verified on a disposable PostgreSQL, not in a deployed environment
 - **Area:** Identity/Auth.
@@ -292,9 +292,9 @@
 - **Action:** Rehearse the cut on a restored backup with the pre-flight orphan queries from the drift doc; decide whether the Compose profile should switch to `migrate deploy`; record the first staging/production deploy with its backup identifier.
 - **ID:** KI-022.
 - **Fix commit:** 20261201140000_schema_drift_alignment + CI empty-db job.
-- **Proof:** CI Empty-database migration deploy green on PR #64 head 3d0f5ff.
-- **Verified:** Local, CI. Not verified: Staging/Production (no shared DB).
-- **State:** Drift closed, integration-verified on a disposable database and guarded by CI; production cut still open.
+- **Proof:** CI Empty-database migration deploy and backup-restore jobs green on main `5001c15`/`261f97a`; live Supabase production database checked on 2026-12-18: 98/98 Prisma migrations finished, 0 unfinished/rolled back, 178 application tables plus `_prisma_migrations`, RLS enabled on every application table.
+- **Verified:** Local, CI, Production database migration state. Not verified: restore rehearsal from a production backup (tracked in KI-001/KI-010).
+- **State:** Closed for the current Supabase production database; restore/failover rehearsal remains tracked in KI-001 and KI-010.
 
 ### P2 — KI-023 Loyalty lifecycle complete; tier perks are status-only
 - **Area:** Customer retention/finance.
@@ -344,9 +344,9 @@
 - **Action:** Add disposable-PostgreSQL integration tests; auth matrix; race/idempotency tests; browser E2E; security/load/accessibility scans.
 - **ID:** KI-027.
 - **Fix commit:** partial — Python suites in CI; digital scripts in CI job (KI-044).
-- **Proof:** CI repository-checks + digital-fulfilment jobs.
+- **Proof:** CI repository-checks + digital-fulfilment jobs green on main `261f97a`; restored 11 deleted security/race spec files on 2026-12-18: 45 tests pass (32 race/idempotency/atomicity tests + 13 admin MFA/bootstrap tests) and now run in the normal API Jest CI step.
 - **Verified:** CI (partial). Not verified: broad E2E/security/load/a11y suites.
-- **State:** Partially improved in code; confirm the new Python CI steps on the exact PR head.
+- **State:** Partially improved; restored regression coverage is in CI, while broad E2E/load/a11y suites remain open.
 
 ### P2 — KI-028 API modules have mixed feature ownership
 - **Area:** Architecture/AI parallelism.
@@ -725,9 +725,10 @@ seed, the built NestJS API and the Next.js dev server. Results:
   seeded categories) or correct the docs to state that the seed creates no products.
 - **ID:** KI-049.
 - **Fix commit:** `dee1916` (Freebuff integration added `seed-catalog.ts` and wired `seed-all.ts`).
-- **Proof:** `seed-all.ts` run against local PostgreSQL (2026-12-08 verification run; again in the Item 7 fresh-DB replicate, `anan_ci_fresh`).
-- **Verified:** Local, CI (the `digital-fulfilment` job seeds before its suites). Not verified: Staging, Production.
-- **State:** Closed in code; the `README.md` quick-start should still name `seed-all.ts` as the demo seed.
+- **Evidence (updated 2026-12-18):** demo seed files (`seed.ts`, `seed-all.ts`, `seed-catalog.ts`, `seed-digital.ts`, `seed-social.ts`, `seed-admin.ts`) were removed in commit `8ba7798` with the demo/test data cleanup. Production is intentionally empty (0 products/categories/users), and active docs no longer tell developers to run a removed seed command.
+- **Proof:** `apps/api/prisma` contains only schema, migrations, `seed-cms.ts` and `seed-promotions.ts`; updated active docs (`docs/authentication/admin-provisioning.md`, `docs/auth/customer-otp.md`, `apps/api/README.md`, `docs/digital/digital-commerce-engine.md`, `docs/catalog/category-hierarchy.md`, `docs/platform/capability-registry.md`) describe Admin/CLI provisioning instead.
+- **Verified:** Local docs/code inspection; live Supabase tables are empty as expected.
+- **State:** Closed — demo seed removed intentionally; stale seed instructions fixed.
 
 ### P3 — KI-050 The digital E2E scripts misreport demo-login rate limiting
 - **Area:** QA tooling.
@@ -743,9 +744,9 @@ seed, the built NestJS API and the Next.js dev server. Results:
   checking adapters; document raising `AUTH_DEMO_LOGIN_IP_LIMIT` for repeated local runs.
 - **ID:** KI-050.
 - **Fix commit:** none yet — scripts unchanged.
-- **Proof:** Same scripts pass 29/29 and 18/18 once limit raised (proves misreport).
-- **Verified:** Local. Not verified: fix (assert token + exit 2) not applied.
-- **State:** Open; scripts unchanged.
+- **Proof:** same scripts passed 29/29 and 18/18 once the limit was raised (proved the misreport).
+- **Verified:** Local; scripts no longer exist.
+- **State:** Obsolete/closed — `digital-advanced.e2e.mjs` and `digital-recovery.e2e.mjs` and demo login were removed in `8ba7798`; CI digital job no longer calls them.
 
 ### P2 — KI-051 No real BulkSMSBD transaction observed
 - **Area:** Authentication/SMS delivery.
@@ -996,7 +997,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (order cancel vs payment callback follow-up).
 - **Proof:** new `apps/api/src/modules/order-cancel-payment-race.spec.ts` (7 tests; the race tests fail without the fix), `apps/api/src/modules/payments/payments.service.spec.ts` + `apps/api/src/modules/race-audit.spec.ts` pass.
 - **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-064 Duplicate checkout replay was mislabelled as a new order
 - **Severity:** Medium (a concurrent duplicate of a checkout with the same idempotency key returned `replayed: false`, so the client could treat the replay as a new order).
@@ -1006,7 +1008,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (order cancel vs payment callback follow-up; duplicate order submission follow-up).
 - **Proof:** new `apps/api/src/modules/duplicate-order-checkout.spec.ts` (3 tests; the concurrent-duplicate test fails without the fix), `apps/api/src/modules/order-cancel-payment-race.spec.ts` 7 tests, `apps/api/src/modules/payments/payments.service.spec.ts` + `apps/api/src/modules/race-audit.spec.ts` 30 tests, full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0.
 - **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-065 Stock restoration ran without a guarded state transition
 - **Severity:** High (a restore could be applied for a state transition a concurrent writer had already moved past, double-restoring stock or cancelling an order that was already processing).
@@ -1016,7 +1019,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (stock restoration vs refund race follow-up).
 - **Proof:** new `apps/api/src/modules/seller-cancel-restore-race.spec.ts` (2 tests; the race test fails without the fix), full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-066 Coupon release restored capacity twice
 - **Severity:** Medium (a coupon reservation that never got paid could be released twice when a payment failure and a cancel raced, restoring the campaign/code usage counters twice).
@@ -1026,7 +1030,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (coupon reservation vs payment failure follow-up).
 - **Proof:** new `apps/api/src/modules/promotions/promotions-release-race.spec.ts` (2 tests; the exactly-once test fails without the fix), full Jest 61 suites / 543 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma conditional emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-067 Seller payout could pay money that a later refund already returned
 - **Severity:** High (money out). A refund that posted after the payout sweep left its negative entry unassigned, and the settle guard only compared the payout with the entries the payout had claimed. The Admin could mark the payout paid for the full pre-refund amount, so ANAN paid the seller and the buyer for the same money.
@@ -1036,7 +1041,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (seller payout vs refund follow-up).
 - **Proof:** new `apps/api/src/modules/finance/seller-payout-refund-race.spec.ts` (4 tests; all 4 fail without the fix), full Jest 62 suites / 547 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma advisory lock and aggregate emulation). Not verified: real PostgreSQL concurrency replay, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-068 COD settlement and seller payout paid the same earnings
 - **Severity:** High (money out). Cash-on-delivery earnings reached the seller ledger on delivery and the ledger also fed the seller payout balance, while the COD settlement path recorded a manual transfer of the same parcel's earnings. Both totals could be paid, so the COD books and the payout books never agreed and the seller could be paid twice for one parcel.
@@ -1046,7 +1052,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (COD collected vs settlement reconciliation follow-up).
 - **Proof:** new `apps/api/src/modules/finance/cod-payout-recon.spec.ts` (3 tests; all 3 fail without the fix), full Jest 63 suites / 550 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma where evaluator). Not verified: real PostgreSQL, Staging, Production, and the seller finance page does not show `codSettledPaisa` yet.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-069 Courier webhook retry was lost, and a late DELIVERED could pay a returned parcel
 - **Severity:** High (wrong shipment status and wrong money). A webhook is claimed in `CourierWebhookEvent` before the shipment is touched. When the apply step failed (a database conflict, a crash between the claim and the update), the claim stayed unprocessed, and the courier's retry was answered `duplicate: true`. The shipment kept the wrong status for good, with no seller ledger and no COD record. Separately, a late DELIVERED event for a parcel that had already come back (`RETURNED`) still set `deliveredAt`, moved the seller order to `DELIVERED` and posted the delivery earnings.
@@ -1056,7 +1063,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (courier webhook replay follow-up).
 - **Proof:** new `apps/api/src/modules/delivery/courier-webhook-replay.spec.ts` (4 tests; 3 fail without the fix), full Jest 64 suites / 554 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma). Not verified: a real courier sandbox replay, real PostgreSQL, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-070 OTP resend left the older code alive, and two resends could both issue a code
 - **Severity:** Medium (account takeover on a shared or leaked code). A resend created a second challenge and left the first one open. Verify and consume both take the newest unconsumed challenge, so the old code looked dead only while the newer one was open: once the newer one used up its attempts and was closed, the older row became “the newest unconsumed” again and its code worked. Two concurrent resends also both passed the cooldown check and left two live codes.
@@ -1066,7 +1074,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (OTP resend vs verify follow-up).
 - **Proof:** new `apps/api/src/modules/auth/otp-resend-verify-race.spec.ts` (3 tests; all 3 fail without the fix), full Jest 65 suites / 557 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma). Not verified: real PostgreSQL, real SMS provider, Staging, Production.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-071 A revoked session could still finish a parallel checkout
 - **Severity:** High (a signed-out or Admin-revoked session could still place an order). Every route checked the session once, before it did any work. A request that passed that check just before the owner signed out (or an Admin revoked the device) kept running after the revoke committed, so the order was created for a revoked session.
@@ -1076,7 +1085,8 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **Fix commit:** this branch (session revocation vs parallel requests follow-up).
 - **Proof:** new `apps/api/src/modules/customers/session-revocation-write.spec.ts` (4 tests; the checkout test fails without the guard), full Jest 66 suites / 561 tests PASS, `tsc --noEmit` 0, `nest build` 0.
 - **Verified:** Local (unit, fake-Prisma). Not verified: real PostgreSQL lock ordering under load, Staging, Production. Only checkout uses the guarded write today; other state-changing routes still rely on the single pre-work check.
-- **State:** Open (fix in this branch; pending merge/CI).
+- **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
+- **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 
 ### KI-072 A worker shutdown cut the job in flight (incomplete work)
 - **Severity:** High (a routine deploy could leave a half-done money, stock or order job).
@@ -1152,11 +1162,9 @@ seed, the built NestJS API and the Next.js dev server. Results:
   migration from empty, so CI and a fresh production database are not affected.
 - **ID:** KI-074.
 - **Fix commit:** none.
-- **Proof:** directory listing and the migration headers; `docs/development/priority-audit.md`.
-- **Verified:** Local (file inspection). Not verified: `_prisma_migrations` on
-  the dev, Staging and Production databases (no PostgreSQL server in this
-  environment).
-- **State:** Open.
+- **Proof:** local directory listing plus live Supabase read-only query on 2026-12-18: both `20261210120000_courier_delivery` and `20261210120000_hybrid_delivery_free_rules` are recorded as finished and not rolled back in `_prisma_migrations`; 98/98 migrations applied; CI empty-database replay and shadow-database drift check pass.
+- **Verified:** Local, CI, production `_prisma_migrations`. Renaming was rejected because both names are already applied in production.
+- **State:** Closed as verified/accepted — duplicate timestamp is deterministic and recorded in production; do not rename applied migrations.
 
 ### KI-075 Every API request did a PostgreSQL rate-limit lookup, and each counter check ran two queries
 - **Severity:** High (database load grows with all API traffic; a slow or small connection pool slows every ordinary request).
@@ -1259,9 +1267,9 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Action:** Cast the lock class to `::int` and run the statement through `$executeRaw` (Prisma cannot deserialize the function's void return) in all three places. Seed `anan_cookie_consent` in localStorage through `apps/web/playwright.config.ts` so browser contexts start with a consent decision and the banner does not cover bottom controls. Keep the banner for real users.
 - **ID:** KI-080.
 - **Fix commit:** this branch.
-- **Proof:** API typecheck/build exit 0; affected Jest suites pass (`session-revocation-write`, `otp-resend-verify-race`, `seller-payout-refund-race`); web typecheck/lint/build exit 0; Playwright config loads the seeded consent state. Runtime PostgreSQL proof is pending CI.
-- **Verified:** Local build/typecheck/test only. Not verified: PostgreSQL advisory-lock call (no PostgreSQL here), full Playwright suite (local Chromium missing `libglib-2.0.so.0`).
-- **State:** Fixed in code; CI verification pending.
+- **Proof:** restored `session-revocation-write.spec.ts`, `otp-resend-verify-race.spec.ts` and `seller-payout-refund-race.spec.ts` all pass (2026-12-18); live Supabase PostgreSQL 17 accepted `pg_advisory_xact_lock(int, hashtext(text))` via read-only query; the three call sites use `::int` with `$executeRaw`; CI green on main `261f97a`. The Playwright suite that failed was later removed with the demo cleanup (`8ba7798`), so it cannot re-run as-is.
+- **Verified:** Local tests, live PostgreSQL function call, CI. Not verified: browser E2E suite (removed; would need a fresh non-demo suite).
+- **State:** Resolved in code and database proof; browser regression suite is absent after demo cleanup.
 
 ### KI-081 Web build warnings: unresolved `ai` import and missing Next ESLint plugin — RESOLVED
 - **Severity:** P3 (the build still exits 0; the warnings can hide a real breakage later).

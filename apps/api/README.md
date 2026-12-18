@@ -75,14 +75,18 @@ Admin operations (Administrator session, or `STAFF` with `OUTBOX_MANAGE`):
 
 Delivery is at-least-once; handlers must be idempotent. Never enqueue outside the domain transaction.
 
-## Seed and database changes
+## Database changes
+
+Demo seed scripts were removed with the demo/test cleanup. Apply migrations and
+create the first admin with the CLI, not seed or HTTP:
 
 ```powershell
-pnpm --filter @anan/api prisma:seed
+pnpm --filter @anan/api exec prisma migrate deploy
+pnpm --filter @anan/api admin:create
 pnpm --filter @anan/api exec prisma migrate dev --name describe_change
-``
+```
 
-Seed is repeatable and upserts launch categories. Review generated SQL before committing. Never edit an applied migration.
+Review generated SQL before committing. Never edit an applied migration.
 
 ## Tests and builds
 
