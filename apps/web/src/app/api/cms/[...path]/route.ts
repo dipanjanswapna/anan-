@@ -14,6 +14,11 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
 
   const token = request.cookies.get("anan_session")?.value;
   if (admin && !token) return NextResponse.json({ message: "Please sign in to the admin console." }, { status: 401 });
+  // Public CMS reads are the same for every visitor. Cache them briefly at
+  // the web layer so a page view does not hit the API's per-IP flood shield
+  // for every announcement or navigation request.
+  const publicGet = isPublic && method === "GET";
+  const authToken = publicGet ? undefined : token;
 
   try {
     const url = new URL(`${apiBase()}/cms/${key}`);
@@ -22,14 +27,17 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     const upstream = await fetch(url, {
       method,
       headers: {
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
         ...(body !== undefined ? { "content-type": "application/json" } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      cache: "no-store",
+      ...(publicGet ? { next: { revalidate: 60 } } : { cache: "no-store" }),
     });
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
+    if (publicGet && upstream.ok) {
+      response.headers.set("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
+    }
     if (upstream.status === 401) response.cookies.delete("anan_session");
     return response;
   } catch {
