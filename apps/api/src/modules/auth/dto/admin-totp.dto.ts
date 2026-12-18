@@ -20,6 +20,36 @@ export class AdminTotpConfirmDto {
   code!: string;
 }
 
+/** First-time TOTP setup started from the login screen (no session yet). */
+export class AdminTotpSetupBeginDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(200)
+  setupToken!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  password!: string;
+}
+
+/** Confirm first-time TOTP setup and receive the first admin session. */
+export class AdminTotpSetupConfirmDto {
+  @IsString()
+  @MinLength(20)
+  @MaxLength(200)
+  setupToken!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  password!: string;
+
+  @IsString()
+  @Length(6, 6)
+  code!: string;
+}
+
 /** Turn TOTP off, or regenerate recovery codes. Code may be a TOTP code or
  * (for disable) an unused recovery code. */
 export class AdminTotpCodeDto {

@@ -8,17 +8,23 @@ import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyP
 import { OtpService } from "./otp.service";
 import {
   decryptTotpSecret,
+  encryptTotpSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
   hashRecoveryCode,
   mfaCryptoAvailable,
   mfaSecretConfigured,
   parseRecoveryCodes,
   serializeRecoveryCodes,
+  totpOtpAuthUri,
   verifyTotp,
 } from "./mfa";
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MFA_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const MFA_SETUP_TTL_MS = 10 * 60 * 1000;
 const MFA_MAX_FAILED_ATTEMPTS = 5;
+const MFA_SETUP_METHOD = "TOTP_ENROL";
 
 export type AdminMfaMethod = "TOTP" | "OTP";
 
@@ -39,6 +45,10 @@ export interface AdminLoginResult {
   mfaMethod?: AdminMfaMethod;
   mfaChallengeToken?: string;
   mfaExpiresAt?: string;
+  /** No second factor yet: the password was right but no session exists until TOTP is enrolled. */
+  mfaSetupRequired?: boolean;
+  mfaSetupToken?: string;
+  recoveryCodes?: string[];
   message: string;
 }
 
@@ -148,7 +158,10 @@ export class AdminLoginService {
   async createChallenge(user: MfaCandidateUser): Promise<AdminLoginResult | null> {
     const method = secondFactorMethod(user, () => mfaSecretConfigured((key) => this.config?.get<string>(key)));
     if (!method) return null;
-    if (method === "OTP" && !this.otp) return null;
+    // A verified phone is only a usable second factor when an SMS provider is
+    // actually configured. Without one, the account falls through to TOTP
+    // setup instead of failing on delivery.
+    if (method === "OTP" && (!this.otp || this.otp.smsConfigured === false)) return null;
     const phone = user.normalizedPhone ?? user.phone;
     if (method === "OTP") {
       await this.otp!.request(phone!, OtpPurpose.ADMIN_LOGIN);
@@ -179,6 +192,185 @@ export class AdminLoginService {
 
   private adminUserWhere() {
     return { role: { in: ["ADMIN", "STAFF"] as const } };
+  }
+
+  private cryptoConfigured(): boolean {
+    return mfaSecretConfigured((key) => this.config?.get<string>(key));
+  }
+
+  /**
+   * Create a short-lived, single-purpose challenge for first-time TOTP
+   * enrolment. It is issued only after the password was accepted and only
+   * when no second factor exists yet. It creates no session; the session is
+   * issued only after the first authenticator code is confirmed.
+   */
+  async createSetupChallenge(user: { id: string; email: string | null; role: string }): Promise<AdminLoginResult> {
+    const rawChallenge = randomBytes(32).toString("base64url");
+    const challengeHash = createHash("sha256").update(rawChallenge).digest("hex");
+    const challengeExpiresAt = new Date(Date.now() + MFA_SETUP_TTL_MS);
+    await this.prisma.adminMfaChallenge.create({
+      data: { userId: user.id, challengeHash, method: MFA_SETUP_METHOD, expiresAt: challengeExpiresAt },
+    });
+    auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "setup-required", userId: user.id });
+    return {
+      authenticated: false,
+      mfaSetupRequired: true,
+      mfaSetupToken: rawChallenge,
+      mfaExpiresAt: challengeExpiresAt.toISOString(),
+      message:
+        "This admin account has no second factor yet. Set up an authenticator app now to finish signing in.",
+    };
+  }
+
+  /**
+   * Second-factor gate for a privileged account whose password was accepted.
+   * Returns a TOTP/OTP challenge, a first-time TOTP setup challenge, or null
+   * when the account has no usable factor and the deployment cannot enrol
+   * one (the caller must then refuse the login).
+   */
+  async createLoginGate(user: MfaCandidateUser & { id: string; email: string | null; role: string; isActive?: boolean }): Promise<AdminLoginResult | null> {
+    const challenge = await this.createChallenge(user);
+    if (challenge) return challenge;
+    if (!mfaSecretConfigured((key) => this.config?.get<string>(key))) return null;
+    const hasTotp = Boolean(user.mfaEnabled && user.mfaSecret);
+    if (hasTotp) return null;
+    return this.createSetupChallenge(user);
+  }
+
+  private async findSetupChallenge(token: string) {
+    const trimmed = token.trim();
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(trimmed)) {
+      throw new BadRequestException("The sign-in setup step has expired. Sign in again.");
+    }
+    const challengeHash = createHash("sha256").update(trimmed).digest("hex");
+    const challenge = await this.prisma.adminMfaChallenge.findFirst({
+      where: { challengeHash, method: MFA_SETUP_METHOD, consumedAt: null, expiresAt: { gt: new Date() } },
+      select: {
+        id: true,
+        userId: true,
+        failedAttempts: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            isActive: true,
+            isSuperAdmin: true,
+            passwordHash: true,
+            mfaEnabled: true,
+            mfaSecret: true,
+          },
+        },
+      },
+    });
+    if (challenge && (challenge.user.role === "ADMIN" || challenge.user.role === "STAFF")) return challenge;
+    auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "unknown-or-expired-challenge" });
+    throw new UnauthorizedException("The sign-in setup step has expired. Sign in again.");
+  }
+
+  /**
+   * Start first-time TOTP enrolment with the setup token from login. The
+   * password is asked again, so a leaked setup token alone cannot enrol a
+   * new authenticator. No session exists at this stage.
+   */
+  async beginSetup(token: string, password: string) {
+    if (!this.cryptoConfigured()) {
+      throw new BadRequestException("Two-step sign-in cannot start on this server.");
+    }
+    const challenge = await this.findSetupChallenge(token);
+    const user = challenge.user;
+    if (!user.isActive) {
+      auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "inactive", userId: user.id });
+      throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
+    }
+    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+      auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "wrong-password", userId: user.id });
+      throw new UnauthorizedException("The password is incorrect.");
+    }
+    if (user.mfaEnabled) {
+      throw new BadRequestException("Two-step sign-in is already on. Sign in with your code.");
+    }
+    const secret = generateTotpSecret();
+    const label = user.email ?? user.id;
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaSecret: encryptTotpSecret(secret), mfaEnabled: false, mfaEnrolledAt: null },
+    });
+    await this.prisma.adminAuditLog
+      .create({ data: { actorUserId: user.id, action: "MFA_ENROL_BEGIN", targetType: "USER", targetId: user.id } })
+      .catch(() => undefined);
+    auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "begin", userId: user.id });
+    return {
+      secret,
+      otpauthUri: totpOtpAuthUri(secret, label),
+      message: "Add this secret to your authenticator app, then enter the 6-digit code it shows.",
+    };
+  }
+
+  /**
+   * Confirm first-time TOTP enrolment and only then create the session. A
+   * wrong code counts against the challenge; five wrong codes burn it.
+   */
+  async confirmSetup(token: string, password: string, code: string, ip?: string | null) {
+    if (!this.cryptoConfigured()) {
+      throw new BadRequestException("Two-step sign-in cannot start on this server.");
+    }
+    const challenge = await this.findSetupChallenge(token);
+    const user = challenge.user;
+    if (!user.isActive) {
+      auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "inactive", userId: user.id });
+      throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
+    }
+    if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+      auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "wrong-password", userId: user.id });
+      throw new UnauthorizedException("The password is incorrect.");
+    }
+    if ((challenge.failedAttempts ?? 0) >= MFA_MAX_FAILED_ATTEMPTS) {
+      await this.spendChallenge(challenge.id);
+      throw new UnauthorizedException("The sign-in setup step has expired. Sign in again.");
+    }
+    if (!user.mfaSecret) throw new BadRequestException("Start two-step sign-in setup again.");
+    let secret: string;
+    try {
+      secret = decryptTotpSecret(user.mfaSecret);
+    } catch {
+      throw new BadRequestException("The saved setup secret cannot be read. Start setup again.");
+    }
+    if (!verifyTotp(secret, code)) {
+      const attempts = (challenge.failedAttempts ?? 0) + 1;
+      if (attempts >= MFA_MAX_FAILED_ATTEMPTS) {
+        await this.spendChallenge(challenge.id);
+        throw new UnauthorizedException("The sign-in setup step has expired. Sign in again.");
+      }
+      await this.prisma.adminMfaChallenge.updateMany({
+        where: { id: challenge.id, consumedAt: null },
+        data: { failedAttempts: attempts },
+      });
+      auditAuth(this.logger, "admin.login.mfa_setup", "denied", { reason: "wrong-code", userId: user.id });
+      throw new UnauthorizedException("That code does not match. Check the time on your phone and try again.");
+    }
+    const codes = generateRecoveryCodes(10);
+    const entries = codes.map((recovery) => ({ hash: hashRecoveryCode(recovery), usedAt: null }));
+    const now = new Date();
+    const spent = await this.prisma.adminMfaChallenge.updateMany({
+      where: { id: challenge.id, consumedAt: null },
+      data: { consumedAt: now },
+    });
+    if (spent.count !== 1) {
+      throw new UnauthorizedException("The sign-in setup step has expired. Sign in again.");
+    }
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaEnabled: true, mfaEnrolledAt: now, mfaRecoveryCodes: serializeRecoveryCodes(entries) },
+    });
+    await this.prisma.adminAuditLog
+      .create({ data: { actorUserId: user.id, action: "MFA_ENROLLED", targetType: "USER", targetId: user.id } })
+      .catch(() => undefined);
+    auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "enrolled", userId: user.id });
+    const session = await this.issueSession(user);
+    auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "session", userId: user.id, ip: ip ?? null });
+    return { ...session, recoveryCodes: codes };
   }
 
   async login(email: string, password: string): Promise<AdminLoginResult> {
@@ -222,16 +414,18 @@ export class AdminLoginService {
     }
 
     const challenge = await this.createChallenge(user);
-    if (!challenge) {
-      if (privilegedAccountNeedsSecondFactor(user, () => mfaSecretConfigured((key) => this.config?.get<string>(key)))) {
+    if (challenge) return challenge;
+    const cryptoOk = this.cryptoConfigured();
+    if (privilegedAccountNeedsSecondFactor(user, () => cryptoOk)) {
+      if (!cryptoOk) {
         auditAuth(this.logger, "admin.login", "denied", { reason: "second-factor-missing", userId: user.id });
         throw new ForbiddenException(
-          "This staff account has no second factor yet. Sign in with a verified mobile number, or enrol an authenticator app from the security page, then try again.",
+          "This staff account has no second factor yet, and this server cannot enrol an authenticator app. Contact the platform owner.",
         );
       }
-      return this.issueSession(user);
+      return this.createSetupChallenge(user);
     }
-    return challenge;
+    return this.issueSession(user);
   }
 
   /**

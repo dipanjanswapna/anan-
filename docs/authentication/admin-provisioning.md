@@ -241,6 +241,32 @@ unknown email and suspended account, `/auth/session` returned `ADMIN` +
 | Login says "cannot open the admin console" | the account role is CUSTOMER or SELLER |
 | 429 on login | IP limit; wait for the window (`AUTH_ADMIN_LOGIN_IP_LIMIT`) |
 
+## First admin sign-in with no second factor (2026-12-18)
+
+An ADMIN/STAFF account can exist with a password but no authenticator app and
+no verified phone (for example the first seed account). Password login never
+opens a session for such an account. When the deployment can encrypt TOTP
+secrets (`MFA_ENCRYPTION_SECRET` or `OTP_HASH_SECRET` is set), the password
+step returns a short-lived (10-minute) single-purpose setup token instead of a
+session:
+
+1. `/admin/login` posts the email and password to `/api/auth/password/login`
+   with `workspace: "ADMIN"` and gets `mfaSetupRequired: true` plus
+   `mfaSetupToken` (no `sessionToken`).
+2. The form calls `POST /api/auth/admin/totp/setup/begin` with the setup token
+   and the password again. The API stores an encrypted pending secret and
+   returns the base32 secret and `otpauth://` URI.
+3. The owner adds the secret to an authenticator app, then the form calls
+   `POST /api/auth/admin/totp/setup/confirm` with the setup token, password and
+   the first 6-digit code. Only now is the session created (`anan_session`
+   cookie), TOTP switched on (recovery codes shown once) and the setup token
+   spent.
+
+A verified phone is used as the second factor only when an SMS provider is
+configured (`OTP_PROVIDER` is not `none`); otherwise the same TOTP setup step
+is offered. If neither SMS nor TOTP encryption is configured, the login is
+refused (fail closed) as before.
+
 ## Two-step sign-in (TOTP), recovery codes and staff permissions (2026-12-13)
 
 MFA is no longer just two columns. An ADMIN/STAFF account enrols an

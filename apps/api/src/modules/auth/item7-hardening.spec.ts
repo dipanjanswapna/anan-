@@ -75,14 +75,15 @@ describe("Item 7 — Argon2id for every new password", () => {
 });
 
 describe("Item 7 — staff second factor is enforced, not optional", () => {
-  it("blocks a STAFF password-only login when no phone is verified (no session issued)", async () => {
+  it("blocks a STAFF password-only login when no second factor exists: only a TOTP setup token is issued, no session", async () => {
     const hash = await hashPassword(PASSWORD);
     const { prisma, sessions } = staffPrisma({ passwordHash: hash, phone: null, normalizedPhone: null, phoneVerifiedAt: null });
     const adminLogin = new AdminLoginService(prisma, configMock(), otpMock() as never);
     const passwordAuth = new PasswordAuthService(prisma, configMock(), otpMock() as never, adminLogin);
-    await expect(
-      passwordAuth.login({ identifier: "staff@anan.test", password: PASSWORD, workspace: "ADMIN" }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    const result = await passwordAuth.login({ identifier: "staff@anan.test", password: PASSWORD, workspace: "ADMIN" });
+    expect(result.authenticated).toBe(false);
+    expect(result.mfaSetupRequired).toBe(true);
+    expect(result.mfaSetupToken).toBeTruthy();
     expect(sessions).toHaveLength(0);
   });
 

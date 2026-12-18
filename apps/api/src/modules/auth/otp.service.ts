@@ -41,6 +41,11 @@ export class OtpService {
     private readonly delivery: OtpDeliveryService,
   ) {}
 
+  /** True when a real or mock SMS provider is active on this deployment. */
+  get smsConfigured(): boolean {
+    return this.delivery.isConfigured();
+  }
+
   private limit(envName: string, fallback: number): number {
     const configured = Number(this.config.get<string | number>(envName));
     return Number.isFinite(configured) && configured > 0 ? Math.trunc(configured) : fallback;

@@ -71,7 +71,7 @@ export async function POST(
       }
     }
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30_000);
+    const timeout = setTimeout(() => controller.abort(), 75_000);
     let upstream: Response;
     try {
       upstream = await fetch(`${apiBase}/auth/${action === "logout" ? "logout" : `otp/${action}`}`, {
@@ -124,7 +124,7 @@ export async function GET(
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30_000);
+    const timeout = setTimeout(() => controller.abort(), 75_000);
     let upstream: Response;
     try {
       // Forward the real device and network so the session row records them,

@@ -46,7 +46,7 @@ async function forward(request: NextRequest, action: string) {
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), 75_000);
   try {
     const forwarded = request.headers.get("x-forwarded-for");
     const upstream = await fetch(`${apiBase()}${spec.path}`, {

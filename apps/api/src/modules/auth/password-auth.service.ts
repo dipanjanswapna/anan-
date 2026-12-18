@@ -39,6 +39,8 @@ export interface PasswordLoginResult extends Partial<IssuedSession> {
   mfaMethod?: "TOTP" | "OTP";
   mfaChallengeToken?: string;
   mfaExpiresAt?: string;
+  mfaSetupRequired?: boolean;
+  mfaSetupToken?: string;
   message: string;
 }
 
@@ -277,15 +279,17 @@ export class PasswordAuthService {
     // challenge creation for both routes, so the dedicated admin password
     // route and this unified route can never issue different challenges.
     if (input.workspace === "ADMIN") {
-      const challenge = this.adminLogin ? await this.adminLogin.createChallenge(user) : null;
+      const challenge = this.adminLogin ? await this.adminLogin.createLoginGate(user) : null;
       if (challenge) {
-        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: "mfa-pending" });
+        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: challenge.mfaSetupRequired ? "mfa-setup-pending" : "mfa-pending" });
         return {
           authenticated: false,
           mfaRequired: challenge.mfaRequired,
           mfaMethod: challenge.mfaMethod,
           mfaChallengeToken: challenge.mfaChallengeToken,
           mfaExpiresAt: challenge.mfaExpiresAt,
+          mfaSetupRequired: challenge.mfaSetupRequired,
+          mfaSetupToken: challenge.mfaSetupToken,
           user: publicUser(user),
           message: challenge.message,
         };
