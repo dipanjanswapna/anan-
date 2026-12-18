@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-17 (cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081). Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-18 (Supabase PostgreSQL live connection, migration state and directUrl verified, KI-010 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
@@ -150,14 +150,14 @@
 
 ### P1 — KI-010 No verified production deployment or recovery exercise
 - **Area:** Infrastructure/operations.
-- **Evidence:** Repository has local Compose and target AWS architecture; no deployed ECS/RDS/CloudFront environment or backup/restore/DR exercise is recorded. The production Compose file now runs `api` and `web` as scaled replicas behind an `nginx` reverse proxy/load balancer, with no published API/web ports and a 30 s graceful stop; PostgreSQL is still a single container.
-- **Impact:** Do not call ANAN production-launched or claim availability SLOs.
-- **Action:** Select provider; use a managed PostgreSQL service or a tested primary/standby pair, run more than one host behind a load balancer, configure secrets, monitoring, backups, restore/DR and controlled migration release, then exercise failover.
+- **Evidence:** Managed database and hosting are now live: Supabase PostgreSQL 17.12 (`anan`, `ap-southeast-1`, `ACTIVE_HEALTHY`) is connected to the Render API (`anan-api`, Singapore, free plan) through Supavisor transaction pooler port 6543 (`sslmode=require`, `connection_limit=5`, `pgbouncer=true`), with `DIRECT_URL` on session port 5432 for migrations. Verified live on 2026-12-18: 98/98 Prisma migrations finished, 0 unfinished/rolled back, 178 application tables plus `_prisma_migrations`, RLS enabled on all application tables, database empty of business data (0 users/products/orders/categories), `GET /api/v1/health/ready` reports `{"status":"ready","dependencies":{"database":"ok"}}`. Prisma schema now uses `directUrl` so migrations cannot accidentally run through transaction pooling, and health endpoints bypass the IP rate limiter so Render/uptime probes are not refused with 429. The production Compose file still exists as a self-hosted fallback. Not yet done: a backup/restore drill against the live Supabase database, PITR/automated backups (Supabase free plan pauses after 7 days idle), multi-replica/failover, staging UAT and load test.
+- **Impact:** Do not call ANAN fully production-launched or claim availability SLOs until backup/restore, failover and load testing are proven.
+- **Action:** Run a real backup/restore drill against a copy of the Supabase database, move off free single-instance tiers before launch, configure PITR/offsite backups and alerts, exercise failover and load test.
 - **ID:** KI-010.
-- **Fix commit:** this branch (production Compose HA topology follow-up).
-- **Proof:** `docker-compose.prod.yml`, `deploy/nginx/`, and `docs/development/production-deployment.md` describe the multi-replica stack; no container was started here.
-- **Verified:** Local (file inspection). Not verified: Staging, Production, failover, load test.
-- **State:** Open; production not verified. Code now provides a multi-replica compose topology; managed database, host failover and load testing stay open (KI-002).
+- **Fix commit:** this branch (Supabase live connection, Prisma `directUrl`, health-probe rate-limit bypass).
+- **Proof:** Supabase service health/config/read-only SQL checks, Render env inspection, live `/api/v1/health/ready`; CI workflow updates for `DIRECT_URL`; API unit tests/typecheck/build.
+- **Verified:** Production live connection and migration state verified; not verified: Staging, restore drill, failover, load test.
+- **State:** Open; managed database connection is live, while recoverability, failover and load testing stay open (KI-002).
 
 ### P2 — KI-011 Wallet has a refund credit writer; top-up/payment still absent
 - **Area:** Customer account portal/commerce.

@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 40
     env:
       DATABASE_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
+      DIRECT_URL: postgresql://anan:anan_local_dev@localhost:5432/anan_dev?schema=public
     services:
       postgres:
         image: postgres:16-alpine
@@ -155,6 +156,7 @@ jobs:
     timeout-minutes: 30
     env:
       DATABASE_URL: postgresql://anan_digital:anan_digital_ci@localhost:5432/anan_digital?schema=public
+      DIRECT_URL: postgresql://anan_digital:anan_digital_ci@localhost:5432/anan_digital?schema=public
       OTP_HASH_SECRET: ci-dummy-otp-hash-secret-not-real-0123456789
     services:
       postgres:
@@ -230,6 +232,7 @@ jobs:
     timeout-minutes: 20
     env:
       SOURCE_DATABASE_URL: postgresql://anan_backup:anan_backup_ci@localhost:5432/anan_backup?schema=public
+      DIRECT_URL: postgresql://anan_backup:anan_backup_ci@localhost:5432/anan_backup?schema=public
       DRILL_DATABASE_URL: postgresql://anan_backup:anan_backup_ci@localhost:5432/anan_restore_drill?schema=public
     services:
       postgres:
@@ -326,6 +329,7 @@ jobs:
     timeout-minutes: 20
     env:
       EMPTY_DB_URL: postgresql://anan_empty:anan_empty_ci_only@localhost:5432/anan_replay_empty?schema=public
+      DIRECT_URL: postgresql://anan_empty:anan_empty_ci_only@localhost:5432/anan_replay_empty?schema=public
     services:
       postgres:
         image: postgres:16-alpine

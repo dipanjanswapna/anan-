@@ -10,10 +10,10 @@ set -euo pipefail
 DRILL_DATABASE_URL="${DRILL_DATABASE_URL%%\?*}"
 
 echo "Applying migrations to the scratch database"
-DATABASE_URL="$DRILL_DATABASE_URL" pnpm --filter @anan/api exec prisma migrate deploy
+DATABASE_URL="$DRILL_DATABASE_URL" DIRECT_URL="$DRILL_DATABASE_URL" pnpm --filter @anan/api exec prisma migrate deploy
 
 echo "Checking migration status"
-status_output="$(DATABASE_URL="$DRILL_DATABASE_URL" pnpm --filter @anan/api exec prisma migrate status)"
+status_output="$(DATABASE_URL="$DRILL_DATABASE_URL" DIRECT_URL="$DRILL_DATABASE_URL" pnpm --filter @anan/api exec prisma migrate status)"
 echo "$status_output"
 if ! printf '%s' "$status_output" | grep -q "Database schema is up to date"; then
   echo "Migration drill FAILED: schema is not up to date." >&2
