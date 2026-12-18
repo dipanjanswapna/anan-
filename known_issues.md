@@ -1,6 +1,6 @@
 # ANAN — Known issues, risks and launch blockers
 
-> Updated 2026-12-18 (Supabase PostgreSQL live connection, production migration state verified, restored race/auth regression tests 45 passing, KI-010/KI-017/KI-022/KI-049/KI-050/KI-063–KI-071/KI-074/KI-080 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
+> Updated 2026-12-18 (Cloudflare integration audit and plan added, KI-091/KI-092 opened; Supabase PostgreSQL live connection, production migration state verified, restored race/auth regression tests 45 passing, KI-010/KI-017/KI-022/KI-049/KI-050/KI-063–KI-071/KI-074/KI-080 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
 
 > 2026-12-15 earlier update: Shannon pentest workflow KI-077, OpenUI Gateway assistant KI-078, security hardening KI-079.
 
@@ -1392,3 +1392,33 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 ## Resolution policy
 
 Keep a concise resolved record with former issue/severity, PR/commit, exact CI/tests and any remaining operational action. Do not erase risk history without evidence.
+
+### P1 — KI-091 R2 production storage is not wired for every upload path
+- **Severity:** P1 (production uploads can fail or disappear on Render deploy/restart).
+- **Area:** Media storage / R2 / CMS / chat / admin product uploads.
+- **Evidence (audit 2026-12-18):**
+  - `ProductImagesService.storageConfig()` hardcodes `https://${bucket}.s3.${region}.amazonaws.com` and ignores `S3_ENDPOINT_URL`, so signed product uploads and HEAD verification fail on R2.
+  - Admin product creator/editor always call `/images/direct/stream`, which writes to `MEDIA_LOCAL_DIR` only; with S3/R2 configured the record gets a public R2 URL but no object exists in R2.
+  - `SellerStoreService.uploadMedia()` throws in non-local mode; seller logo/banner upload is unusable with R2.
+  - `CmsMediaStorageService` and `ChatService` write only to local disk; Render has no persistent disk, so CMS media and chat attachments are lost on deploy/restart and are not backed up.
+  - `services/social-media-worker/app.py` has no `S3_ENDPOINT_URL`/path-style support; API preview validation only accepts `.amazonaws.com`, so R2 presigned previews fail.
+  - A single public R2 custom domain would expose private prefixes (chat, quarantine, private CMS); public and private buckets must be split.
+- **Impact:** Cloudflare R2 cannot safely serve all ANAN media yet; production media durability is incomplete.
+- **Action:** Follow `docs/cloudflare/implementation-plan.md` Phase 1: one R2-aware storage layer, public/private buckets, fix product/admin/store/CMS/chat/worker paths, extend preflight to refuse local-only media in production, add tests and live R2 smoke.
+- **ID:** KI-091.
+- **Fix commit:** none — audit and plan only.
+- **Proof:** code inspection listed above; `docs/cloudflare/implementation-plan.md`.
+- **Verified:** Local code audit (2026-12-18). Not verified: live R2 (R2 is not enabled in the Cloudflare account; API returned error `10042`).
+- **State:** Open; code not changed yet.
+
+### P1 — KI-092 Cloudflare edge security, DNS and Turnstile are not configured
+- **Severity:** P1 (no custom-domain edge protection, no bot challenge, no edge rate limit; site runs on default Vercel/Render hosts).
+- **Area:** Infrastructure/security front door.
+- **Evidence (audit 2026-12-18):** Repository has no Cloudflare DNS/WAF/cache/Turnstile configuration; web/API public URLs are `anan-web.vercel.app` and `anan-api.onrender.com`. Cloudflare account exists, Turnstile list returns 0 widgets, zone list returns `403 9109 Invalid access token`, R2 is disabled (`10042`). Backend has no Turnstile siteverify service; web CSP (`apps/web/next.config.ts`) does not allow `https://challenges.cloudflare.com` in `script-src`/`frame-src`. Only some API routes set `Cache-Control: private, no-store`.
+- **Impact:** No Cloudflare WAF/DDoS/rate-limit layer in front of auth/admin/payment endpoints; no Turnstile challenge; risk of caching personalized responses if cache rules are added without bypass rules.
+- **Action:** Follow `docs/cloudflare/implementation-plan.md` Phases 2–4: attach owned domain and valid Cloudflare credential, configure DNS + Full (strict) TLS, cache bypass + WAF + edge rate limits with webhook exemptions, implement Turnstile server verification + widget + CSP, enable Web Analytics and add no-store guards for personalized API responses.
+- **ID:** KI-092.
+- **Fix commit:** none — audit and plan only.
+- **Proof:** Cloudflare account/zones/R2/Turnstile checks and repository inspection; plan in `docs/cloudflare/implementation-plan.md`.
+- **Verified:** Audit only. Not verified: domain, DNS proxy, TLS mode, WAF rules, Turnstile live verification (blocked on domain/Cloudflare token/R2 enablement/Turnstile keys).
+- **State:** Open; blocked on external setup.
