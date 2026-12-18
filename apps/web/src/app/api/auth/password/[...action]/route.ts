@@ -12,6 +12,8 @@ const ALLOWED: Record<string, string> = {
   "signup": "/auth/signup",
   "login": "/auth/login",
   "admin/login/mfa": "/auth/admin/login/mfa",
+  "admin/totp/setup/begin": "/auth/admin/totp/setup/begin",
+  "admin/totp/setup/confirm": "/auth/admin/totp/setup/confirm",
   "reset/request": "/auth/password/reset/request",
   "reset": "/auth/password/reset",
   "phone/request": "/auth/phone/request",
@@ -48,7 +50,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   const sessionToken = request.cookies.get("anan_session")?.value;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  const timeout = setTimeout(() => controller.abort(), 75_000);
   let upstream: Response;
   try {
     upstream = await fetch(`${apiBase}${upstreamPath}`, {

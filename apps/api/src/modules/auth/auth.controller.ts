@@ -4,6 +4,7 @@ import { AdminLoginService } from "./admin-login.service";
 import { AuthRateLimitService, type AuthRateLimitScope } from "./auth-rate-limit.service";
 import { AdminMfaVerifyDto } from "./dto/admin-mfa.dto";
 import { AdminPasswordLoginDto } from "./dto/admin-password-login.dto";
+import { AdminTotpSetupBeginDto, AdminTotpSetupConfirmDto } from "./dto/admin-totp.dto";
 
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
 import {
@@ -135,6 +136,38 @@ export class AuthController {
     const loggedIn = await this.adminLogin.login(input.email, input.password);
     await this.rateLimits.refund("admin.login.ip", ip);
     return loggedIn;
+  }
+
+  /**
+   * First-time authenticator setup for an ADMIN/STAFF account that has no
+   * second factor yet. Reachable only with the short-lived setup token from
+   * a successful password step, plus the password again. No session exists
+   * until the first TOTP code is confirmed.
+   */
+  @Post("admin/totp/setup/begin")
+  @HttpCode(HttpStatus.OK)
+  async adminTotpSetupBegin(
+    @Body() input: AdminTotpSetupBeginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    const result = await this.adminLogin.beginSetup(input.setupToken, input.password);
+    await this.rateLimits.refund("admin.login.ip", ip);
+    return result;
+  }
+
+  @Post("admin/totp/setup/confirm")
+  @HttpCode(HttpStatus.OK)
+  async adminTotpSetupConfirm(
+    @Body() input: AdminTotpSetupConfirmDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
+    const result = await this.adminLogin.confirmSetup(input.setupToken, input.password, input.code, this.rateLimits.clientIp(request));
+    await this.rateLimits.refund("admin.login.ip", ip);
+    return result;
   }
 
   /**
