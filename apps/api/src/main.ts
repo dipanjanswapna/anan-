@@ -5,8 +5,10 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import type { NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { ServerErrorFilter } from "./common/server-error.filter";
 import { createApiRateLimitMiddleware, LocalIpRateLimiter } from "./modules/auth/api-rate-limit";
 import { AuthRateLimitService } from "./modules/auth/auth-rate-limit.service";
+import { PrismaService } from "./database/prisma.service";
 import { installRequestBodyLimits } from "./modules/media/upload-limits";
 
 async function bootstrap(): Promise<void> {
@@ -67,6 +69,15 @@ async function bootstrap(): Promise<void> {
     }),
   );
   app.enableShutdownHooks();
+
+  // Global error filter: unexpected errors are logged and returned as a safe
+  // JSON response instead of crashing the request or the process.
+  try {
+    const prisma = app.get(PrismaService);
+    app.useGlobalFilters(new ServerErrorFilter(prisma));
+  } catch {
+    // Prisma may not be available in test contexts; skip the filter there.
+  }
 
   // Global API flood shield runs in process memory: no database query on each
   // request. Auth actions still use the shared PostgreSQL counters in

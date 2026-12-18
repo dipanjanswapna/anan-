@@ -62,6 +62,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/meta-ads", label: "Meta Ads Center", icon: Megaphone },
         { href: "/admin/analytics", label: "Performance & analytics", icon: Activity },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
+        { href: "/admin/audit", label: "Server audit log", icon: ShieldCheck },
         { href: "/admin/assistant", label: "UI assistant", icon: Sparkles },
       ],
     },

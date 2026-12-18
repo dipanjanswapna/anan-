@@ -185,6 +185,36 @@ export class PlatformService {
   }
 
   /**
+   * Real server audit log: returns AdminAuditLog entries written by the API,
+   * newest first, with the actor's name. Paginated; never mocked.
+   */
+  async getAuditLog(authorization: string | undefined, page: number, limit: number) {
+    await this.staffContext(authorization);
+    const skip = Math.max(0, (page - 1) * limit);
+    const [items, total] = await Promise.all([
+      this.prisma.adminAuditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: limit,
+        include: { actor: { select: { id: true, name: true, email: true, role: true } } },
+      }),
+      this.prisma.adminAuditLog.count(),
+    ]);
+    return {
+      items: items.map((row) => ({
+        id: row.id,
+        action: row.action,
+        targetType: row.targetType,
+        targetId: row.targetId,
+        metadata: row.metadata,
+        createdAt: row.createdAt.toISOString(),
+        actor: row.actor ? { id: row.actor.id, name: row.actor.name, email: row.actor.email, role: row.actor.role } : null,
+      })),
+      pagination: { page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  }
+
+  /**
    * Live work queues for the Admin overview. The outbox and digital rows matter
    * as much as the catalogue ones: a growing PENDING outbox or a digital item
    * left in MANUAL_REVIEW is work that no customer request will clear.

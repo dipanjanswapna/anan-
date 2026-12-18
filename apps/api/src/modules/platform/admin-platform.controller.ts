@@ -1,16 +1,21 @@
-import { Body, Controller, Get, Headers, Param, Patch } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Patch, Query } from "@nestjs/common";
 import { PlatformService } from "./platform.service";
 
-@Controller("admin/platform")
+@Controller("admin")
 export class AdminPlatformController {
   constructor(private readonly platform: PlatformService) {}
 
-  @Get()
+  @Get("platform")
   getOverview(@Headers("authorization") authorization?: string) {
     return this.platform.getAdmin(authorization);
   }
 
-  @Patch("capabilities/:key")
+  @Get("audit")
+  getAuditLog(@Headers("authorization") authorization?: string, @Query("page") page?: string, @Query("limit") limit?: string) {
+    return this.platform.getAuditLog(authorization, Number(page) || 1, Math.min(Number(limit) || 50, 200));
+  }
+
+  @Patch("platform/capabilities/:key")
   updateCapability(
     @Headers("authorization") authorization: string | undefined,
     @Param("key") key: string,
