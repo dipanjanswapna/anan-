@@ -1371,6 +1371,12 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local unit tests, typecheck, build, API runtime on PostgreSQL and browser on the dev server. Not verified: full Playwright E2E suite, Staging, Production.
 - **State:** Partly verified (local only); Staging and Production open.
 
+## Resolved in the 2026-12-18 best-practices pass
+
+- **Anonymous console 401s on `/api/account/me/cart` and `/api/chat/unread`:** the site header now loads those protected counters only after `/api/auth/session` reports a signed-in visitor, so anonymous page loads make no 401 requests.
+- **429 on `/api/cms/public/announcement`:** public CMS GET responses are now cached for 60 s in the Next.js web proxy (`next.revalidate`, `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`) and never forward a session cookie, so normal page views do not consume the API per-IP flood shield. Render `API_GENERAL_IP_LIMIT` is raised from the default 200 to 2000 (15-minute window) for the Vercel-proxied API.
+- **Verified:** web `tsc --noEmit` 0; live checks after deploy recorded in PR #78.
+
 ## Resolved in the 2026-12-13 passes
 
 - **Schema drift + seed failure:** `User.mfaEnabled`/`mfaSecret` existed only

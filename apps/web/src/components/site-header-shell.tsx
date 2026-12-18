@@ -141,10 +141,6 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   }, []);
 
   useEffect(() => {
-    void refreshCart();
-  }, [refreshCart, pathname]);
-
-  useEffect(() => {
     const handler = () => void refreshCart();
     window.addEventListener(CART_UPDATED_EVENT, handler);
     return () => window.removeEventListener(CART_UPDATED_EVENT, handler);
@@ -165,10 +161,6 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   }, []);
 
   useEffect(() => {
-    void refreshChatUnread();
-  }, [refreshChatUnread, pathname]);
-
-  useEffect(() => {
     const handler = () => void refreshChatUnread();
     window.addEventListener(CHAT_UNREAD_EVENT, handler);
     return () => window.removeEventListener(CHAT_UNREAD_EVENT, handler);
@@ -177,16 +169,27 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
   const refreshViewer = useCallback(async () => {
     try {
       const response = await fetch("/api/auth/session", { cache: "no-store" });
-      if (!response.ok) {
-        setViewer(null);
+      const payload = response.ok
+        ? ((await response.json()) as { signedIn?: boolean; name?: string; role?: string })
+        : {};
+      if (payload.signedIn) {
+        setViewer({ name: payload.name ?? "", role: payload.role ?? "CUSTOMER" });
+        // Protected counters are only requested for a signed-in visitor, so
+        // an anonymous page load never logs 401 responses in the browser
+        // console.
+        void refreshCart();
+        void refreshChatUnread();
         return;
       }
-      const payload = (await response.json()) as { signedIn?: boolean; name?: string; role?: string };
-      setViewer(payload.signedIn ? { name: payload.name ?? "", role: payload.role ?? "CUSTOMER" } : null);
+      setViewer(null);
+      setCartCount(null);
+      setChatUnread(0);
     } catch {
       setViewer(null);
+      setCartCount(null);
+      setChatUnread(0);
     }
-  }, []);
+  }, [refreshCart, refreshChatUnread]);
 
   useEffect(() => {
     void refreshViewer();
