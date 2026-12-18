@@ -1,7 +1,9 @@
 # Error tracking — Sentry
 
-Status: **code + Sentry projects + DSN env vars added; not yet deployed to the
-live sites** because the code changes are not pushed to `main`.
+Status: **deployed live** in PR #68 (`bcd2ecb`): Render deploy
+`dep-dcim0td9fdbs73cbco1g` and Vercel deployment
+`dpl_8vBx2LtweqMKkmqjXrT9svqU4Qrn` serve the Sentry build. A post-deploy
+production error event has not been observed yet.
 
 ## Projects
 
