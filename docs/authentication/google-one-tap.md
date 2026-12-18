@@ -1,7 +1,9 @@
 # Google One Tap sign-in
 
-Status: **code merged; waiting for a Google OAuth client id.** The flow stays
-hidden and the API answers 503 until `GOOGLE_CLIENT_ID` is set.
+Status: **configured and deployed on Render and Vercel (2026-12-18).** The UI
+shows the Google One Tap prompt/button and the API verifies ID tokens. A real
+Google sign-in is not verified yet because the OAuth app test-user consent step
+is manual.
 
 ## How it works
 
@@ -35,8 +37,8 @@ before their first checkout, like any other account.
    `https://anan-web.vercel.app` (and `http://localhost:3000` for local work).
 3. Set the same client id in both places:
    - Render service `anan-api`: `GOOGLE_CLIENT_ID`
-   - Vercel project `anan-web`: `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (production and
-     preview), then redeploy.
+   - Vercel project `anan-web`: `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (production,
+     preview and development), then redeploy.
 4. No client secret is needed: the server verifies the signed ID token, not an
    OAuth code exchange.
 
@@ -63,8 +65,10 @@ before their first checkout, like any other account.
   inactive refused; ADMIN/STAFF refused; concurrent first sign-in reuses the
   raced account; wrong audience, expired token, bad signature, unverified email
   refused; unconfigured returns 503).
-- Live API check (2026-12-18): `POST /api/v1/auth/google/one-tap` with a short
-  dummy credential answers 400 validation, so the route is deployed. The
-  configured-client-id path answers 503 until the env keys exist.
-- Not verified: a real Google account One Tap prompt, because no Google OAuth
-  client id exists in this environment.
+- Live deployment check (2026-12-18): Render `anan-api` deploy
+  `dep-dcinpqflot8c73ah0eu0` is live; `POST /api/v1/auth/google/one-tap` with an
+  invalid 120-char token answers 401 (before the client id it answered 503).
+  Vercel production `/login` HTML contains the configured Google client id.
+- Not verified: a real Google account One Tap prompt and session creation. The
+  Google OAuth app is in testing mode, so test users must be added under
+  Google Auth Platform → Audience → Test users before trying sign-in.

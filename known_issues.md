@@ -1341,11 +1341,11 @@ is in the header of `apps/api/src/modules/race-audit.spec.ts`.
 - **Verified:** Local tests/builds and live deployment. Not verified: a post-deploy production error event, source map upload.
 - **State:** Resolved in code and deployed; live event observation stays open.
 
-## KI-087 — Google One Tap sign-in has no Google OAuth client id yet
+## KI-087 — Google One Tap real sign-in is not verified yet
 
-- Evidence (2026-12-18): `GoogleOneTapService` and the One Tap UI are merged on main (commit `8737c9b`), but `GOOGLE_CLIENT_ID` (Render `anan-api`) and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` (Vercel `anan-web`) are unset, so the button is hidden and `POST /api/v1/auth/google/one-tap` answers 503. Live API check: a short dummy credential answers 400 validation, proving the route is deployed. The real Google prompt has not been run.
-- Hardening (2026-12-18): One Tap now refuses existing ADMIN/STAFF accounts (admin MFA cannot be bypassed) and handles a concurrent first sign-in via the unique email constraint. `google-one-tap.service.spec.ts` has 11 passing tests; API `tsc --noEmit` passes.
-- Next action: create a Web OAuth client id in Google Cloud Console with origin `https://anan-web.vercel.app`, set `GOOGLE_CLIENT_ID` on Render and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` on Vercel, redeploy both, and try Google sign-in on `/login`.
+- Evidence (2026-12-18): Google One Tap code is merged on main. `GOOGLE_CLIENT_ID` is set on Render `anan-api` (deploy `dep-dcinpqflot8c73ah0eu0` live) and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is set on Vercel `anan-web` (production, preview, development). Live checks: Vercel `/login` HTML includes the client id; `POST /api/v1/auth/google/one-tap` with an invalid 120-char token answers 401 (was 503 before configuration). Real Google prompt/session not yet verified.
+- Hardening (2026-12-18): One Tap refuses existing ADMIN/STAFF accounts (admin MFA cannot be bypassed) and handles a concurrent first sign-in via the unique email constraint. `google-one-tap.service.spec.ts` has 11 passing tests; API `tsc --noEmit` passes.
+- Next action: in Google Auth Platform → Audience → Test users add the Google account(s) used for testing, then sign in on `https://anan-web.vercel.app/login` and verify the session/account creation. The OAuth client secret was posted in chat once and is not used or stored by the app; rotate it in Google Cloud Console.
 
 ## KI-086 Auth UI refresh is verified locally only
 - **Severity:** P3 (visual and interaction polish only; auth, session, OTP and password behaviour are unchanged).
