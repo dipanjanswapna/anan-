@@ -1497,3 +1497,11 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Email provider setup:** Set `RESEND_API_KEY` and `EMAIL_FROM` (or SMTP_HOST/SMTP_FROM) in Render environment variables, then redeploy. The code supports both Resend and SMTP.
 - **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass.
 - **State:** Partial — code-side gaps further reduced; external verification pending.
+
+## Customer auth Google linking & nonce hardening (2026-12-19)
+
+- **ID:** KI-094 (updated).
+- **Implemented:** Safe ownership-proof linking in Google One Tap (password verification required before linking Google to an existing password account). Password and nonce passed through DTO, controller and web proxy. Nonce replay protection added to Google ID token verification. Web UI password prompt for Google linking. `linkingRequired` response flag.
+- **Still blocked:** Render email provider not configured (RESEND_API_KEY + EMAIL_FROM needed); live Google sign-in verification; staging E2E.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass.
+- **State:** Code-side gaps further reduced; external verification pending.
