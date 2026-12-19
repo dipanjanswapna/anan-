@@ -40,20 +40,20 @@ export function AdminLiveQueues() {
 
   return (
     <section aria-label="Live operational queues">
-      <div className="mb-3 flex items-end justify-between gap-3">
+      <div className="mb-2 flex items-end justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-extrabold text-[#282C3F]">Live queues</h2>
-          <p className="mt-0.5 text-[11.5px] text-[#535766]">Counts from the operations API, not estimates.</p>
+          <h2 className="compact-section-title">Live queues</h2>
+          <p className="text-[11.5px] text-[#535766]">Counts from the operations API, not estimates.</p>
         </div>
         <Link href="/admin/platform" className="text-[10px] font-bold uppercase tracking-[.06em] text-[#C21847] hover:underline">Readiness →</Link>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {cards.map((card) => (
-          <Link key={card.key} href={card.href} className="rounded-[4px] border border-[#EAEAEC] bg-white p-4 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]">
-            <p className="text-[24px] font-extrabold leading-none text-[#282C3F]">
-              {state === "loading" ? <span className="inline-block h-6 w-8 animate-pulse rounded bg-[#F5F5F6]" /> : state === "error" ? "—" : counts?.[card.key] ?? 0}
+          <Link key={card.key} href={card.href} className="compact-card p-2.5 transition hover:border-[#D4D5D9]">
+            <p className="text-[20px] font-extrabold leading-none text-[#282C3F]">
+              {state === "loading" ? <span className="inline-block h-5 w-7 animate-pulse rounded bg-[#F5F5F6]" /> : state === "error" ? "—" : counts?.[card.key] ?? 0}
             </p>
-            <p className="mt-1.5 text-[10.5px] leading-4 text-[#535766]">{card.label}</p>
+            <p className="mt-1 text-[10.5px] leading-4 text-[#535766]">{card.label}</p>
           </Link>
         ))}
       </div>

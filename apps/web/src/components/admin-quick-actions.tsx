@@ -15,10 +15,10 @@ const actions = [
 export function AdminQuickActions() {
   return (
     <section aria-label="Quick actions">
-      <div className="mb-3 flex items-end justify-between gap-3">
+      <div className="mb-2 flex items-end justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-extrabold text-[#282C3F]">Quick actions</h2>
-          <p className="mt-0.5 text-[11.5px] text-[#535766]">Jump to common tasks in one click.</p>
+          <h2 className="compact-section-title">Quick actions</h2>
+          <p className="text-[11.5px] text-[#535766]">Jump to common tasks in one click.</p>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
@@ -26,13 +26,15 @@ export function AdminQuickActions() {
           <Link
             key={action.href}
             href={action.href}
-            className="group flex flex-col rounded-[4px] border border-[#EAEAEC] bg-white p-3 transition hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,.07)]"
+            className="compact-card group flex items-center gap-2 p-2.5 transition hover:border-[#D4D5D9]"
           >
-            <span className="grid h-8 w-8 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847] transition group-hover:bg-[#D61C4E] group-hover:text-white">
-              <action.icon size={15} aria-hidden />
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847] transition group-hover:bg-[#D61C4E] group-hover:text-white">
+              <action.icon size={14} aria-hidden />
             </span>
-            <span className="mt-2 text-[12px] font-bold text-[#282C3F]">{action.label}</span>
-            <span className="mt-0.5 text-[10px] leading-4 text-[#5F636E]">{action.detail}</span>
+            <span className="min-w-0">
+              <span className="block truncate text-[12px] font-bold text-[#282C3F]">{action.label}</span>
+              <span className="block truncate text-[10.5px] leading-4 text-[#5F636E]">{action.detail}</span>
+            </span>
           </Link>
         ))}
       </div>
