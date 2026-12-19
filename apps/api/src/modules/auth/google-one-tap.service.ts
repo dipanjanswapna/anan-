@@ -36,6 +36,7 @@ type GoogleJwtPayload = {
   name?: string;
   exp?: number;
   iat?: number;
+  nonce?: string;
 };
 
 type GoogleUser = {
@@ -139,7 +140,7 @@ export class GoogleOneTapService {
     }
   }
 
-  async verifyCredential(credential: string, nowMs = Date.now()): Promise<GoogleJwtPayload> {
+  async verifyCredential(credential: string, nowMs = Date.now(), expectedNonce?: string): Promise<GoogleJwtPayload> {
     const clientId = this.clientId;
     if (!clientId) throw new ServiceUnavailableException("Google sign-in is not configured.");
     const parts = credential.split(".");
@@ -175,6 +176,11 @@ export class GoogleOneTapService {
     if (payload.email_verified !== true && payload.email_verified !== "true") {
       throw new ForbiddenException("Your Google email address is not verified.");
     }
+    // Nonce replay protection: when the browser sends a nonce, the JWT must
+    // carry the same value. This prevents a captured token from being replayed.
+    if (expectedNonce) {
+      if (typeof payload.nonce !== "string" || payload.nonce !== expectedNonce) throw invalidCredential();
+    }
     return payload;
   }
 
@@ -208,8 +214,8 @@ export class GoogleOneTapService {
       .catch(() => undefined);
   }
 
-  async login(credential: string, ip?: string | null, password?: string) {
-    const payload = await this.verifyCredential(credential);
+  async login(credential: string, ip?: string | null, password?: string, nonce?: string) {
+    const payload = await this.verifyCredential(credential, Date.now(), nonce);
     const email = normalizeEmail(payload.email ?? "");
     const include = { sellerProfile: { select: { status: true } } } as const;
 

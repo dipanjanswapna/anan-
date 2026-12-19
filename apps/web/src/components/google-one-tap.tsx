@@ -12,6 +12,7 @@ type GoogleIdentity = {
         callback: (response: { credential?: string }) => void;
         auto_select?: boolean;
         cancel_on_tap_outside?: boolean;
+        nonce?: string;
       }) => void;
       renderButton: (
         parent: HTMLElement,
@@ -48,6 +49,7 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
   const [mfaMessage, setMfaMessage] = useState("");
   const [linkingCredential, setLinkingCredential] = useState("");
   const [linkingPassword, setLinkingPassword] = useState("");
+  const nonceRef = useRef("");
 
   useEffect(() => {
     if (!clientId) return;
@@ -61,7 +63,7 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
         const result = await fetch("/api/auth/google/one-tap", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ credential: response.credential }),
+          body: JSON.stringify({ credential: response.credential, nonce: nonceRef.current || undefined }),
         });
         const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string; linkingRequired?: boolean };
         if (!result.ok) throw new Error(data.message ?? "Google sign-in failed. Try again.");
@@ -90,11 +92,14 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
       if (cancelled) return;
       const api = (window as unknown as { google?: GoogleIdentity }).google?.accounts?.id;
       if (!api) return;
+      const nonce = crypto.randomUUID().replace(/-/g, "");
+      nonceRef.current = nonce;
       api.initialize({
         client_id: clientId,
         callback: (response) => void handleCredential(response),
         auto_select: false,
         cancel_on_tap_outside: true,
+        nonce,
       });
       if (buttonRef.current) {
         api.renderButton(buttonRef.current, {
@@ -157,7 +162,7 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
       const result = await fetch("/api/auth/google/one-tap", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ credential: linkingCredential, password: linkingPassword }),
+        body: JSON.stringify({ credential: linkingCredential, password: linkingPassword, nonce: nonceRef.current || undefined }),
       });
       const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string };
       if (!result.ok) throw new Error(data.message ?? "Could not link Google. Try again.");

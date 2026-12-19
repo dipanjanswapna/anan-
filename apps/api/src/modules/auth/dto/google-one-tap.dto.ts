@@ -11,4 +11,10 @@ export class GoogleOneTapDto {
   @IsString()
   @Length(1, 200)
   password?: string;
+
+  /** Optional nonce sent to Google Identity Services; the backend verifies it matches the JWT claim. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 200)
+  nonce?: string;
 }
