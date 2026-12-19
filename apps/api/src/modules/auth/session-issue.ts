@@ -46,10 +46,10 @@ export async function issueSession(
         updateMany: (args: unknown) => Promise<unknown>;
         create: (args: unknown) => Promise<unknown>;
       };
-      $queryRaw?: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+      $executeRaw?: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
     }) => {
-      if (typeof tx.$queryRaw === "function") {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(42, hashtext(${`sessions:${userId}`}))`;
+      if (typeof tx.$executeRaw === "function") {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(42::int, hashtext(${`sessions:${userId}`}))`;
       }
       const active = await tx.customerSession.findMany({
         where: { userId, revokedAt: null, expiresAt: { gt: now } },

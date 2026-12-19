@@ -368,7 +368,7 @@ describe("Two-device session limit", () => {
     const rows: Array<{ id: string; userId: string; tokenHash: string; expiresAt: Date; revokedAt: Date | null; createdAt: Date }> = [];
     let clock = 0;
     const prisma: any = {
-      $queryRaw: async () => [{ pg_advisory_xact_lock: null }],
+      $executeRaw: async () => 1,
       customerSession: {
         findMany: async ({ where }: any) =>
           rows
