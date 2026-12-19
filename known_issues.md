@@ -24,6 +24,17 @@
 
 ## Open risks
 
+### P1 — KI-094 Customer authentication live email and UAT proof is pending
+- **Evidence:** local checks pass (new auth spec 7/7, full API Jest 22 suites / 97 tests, API + web typecheck, web lint, web `next build`). Migration `20261219210000_customer_auth_email_security` and deployed email delivery still need live proof; Render/Vercel verification is recorded in `feature_status.md` after deploy.
+- **Risk:** without `RESEND_API_KEY` (or SMTP credentials) on Render, verification and reset emails are skipped and logged. Google sign-in needs a real configured test client; passkeys, suspicious-login scoring and email retry history are not implemented.
+- **Action:** confirm live migration + API flow (signup, verify, forgot/reset, 2FA, device limit), confirm provider email delivery, run limited human UAT, then close or split remaining gaps.
+- **ID:** KI-094.
+- **Fix commit:** pending.
+- **Proof:** local automated checks above; live proof pending.
+- **Verified:** Local only. Not verified: Staging, Production, real inbox delivery.
+- **State:** Open.
+
+
 ### P1 — KI-001 Backup and restore are scripted, not yet proven on real PostgreSQL
 - **Evidence:** `scripts/backup-postgres.sh` and `scripts/backup-restore-test.sh`
   pass with stub tools (success, dump failure, row mismatch, source-overwrite

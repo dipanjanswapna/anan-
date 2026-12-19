@@ -11,11 +11,14 @@ import { AdminTotpSetupBeginDto, AdminTotpSetupConfirmDto } from "./dto/admin-to
 import { DevInboxQueryDto } from "./dto/dev-inbox-query.dto";
 import {
   AddEmailDto,
+  ChangePasswordDto,
   ChangePhoneDto,
   PasswordLoginDto,
+  PasswordLoginMfaDto,
   PasswordResetDto,
   PasswordResetRequestDto,
   SignupDto,
+  ValidatePasswordResetDto,
   VerifyEmailTokenDto,
   VerifyPhoneDto,
 } from "./dto/password-auth.dto";
@@ -252,6 +255,20 @@ export class AuthController {
    * Google One Tap sign-in. The browser sends the Google ID token; the API
    * verifies it and issues the same opaque session token as password login.
    */
+  /** Second step for customer/seller sign-in after password or Google when 2FA is on. */
+  @Post("login/mfa")
+  @HttpCode(HttpStatus.OK)
+  async passwordLoginMfa(
+    @Body() input: PasswordLoginMfaDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const ip = await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
+    const loggedIn = await this.passwordAuth.verifyLoginMfa(input.challengeToken, input.code, this.rateLimits.clientIp(request));
+    await this.rateLimits.refund("password.login.ip", ip);
+    return loggedIn;
+  }
+
   @Post("google/one-tap")
   @HttpCode(HttpStatus.OK)
   async googleOneTapLogin(
@@ -273,7 +290,18 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
-    return this.passwordAuth.requestPasswordReset(input.identifier, this.rateLimits.clientIp(request));
+    return this.passwordAuth.requestPasswordReset(input.email, this.rateLimits.clientIp(request));
+  }
+
+  @Post("password/reset/validate")
+  @HttpCode(HttpStatus.OK)
+  async passwordResetValidate(
+    @Body() input: ValidatePasswordResetDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
+    return this.passwordAuth.validatePasswordResetToken(input.token);
   }
 
   @Post("password/reset")
@@ -319,6 +347,21 @@ export class AuthController {
   async changePhone(@Headers("authorization") authorization: string | undefined, @Body() input: ChangePhoneDto) {
     const user = await this.passwordAuth.accountFromSession(authorization);
     return this.passwordAuth.changePhone(user.id, input);
+  }
+
+  @Post("password/change")
+  @HttpCode(HttpStatus.OK)
+  async changePassword(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: ChangePasswordDto,
+    @Req() request: Request,
+  ) {
+    return this.passwordAuth.changePassword(authorization, input, this.rateLimits.clientIp(request));
+  }
+
+  @Get("login-history")
+  loginHistory(@Headers("authorization") authorization?: string) {
+    return this.passwordAuth.loginHistory(authorization);
   }
 
   @Post("email/verify/request")

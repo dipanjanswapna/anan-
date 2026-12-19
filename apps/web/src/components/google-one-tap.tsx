@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LoaderCircle } from "lucide-react";
 
 type GoogleIdentity = {
@@ -43,6 +43,9 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
   const buttonRef = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaMessage, setMfaMessage] = useState("");
 
   useEffect(() => {
     if (!clientId) return;
@@ -58,8 +61,14 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ credential: response.credential }),
         });
-        const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string } };
+        const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string };
         if (!result.ok) throw new Error(data.message ?? "Google sign-in failed. Try again.");
+        if (data.mfaRequired === true && typeof data.mfaChallengeToken === "string") {
+          setMfaToken(data.mfaChallengeToken);
+          setMfaMessage(data.message ?? "Enter your authenticator code to finish signing in.");
+          setMfaCode("");
+          return;
+        }
         window.dispatchEvent(new Event("anan:auth-changed"));
         router.push(homeFor(data.user?.role ?? "", nextPath));
         router.refresh();
@@ -111,7 +120,51 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
     };
   }, [clientId, nextPath, router]);
 
+  async function submitMfa(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await fetch("/api/auth/password/login/mfa", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ challengeToken: mfaToken, code: mfaCode.trim().toUpperCase() }),
+      });
+      const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string } };
+      if (!result.ok) throw new Error(data.message ?? "That code could not be verified.");
+      window.dispatchEvent(new Event("anan:auth-changed"));
+      router.push(homeFor(data.user?.role ?? "", nextPath));
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "That code could not be verified.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (!clientId) return null;
+
+  if (mfaToken) {
+    return (
+      <form onSubmit={(event) => void submitMfa(event)} className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#C21847]">Two-factor verification</p>
+        <p className="mt-1.5 text-[11.5px] leading-5 text-[#535766]">{mfaMessage}</p>
+        <input
+          inputMode="text"
+          autoComplete="one-time-code"
+          maxLength={9}
+          value={mfaCode}
+          onChange={(event) => setMfaCode(event.target.value)}
+          placeholder="000000 or XXXX-XXXX"
+          className="mt-3 h-11 w-full rounded-[4px] border border-[#D4D5D9] px-3 text-center text-[16px] font-bold tracking-[.2em] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+        />
+        {error ? <p role="alert" className="mt-2 text-[11.5px] font-semibold text-[#FF5722]">{error}</p> : null}
+        <button type="submit" disabled={busy} className="cta-primary mt-3 h-11 w-full">
+          {busy ? "Verifying…" : "Verify and sign in"}
+        </button>
+      </form>
+    );
+  }
 
   return (
     <div className="mt-4">

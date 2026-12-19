@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -11,6 +12,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { EmailDeliveryService } from "../outbox/email-delivery.service";
 import { auditAuth } from "./auth-audit";
 import { maskIdentifier, normalizeEmail } from "./identity";
+import { AuthEmailsService } from "./auth-emails.service";
 
 const TOKEN_TTL_MS = 60 * 60 * 1000; // one hour, like the password-reset code window style
 
@@ -35,6 +37,7 @@ export class EmailVerificationService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly email: EmailDeliveryService,
+    @Optional() private readonly authEmails?: AuthEmailsService,
   ) {}
 
   private secret(): string {
@@ -68,7 +71,7 @@ export class EmailVerificationService {
       select: { id: true, email: true, normalizedEmail: true, emailVerifiedAt: true, isActive: true },
     });
     if (!user?.isActive) throw new UnauthorizedException("Your session has expired. Please sign in again.");
-    if (!user.emailVerifiedAt && !user.email) {
+    if (!user.email) {
       throw new BadRequestException("Add an email address to your account first.");
     }
     if (user.emailVerifiedAt) {
@@ -88,7 +91,7 @@ export class EmailVerificationService {
     await this.prisma.emailVerificationToken.create({
       data: { userId: user.id, email, tokenHash: this.hashToken(token), expiresAt: new Date(expiresAtMs) },
     });
-    const link = `${this.webBase()}/account/security?token=${encodeURIComponent(token)}`;
+    const link = `${this.webBase()}/verify-email?token=${encodeURIComponent(token)}`;
     const subject = "Verify your ANAN email address";
     const text = [
       "Hello,",
@@ -162,6 +165,7 @@ export class EmailVerificationService {
       select: { id: true, email: true, emailVerifiedAt: true },
     });
     auditAuth(this.logger, "email.verify", "success", { userId: user.id, identifier: maskIdentifier(row.email) });
+    await this.authEmails?.sendEmailVerified(user.id);
     await this.prisma.authIdentityLog
       .create({ data: { userId: user.id, action: "EMAIL_VERIFIED", outcome: "success", identifier: maskIdentifier(row.email) } })
       .catch(() => undefined);

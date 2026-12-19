@@ -1,4 +1,4 @@
-import { IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsIn, IsOptional, IsString, Length, MaxLength, MinLength } from "class-validator";
 
 export class SignupDto {
   @IsOptional()
@@ -6,10 +6,10 @@ export class SignupDto {
   @Length(2, 100)
   name?: string;
 
-  @IsOptional()
+  /** Customer sign-up is email-first; the verification link goes here. */
   @IsString()
   @MaxLength(254)
-  email?: string;
+  email!: string;
 
   @IsOptional()
   @IsString()
@@ -37,29 +37,46 @@ export class PasswordLoginDto {
   @IsOptional()
   @IsIn(["CUSTOMER", "SELLER", "ADMIN"])
   workspace?: "CUSTOMER" | "SELLER" | "ADMIN";
+
+  /** Cleared means a shorter 1-day session; default keeps the device for 30 days. */
+  @IsOptional()
+  @IsBoolean()
+  rememberDevice?: boolean;
+}
+
+export class PasswordLoginMfaDto {
+  @IsString()
+  @Length(20, 200)
+  challengeToken!: string;
+
+  @IsString()
+  @Length(6, 9)
+  code!: string;
 }
 
 export class PasswordResetRequestDto {
-  /** Email address or mobile number of the account. */
+  /** Registered email address of the account. Reset links go by email only. */
   @IsString()
   @Length(3, 254)
-  identifier!: string;
+  email!: string;
 }
 
 export class PasswordResetDto {
-  /** The same email address or mobile number used to ask for the code. */
+  /** Raw token from the emailed reset link. Only its hash is stored server-side. */
   @IsString()
-  @Length(3, 254)
-  identifier!: string;
-
-  @IsString()
-  @Length(6, 6)
-  code!: string;
+  @Length(20, 200)
+  token!: string;
 
   @IsString()
   @MinLength(1)
   @MaxLength(200)
   newPassword!: string;
+}
+
+export class ValidatePasswordResetDto {
+  @IsString()
+  @Length(20, 200)
+  token!: string;
 }
 
 export class ChangePhoneDto {
@@ -74,6 +91,18 @@ export class ChangePhoneDto {
   @MinLength(1)
   @MaxLength(200)
   password?: string;
+}
+
+export class ChangePasswordDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  newPassword!: string;
 }
 
 export class AddEmailDto {
@@ -99,3 +128,4 @@ export class VerifyEmailTokenDto {
   @Length(10, 512)
   token!: string;
 }
+

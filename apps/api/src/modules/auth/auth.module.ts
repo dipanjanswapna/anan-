@@ -8,8 +8,11 @@ import { AdminSessionsController } from "./admin-sessions.controller";
 import { AdminTotpController } from "./admin-totp.controller";
 import { AdminTotpService } from "./admin-totp.service";
 import { AuthController } from "./auth.controller";
+import { AuthEmailsService } from "./auth-emails.service";
 import { AuthRateLimitService } from "./auth-rate-limit.service";
 import { AuthSettingsService } from "./auth-settings.service";
+import { CustomerTotpController } from "./customer-totp.controller";
+import { CustomerTotpService } from "./customer-totp.service";
 import { EmailVerificationService } from "./email-verification.service";
 import { GoogleOneTapService } from "./google-one-tap.service";
 import { OtpDeliveryService } from "./otp-delivery.service";
@@ -19,13 +22,15 @@ import { SessionService } from "./session.service";
 
 @Module({
   imports: [EmailDeliveryModule],
-  controllers: [AuthController, AdminSessionsController, AdminTotpController],
+  controllers: [AuthController, AdminSessionsController, AdminTotpController, CustomerTotpController],
   providers: [
     AdminAccessService,
     AdminLoginService,
     AdminBootstrapService,
     AdminProvisioningService,
     AdminTotpService,
+    AuthEmailsService,
+    CustomerTotpService,
     EmailVerificationService,
     GoogleOneTapService,
     OtpDeliveryService,
@@ -35,6 +40,6 @@ import { SessionService } from "./session.service";
     AuthRateLimitService,
     AuthSettingsService,
   ],
-  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, EmailVerificationService, OtpService, OtpDeliveryService, AuthRateLimitService, AuthSettingsService, SessionService, AdminAccessService],
+  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, AuthEmailsService, CustomerTotpService, EmailVerificationService, OtpService, OtpDeliveryService, AuthRateLimitService, AuthSettingsService, SessionService, AdminAccessService],
 })
 export class AuthModule {}

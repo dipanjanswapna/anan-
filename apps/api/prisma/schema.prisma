@@ -151,6 +151,8 @@ model User {
   passwordHash           String?
   /// Signed email-verification token rows. Only the SHA-256 hash is stored.
   emailVerificationTokens EmailVerificationToken[]
+  /// Single-use password-reset token rows. Only the SHA-256 hash is stored.
+  passwordResetTokens     PasswordResetToken[]
   /// MFA (TOTP) secret for admin accounts. AES-256-GCM encrypted at rest
   /// (see modules/auth/mfa.ts). Null until enrolment starts.
   mfaSecret              String?
@@ -263,6 +265,23 @@ model EmailVerificationToken {
   @@index([expiresAt])
 }
 
+/// Single-use email password-reset link. Only the SHA-256 hash of the raw
+/// token is stored; the raw token lives in the emailed URL for 30 minutes.
+/// `usedAt` is set atomically on the first successful reset and a new request
+/// marks earlier unused rows as spent, so old links stop working.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
 /// Append-only record of identity events (sign-in, sign-up, phone or password
 /// change). It never stores a password, an OTP or a session token.
 model AuthIdentityLog {
@@ -295,6 +314,8 @@ model AdminMfaChallenge {
   challengeHash  String    @unique
   method         String    @default("OTP")
   failedAttempts Int       @default(0)
+  /// Customer sign-in remembers the device unless the box was cleared.
+  rememberDevice Boolean   @default(true)
   expiresAt      DateTime
   consumedAt     DateTime?
   createdAt      DateTime  @default(now())

@@ -13,6 +13,9 @@ import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 import { isEmailShape, maskIdentifier, normalizeEmail } from "./identity";
 import { AuthSettingsService } from "./auth-settings.service";
+import { AuthEmailsService } from "./auth-emails.service";
+import { CustomerTotpService } from "./customer-totp.service";
+import { issueSession, MAX_CUSTOMER_ACTIVE_SESSIONS } from "./session-issue";
 
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -45,6 +48,8 @@ type GoogleUser = {
   phoneVerifiedAt: Date | null;
   isActive: boolean;
   sellerProfile?: { status: string } | null;
+  mfaEnabled?: boolean;
+  mfaSecret?: string | null;
 };
 
 function invalidCredential(): UnauthorizedException {
@@ -85,6 +90,8 @@ export class GoogleOneTapService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly authSettings?: AuthSettingsService,
+    private readonly customerTotp?: CustomerTotpService,
+    private readonly authEmails?: AuthEmailsService,
   ) {}
 
   /** The OAuth web client id from Google Cloud, shared by web and API. */
@@ -168,12 +175,12 @@ export class GoogleOneTapService {
     return payload;
   }
 
-  private async issueSession(userId: string) {
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    await this.prisma.customerSession.create({ data: { userId, tokenHash, expiresAt } });
-    return { sessionToken: rawToken, expiresAt: expiresAt.toISOString() };
+  private async issueSession(userId: string, role: string, ip?: string | null) {
+    return issueSession(this.prisma, userId, {
+      rememberDevice: true,
+      maxActiveSessions: role === "CUSTOMER" ? MAX_CUSTOMER_ACTIVE_SESSIONS : MAX_CUSTOMER_ACTIVE_SESSIONS,
+      ipAddress: ip ?? null,
+    });
   }
 
   private async logIdentity(input: {
@@ -253,7 +260,26 @@ export class GoogleOneTapService {
       }
     }
 
-    const session = await this.issueSession(user.id);
+    if (this.customerTotp) {
+      const challenge = await this.customerTotp.createLoginChallenge(
+        { id: user.id, mfaEnabled: Boolean(user.mfaEnabled), mfaSecret: user.mfaSecret ?? null },
+        true,
+      );
+      if (challenge) {
+        await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
+        return {
+          authenticated: false,
+          mfaRequired: true,
+          mfaMethod: challenge.mfaMethod,
+          mfaChallengeToken: challenge.mfaChallengeToken,
+          mfaExpiresAt: challenge.mfaExpiresAt,
+          user: publicUser(user),
+          message: challenge.message,
+        };
+      }
+    }
+
+    const session = await this.issueSession(user.id, user.role, ip);
     await this.logIdentity({
       userId: user.id,
       action: "GOOGLE_ONE_TAP",
@@ -263,13 +289,14 @@ export class GoogleOneTapService {
       detail: created ? "account-created" : "linked-existing-account",
     });
     auditAuth(this.logger, "google.one_tap", "success", { role: user.role, userId: user.id, created });
+    if (!created) await this.authEmails?.sendLoginAlert(user.id, { ip, method: "Google" });
 
     return {
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
       authenticated: true,
       user: publicUser(user),
-      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt && Boolean(this.authSettings && (await this.authSettings.isSmsOtpEnabled())),
+      requiresPhoneVerification: false,
       message: created ? "Your ANAN account is ready. You are signed in with Google." : "You are signed in with Google.",
     };
   }
