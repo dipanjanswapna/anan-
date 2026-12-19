@@ -51,7 +51,3 @@ export function captureClientError(error: unknown, extra?: Record<string, unknow
     )
     .catch(() => undefined);
 }
-
-export function clientSentryStarted(): boolean {
-  return started;
-}

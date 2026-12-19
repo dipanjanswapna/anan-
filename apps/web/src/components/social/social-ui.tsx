@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { BadgeCheck } from "lucide-react";
 import { formatPaisa, type FeedPost } from "./social-format";
 
 export type { FeedPost, PostComment } from "./social-format";
@@ -22,21 +21,6 @@ export function Avatar({ src, name, size = 36, ring = false }: { src?: string | 
         <span aria-hidden>{initial}</span>
       )}
     </span>
-  );
-}
-
-export function CreatorLine({ handle, displayName, avatarUrl, subtitle, verified = false }: { handle: string; displayName: string; avatarUrl?: string | null; subtitle?: string; verified?: boolean }) {
-  return (
-    <Link href={`/social/creators/${encodeURIComponent(handle)}`} className="flex min-w-0 items-center gap-2.5">
-      <Avatar src={avatarUrl} name={displayName} size={34} />
-      <span className="min-w-0 leading-tight">
-        <span className="flex items-center gap-1 text-[13px] font-extrabold text-[#282C3F]">
-          <span className="truncate">{displayName}</span>
-          {verified ? <BadgeCheck size={13} className="shrink-0 text-brand-600" aria-label="Verified ANAN creator" /> : null}
-        </span>
-        <span className="block truncate text-[11px] text-[#5F636E]">{subtitle ?? `@${handle}`}</span>
-      </span>
-    </Link>
   );
 }
 

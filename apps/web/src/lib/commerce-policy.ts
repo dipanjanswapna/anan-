@@ -76,10 +76,6 @@ export function deliverySummary(policy: CommercePolicy | null): string {
   return policy?.delivery.summary ?? "Delivery charges are confirmed at checkout.";
 }
 
-export function availablePaymentLabels(policy: CommercePolicy | null): string[] {
-  if (policy) return policy.paymentLabels;
-  return ["Cash on delivery"];
-}
 
 const METHOD_LABELS: Record<string, string> = {
   CASH_ON_DELIVERY: "Cash on delivery",

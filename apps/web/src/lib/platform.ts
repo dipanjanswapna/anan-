@@ -23,11 +23,6 @@ export type PlatformOverview = {
   generatedAt: string;
 };
 
-export type PlatformQueueCounts = {
-  products: number; images: number; applications: number; returns: number;
-  orders: number; notifications: number; sellers: number;
-};
-
 export async function getPlatformOverview(): Promise<PlatformOverview | null> {
   try {
     const response = await fetch(`${apiUrl}/platform`, { next: { revalidate: 60 } });
