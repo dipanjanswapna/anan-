@@ -186,7 +186,7 @@ export function SellerDashboard() {
         ))}
       </section>
 
-      <div className="grid gap-3 lg:grid-cols-[1.15fr_.85fr]">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
         <section aria-labelledby="recent-orders" className="overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-[#F0F4F8] px-3 py-2.5">
             <div>
@@ -227,7 +227,7 @@ export function SellerDashboard() {
           )}
         </section>
 
-        <section aria-labelledby="quick-actions" className="overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
+        <section aria-labelledby="quick-actions" className="min-w-0 overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
           <div className="border-b border-[#F0F4F8] px-3 py-2.5">
             <h2 id="quick-actions" className="text-[13px] font-extrabold text-[#22303F]">Jump to</h2>
             <p className="text-[11px] text-[#7C8794]">Every part of your store, one tap away.</p>
@@ -252,8 +252,8 @@ export function SellerDashboard() {
         </section>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <section aria-labelledby="preorder-overview" className="rounded-[4px] border border-[#E7EDF3] bg-white p-3">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <section aria-labelledby="preorder-overview" className="min-w-0 rounded-[4px] border border-[#E7EDF3] bg-white p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h2 id="preorder-overview" className="text-[13px] font-extrabold text-[#22303F]">Pre-orders</h2>
@@ -288,7 +288,7 @@ export function SellerDashboard() {
         </section>
 
         {policies.length ? (
-          <section aria-labelledby="selling-rules" className="overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
+          <section aria-labelledby="selling-rules" className="min-w-0 overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
             <div className="border-b border-[#F0F4F8] px-3 py-2.5">
               <h2 id="selling-rules" className="text-[13px] font-extrabold text-[#22303F]">How selling works</h2>
               <p className="text-[11px] text-[#7C8794]">The same rules the Admin console shows you.</p>

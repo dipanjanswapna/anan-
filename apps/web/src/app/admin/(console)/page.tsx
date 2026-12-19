@@ -88,8 +88,8 @@ export default function AdminHomePage() {
         </div>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <section className="min-w-0">
           <div className="mb-2">
             <h2 className="compact-section-title">Keep an eye on</h2>
             <p className="text-[11.5px] text-[#535766]">Read-only views for monitoring the marketplace.</p>
@@ -110,7 +110,7 @@ export default function AdminHomePage() {
           </div>
         </section>
 
-        <section>
+        <section className="min-w-0">
           <div className="mb-2">
             <h2 className="compact-section-title">Run the marketplace</h2>
             <p className="text-[11.5px] text-[#535766]">Settings and tools for prices, delivery, payouts and content.</p>
