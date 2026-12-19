@@ -10,17 +10,26 @@ async function proxy(request: NextRequest, method: string, subpath: string) {
     const url = `${apiBase()}/media/assets/${subpath}${sp ? `?${sp}` : ""}`;
     const headers: Record<string, string> = { authorization: `Bearer ${token}` };
     let body: BodyInit | undefined;
+    let streaming = false;
     if (method !== "GET" && method !== "DELETE") {
       const ct = request.headers.get("content-type") ?? "";
       if (ct.includes("application/json")) {
         body = JSON.stringify(await request.json());
         headers["content-type"] = "application/json";
       } else {
-        body = request.body as any;
         if (ct) headers["content-type"] = ct;
+        const contentLength = request.headers.get("content-length");
+        if (contentLength) headers["content-length"] = contentLength;
+        if (request.body) {
+          body = request.body as unknown as BodyInit;
+          streaming = true;
+        }
       }
     }
-    const upstream = await fetch(url, { method, headers, body, cache: "no-store" } as RequestInit);
+    const init: RequestInit & { duplex?: "half" } = { method, headers, body, cache: "no-store" };
+    // Node fetch needs duplex: "half" when the body is a stream.
+    if (streaming) init.duplex = "half";
+    const upstream = await fetch(url, init);
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });
     if (upstream.status === 401) response.cookies.delete("anan_session");

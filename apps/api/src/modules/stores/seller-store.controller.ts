@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Req } from "@nestjs/common";
+import type { Request } from "express";
 import {
   StoreAnnouncementDto,
   StoreCollectionDto,
@@ -27,6 +28,11 @@ export class SellerStoreController {
   @Post("media")
   uploadMedia(@Headers("authorization") authorization: string | undefined, @Body() input: StoreMediaDto) {
     return this.store.uploadMedia(authorization, input);
+  }
+
+  @Post("upload")
+  uploadInline(@Headers("authorization") authorization: string | undefined, @Req() request: Request) {
+    return this.store.uploadInline(authorization, request);
   }
 
   @Get("policies")

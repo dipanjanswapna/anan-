@@ -533,6 +533,7 @@ try {
                   <InFormImageUpload
                     value={form.logoUrl || null}
                     altText="Store logo"
+                    uploadEndpoint="/api/seller/store/upload"
                     onAssetChange={(_id, url) => setForm((current) => ({ ...current, logoUrl: url ?? "" }))}
                     onRemove={() => setForm((current) => ({ ...current, logoUrl: "" }))}
                   />
@@ -542,6 +543,7 @@ try {
                   <InFormImageUpload
                     value={form.bannerUrl || null}
                     altText="Store banner"
+                    uploadEndpoint="/api/seller/store/upload"
                     onAssetChange={(_id, url) => setForm((current) => ({ ...current, bannerUrl: url ?? "" }))}
                     onRemove={() => setForm((current) => ({ ...current, bannerUrl: "" }))}
                   />

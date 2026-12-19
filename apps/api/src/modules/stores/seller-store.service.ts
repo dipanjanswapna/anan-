@@ -19,6 +19,8 @@ import {
   UpdateStoreDto,
 } from "./dto/store.dto";
 import { StoreAuth, SellerContext } from "./store-auth.service";
+import { MediaAssetService } from "../media/media-asset.service";
+import type { Request } from "express";
 
 const RESERVED_SLUGS = new Set([
   "admin", "api", "account", "account-portal", "seller", "sellers", "stores", "store",
@@ -113,6 +115,7 @@ export class SellerStoreService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: StoreAuth,
+    private readonly mediaAssets: MediaAssetService,
   ) {}
 
   private async sellerId(authorization?: string) {
@@ -288,6 +291,12 @@ export class SellerStoreService {
       await tx.sellerProfile.update({ where: { id: seller.id }, data });
     });
     return this.get(authorization);
+  }
+
+  /** In-form logo/banner upload: streams raw image bytes into the media store. */
+  async uploadInline(authorization: string | undefined, request: Request) {
+    const seller = await this.auth.seller(authorization);
+    return this.mediaAssets.directUpload(authorization, request, "SELLER_STORE", seller.id);
   }
 
   async uploadMedia(authorization: string | undefined, input: StoreMediaDto) {
