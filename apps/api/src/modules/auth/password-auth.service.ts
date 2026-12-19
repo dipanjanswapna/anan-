@@ -673,7 +673,7 @@ export class PasswordAuthService {
   }
 
   /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
-  async unlinkGoogle(authorization: string | undefined, ip?: string | null) {
+  async unlinkGoogle(authorization: string | undefined, ip?: string | null, password?: string) {
     const user = await this.accountFromSession(authorization);
     const full = await this.prisma.user.findUnique({
       where: { id: user.id },
@@ -685,6 +685,11 @@ export class PasswordAuthService {
     // Refuse to remove the only sign-in method.
     if (!full.passwordHash) {
       throw new BadRequestException("Set an ANAN password before unlinking Google, so you do not lose access to your account.");
+    }
+    // Require the account password as proof of ownership before removing Google.
+    if (!password || !(await verifyPassword(password, full.passwordHash))) {
+      await this.logIdentity({ userId: full.id, action: "GOOGLE_UNLINKED", outcome: "failure", identifier: full.email, ip, detail: "wrong-password" });
+      throw new UnauthorizedException("The account password is incorrect.");
     }
     if (full.mfaEnabled) {
       // MFA is on; require the caller to have re-authenticated recently.

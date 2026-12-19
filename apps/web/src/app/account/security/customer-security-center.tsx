@@ -488,11 +488,13 @@ function LinkedIdentitiesSection() {
   useEffect(() => { void load(); }, [load]);
 
   async function unlinkGoogle() {
+    const password = window.prompt("Enter your account password to confirm removing Google sign-in.");
+    if (!password) return;
     setBusy("google");
     setError("");
     setMessage("");
     try {
-      const data = await readJson(await fetch("/api/auth/password/identities/google/unlink", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+      const data = await readJson(await fetch("/api/auth/password/identities/google/unlink", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password }) }));
       setMessage(String(data.message ?? "Google sign-in removed."));
       await load();
     } catch (cause) {

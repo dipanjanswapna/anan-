@@ -438,7 +438,11 @@ export class AuthController {
   /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
   @Post("identities/google/unlink")
   @HttpCode(HttpStatus.OK)
-  unlinkGoogle(@Headers("authorization") authorization: string | undefined, @Req() request: Request) {
-    return this.passwordAuth.unlinkGoogle(authorization, this.rateLimits.clientIp(request));
+  unlinkGoogle(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { password?: string },
+    @Req() request: Request,
+  ) {
+    return this.passwordAuth.unlinkGoogle(authorization, this.rateLimits.clientIp(request), input?.password);
   }
 }
