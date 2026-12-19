@@ -13,6 +13,7 @@ import { formatDate, formatTaka, prettyStatus } from "@/lib/format";
 import { toast } from "@/components/toast";
 import { confirmAction } from "@/components/confirm-dialog";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
+import { InFormImageUpload } from "@/components/in-form-image-upload";
 
 type StoreProfile = {
   id: string; storeName: string; storeSlug: string; status: string; tagline: string | null;
@@ -526,20 +527,26 @@ try {
           <div className="space-y-4">
             <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
               <h2 className="text-sm font-extrabold text-[#282C3F]">Store images</h2>
-              <div className="mt-3 flex items-center gap-3">
-                <span className="grid h-16 w-16 place-items-center overflow-hidden rounded-[4px] border border-[#eee6f5] bg-[#faf7fe]">{form.logoUrl ? <img src={form.logoUrl} alt="Store logo" className="h-full w-full object-cover" /> : <ImagePlus size={20} className="text-[#a99ab9]" />}</span>
-                <div className="min-w-0 flex-1">
-                  <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#f5f0fb] px-3 py-1.5 text-[11px] font-bold text-[#5b3d85]"><ImagePlus size={13} /> Upload logo<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(event) => void upload("logo", event.target.files?.[0])} /></label>
-                  <p className="mt-1 text-[10px] text-[#9c90a8]">Square, up to 5 MB.</p>
+              <div className="mt-3 space-y-4">
+                <div>
+                  <p className="mb-2 text-[11px] font-bold text-[#5f5071]">Logo</p>
+                  <InFormImageUpload
+                    value={form.logoUrl || null}
+                    altText="Store logo"
+                    onAssetChange={(_id, url) => setForm((current) => ({ ...current, logoUrl: url ?? "" }))}
+                    onRemove={() => setForm((current) => ({ ...current, logoUrl: "" }))}
+                  />
+                </div>
+                <div>
+                  <p className="mb-2 text-[11px] font-bold text-[#5f5071]">Banner</p>
+                  <InFormImageUpload
+                    value={form.bannerUrl || null}
+                    altText="Store banner"
+                    onAssetChange={(_id, url) => setForm((current) => ({ ...current, bannerUrl: url ?? "" }))}
+                    onRemove={() => setForm((current) => ({ ...current, bannerUrl: "" }))}
+                  />
                 </div>
               </div>
-              <div className="mt-4">
-                <span className="grid h-24 w-full place-items-center overflow-hidden rounded-[4px] border border-[#eee6f5] bg-[#faf7fe]">{form.bannerUrl ? <img src={form.bannerUrl} alt="Store banner" className="h-full w-full object-cover" /> : <ImagePlus size={20} className="text-[#a99ab9]" />}</span>
-                <label className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#f5f0fb] px-3 py-1.5 text-[11px] font-bold text-[#5b3d85]"><ImagePlus size={13} /> Upload banner<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="hidden" onChange={(event) => void upload("banner", event.target.files?.[0])} /></label>
-              </div>
-              <p className="mt-2 text-[10px] text-[#9c90a8]">Image uploads need local media storage; otherwise paste a public https URL below.</p>
-              <input value={form.logoUrl} onChange={(event) => setForm({ ...form, logoUrl: event.target.value })} placeholder="Logo URL" className="mt-2 w-full rounded-xl border border-[#EAEAEC] px-3 py-2 text-xs outline-none" />
-              <input value={form.bannerUrl} onChange={(event) => setForm({ ...form, bannerUrl: event.target.value })} placeholder="Banner URL" className="mt-2 w-full rounded-xl border border-[#EAEAEC] px-3 py-2 text-xs outline-none" />
             </div>
 
             <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
