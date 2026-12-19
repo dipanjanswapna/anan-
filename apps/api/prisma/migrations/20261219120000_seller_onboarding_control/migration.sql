@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS "SellerOnboardingSettings" (
   CONSTRAINT "SellerOnboardingSettings_pkey" PRIMARY KEY ("id")
 );
 
-INSERT INTO "SellerOnboardingSettings" ("id") VALUES ('default') ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "SellerOnboardingSettings" ("id", "updatedAt") VALUES ('default', CURRENT_TIMESTAMP) ON CONFLICT ("id") DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS "SellerApplicationWaitlist" (
   "id"               TEXT NOT NULL,
