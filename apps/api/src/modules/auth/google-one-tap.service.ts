@@ -16,6 +16,7 @@ import { AuthSettingsService } from "./auth-settings.service";
 import { AuthEmailsService } from "./auth-emails.service";
 import { CustomerTotpService } from "./customer-totp.service";
 import { issueSession, MAX_CUSTOMER_ACTIVE_SESSIONS } from "./session-issue";
+import { verifyPassword } from "./password";
 
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -51,6 +52,7 @@ type GoogleUser = {
   sellerProfile?: { status: string } | null;
   mfaEnabled?: boolean;
   mfaSecret?: string | null;
+  passwordHash?: string | null;
 };
 
 function invalidCredential(): UnauthorizedException {
@@ -206,7 +208,7 @@ export class GoogleOneTapService {
       .catch(() => undefined);
   }
 
-  async login(credential: string, ip?: string | null) {
+  async login(credential: string, ip?: string | null, password?: string) {
     const payload = await this.verifyCredential(credential);
     const email = normalizeEmail(payload.email ?? "");
     const include = { sellerProfile: { select: { status: true } } } as const;
@@ -260,54 +262,75 @@ export class GoogleOneTapService {
         await this.prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: verifiedAt } }).catch(() => undefined);
         user = { ...user, emailVerifiedAt: verifiedAt };
       }
+      // Safe linking: when an existing account already has a password but no
+      // Google subject, require the account password as proof of ownership
+      // before linking Google. This prevents a stranger with a matching Google
+      // email from taking over a password-protected account.
+      if (user.passwordHash && !user.googleSub) {
+        if (!password) {
+          await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "linking-required" });
+          return {
+            authenticated: false,
+            linkingRequired: true,
+            user: publicUser(user),
+            message: "Enter your ANAN password to link this Google account.",
+          };
+        }
+        if (!(await verifyPassword(password, user.passwordHash))) {
+          await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "linking-wrong-password" });
+          throw new UnauthorizedException("The account password is incorrect.");
+        }
+      }
+
       // Record the Google subject so identity linking is stable and one Google
       // account can never be linked to two ANAN accounts. Only set it when the
       // account does not already have a different Google subject linked.
       if (!user.googleSub) {
         const wasPasswordAccount = Boolean(user.passwordHash);
         await this.prisma.user.update({ where: { id: user.id }, data: { googleSub: payload.sub } }).catch(() => undefined);
+        user = { ...user!, googleSub: payload.sub ?? null };
         if (wasPasswordAccount) {
-          await this.authEmails?.sendGoogleLinked(user.id);
+          await this.authEmails?.sendGoogleLinked(user!.id);
         }
       }
     }
 
     if (this.customerTotp) {
       const challenge = await this.customerTotp.createLoginChallenge(
-        { id: user.id, mfaEnabled: Boolean(user.mfaEnabled), mfaSecret: user.mfaSecret ?? null },
+        { id: user!.id, mfaEnabled: Boolean(user!.mfaEnabled), mfaSecret: user!.mfaSecret ?? null },
         true,
       );
       if (challenge) {
-        await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
+        await this.logIdentity({ userId: user!.id, action: "GOOGLE_ONE_TAP", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
         return {
           authenticated: false,
           mfaRequired: true,
           mfaMethod: challenge.mfaMethod,
           mfaChallengeToken: challenge.mfaChallengeToken,
           mfaExpiresAt: challenge.mfaExpiresAt,
-          user: publicUser(user),
+          user: publicUser(user!),
           message: challenge.message,
         };
       }
     }
 
-    const session = await this.issueSession(user.id, user.role, ip);
+    const session = await this.issueSession(user!.id, user!.role, ip);
     await this.logIdentity({
-      userId: user.id,
+      userId: user!.id,
       action: "GOOGLE_ONE_TAP",
       outcome: "success",
       identifier: email,
       ip,
       detail: created ? "account-created" : "linked-existing-account",
     });
-    auditAuth(this.logger, "google.one_tap", "success", { role: user.role, userId: user.id, created });
-    if (!created) await this.authEmails?.sendLoginAlert(user.id, { ip, method: "Google" });
+    auditAuth(this.logger, "google.one_tap", "success", { role: user!.role, userId: user!.id, created });
+    if (!created) await this.authEmails?.sendLoginAlert(user!.id, { ip, method: "Google" });
 
     return {
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
       authenticated: true,
-      user: publicUser(user),
+      user: publicUser(user!),
       requiresPhoneVerification: false,
       message: created ? "Your ANAN account is ready. You are signed in with Google." : "You are signed in with Google.",
     };
