@@ -192,12 +192,12 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)] bg-fixed"}`}>
       <div className="lg:flex">
         <aside
-          className={`sticky top-0 hidden h-screen w-[252px] shrink-0 flex-col lg:flex ${
+          className={`sticky top-0 hidden h-screen w-[216px] shrink-0 flex-col lg:flex ${
             admin ? "bg-[#282C3F] text-white" : "border-r border-[#E1EFE6] bg-[linear-gradient(180deg,#F2FBF5_0%,#F1F9FF_55%,#F7F4FF_100%)]"
           }`}
         >
-          <Link href={config.home} className="flex items-center gap-2.5 px-6 pb-5 pt-6" aria-label={`${config.name} ${config.suffix} home`}>
-            <span className={`grid h-9 w-9 place-items-center rounded-[4px] text-[15px] font-black leading-none text-white ${config.mark}`}>A</span>
+          <Link href={config.home} className="flex items-center gap-2 px-4 pb-3 pt-4" aria-label={`${config.name} ${config.suffix} home`}>
+            <span className={`grid h-8 w-8 place-items-center rounded-[4px] text-[14px] font-black leading-none text-white ${config.mark}`}>A</span>
             <span className="min-w-0">
               <span className={`block text-[15px] font-extrabold uppercase leading-none tracking-[.02em] ${admin ? "text-white" : "text-[#282C3F]"}`}>
                 {config.name}
@@ -210,8 +210,8 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
 
           <nav aria-label={`${config.suffix} sections`} className="flex-1 overflow-y-auto px-3 pb-4 soft-scrollbar">
             {groups.map((group) => (
-              <div key={group.label} className="mb-5">
-                <p className={`px-3 pb-2 text-[9px] font-bold uppercase tracking-[.18em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>
+              <div key={group.label} className="mb-3">
+                <p className={`px-2.5 pb-1 text-[9px] font-bold uppercase tracking-[.16em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>
                   {group.label}
                 </p>
                 <ul className="grid gap-0.5">
@@ -222,7 +222,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
                         <Link
                           href={item.href}
                           aria-current={active ? "page" : undefined}
-                          className={`flex min-h-[38px] items-center gap-2.5 rounded-[4px] px-3 text-[12.5px] font-semibold transition ${
+                          className={`flex min-h-[32px] items-center gap-2 rounded-[4px] px-2.5 py-1 text-[12px] font-semibold transition ${
                             admin
                               ? active
                                 ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]"
@@ -232,7 +232,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
                                 : "text-[#535766] hover:bg-white/70 hover:text-[#22303F]"
                           }`}
                         >
-                          <item.icon size={15} aria-hidden className={active ? (admin ? "text-[#C21847]" : "text-[#2F8A5B]") : undefined} />
+                          <item.icon size={14} aria-hidden className={active ? (admin ? "text-[#C21847]" : "text-[#2F8A5B]") : undefined} />
                           <span className="truncate">{item.label}</span>
                           {active ? <ChevronRight size={13} className={`ml-auto ${admin ? "text-[#C21847]" : "text-[#2F8A5B]"}`} aria-hidden /> : null}
                         </Link>
@@ -244,11 +244,11 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
             ))}
           </nav>
 
-                      <div className={`m-3 rounded-[4px] p-4 ${admin ? "border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
-            <span className={`grid h-8 w-8 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-[#E8F8EE] text-[#2F8A5B]"}`}>
-              <ShieldCheck size={15} aria-hidden />
+                      <div className={`m-2.5 rounded-[4px] p-3 ${admin ? "border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
+            <span className={`grid h-7 w-7 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-[#E8F8EE] text-[#2F8A5B]"}`}>
+              <ShieldCheck size={14} aria-hidden />
             </span>
-            <p className={`mt-2.5 text-[11.5px] font-bold ${admin ? "text-white" : "text-[#22303F]"}`}>
+            <p className={`mt-2 text-[11px] font-bold ${admin ? "text-white" : "text-[#22303F]"}`}>
               {admin ? "Trust & safety" : "You run your store"}
             </p>
             <p className={`mt-1 text-[10.5px] leading-[1.15rem] ${admin ? "text-white/55" : "text-[#5C6875]"}`}>
@@ -261,7 +261,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
 
         <div className="flex min-w-0 flex-1 flex-col">
           <header
-            className={`sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-3 border-b px-4 backdrop-blur sm:px-6 lg:px-8 ${
+            className={`sticky top-0 z-30 flex min-h-[48px] items-center justify-between gap-3 border-b px-3 backdrop-blur sm:px-5 lg:px-6 ${
               admin ? "border-[#EAEAEC] bg-white/95" : "border-[#EAEAEC] bg-white/95"
             }`}
           >
@@ -317,12 +317,12 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
             </div>
           </header>
 
-          <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-            <div className="mx-auto w-full max-w-[1240px]">{children}</div>
+          <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-6 lg:py-5">
+            <div className="mx-auto w-full max-w-[1400px]">{children}</div>
           </main>
 
-          <footer className={`border-t px-4 py-3 text-[10px] sm:px-6 lg:px-8 ${admin ? "border-[#EAEAEC] text-[#5F636E]" : "border-[#EAEAEC] text-[#5F636E]"}`}>
-            <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-between gap-2">
+          <footer className={`border-t px-3 py-2 text-[10px] sm:px-5 lg:px-6 ${admin ? "border-[#EAEAEC] text-[#5F636E]" : "border-[#EAEAEC] text-[#5F636E]"}`}>
+            <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2">
               <span>{config.name} {config.suffix} · Bangladesh</span>
               <span>{admin ? "Only approved sellers and listings are shown to shoppers." : "Questions about review? Contact ANAN seller support."}</span>
             </div>

@@ -713,3 +713,10 @@ Phase 6 left three gaps in automatic recovery. All three are closed and proven.
   notification was written. Operator release `201`, live claim `409`,
   anonymous `401`. 9/9 checks. New Jest tests 7 (module total 16).
 - **Not proven:** a live `SIGKILL` in the middle of a real supplier HTTP call.
+
+## 2026-12-19 — Compact design system (phase 1)
+- Shared compact tokens and controls added to `apps/web/src/app/globals.css` (`.compact-*`, `.drawer-*`): 13px body, 12.5px tables, 24px page title, 16px section heading, 12–14px card padding, 44px rows, 32–36px buttons, 36px inputs, 11px badges, 16px gaps.
+- Reusable `DetailsDrawer` (`apps/web/src/components/ui/details-drawer.tsx`): right-side drawer on tablet/desktop, full-screen on phone, Escape/backdrop/button close, scroll lock, focus on close button.
+- Seller Applications page rebuilt: compact status tabs, desktop table (Store / Email / Date / Status / Actions), mobile compact list, row click opens details drawer with full applicant info, application info, applicant message, internal notes and review actions; "More actions" row menu with Approve / Reject / Mark reviewing.
+- Workspace shell compacted: 216px sidebar, 32px nav rows, 48px top bar, tighter main padding, wider 1400px content area.
+- Verification: `tsc --noEmit` 0 and ESLint 0 on changed web files. Not yet verified in a browser; other admin/seller pages not yet converted to the compact system.
