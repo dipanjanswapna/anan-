@@ -24,15 +24,15 @@
 
 ## Open risks
 
-### P1 — KI-094 Customer authentication live email and UAT proof is pending
-- **Evidence:** local checks pass (new auth spec 7/7, full API Jest 22 suites / 97 tests, API + web typecheck, web lint, web `next build`). Migration `20261219210000_customer_auth_email_security` and deployed email delivery still need live proof; Render/Vercel verification is recorded in `feature_status.md` after deploy.
-- **Risk:** without `RESEND_API_KEY` (or SMTP credentials) on Render, verification and reset emails are skipped and logged. Google sign-in needs a real configured test client; passkeys, suspicious-login scoring and email retry history are not implemented.
-- **Action:** confirm live migration + API flow (signup, verify, forgot/reset, 2FA, device limit), confirm provider email delivery, run limited human UAT, then close or split remaining gaps.
+### P1 — KI-094 Customer authentication live email, Google sign-in and UAT proof is pending
+- **Evidence:** local checks pass (new auth spec 7/7, full API Jest 22 suites / 97 tests, API + web typecheck, web lint, web `next build`). Live migration `20261219210000_customer_auth_email_security` applied. Live QA on Render deploy `dep-dcjfa4dbedkc73fdq790` (commit `5fe98bb`) found and fixed the signup 500 (`session-issue.ts` unbound `prisma.$transaction`), then passed signup/duplicate/weak/wrong-password, device A/B/C limit with oldest token 401, 6 concurrent logins leaving exactly 2 active sessions, unlinked mobile 401, generic forgot-password, reset/old-password/reuse/session-revocation, TOTP begin/confirm/regenerate, 2FA challenge/expired code, recovery login and replay refusal, disable 2FA, logout current/revoke-others, brute-force 429, login history, and Vercel auth pages all 200. Temp QA rows cleaned (0 remaining).
+- **Risk:** Render logs still report `email provider is not configured`; signup returns `verificationEmailSent: false`, so verification/reset/alert emails do not reach real inboxes and a valid signed verification link cannot be proven live. Live Google sign-in needs a configured test client and test user; passkeys, suspicious-login scoring and email retry history are not implemented.
+- **Action:** set `RESEND_API_KEY` + verified sending domain (or SMTP credentials) on Render, prove real inbox delivery for welcome, verification, reset, login alert, password changed and 2FA alerts, verify a real signed verification link (valid/reused/expired/resend cooldown), test real Google sign-in, then run limited human UAT and close or split remaining gaps.
 - **ID:** KI-094.
-- **Fix commit:** pending.
-- **Proof:** local automated checks above; live proof pending.
-- **Verified:** Local only. Not verified: Staging, Production, real inbox delivery.
-- **State:** Open.
+- **Fix commit:** `5fe98bb` (live signup transaction binding fix).
+- **Proof:** `docs/qa/customer-auth-qa-report.md` live results table; local automated checks above.
+- **Verified:** Local + live API/database/session/2FA on Production via temporary QA users. Not verified: real inbox delivery, live valid verification link, live Google sign-in, Staging UAT.
+- **State:** Open — release gate blocked on live email delivery and human review.
 
 
 ### P1 — KI-001 Backup and restore are scripted, not yet proven on real PostgreSQL
