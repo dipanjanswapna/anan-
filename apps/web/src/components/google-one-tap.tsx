@@ -46,6 +46,8 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
   const [mfaToken, setMfaToken] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [mfaMessage, setMfaMessage] = useState("");
+  const [linkingCredential, setLinkingCredential] = useState("");
+  const [linkingPassword, setLinkingPassword] = useState("");
 
   useEffect(() => {
     if (!clientId) return;
@@ -61,8 +63,13 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ credential: response.credential }),
         });
-        const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string };
+        const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string; linkingRequired?: boolean };
         if (!result.ok) throw new Error(data.message ?? "Google sign-in failed. Try again.");
+        if (data.linkingRequired === true) {
+          setLinkingCredential(response.credential ?? "");
+          setError("");
+          return;
+        }
         if (data.mfaRequired === true && typeof data.mfaChallengeToken === "string") {
           setMfaToken(data.mfaChallengeToken);
           setMfaMessage(data.message ?? "Enter your authenticator code to finish signing in.");
@@ -140,6 +147,59 @@ export function GoogleOneTap({ clientId, nextPath = "/account" }: { clientId: st
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitLinking(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await fetch("/api/auth/google/one-tap", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ credential: linkingCredential, password: linkingPassword }),
+      });
+      const data = (await result.json().catch(() => ({}))) as { message?: string; user?: { role?: string }; mfaRequired?: boolean; mfaChallengeToken?: string };
+      if (!result.ok) throw new Error(data.message ?? "Could not link Google. Try again.");
+      if (data.mfaRequired === true && typeof data.mfaChallengeToken === "string") {
+        setLinkingCredential("");
+        setLinkingPassword("");
+        setMfaToken(data.mfaChallengeToken);
+        setMfaMessage(data.message ?? "Enter your authenticator code to finish signing in.");
+        setMfaCode("");
+        return;
+      }
+      setLinkingCredential("");
+      setLinkingPassword("");
+      window.dispatchEvent(new Event("anan:auth-changed"));
+      router.push(homeFor(data.user?.role ?? "", nextPath));
+      router.refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not link Google. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (linkingCredential) {
+    return (
+      <form onSubmit={(event) => void submitLinking(event)} className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
+        <p className="text-[10px] font-bold uppercase tracking-[.12em] text-[#C21847]">Link Google to your account</p>
+        <p className="mt-1.5 text-[11.5px] leading-5 text-[#535766]">Enter your ANAN password to confirm linking this Google account.</p>
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={linkingPassword}
+          onChange={(event) => setLinkingPassword(event.target.value)}
+          placeholder="Account password"
+          className="mt-3 h-11 w-full rounded-[4px] border border-[#D4D5D9] px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+        />
+        {error ? <p role="alert" className="mt-2 text-[11.5px] font-semibold text-[#FF5722]">{error}</p> : null}
+        <button type="submit" disabled={busy || !linkingPassword} className="cta-primary mt-3 h-11 w-full">
+          {busy ? "Linking…" : "Link Google"}
+        </button>
+      </form>
+    );
   }
 
   if (!clientId) return null;
