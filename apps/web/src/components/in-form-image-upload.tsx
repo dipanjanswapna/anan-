@@ -1,19 +1,18 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import Image from "next/image";
 
 const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const MAX_BYTES = 10 * 1024 * 1024;
-
-type UploadResult = { id: string; url: string } | null;
 
 type Props = {
   value?: string | null;
   assetId?: string | null;
   altText?: string;
   onAltTextChange?: (v: string) => void;
-  onUpload?: (file: File) => Promise<string | null>;
-  onReplace?: (file: File) => Promise<string | null>;
+  onUpload?: (file: File) => Promise<{ id: string; url: string } | null>;
+  onReplace?: (file: File) => Promise<{ id: string; url: string } | null>;
   onRemove?: () => void;
   onAssetChange?: (assetId: string | null, url: string | null) => void;
   disabled?: boolean;
@@ -21,14 +20,21 @@ type Props = {
   uploadEndpoint?: string;
 };
 
-async function defaultUpload(file: File, endpoint: string, altText: string): Promise<string | null> {
-  const form = new FormData();
-  form.append("file", file);
-  const url = `${endpoint}?altText=${encodeURIComponent(altText || file.name)}`;
-  const res = await fetch(url, { method: "POST", body: file, headers: { "content-type": file.type } });
+async function defaultUpload(
+  file: File,
+  endpoint: string,
+  altText: string,
+): Promise<{ id: string; url: string } | null> {
+  const url = `${endpoint}?altText=${encodeURIComponent(altText || file.name)}&fileName=${encodeURIComponent(file.name)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    body: file,
+    headers: { "content-type": file.type },
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || "Upload failed.");
-  return data.url ?? null;
+  if (!data.id || !data.url) throw new Error("Upload response missing asset data.");
+  return { id: data.id, url: data.url };
 }
 
 export function InFormImageUpload({
@@ -46,7 +52,6 @@ export function InFormImageUpload({
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -65,18 +70,17 @@ export function InFormImageUpload({
       }
       setError(null);
       setUploading(true);
-      setProgress(0);
       try {
-        let url: string | null = null;
+        let result: { id: string; url: string } | null = null;
         if (value && onReplace) {
-          url = await onReplace(file);
+          result = await onReplace(file);
         } else if (onUpload) {
-          url = await onUpload(file);
+          result = await onUpload(file);
         } else {
-          url = await defaultUpload(file, uploadEndpoint, altText);
+          result = await defaultUpload(file, uploadEndpoint, altText);
         }
-        if (url) {
-          onAssetChange?.(null, url);
+        if (result) {
+          onAssetChange?.(result.id, result.url);
         } else {
           setError("Upload failed. Try again.");
         }
@@ -84,7 +88,6 @@ export function InFormImageUpload({
         setError(e instanceof Error ? e.message : "Upload failed.");
       } finally {
         setUploading(false);
-        setProgress(null);
       }
     },
     [value, onUpload, onReplace, altText, uploadEndpoint, onAssetChange],
@@ -113,8 +116,14 @@ export function InFormImageUpload({
       >
         {value ? (
           <div className="space-y-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={value} alt={altText || "preview"} className="mx-auto max-h-48 rounded" />
+            <Image
+              src={value}
+              alt={altText || "preview"}
+              width={200}
+              height={200}
+              className="mx-auto max-h-48 rounded object-contain"
+              unoptimized
+            />
             <div className="flex justify-center gap-2">
               <button
                 type="button"
@@ -164,11 +173,6 @@ export function InFormImageUpload({
           }}
         />
       </div>
-      {progress !== null && (
-        <div className="h-1 w-full rounded bg-gray-200">
-          <div className="h-1 rounded bg-pink-500" style={{ width: `${progress}%` }} />
-        </div>
-      )}
       {error && <p className="text-sm text-red-600">{error}</p>}
       {onAltTextChange && (
         <input

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Image from "next/image";
 
 type Asset = {
   id: string;
@@ -105,7 +106,7 @@ export function AdminMediaManagement() {
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {assets.map((asset) => (
             <figure key={asset.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
-              <img src={asset.url} alt={asset.altText ?? asset.fileName} className="h-32 w-full object-cover" />
+              <Image src={asset.url} alt={asset.altText ?? asset.fileName} width={200} height={128} className="h-32 w-full object-cover" unoptimized />
               <figcaption className="px-2 py-2">
                 <span className="block truncate text-[11px] font-semibold text-[#282C3F]">{asset.fileName}</span>
                 <span className="block text-[10px] text-[#5F636E]">{Math.round(asset.sizeBytes / 1024)} KB · {asset.contentType}</span>
