@@ -78,11 +78,11 @@ export async function issueSession(
       });
     };
 
-    const transaction = prisma.$transaction as unknown as (
-      callback: (tx: unknown) => Promise<unknown>,
-    ) => Promise<unknown>;
-    if (typeof transaction === "function") {
-      await transaction(async (tx) => run(tx as Parameters<typeof run>[0]));
+    if (typeof prisma.$transaction === "function") {
+      // Call through prisma so Prisma keeps its method binding.
+      await (prisma.$transaction as unknown as (callback: (tx: unknown) => Promise<unknown>) => Promise<unknown>)(
+        async (tx) => run(tx as Parameters<typeof run>[0]),
+      );
     } else {
       await run(prisma as unknown as Parameters<typeof run>[0]);
     }
