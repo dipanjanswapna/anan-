@@ -52,7 +52,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       ],
     },
     { label: "Community", items: [{ href: "/admin/social", label: "Social moderation", icon: Sparkles }] },
-    { label: "Content", items: [{ href: "/admin/cms", label: "Central CMS", icon: LayoutTemplate }] },
+    { label: "Content", items: [{ href: "/admin/cms", label: "Central CMS", icon: LayoutTemplate }, { href: "/admin/media", label: "Media management", icon: LayoutTemplate }] },
     {
       label: "Platform",
       items: [

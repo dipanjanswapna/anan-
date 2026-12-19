@@ -5,26 +5,44 @@ import { useCallback, useRef, useState } from "react";
 const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const MAX_BYTES = 10 * 1024 * 1024;
 
+type UploadResult = { id: string; url: string } | null;
+
 type Props = {
   value?: string | null;
+  assetId?: string | null;
   altText?: string;
   onAltTextChange?: (v: string) => void;
-  onUpload: (file: File) => Promise<string | null>;
-  onRemove?: () => void;
+  onUpload?: (file: File) => Promise<string | null>;
   onReplace?: (file: File) => Promise<string | null>;
+  onRemove?: () => void;
+  onAssetChange?: (assetId: string | null, url: string | null) => void;
   disabled?: boolean;
   label?: string;
+  uploadEndpoint?: string;
 };
+
+async function defaultUpload(file: File, endpoint: string, altText: string): Promise<string | null> {
+  const form = new FormData();
+  form.append("file", file);
+  const url = `${endpoint}?altText=${encodeURIComponent(altText || file.name)}`;
+  const res = await fetch(url, { method: "POST", body: file, headers: { "content-type": file.type } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Upload failed.");
+  return data.url ?? null;
+}
 
 export function InFormImageUpload({
   value,
+  assetId,
   altText = "",
   onAltTextChange,
   onUpload,
   onRemove,
   onReplace,
+  onAssetChange,
   disabled,
   label = "Image",
+  uploadEndpoint = "/api/media/assets/upload",
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -49,8 +67,19 @@ export function InFormImageUpload({
       setUploading(true);
       setProgress(0);
       try {
-        const url = value && onReplace ? await onReplace(file) : await onUpload(file);
-        if (!url) setError("Upload failed. Try again.");
+        let url: string | null = null;
+        if (value && onReplace) {
+          url = await onReplace(file);
+        } else if (onUpload) {
+          url = await onUpload(file);
+        } else {
+          url = await defaultUpload(file, uploadEndpoint, altText);
+        }
+        if (url) {
+          onAssetChange?.(null, url);
+        } else {
+          setError("Upload failed. Try again.");
+        }
       } catch (e) {
         setError(e instanceof Error ? e.message : "Upload failed.");
       } finally {
@@ -58,7 +87,7 @@ export function InFormImageUpload({
         setProgress(null);
       }
     },
-    [value, onUpload, onReplace],
+    [value, onUpload, onReplace, altText, uploadEndpoint, onAssetChange],
   );
 
   const onDrop = (e: React.DragEvent) => {

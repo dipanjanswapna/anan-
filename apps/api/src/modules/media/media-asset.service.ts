@@ -1,97 +1,87 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  Optional,
-} from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { MediaSweepService } from "./media-sweep.service";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, rename, unlink } from "node:fs/promises";
+import * as path from "node:path";
+import type { Request } from "express";
+import { streamImageToFile, matchesImageSignature } from "../sellers/stream-image";
+import { publicMediaUrl, mediaStorageIsLocal } from "../sellers/media-url";
 
-export type MediaAssetShape = {
-  id: string;
-  kind: string;
+const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+const MAX_BYTES = 10 * 1024 * 1024;
+const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
+
+export type MediaAssetStatus = "ACTIVE" | "ARCHIVED" | "DELETED";
+
+export type RegisterInput = {
   storageKey: string;
-  url: string;
-  thumbnailUrl: string | null;
-  fileName: string;
   contentType: string;
   sizeBytes: number;
-  width: number | null;
-  height: number | null;
-  altText: string | null;
-  status: string;
-  archivedAt: Date | null;
-  ownerId: string | null;
-  ownerType: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  fileName: string;
+  altText?: string | null;
+  width?: number | null;
+  height?: number | null;
+  ownerType?: string | null;
+  ownerId?: string | null;
 };
-
-const ALLOWED_IMAGE_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/avif",
-]);
-
-const MAX_BYTES = 10 * 1024 * 1024;
 
 @Injectable()
 export class MediaAssetService {
+  private readonly logger = new Logger(MediaAssetService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly sweep: MediaSweepService,
-    @Optional() private readonly access: any,
   ) {}
 
-  private publicBaseUrl(): string {
-    const region = this.config.get<string>("AWS_REGION");
-    const bucket = this.config.get<string>("AWS_S3_BUCKET");
-    const host = bucket && region ? `${bucket}.s3.${region}.amazonaws.com` : "";
-    return (this.config.get<string>("MEDIA_PUBLIC_BASE_URL") || `https://${host}`).replace(/\/$/, "");
-  }
-
-  async registerAsset(input: {
-    storageKey: string;
-    contentType: string;
-    sizeBytes: number;
-    fileName: string;
-    altText?: string | null;
-    width?: number | null;
-    height?: number | null;
-    ownerId?: string | null;
-    ownerType?: string | null;
-    kind?: string;
-  }): Promise<MediaAssetShape> {
-    if (!ALLOWED_IMAGE_TYPES.has(input.contentType)) {
-      throw new BadRequestException("Use a JPEG, PNG, WebP or AVIF image.");
+  async registerAsset(input: RegisterInput) {
+    if (!input.storageKey || !input.contentType || !input.sizeBytes || !input.fileName) {
+      throw new BadRequestException("Missing required fields.");
     }
-    if (!Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > MAX_BYTES) {
-      throw new BadRequestException("Image must be between 1 byte and 10 MB.");
-    }
-    const url = `${this.publicBaseUrl()}/${input.storageKey.split("/").map(encodeURIComponent).join("/")}`;
-    const row = await this.prisma.mediaAsset.create({
+    if (!ALLOWED.has(input.contentType)) throw new BadRequestException("Unsupported image type.");
+    if (input.sizeBytes < 1 || input.sizeBytes > MAX_BYTES) throw new BadRequestException("File size out of range.");
+    const url = publicMediaUrl(input.storageKey);
+    const asset = await this.prisma.mediaAsset.create({
       data: {
-        kind: input.kind ?? "IMAGE",
         storageKey: input.storageKey,
         url,
-        fileName: input.fileName,
         contentType: input.contentType,
         sizeBytes: input.sizeBytes,
+        fileName: input.fileName,
+        altText: input.altText ?? null,
         width: input.width ?? null,
         height: input.height ?? null,
-        altText: input.altText ?? null,
-        ownerId: input.ownerId ?? null,
         ownerType: input.ownerType ?? null,
+        ownerId: input.ownerId ?? null,
+        status: "ACTIVE",
       },
     });
-    return row as MediaAssetShape;
+    return asset;
   }
 
-  async trackUsage(assetId: string, entityType: string, entityId: string, field: string): Promise<void> {
+  async directUpload(authorization: string | undefined, request: Request, ownerType?: string, ownerId?: string) {
+    const rawContentType = request.headers["content-type"];
+    const contentType = typeof rawContentType === "string" ? rawContentType.split(";")[0].trim() : "";
+    if (!ALLOWED.has(contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
+    const altText = typeof request.query?.altText === "string" ? (request.query.altText as string).trim() : "";
+    if (!altText || altText.length > 180) throw new ConflictException("Alt text is required (max 180 chars).");
+    const fileName = typeof request.query?.fileName === "string" ? (request.query.fileName as string).trim() : "image";
+    const storageKey = `media/${randomUUID()}.${EXT[contentType]}`;
+    const root = path.resolve(process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media"));
+    const target = path.resolve(root, storageKey);
+    const sizeBytes = await streamImageToFile({ stream: request as any, target, contentType, maxBytes: MAX_BYTES });
+    try {
+      return await this.registerAsset({ storageKey, contentType, sizeBytes, fileName, altText, ownerType: ownerType ?? null, ownerId: ownerId ?? null });
+    } catch (error) {
+      await unlink(target).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  async trackUsage(assetId: string, entityType: string, entityId: string, field: string) {
     await this.prisma.mediaUsage.upsert({
       where: { assetId_entityType_entityId_field: { assetId, entityType, entityId, field } },
       create: { assetId, entityType, entityId, field },
@@ -99,170 +89,98 @@ export class MediaAssetService {
     });
   }
 
-  async removeUsage(assetId: string, entityType: string, entityId: string, field: string): Promise<void> {
-    await this.prisma.mediaUsage.deleteMany({
-      where: { assetId, entityType, entityId, field },
-    });
+  async removeUsage(assetId: string, entityType: string, entityId: string, field: string) {
+    await this.prisma.mediaUsage.deleteMany({ where: { assetId, entityType, entityId, field } });
   }
 
-  async getUsage(assetId: string): Promise<{ id: string; entityType: string; entityId: string; field: string; createdAt: Date }[]> {
-    return this.prisma.mediaUsage.findMany({
-      where: { assetId },
-      select: { id: true, entityType: true, entityId: true, field: true, createdAt: true },
-      orderBy: { createdAt: "desc" },
-    });
+  async getUsage(assetId: string) {
+    return this.prisma.mediaUsage.findMany({ where: { assetId } });
   }
 
-  async listAssets(filter?: { status?: string; ownerType?: string; ownerId?: string; search?: string; limit?: number }): Promise<MediaAssetShape[]> {
+  async listAssets(filter: { status?: string; ownerType?: string; ownerId?: string; search?: string; limit?: number }) {
     const where: Record<string, unknown> = {};
-    if (filter?.status) where.status = filter.status;
-    if (filter?.ownerType) where.ownerType = filter.ownerType;
-    if (filter?.ownerId) where.ownerId = filter.ownerId;
-    if (filter?.search) {
-      where.OR = [
-        { fileName: { contains: filter.search, mode: "insensitive" } },
-        { altText: { contains: filter.search, mode: "insensitive" } },
-        { storageKey: { contains: filter.search, mode: "insensitive" } },
-      ];
-    }
-    const rows = await this.prisma.mediaAsset.findMany({
+    if (filter.status) where.status = filter.status;
+    if (filter.ownerType) where.ownerType = filter.ownerType;
+    if (filter.ownerId) where.ownerId = filter.ownerId;
+    if (filter.search) where.fileName = { contains: filter.search, mode: "insensitive" };
+    return this.prisma.mediaAsset.findMany({
       where,
       orderBy: { createdAt: "desc" },
-      take: Math.min(filter?.limit ?? 100, 500),
+      take: Math.min(filter.limit ?? 50, 200),
       include: { usages: true, variants: true },
     });
-    return rows as unknown as MediaAssetShape[];
   }
 
-  async archive(assetId: string): Promise<MediaAssetShape> {
-    const asset = await this.prisma.mediaAsset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new NotFoundException("Media asset not found.");
-    if (asset.status === "ARCHIVED") return asset as MediaAssetShape;
-    if (asset.status === "DELETED") throw new ConflictException("Deleted assets cannot be archived.");
-    const updated = await this.prisma.mediaAsset.update({
-      where: { id: assetId },
-      data: { status: "ARCHIVED", archivedAt: new Date() },
-    });
-    return updated as MediaAssetShape;
+  async archive(id: string) {
+    const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
+    if (!asset) throw new NotFoundException("Asset not found.");
+    if (asset.status === "DELETED") throw new ConflictException("Asset already deleted.");
+    return this.prisma.mediaAsset.update({ where: { id }, data: { status: "ARCHIVED" } });
   }
 
-  async restore(assetId: string): Promise<MediaAssetShape> {
-    const asset = await this.prisma.mediaAsset.findUnique({ where: { id: assetId } });
-    if (!asset) throw new NotFoundException("Media asset not found.");
-    if (asset.status === "ACTIVE") return asset as MediaAssetShape;
-    if (asset.status === "DELETED") throw new ConflictException("Deleted assets cannot be restored.");
-    const updated = await this.prisma.mediaAsset.update({
-      where: { id: assetId },
-      data: { status: "ACTIVE", archivedAt: null },
-    });
-    return updated as MediaAssetShape;
+  async restore(id: string) {
+    const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
+    if (!asset) throw new NotFoundException("Asset not found.");
+    if (asset.status === "DELETED") throw new ConflictException("Cannot restore a permanently deleted asset.");
+    return this.prisma.mediaAsset.update({ where: { id }, data: { status: "ACTIVE" } });
   }
 
-  async permanentDelete(assetId: string): Promise<{ deleted: boolean; queued: boolean; usageCount: number }> {
-    const asset = await this.prisma.mediaAsset.findUnique({
-      where: { id: assetId },
-      include: { usages: true, variants: true },
-    });
-    if (!asset) throw new NotFoundException("Media asset not found.");
+  async permanentDelete(id: string) {
+    const asset = await this.prisma.mediaAsset.findUnique({ where: { id }, include: { usages: true, variants: true } });
+    if (!asset) throw new NotFoundException("Asset not found.");
     if (asset.usages.length > 0) {
-      throw new ConflictException(
-        `Asset is still used in ${asset.usages.length} place(s). Remove usage first.`,
-      );
+      throw new ConflictException(`Asset is still used in ${asset.usages.length} location(s). Remove usage first.`);
     }
-    // Mark as DELETED immediately so it can't be reused.
-    await this.prisma.mediaAsset.update({
-      where: { id: assetId },
-      data: { status: "DELETED", deletedAt: new Date() },
-    });
-
-    // Collect all storage keys (original + variants).
-    const keys = [asset.storageKey, ...asset.variants.map((v) => v.storageKey)];
-
-    // Attempt R2 cleanup.
-    let failed = false;
-    for (const key of keys) {
-      try {
-        await this.sweep.deleteObject(key);
-      } catch {
-        failed = true;
-      }
+    await this.prisma.mediaAsset.update({ where: { id }, data: { status: "DELETED" } });
+    // Delete from storage (local or R2)
+    try {
+      await this.sweep.deleteObject(asset.storageKey);
+      for (const v of asset.variants) await this.sweep.deleteObject(v.storageKey).catch(() => undefined);
+      await this.prisma.mediaAsset.delete({ where: { id } });
+    } catch (error) {
+      // Create cleanup job for retry
+      await this.prisma.mediaCleanupJob.create({
+        data: { storageKey: asset.storageKey, status: "PENDING", lastError: error instanceof Error ? error.message.slice(0, 500) : "unknown" },
+      });
+      this.logger.warn(`R2 delete failed for ${asset.storageKey}; cleanup job created.`);
     }
-
-    if (failed) {
-      // Queue cleanup jobs for retry; keep the DB record.
-      for (const key of keys) {
-        await this.prisma.mediaCleanupJob.create({
-          data: { assetId, storageKey: key, status: "PENDING" },
-        });
-      }
-      return { deleted: false, queued: true, usageCount: 0 };
-    }
-
-    // Purge CDN cache (best effort).
-    await this.purgeCdn(keys).catch(() => undefined);
-
-    // Remove DB record.
-    await this.prisma.mediaAsset.delete({ where: { id: assetId } });
-    return { deleted: true, queued: false, usageCount: 0 };
+    // CDN purge (best-effort)
+    await this.purgeCdn(asset.storageKey);
+    return { deleted: true, id };
   }
 
-  async replaceAsset(input: {
-    oldAssetId: string;
-    newStorageKey: string;
-    newContentType: string;
-    newSizeBytes: number;
-    newFileName: string;
-    entityType: string;
-    entityId: string;
-    field: string;
-    altText?: string | null;
-  }): Promise<{ asset: MediaAssetShape; oldDeleted: boolean }> {
-    // Register new asset.
-    const newAsset = await this.registerAsset({
-      storageKey: input.newStorageKey,
-      contentType: input.newContentType,
-      sizeBytes: input.newSizeBytes,
-      fileName: input.newFileName,
-      altText: input.altText,
-    });
-
-    // Swap usage: remove old, add new.
-    const oldAsset = await this.prisma.mediaAsset.findUnique({
-      where: { id: input.oldAssetId },
-      include: { usages: true },
-    });
-    if (oldAsset) {
-      await this.removeUsage(input.oldAssetId, input.entityType, input.entityId, input.field);
+  async replaceAsset(oldId: string, newInput: RegisterInput) {
+    const oldAsset = await this.prisma.mediaAsset.findUnique({ where: { id: oldId }, include: { usages: true } });
+    if (!oldAsset) throw new NotFoundException("Old asset not found.");
+    const newAsset = await this.registerAsset(newInput);
+    // Swap usage
+    for (const u of oldAsset.usages) {
+      await this.trackUsage(newAsset.id, u.entityType, u.entityId, u.field);
+      await this.removeUsage(oldId, u.entityType, u.entityId, u.field);
     }
-    await this.trackUsage(newAsset.id, input.entityType, input.entityId, input.field);
-
-    // Delete old asset if no longer referenced anywhere.
-    let oldDeleted = false;
-    if (oldAsset) {
-      const remainingUsage = await this.prisma.mediaUsage.count({ where: { assetId: oldAsset.id } });
-      if (remainingUsage === 0) {
-        const result = await this.permanentDelete(oldAsset.id);
-        oldDeleted = result.deleted;
-      }
+    // Delete old if unreferenced
+    const remaining = await this.prisma.mediaUsage.count({ where: { assetId: oldId } });
+    if (remaining === 0) {
+      await this.permanentDelete(oldId).catch(() => undefined);
     }
-
-    return { asset: newAsset, oldDeleted };
+    return newAsset;
   }
 
-  private async purgeCdn(keys: string[]): Promise<void> {
-    const zoneId = this.config.get<string>("CLOUDFLARE_ZONE_ID");
-    const apiToken = this.config.get<string>("CLOUDFLARE_API_TOKEN");
-    if (!zoneId || !apiToken) return;
-    const baseUrl = this.publicBaseUrl();
-    const urls = keys.map((k) => `${baseUrl}/${k.split("/").map(encodeURIComponent).join("/")}`);
-    await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/purge_cache`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ files: urls }),
-      signal: AbortSignal.timeout(10_000),
-    });
+  private async purgeCdn(storageKey: string) {
+    const zoneId = process.env.CLOUDFLARE_ZONE_ID;
+    const token = process.env.CLOUDFLARE_API_TOKEN;
+    if (!zoneId || !token) return;
+    const baseUrl = process.env.MEDIA_PUBLIC_BASE_URL || "";
+    const url = baseUrl ? `${baseUrl}/${storageKey.split("/").map(encodeURIComponent).join("/")}` : null;
+    if (!url) return;
+    try {
+      await fetch(`https://api.cloudflare.com/client/v4/zones/${zoneId}/purge_cache`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ files: [url] }),
+      });
+    } catch {
+      this.logger.warn("CDN purge failed (non-fatal).");
+    }
   }
 }

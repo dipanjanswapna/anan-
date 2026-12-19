@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req } from "@nestjs/common";
+import { Request } from "express";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { MediaAssetService } from "./media-asset.service";
@@ -12,6 +13,17 @@ export class MediaAssetController {
 
   private async guard(authorization?: string) {
     await this.access.require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+  }
+
+  @Post("upload")
+  async upload(
+    @Headers("authorization") authorization: string | undefined,
+    @Req() req: Request,
+    @Query("ownerType") ownerType?: string,
+    @Query("ownerId") ownerId?: string,
+  ) {
+    await this.guard(authorization);
+    return this.service.directUpload(authorization, req, ownerType, ownerId);
   }
 
   @Post()
