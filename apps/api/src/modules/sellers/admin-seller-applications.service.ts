@@ -46,10 +46,10 @@ private adminAccess(): AdminAccessService {
       }
       let provisionedUserId: string | null = null;
       if (input.action === "APPROVED") {
-        const [byPhone, byEmail] = await Promise.all([
-          tx.user.findUnique({ where: { phone: application.phone }, include: { sellerProfile: true } }),
-          tx.user.findUnique({ where: { email: application.email }, include: { sellerProfile: true } }),
-        ]);
+        const byPhone = application.phone
+          ? await tx.user.findUnique({ where: { phone: application.phone }, include: { sellerProfile: true } })
+          : null;
+        const byEmail = await tx.user.findUnique({ where: { email: application.email }, include: { sellerProfile: true } });
         if (byPhone && byEmail && byPhone.id !== byEmail.id) {
           throw new ConflictException("The application phone and email belong to different accounts. Manual identity review is required.");
         }
@@ -57,7 +57,7 @@ private adminAccess(): AdminAccessService {
         if (existing && (
           existing.role !== "SELLER" || existing.sellerProfile ||
           (existing.email !== null && existing.email !== application.email) ||
-          (existing.phone !== null && existing.phone !== application.phone)
+          (existing.phone !== null && existing.phone !== (application.phone ?? undefined))
         )) {
           throw new ConflictException("An account already uses this phone or email. Resolve identity linking manually before approval.");
         }

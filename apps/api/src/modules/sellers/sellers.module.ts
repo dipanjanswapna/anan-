@@ -6,6 +6,9 @@ import { CustomersModule } from "../customers/customers.module";
 import { PaymentsModule } from "../payments/payments.module";
 import { SellerApplicationsController } from "./seller-applications.controller";
 import { SellerApplicationsService } from "./seller-applications.service";
+import { SellerOnboardingController } from "./seller-onboarding.controller";
+import { AdminSellerOnboardingController } from "./admin-seller-onboarding.controller";
+import { SellerOnboardingService } from "./seller-onboarding.service";
 import { SellerOrdersController } from "./seller-orders.controller";
 import { SellerOrdersService } from "./seller-orders.service";
 import { AdminSellerApplicationsController } from "./admin-seller-applications.controller";
@@ -29,6 +32,8 @@ import { AdminMembershipService } from "./admin-membership.service";
   imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, forwardRef(() => DeliveryModule)],
   controllers: [
     SellerApplicationsController,
+    SellerOnboardingController,
+    AdminSellerOnboardingController,
     SellerOrdersController,
     AdminSellerApplicationsController,
     AdminNotificationsController,
@@ -41,6 +46,7 @@ import { AdminMembershipService } from "./admin-membership.service";
   ],
   providers: [
     SellerApplicationsService,
+    SellerOnboardingService,
     SellerOrdersService,
     AdminSellerApplicationsService,
     AdminNotificationsService,
