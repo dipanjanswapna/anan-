@@ -28,6 +28,13 @@ const decisions = [
     icon: Store,
   },
   {
+    href: "/admin/seller-onboarding",
+    title: "Seller onboarding",
+    detail: "Turn seller applications on or off and set capacity limits.",
+    action: "Manage onboarding",
+    icon: Store,
+  },
+  {
     href: "/admin/returns",
     title: "Returns & disputes",
     detail: "Confirm returned items and record verified external refunds.",
