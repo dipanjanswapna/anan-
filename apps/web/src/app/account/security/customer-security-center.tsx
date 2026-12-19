@@ -510,6 +510,8 @@ function LinkedIdentitiesSection() {
       <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">How you can sign in to this account. Google can be removed only when a password is set.</p>
       {loading ? (
         <p className="mt-3 text-[12px] text-[#535766]">Loading…</p>
+      ) : identities.length === 0 ? (
+        <p className="mt-3 text-[12px] text-[#535766]">No sign-in methods found.</p>
       ) : (
         <ul className="mt-3 space-y-2">
           {identities.map((identity, index) => (
