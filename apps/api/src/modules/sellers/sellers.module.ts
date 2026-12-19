@@ -1,5 +1,6 @@
 import { forwardRef, Module } from "@nestjs/common";
 import { AuthModule } from "../auth/auth.module";
+import { MediaModule } from "../media/media.module";
 import { DeliveryModule } from "../delivery/delivery.module";
 import { FinanceModule } from "../finance/finance.module";
 import { CustomersModule } from "../customers/customers.module";
@@ -29,7 +30,7 @@ import { AdminMembershipController } from "./admin-membership.controller";
 import { AdminMembershipService } from "./admin-membership.service";
 
 @Module({
-  imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, forwardRef(() => DeliveryModule)],
+  imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, MediaModule, forwardRef(() => DeliveryModule)],
   controllers: [
     SellerApplicationsController,
     SellerOnboardingController,

@@ -15,8 +15,9 @@ import { readFile, unlink } from "node:fs/promises";
 import * as path from "node:path";
 import type { Request } from "express";
 import { PrismaService } from "../../database/prisma.service";
-import { mediaStorageIsLocal, publicMediaUrl } from "./media-url";
+import { mediaStorageIsLocal, s3StorageConfigured, publicMediaUrl } from "./media-url";
 import { streamImageToFile } from "./stream-image";
+import { MediaSweepService } from "../media/media-sweep.service";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -65,15 +66,13 @@ export class ProductImagesService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly sweep?: MediaSweepService,
   ) {}
 
 private adminAccess(): AdminAccessService {
     return this.access ?? new AdminAccessService(this.prisma);
   }
 
-  private useLocalStorage() {
-    return mediaStorageIsLocal();
-  }
 
   private storageConfig() {
     const region = this.config.get<string>("AWS_REGION");
@@ -186,8 +185,8 @@ private adminAccess(): AdminAccessService {
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
     const storageKey = `products/${seller.id}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
-    if (this.useLocalStorage()) {
-      // Local driver: the browser streams the bytes to the /direct/stream route.
+    if (!s3StorageConfigured()) {
+      // Local and Supabase Storage drivers: the browser streams the bytes to the /direct/stream route.
       return { storageKey, mode: "direct" as const, uploadUrl: null, expiresInSeconds: 0, publicUrl: null, contentType: input.contentType, sizeBytes: input.sizeBytes, altText };
     }
     const signed = this.createUploadUrl(storageKey, input.contentType);
@@ -299,6 +298,18 @@ private adminAccess(): AdminAccessService {
     const root = path.resolve(localMediaRoot());
     const target = path.resolve(root, placement.storageKey);
     const sizeBytes = await streamImageToFile({ stream: request, target, contentType, maxBytes: MAX_IMAGE_BYTES });
+    if (!mediaStorageIsLocal()) {
+      // Remote object storage (S3/R2 or Supabase): move the bytes off local disk.
+      try {
+        if (!this.sweep) throw new ServiceUnavailableException("Media storage is not configured.");
+        const buffer = await readFile(target);
+        await this.sweep.putObject(placement.storageKey, buffer, contentType);
+        await unlink(target).catch(() => undefined);
+      } catch (error) {
+        await unlink(target).catch(() => undefined);
+        throw error;
+      }
+    }
     try {
       return await this.registerDirectImage({
         productId: placement.product.id,
@@ -312,6 +323,7 @@ private adminAccess(): AdminAccessService {
     } catch (error) {
       // The record was refused (for example the 8-image cap raced): remove the stored file.
       await unlink(target).catch(() => undefined);
+      if (!mediaStorageIsLocal()) await this.sweep?.deleteObject(placement.storageKey).catch(() => undefined);
       throw error;
     }
   }

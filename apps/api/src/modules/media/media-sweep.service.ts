@@ -4,6 +4,7 @@ import { createHash, createHmac } from "node:crypto";
 import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
+import { supabaseStorageConfig } from "../sellers/media-url";
 
 /**
  * Media object orphan cleanup (KI-060).
@@ -129,9 +130,46 @@ export class MediaSweepService {
     });
   }
 
-  /** Every object in storage. S3 first, the development folder otherwise. */
+  /** Supabase Storage list (recursive) for the orphan sweep. */
+  private async listSupabase(supabase: { url: string; bucket: string; key: string }, prefix: string, out: StorageObject[]): Promise<void> {
+    const url = `${supabase.url}/storage/v1/object/list/${encodeURIComponent(supabase.bucket)}`;
+    for (let offset = 0; offset < 100_000; offset += 1000) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { ...this.supabaseAuth(supabase.key), "content-type": "application/json" },
+        body: JSON.stringify({ prefix, limit: 1000, offset, sortBy: { column: "name", order: "asc" } }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!response.ok) throw new BadRequestException(`Storage listing failed with status ${response.status}.`);
+      const rows = (await response.json().catch(() => [])) as Array<{ name?: string; id?: string | null; updated_at?: string; metadata?: { size?: number } | null }>;
+      if (!Array.isArray(rows) || rows.length === 0) break;
+      for (const row of rows) {
+        if (!row.name) continue;
+        if (row.id === null || row.id === undefined) {
+          await this.listSupabase(supabase, `${prefix}${row.name}/`, out);
+        } else {
+          out.push({
+            key: `${prefix}${row.name}`,
+            sizeBytes: Number(row.metadata?.size ?? 0),
+            lastModified: row.updated_at ? new Date(row.updated_at) : new Date(0),
+          });
+        }
+      }
+      if (rows.length < 1000) break;
+    }
+  }
+
+  /** Every object in storage. S3 first, Supabase Storage second, the development folder otherwise. */
   async listObjects(prefix = ""): Promise<StorageObject[]> {
-    if (!this.storage()) return this.listLocal(this.localRoot(), prefix);
+    if (!this.storage()) {
+      const supabase = supabaseStorageConfig();
+      if (supabase) {
+        const objects: StorageObject[] = [];
+        await this.listSupabase(supabase, prefix, objects);
+        return objects;
+      }
+      return this.listLocal(this.localRoot(), prefix);
+    }
     const objects: StorageObject[] = [];
     let token: string | null = null;
     for (let page = 0; page < 100; page += 1) {
@@ -183,10 +221,31 @@ export class MediaSweepService {
     return result;
   }
 
-  /** Upload bytes to object storage. Writes to local disk when no R2/S3 is configured. */
+  private supabaseAuth(key: string): Record<string, string> {
+    return { apikey: key, authorization: `Bearer ${key}` };
+  }
+
+  /** Upload bytes to object storage. Writes to local disk when no R2/S3 or Supabase Storage is configured. */
   async putObject(storageKey: string, body: Buffer, contentType: string): Promise<void> {
     if (!this.isSafeKey(storageKey)) throw new BadRequestException("Invalid media key.");
     if (!this.storage()) {
+      const supabase = supabaseStorageConfig();
+      if (supabase) {
+        const url = `${supabase.url}/storage/v1/object/${encodeURIComponent(supabase.bucket)}/${encodeKey(storageKey)}`;
+        const response = await fetch(url, {
+          method: "POST",
+          headers: {
+            ...this.supabaseAuth(supabase.key),
+            "content-type": contentType,
+            "cache-control": "public, max-age=31536000, immutable",
+            "x-upsert": "true",
+          },
+          body: body as any,
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!response.ok) throw new Error(`Storage upload failed with status ${response.status}.`);
+        return;
+      }
       const root = this.localRoot();
       const target = path.resolve(root, storageKey);
       if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid media key.");
@@ -224,6 +283,20 @@ export class MediaSweepService {
   async deleteObject(storageKey: string): Promise<void> {
     if (!this.isSafeKey(storageKey)) throw new BadRequestException("Invalid media key.");
     if (!this.storage()) {
+      const supabase = supabaseStorageConfig();
+      if (supabase) {
+        const url = `${supabase.url}/storage/v1/object/${encodeURIComponent(supabase.bucket)}`;
+        const response = await fetch(url, {
+          method: "DELETE",
+          headers: { ...this.supabaseAuth(supabase.key), "content-type": "application/json" },
+          body: JSON.stringify({ prefixes: [storageKey] }),
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!response.ok && response.status !== 404) {
+          throw new Error(`Storage delete failed with status ${response.status}.`);
+        }
+        return;
+      }
       const root = this.localRoot();
       const target = path.resolve(root, storageKey);
       if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid media key.");
