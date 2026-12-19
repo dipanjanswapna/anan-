@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, createHmac } from "node:crypto";
-import { readdir, stat, unlink } from "node:fs/promises";
+import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
 
@@ -181,6 +181,43 @@ export class MediaSweepService {
     };
     await walk(prefix ? path.join(root, prefix) : root);
     return result;
+  }
+
+  /** Upload bytes to object storage. Writes to local disk when no R2/S3 is configured. */
+  async putObject(storageKey: string, body: Buffer, contentType: string): Promise<void> {
+    if (!this.isSafeKey(storageKey)) throw new BadRequestException("Invalid media key.");
+    if (!this.storage()) {
+      const root = this.localRoot();
+      const target = path.resolve(root, storageKey);
+      if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid media key.");
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, body);
+      return;
+    }
+    const cfg = this.storage()!;
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, "");
+    const dateStamp = amzDate.slice(0, 8);
+    const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
+    const canonicalHeaders = `content-type:${contentType}\nhost:${cfg.host}\nx-amz-content-sha256:UNSIGNED-PAYLOAD\nx-amz-date:${amzDate}\n${cfg.sessionToken ? `x-amz-security-token:${cfg.sessionToken}\n` : ""}`;
+    const signedHeaders = `content-type;host;x-amz-content-sha256;x-amz-date${cfg.sessionToken ? ";x-amz-security-token" : ""}`;
+    const objectPath = this.objectPath(cfg, storageKey);
+    const canonicalRequest = ["PUT", objectPath, "", canonicalHeaders, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
+    const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
+    const signature = createHmac("sha256", this.signingKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
+    const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+    const response = await fetch(`https://${cfg.host}${objectPath}`, {
+      method: "PUT",
+      headers: {
+        Authorization: authorization,
+        "Content-Type": contentType,
+        "x-amz-content-sha256": "UNSIGNED-PAYLOAD",
+        "x-amz-date": amzDate,
+        ...(cfg.sessionToken ? { "x-amz-security-token": cfg.sessionToken } : {}),
+      },
+      body: body as any,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`Storage upload failed with status ${response.status}.`);
   }
 
   /** Remove one object. A missing object is a success; anything else is thrown. */

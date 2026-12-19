@@ -293,7 +293,7 @@ export class SellerStoreService {
   async uploadMedia(authorization: string | undefined, input: StoreMediaDto) {
     const seller = await this.auth.seller(authorization);
     if (!mediaStorageIsLocal()) {
-      throw new ServiceUnavailableException("Direct store image upload is available in local media mode. Set a public image URL instead.");
+      throw new ServiceUnavailableException("Direct store image upload is available in local media mode. Use the media library upload instead.");
     }
     const base64 = input.dataBase64.includes(",") ? input.dataBase64.slice(input.dataBase64.indexOf(",") + 1) : input.dataBase64;
     let buffer: Buffer;

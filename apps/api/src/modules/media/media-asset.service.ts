@@ -73,10 +73,23 @@ export class MediaAssetService {
     const root = path.resolve(process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media"));
     const target = path.resolve(root, storageKey);
     const sizeBytes = await streamImageToFile({ stream: request as any, target, contentType, maxBytes: MAX_BYTES });
+    // When R2/S3 is configured, upload to object storage and remove the temp file.
+    if (!mediaStorageIsLocal()) {
+      try {
+        const { readFile } = await import("node:fs/promises");
+        const buffer = await readFile(target);
+        await this.sweep.putObject(storageKey, buffer, contentType);
+        await unlink(target).catch(() => undefined);
+      } catch (error) {
+        await unlink(target).catch(() => undefined);
+        throw error;
+      }
+    }
     try {
       return await this.registerAsset({ storageKey, contentType, sizeBytes, fileName, altText, ownerType: ownerType ?? null, ownerId: ownerId ?? null });
     } catch (error) {
       await unlink(target).catch(() => undefined);
+      await this.sweep.deleteObject(storageKey).catch(() => undefined);
       throw error;
     }
   }
