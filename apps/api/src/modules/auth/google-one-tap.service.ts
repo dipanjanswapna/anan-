@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { UserRole } from "@prisma/client";
-import { createHash, createPublicKey, randomBytes, verify as verifySignature, type JsonWebKey } from "node:crypto";
+import { createPublicKey, verify as verifySignature, type JsonWebKey } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
