@@ -118,6 +118,8 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                   <img
                     src={slide.image}
                     alt={slide.imageAlt}
+                    width={1440}
+                    height={450}
                     loading={slideIndex === 0 ? "eager" : "lazy"}
                     fetchPriority={slideIndex === 0 ? "high" : "auto"}
                     decoding="async"
@@ -163,9 +165,10 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
                 onClick={() => go(slideIndex)}
                 aria-label={`Go to banner ${slideIndex + 1}: ${slide.label}`}
                 aria-current={active ? "true" : undefined}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  active ? "w-4 bg-[#D61C4E] hover:bg-[#C21847]" : "w-1.5 bg-[#D4D5D9] hover:bg-[#5F636E]"
+                className={`h-1.5 w-1.5 rounded-full transition-colors duration-300 ${
+                  active ? "bg-[#D61C4E] hover:bg-[#C21847]" : "bg-[#D4D5D9] hover:bg-[#5F636E]"
                 }`}
+              style={active ? { transform: "scaleX(2.67)", transformOrigin: "left" } : undefined}
               >
                 <span className="sr-only">Banner {slideIndex + 1}</span>
               </button>

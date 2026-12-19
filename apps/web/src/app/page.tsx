@@ -144,7 +144,7 @@ export default async function HomePage() {
         <section key={banner.id} className="container-shell pt-6">
           <a href={trackLink("banner", banner.id, banner.ctaUrl ?? "/")} aria-label={banner.title ?? banner.name} className="block overflow-hidden rounded-[4px] border border-[#EAEAEC]">
             
-            <img src={banner.mobileImageUrl || banner.imageUrl} alt={banner.title ?? banner.name} className="h-36 w-full object-cover sm:h-52" />
+            <img src={banner.mobileImageUrl || banner.imageUrl} alt={banner.title ?? banner.name} width={1440} height={208} decoding="async" className="h-36 w-full object-cover sm:h-52" />
             {banner.title ? <span className="sr-only">{banner.title}</span> : null}
           </a>
         </section>

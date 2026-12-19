@@ -39,7 +39,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                     className="group rounded-[4px] border border-[#EAEAEC] bg-white p-3 transition hover:border-[#FF3F6C]"
                   >
                     {category.imageUrl ? (
-                      <img src={category.imageUrl} alt={category.nameEn} className="mb-2 h-20 w-full rounded-[4px] object-cover" />
+                      <img src={category.imageUrl} alt={category.nameEn} width={320} height={80} decoding="async" className="mb-2 h-20 w-full rounded-[4px] object-cover" />
                     ) : (
                       <div className="mb-2 flex h-20 items-center justify-center rounded-[4px] bg-[#F5F5F6] text-2xl font-bold text-[#C21847]">
                         {category.nameEn.charAt(0)}
@@ -117,6 +117,9 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                     <img
                       src={post.mediaUrl}
                       alt={post.caption ?? "Social post"}
+                      width={240}
+                      height={427}
+                      decoding="async"
                       className="aspect-[9/16] h-48 w-full rounded-[4px] object-cover"
                     />
                     <div className="mt-2 text-[12px] font-semibold text-[#282C3F]">{post.creator.displayName}</div>
@@ -142,7 +145,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                   >
                     {post.featuredImageUrl ? (
                       
-                      <img src={post.featuredImageUrl} alt={post.titleEn} className="h-40 w-full object-cover" />
+                      <img src={post.featuredImageUrl} alt={post.titleEn} width={480} height={160} decoding="async" className="h-40 w-full object-cover" />
                     ) : (
                       <div className="flex h-40 items-center justify-center bg-[#F5F5F6] text-[12px] text-[#5F636E]">Story</div>
                     )}
@@ -169,7 +172,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
             <section key={section.id} className="container-shell py-6">
               <a href={href} className="block overflow-hidden rounded-[4px] border border-[#EAEAEC]" aria-label={heading ?? campaign?.name ?? "Promotion"}>
                 
-                <img src={image} alt={heading ?? campaign?.name ?? "Promotion"} className="h-40 w-full object-cover sm:h-60" />
+                <img src={image} alt={heading ?? campaign?.name ?? "Promotion"} width={1200} height={240} decoding="async" className="h-40 w-full object-cover sm:h-60" />
               </a>
             </section>
           );

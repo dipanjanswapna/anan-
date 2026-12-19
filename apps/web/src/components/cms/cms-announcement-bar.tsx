@@ -54,7 +54,7 @@ export function CmsAnnouncementBar() {
     <div
       role="region"
       aria-label="Site announcement"
-      className="relative z-40 min-h-[36px] border-b border-black/5 px-3 py-2 text-center text-[11.5px] font-semibold leading-5 sm:text-[12px]"
+      className="relative z-40 min-h-[52px] border-b border-black/5 px-3 py-2 text-center text-[11.5px] font-semibold leading-5 sm:min-h-[36px] sm:text-[12px]"
       style={announcement ? {
         backgroundColor: announcement.backgroundColor || "#282C3F",
         color: announcement.textColor || "#FFFFFF",
