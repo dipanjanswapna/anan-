@@ -122,6 +122,19 @@ export class VerifyPhoneDto {
   code!: string;
 }
 
+export class SetPasswordDto {
+  /** New password for a Google-only account that has no password yet. */
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  newPassword!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  confirmPassword!: string;
+}
+
 export class VerifyEmailTokenDto {
   /** Signed token from the emailed link (five dot-separated parts). */
   @IsString()

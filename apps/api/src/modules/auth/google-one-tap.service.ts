@@ -46,6 +46,7 @@ type GoogleUser = {
   isSuperAdmin: boolean;
   emailVerifiedAt: Date | null;
   phoneVerifiedAt: Date | null;
+  googleSub?: string | null;
   isActive: boolean;
   sellerProfile?: { status: string } | null;
   mfaEnabled?: boolean;
@@ -220,6 +221,7 @@ export class GoogleOneTapService {
             name,
             email,
             normalizedEmail: email,
+            googleSub: payload.sub,
             role: UserRole.CUSTOMER,
             isActive: true,
             emailVerifiedAt: new Date(),
@@ -257,6 +259,16 @@ export class GoogleOneTapService {
         const verifiedAt = new Date();
         await this.prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: verifiedAt } }).catch(() => undefined);
         user = { ...user, emailVerifiedAt: verifiedAt };
+      }
+      // Record the Google subject so identity linking is stable and one Google
+      // account can never be linked to two ANAN accounts. Only set it when the
+      // account does not already have a different Google subject linked.
+      if (!user.googleSub) {
+        const wasPasswordAccount = Boolean(user.passwordHash);
+        await this.prisma.user.update({ where: { id: user.id }, data: { googleSub: payload.sub } }).catch(() => undefined);
+        if (wasPasswordAccount) {
+          await this.authEmails?.sendGoogleLinked(user.id);
+        }
       }
     }
 

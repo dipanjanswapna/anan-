@@ -19,6 +19,7 @@ const ALLOWED: Record<string, string> = {
   "reset/validate": "/auth/password/reset/validate",
   "reset": "/auth/password/reset",
   "password/change": "/auth/password/change",
+  "password/set": "/auth/password/set",
   "customer/totp/begin": "/auth/customer/totp/begin",
   "customer/totp/confirm": "/auth/customer/totp/confirm",
   "customer/totp/disable": "/auth/customer/totp/disable",
@@ -29,6 +30,7 @@ const ALLOWED: Record<string, string> = {
   "email/add": "/auth/email/add",
   "email/verify/request": "/auth/email/verify/request",
   "email/verify": "/auth/email/verify",
+  "identities/google/unlink": "/auth/identities/google/unlink",
 };
 
 function json(body: unknown, status: number): NextResponse {
@@ -101,6 +103,7 @@ const GET_PATHS: Record<string, string> = {
   "customer/totp/status": "/auth/customer/totp/status",
   "login-history": "/auth/login-history",
   "sessions": "/auth/sessions",
+  "identities": "/auth/identities",
 };
 
 export async function GET(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {

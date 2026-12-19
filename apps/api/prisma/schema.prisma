@@ -149,6 +149,9 @@ model User {
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
   normalizedPhone        String?                   @unique
   passwordHash           String?
+  /// Google subject (`sub`) for the linked Google identity, if any. Unique so one
+  /// Google account can never be linked to two ANAN accounts.
+  googleSub              String?                   @unique
   /// Signed email-verification token rows. Only the SHA-256 hash is stored.
   emailVerificationTokens EmailVerificationToken[]
   /// Single-use password-reset token rows. Only the SHA-256 hash is stored.

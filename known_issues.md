@@ -1480,3 +1480,11 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Raw images lacked intrinsic dimensions:** CMS banner, hero slide, category, social-highlight and blog images now carry `width`/`height` and `decoding="async"`, so the browser can reserve space before the image bytes arrive.
 - **Proof:** web `tsc --noEmit` 0; web ESLint on the changed files 0 errors (1 pre-existing `no-img-element` warning in `hero-carousel.tsx`); web `next build` compiled and generated 114 pages (build lint step printed `ESLint: Cannot convert undefined or null to object`, non-fatal in this environment). No web unit test files exist in this snapshot, so Vitest found no tests.
 - **Not verified:** browser-measured CLS on real pages (no browser in this workspace), Playwright e2e rerun, real deployment.
+
+## Customer authentication — 2026-12-19 update
+
+- **ID:** KI-094 (updated).
+- **Newly implemented:** Set ANAN Password (`POST /auth/password/set`) for Google-only accounts; Google sub tracking via `User.googleSub` with migration `20261219220000_customer_google_identity`; identity list (`GET /auth/identities`) and Google unlink (`POST /auth/identities/google/unlink`) with policy; security emails for password created, Google linked and Google unlinked; web proxy and security center UI for all three.
+- **Still blocked:** Real email delivery (Render email provider not configured); live Google sign-in with configured test client; safe ownership-proof linking flow for existing password accounts (currently links by email without re-auth challenge); nonce handling for Google token; staging E2E.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 18/18 pass.
+- **State:** Partial — code-side gaps reduced; external verification pending.

@@ -13,6 +13,7 @@ import {
   AddEmailDto,
   ChangePasswordDto,
   ChangePhoneDto,
+  SetPasswordDto,
   PasswordLoginDto,
   PasswordLoginMfaDto,
   PasswordResetDto,
@@ -359,6 +360,16 @@ export class AuthController {
     return this.passwordAuth.changePassword(authorization, input, this.rateLimits.clientIp(request));
   }
 
+  @Post("password/set")
+  @HttpCode(HttpStatus.OK)
+  async setPassword(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: SetPasswordDto,
+    @Req() request: Request,
+  ) {
+    return this.passwordAuth.setPassword(authorization, input, this.rateLimits.clientIp(request));
+  }
+
   @Get("login-history")
   loginHistory(@Headers("authorization") authorization?: string) {
     return this.passwordAuth.loginHistory(authorization);
@@ -416,5 +427,18 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   logout(@Headers("authorization") authorization?: string) {
     return this.sessions.revoke(authorization);
+  }
+
+  /** List the sign-in identities linked to the signed-in account. */
+  @Get("identities")
+  identities(@Headers("authorization") authorization?: string) {
+    return this.passwordAuth.listIdentities(authorization);
+  }
+
+  /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
+  @Post("identities/google/unlink")
+  @HttpCode(HttpStatus.OK)
+  unlinkGoogle(@Headers("authorization") authorization: string | undefined, @Req() request: Request) {
+    return this.passwordAuth.unlinkGoogle(authorization, this.rateLimits.clientIp(request));
   }
 }

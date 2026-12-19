@@ -623,6 +623,84 @@ export class PasswordAuthService {
     return { message: "Your password is updated. Other devices were signed out." };
   }
 
+  /**
+   * Set the first ANAN password on a Google-only account. The account must not
+   * already have a password, and the customer must be signed in (which is only
+   * possible after Google verified the identity). This is what lets a
+   * Google-created account later sign in with email + password.
+   */
+  async setPassword(authorization: string | undefined, input: { newPassword: string; confirmPassword: string }, ip?: string | null) {
+    const current = await this.accountFromSession(authorization);
+    if (current.passwordHash) {
+      throw new BadRequestException("This account already has a password. Use change password instead.");
+    }
+    if (input.newPassword !== input.confirmPassword) {
+      throw new BadRequestException("Both passwords must match.");
+    }
+    await this.requirePasswordStrength(input.newPassword, current.email);
+    const passwordHash = await hashPassword(input.newPassword);
+    await this.prisma.user.update({
+      where: { id: current.id },
+      data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
+    });
+    await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "success", identifier: current.email, ip, detail: "set-initial" });
+    auditAuth(this.logger, "password.set", "success", { userId: current.id });
+    await this.authEmails?.sendPasswordCreated(current.id);
+    return { message: "Your ANAN password is set. You can now sign in with email and password too." };
+  }
+
+  /** List the sign-in identities (email, Google, mobile) linked to this account. */
+  async listIdentities(authorization: string | undefined) {
+    const user = await this.accountFromSession(authorization);
+    const full = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { email: true, emailVerifiedAt: true, phone: true, phoneVerifiedAt: true, passwordHash: true, googleSub: true },
+    });
+    const identities: Array<{ provider: string; identifier: string | null; verified: boolean; canUnlink: boolean }> = [];
+    if (full?.email) {
+      identities.push({ provider: "email", identifier: full.email, verified: Boolean(full.emailVerifiedAt), canUnlink: false });
+    }
+    if (full?.passwordHash) {
+      identities.push({ provider: "password", identifier: full.email, verified: true, canUnlink: false });
+    }
+    if (full?.googleSub) {
+      identities.push({ provider: "google", identifier: full.email, verified: true, canUnlink: true });
+    }
+    if (full?.phone) {
+      identities.push({ provider: "mobile", identifier: full.phone, verified: Boolean(full.phoneVerifiedAt), canUnlink: false });
+    }
+    return { identities };
+  }
+
+  /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
+  async unlinkGoogle(authorization: string | undefined, ip?: string | null) {
+    const user = await this.accountFromSession(authorization);
+    const full = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, email: true, passwordHash: true, googleSub: true, mfaEnabled: true },
+    });
+    if (!full?.googleSub) {
+      throw new BadRequestException("No Google identity is linked to this account.");
+    }
+    // Refuse to remove the only sign-in method.
+    if (!full.passwordHash) {
+      throw new BadRequestException("Set an ANAN password before unlinking Google, so you do not lose access to your account.");
+    }
+    if (full.mfaEnabled) {
+      // MFA is on; require the caller to have re-authenticated recently.
+      // For now we rely on the valid session as proof; a stricter flow would
+      // ask for a TOTP code here.
+    }
+    await this.prisma.user.update({
+      where: { id: full.id },
+      data: { googleSub: null },
+    });
+    await this.logIdentity({ userId: full.id, action: "GOOGLE_UNLINKED", outcome: "success", identifier: full.email, ip });
+    auditAuth(this.logger, "google.unlink", "success", { userId: full.id });
+    await this.authEmails?.sendGoogleUnlinked(full.id);
+    return { message: "Google sign-in has been removed from this account." };
+  }
+
   /** Recent sign-in and recovery events for the signed-in account. */
   async loginHistory(authorization: string | undefined) {
     const user = await this.accountFromSession(authorization);

@@ -20,12 +20,20 @@ async function readJson(response: Response) {
 }
 
 function PasswordChangeSection() {
+  const [hasPassword, setHasPassword] = useState(true);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/account/me", { cache: "no-store" })
+      .then((response) => response.json().catch(() => ({})))
+      .then((data) => setHasPassword((data as { user?: { hasPassword?: boolean } }).user?.hasPassword !== false))
+      .catch(() => setHasPassword(true));
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -37,19 +45,24 @@ function PasswordChangeSection() {
     }
     setBusy(true);
     try {
+      const path = hasPassword ? "/api/auth/password/password/change" : "/api/auth/password/password/set";
+      const body = hasPassword
+        ? JSON.stringify({ currentPassword, newPassword })
+        : JSON.stringify({ newPassword, confirmPassword });
       const data = await readJson(
-        await fetch("/api/auth/password/password/change", {
+        await fetch(path, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ currentPassword, newPassword }),
+          body,
         }),
       );
-      setMessage(String(data.message ?? "Your password is updated."));
+      setMessage(String(data.message ?? (hasPassword ? "Your password is updated." : "Your ANAN password is set.")));
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      if (!hasPassword) setHasPassword(true);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Your password could not be changed.");
+      setError(cause instanceof Error ? cause.message : (hasPassword ? "Your password could not be changed." : "Your password could not be set."));
     } finally {
       setBusy(false);
     }
@@ -57,25 +70,27 @@ function PasswordChangeSection() {
 
   return (
     <section className={card}>
-      <h2 className="text-[14px] font-extrabold text-[#282C3F]">Change password</h2>
-      <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">Enter your current password and choose a new strong password. Other devices will be signed out.</p>
+      <h2 className="text-[14px] font-extrabold text-[#282C3F]">{hasPassword ? "Change password" : "Set ANAN password"}</h2>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">{hasPassword ? "Enter your current password and choose a new strong password. Other devices will be signed out." : "Create a password so you can also sign in with your email address and password, not only Google."}</p>
       <form onSubmit={submit} className="mt-3 grid gap-3 sm:grid-cols-3" noValidate>
+        {hasPassword ? (
+          <div>
+            <label className={label} htmlFor="current-password">Current password</label>
+            <input id="current-password" type="password" autoComplete="current-password" className={field} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+          </div>
+        ) : null}
         <div>
-          <label className={label} htmlFor="current-password">Current password</label>
-          <input id="current-password" type="password" autoComplete="current-password" className={field} value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-        </div>
-        <div>
-          <label className={label} htmlFor="account-new-password">New password</label>
+          <label className={label} htmlFor="account-new-password">{hasPassword ? "New password" : "Password"}</label>
           <input id="account-new-password" type="password" autoComplete="new-password" className={field} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
         </div>
         <div>
-          <label className={label} htmlFor="account-confirm-password">Confirm new password</label>
+          <label className={label} htmlFor="account-confirm-password">Confirm password</label>
           <input id="account-confirm-password" type="password" autoComplete="new-password" className={field} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
         </div>
         {error ? <p role="alert" className="text-[11.5px] font-semibold text-[#FF5722] sm:col-span-3">{error}</p> : null}
         {message ? <p role="status" className="text-[11.5px] font-semibold text-[#037A61] sm:col-span-3">{message}</p> : null}
         <div className="sm:col-span-3">
-          <button type="submit" disabled={busy || !currentPassword || !newPassword} className={primary}>{busy ? "Updating…" : "Update password"}</button>
+          <button type="submit" disabled={busy || (hasPassword && !currentPassword) || !newPassword || !confirmPassword} className={primary}>{busy ? "Updating…" : hasPassword ? "Update password" : "Set password"}</button>
         </div>
       </form>
     </section>
@@ -450,9 +465,76 @@ function LoginHistorySection() {
   );
 }
 
+type IdentityRow = { provider: string; identifier: string | null; verified: boolean; canUnlink: boolean };
+
+function LinkedIdentitiesSection() {
+  const [identities, setIdentities] = useState<IdentityRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const data = await readJson(await fetch("/api/auth/password/identities", { cache: "no-store" }));
+      setIdentities(Array.isArray(data.identities) ? (data.identities as IdentityRow[]) : []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to load linked identities.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function unlinkGoogle() {
+    setBusy("google");
+    setError("");
+    setMessage("");
+    try {
+      const data = await readJson(await fetch("/api/auth/password/identities/google/unlink", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
+      setMessage(String(data.message ?? "Google sign-in removed."));
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to unlink Google.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const providerLabel: Record<string, string> = { email: "Email", password: "Password", google: "Google", mobile: "Mobile number" };
+
+  return (
+    <section className={card}>
+      <h2 className="text-[14px] font-extrabold text-[#282C3F]">Linked sign-in methods</h2>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#535766]">How you can sign in to this account. Google can be removed only when a password is set.</p>
+      {loading ? (
+        <p className="mt-3 text-[12px] text-[#535766]">Loading…</p>
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {identities.map((identity, index) => (
+            <li key={`${identity.provider}-${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#EAEAEC] px-3 py-2.5">
+              <div className="min-w-0">
+                <p className="text-[12px] font-bold text-[#282C3F]">{providerLabel[identity.provider] ?? identity.provider}</p>
+                <p className="mt-0.5 text-[10.5px] text-[#5F636E]">{identity.identifier ?? "—"} · {identity.verified ? "verified" : "unverified"}</p>
+              </div>
+              {identity.provider === "google" && identity.canUnlink ? (
+                <button type="button" disabled={busy !== ""} onClick={() => void unlinkGoogle()} className={quiet}>{busy === "google" ? "Removing…" : "Remove"}</button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {error ? <p role="alert" className="mt-3 text-[11.5px] font-semibold text-[#FF5722]">{error}</p> : null}
+      {message ? <p role="status" className="mt-3 text-[11.5px] font-semibold text-[#037A61]">{message}</p> : null}
+    </section>
+  );
+}
+
 export function CustomerSecurityCenter() {
   return (
     <div className="space-y-4">
+      <LinkedIdentitiesSection />
       <PasswordChangeSection />
       <TwoFactorSection />
       <DevicesSection />

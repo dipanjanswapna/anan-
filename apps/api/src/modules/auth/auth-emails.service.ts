@@ -101,6 +101,19 @@ export class AuthEmailsService {
     return this.sendToUser(userId, "Your ANAN email address is verified", text, "email.verified");
   }
 
+  async sendPasswordCreated(userId: string): Promise<boolean> {
+    const text = [
+      "Hello,",
+      "",
+      "A password was added to your ANAN account, so you can now sign in with your email address and password as well as Google.",
+      "",
+      "If you did not make this change, contact ANAN Support immediately and secure your email account.",
+      "",
+      "ANAN Security Team",
+    ].join("\n");
+    return this.sendToUser(userId, "Your ANAN password was created", text, "password.created");
+  }
+
   async sendPasswordChanged(userId: string): Promise<boolean> {
     const text = [
       "Hello,",
@@ -162,6 +175,32 @@ export class AuthEmailsService {
       "ANAN Security Team",
     ].join("\n");
     return this.sendToUser(userId, "Your ANAN recovery codes were replaced", text, "2fa.recovery_regenerated");
+  }
+
+  async sendGoogleLinked(userId: string): Promise<boolean> {
+    const text = [
+      "Hello,",
+      "",
+      "A Google account was linked to your ANAN account. You can now sign in with Google as well as your password.",
+      "",
+      "If you did not make this change, contact ANAN Support immediately and secure your email account.",
+      "",
+      "ANAN Security Team",
+    ].join("\n");
+    return this.sendToUser(userId, "A Google account was linked to your ANAN account", text, "google.linked");
+  }
+
+  async sendGoogleUnlinked(userId: string): Promise<boolean> {
+    const text = [
+      "Hello,",
+      "",
+      "Google sign-in was removed from your ANAN account.",
+      "",
+      "If you did not make this change, contact ANAN Support immediately and secure your email account.",
+      "",
+      "ANAN Security Team",
+    ].join("\n");
+    return this.sendToUser(userId, "Google sign-in removed from your ANAN account", text, "google.unlinked");
   }
 
   async sendEmailChanged(oldEmail: string | null | undefined, newEmail: string): Promise<boolean> {
