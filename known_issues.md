@@ -1502,6 +1502,7 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 
 - **ID:** KI-094 (updated).
 - **Implemented:** Safe ownership-proof linking in Google One Tap (password verification required before linking Google to an existing password account). Password and nonce passed through DTO, controller and web proxy. Nonce replay protection added to Google ID token verification. Web UI password prompt for Google linking. `linkingRequired` response flag.
-- **Still blocked:** Render email provider not configured (RESEND_API_KEY + EMAIL_FROM needed); live Google sign-in verification; staging E2E.
-- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass.
-- **State:** Code-side gaps further reduced; external verification pending.
+- **Resolved:** Render email provider configured — `RESEND_API_KEY` set on `anan-api` service, `EMAIL_FROM=ANAN <onboarding@resend.dev>`, `EMAIL_PROVIDER=resend`, service redeployed (deploy `dep-dcjgfhtbedkc73fho8tg`, status `live`). Health check passed. No more "email provider is not configured" in logs.
+- **Still blocked:** Live Google sign-in verification (needs Google test client + `NEXT_PUBLIC_GOOGLE_CLIENT_ID` on Vercel); staging E2E verification; real inbox delivery proof for welcome/verification/reset/login-alert/password-changed/2FA emails.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass; Render deploy live; health check `{"status":"ready"}`.
+- **State:** Code-side gaps resolved; email provider configured and deployed. External verification (live Google sign-in, inbox delivery proof, staging E2E) pending.
