@@ -106,7 +106,7 @@ export function HeroCarousel({ slides }: { slides: HeroSlide[] }) {
           {slides.map((slide, slideIndex) => {
             const active = slideIndex === index;
             return (
-              <div key={slide.id} className="w-full shrink-0">
+              <div key={slide.id} className="w-full shrink-0 aspect-[16/5]">
                 <Link
                   href={slide.href}
                   aria-label={slide.label}

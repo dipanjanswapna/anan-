@@ -11,7 +11,7 @@ web app.
 | --- | --- | --- |
 | Hero slides | Homepage top banner images | Homepage hero carousel (falls back to built-in slides when none published) |
 | Banners | Promo images by placement (`HOMEPAGE_PROMO`, `FESTIVAL`, …) | Homepage promo slots, `BANNER` sections |
-| Announcements | Top bar (`BAR`), popup, maintenance, cookie, shipping | Site-wide announcement bar (client, dismiss per frequency) |
+| Announcements | Top bar (`BAR`), popup, maintenance, cookie, shipping | Site-wide announcement bar (client, dismiss per frequency; space is reserved with a fixed minimum height so the page below does not shift when the bar arrives) |
 | Sections | Homepage/page blocks: `TOP_CATEGORIES`, `PRODUCT_GRID`, `PRODUCT_RAIL`, `FLASH_SALE`, `FEATURED_STORES`, `SOCIAL_HIGHLIGHTS`, `BLOG_HIGHLIGHTS`, `BANNER`, `CAMPAIGN`, `RICH_TEXT`, `NEWSLETTER`, `CUSTOM` | Homepage and CMS pages; empty sections render nothing |
 | Pages | About, terms, help, landing pages by slug | `/p/[slug]` (SEO title/description, canonical, robots, OG image) |
 | Blog | Posts with category, tags, excerpt, author | `/blog`, `/blog/[slug]`, `BLOG_HIGHLIGHTS` sections |

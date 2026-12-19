@@ -1457,3 +1457,12 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** `docs/authentication/admin-auth-2fa.md`; code in `admin-login.service.ts`, `admin-totp.service.ts`, `admin-mfa-policy.ts`.
 - **Verified:** API Jest 18 suites / 78 tests pass; API and web typecheck pass; web build passes. Not verified: real Google admin sign-in, live security notifications delivery and browser click-through.
 - **State:** Open; core implemented, advanced controls pending.
+
+## Resolved in the CLS layout pass
+
+- **Announcement bar shifted the page when it arrived:** the site-wide announcement bar (`apps/web/src/components/cms/cms-announcement-bar.tsx`) rendered nothing until the client fetch finished, so the page below moved down when the bar appeared. The bar container now keeps a fixed minimum height (`min-h-[36px]`, matching its natural height) on storefront routes, so the reserved space is there before the announcement data arrives.
+- **Hero carousel slide height changed between slides:** the slide wrapper now keeps the 16:5 ratio (`aspect-[16/5]`) on every slide, matching the link inside it, so slide changes do not change the banner height.
+- **Vercel Speed Insights was not collecting metrics:** the site did not load the Vercel Speed Insights component, so no Real Experience Score / CLS data was collected. Added `@vercel/speed-insights` `^2.1.1` to `apps/web` dependencies; `apps/web/src/app/layout.tsx` imports `SpeedInsights` from `@vercel/speed-insights/next` and renders `<SpeedInsights />` in the root layout body.
+- **Products loading skeleton did not match the product card:** the skeleton card image now uses `aspect-square`, matching the real `CatalogProductCard` image container.
+- **Proof:** web `tsc --noEmit` 0; web ESLint on the changed files 0 errors (1 pre-existing `no-img-element` warning in `hero-carousel.tsx`); web `next build` compiled and generated 114 pages (build lint step printed `ESLint: Cannot convert undefined or null to object`, non-fatal in this environment). No web unit test files exist in this snapshot, so Vitest found no tests.
+- **Not verified:** browser-measured CLS on real pages (no browser in this workspace), Playwright e2e rerun, real deployment.

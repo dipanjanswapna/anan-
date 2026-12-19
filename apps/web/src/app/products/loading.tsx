@@ -13,7 +13,7 @@ export default function ProductsLoading() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {Array.from({ length: 8 }).map((_, index) => (
               <div key={index} className="overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white">
-                <div className="skeleton aspect-[4/4.6] w-full" />
+                <div className="skeleton aspect-square w-full" />
                 <div className="space-y-2 p-3">
                   <div className="skeleton h-2.5 w-16 rounded" />
                   <div className="skeleton h-3 w-full rounded" />
