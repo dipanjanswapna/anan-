@@ -1488,3 +1488,12 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Still blocked:** Real email delivery (Render email provider not configured); live Google sign-in with configured test client; safe ownership-proof linking flow for existing password accounts (currently links by email without re-auth challenge); nonce handling for Google token; staging E2E.
 - **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 18/18 pass.
 - **State:** Partial — code-side gaps reduced; external verification pending.
+
+## Customer authentication — safe linking update (2026-12-19)
+
+- **ID:** KI-094 (updated again).
+- **Newly implemented:** Safe ownership-proof linking in Google One Tap (password verification required before linking Google to an existing password account). Web UI password prompt added. `linkingRequired` response flag.
+- **Still blocked:** Render email provider not configured (RESEND_API_KEY + EMAIL_FROM needed); live Google sign-in verification; nonce handling for Google token; staging E2E.
+- **Email provider setup:** Set `RESEND_API_KEY` and `EMAIL_FROM` (or SMTP_HOST/SMTP_FROM) in Render environment variables, then redeploy. The code supports both Resend and SMTP.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass.
+- **State:** Partial — code-side gaps further reduced; external verification pending.
