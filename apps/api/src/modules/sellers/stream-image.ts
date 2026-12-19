@@ -28,8 +28,11 @@ export async function streamImageToFile(input: {
   contentType: string;
   maxBytes: number;
   maxHeadBytes?: number;
+  /** "any" skips the image magic-byte check and accepts any file type. */
+  mode?: "image" | "any";
 }): Promise<number> {
   const { stream, target, contentType, maxBytes } = input;
+  const anyFile = input.mode === "any";
   const headLimit = Math.max(16, Math.min(input.maxHeadBytes ?? 32, maxBytes));
   const temp = `${target}.part-${randomUUID()}`;
   await mkdir(path.dirname(target), { recursive: true });
@@ -41,7 +44,7 @@ export async function streamImageToFile(input: {
     for await (const raw of stream) {
       const chunk = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as Uint8Array);
       bytes += chunk.length;
-      if (bytes > maxBytes) throw new PayloadTooLargeException("The image is larger than the size limit.");
+      if (bytes > maxBytes) throw new PayloadTooLargeException(anyFile ? "The file is larger than the size limit." : "The image is larger than the size limit.");
       if (headLength < headLimit) {
         const take = Math.min(headLimit - headLength, chunk.length);
         chunk.copy(head, headLength, 0, take);
@@ -59,7 +62,7 @@ export async function streamImageToFile(input: {
     // A destroyed request (client disconnect) ends the loop without "end".
     // Never accept a partial file as a valid image.
     if (!stream.readableEnded) {
-      throw new ConflictException("The upload ended before the image data was complete.");
+      throw new ConflictException(anyFile ? "The upload ended before the file data was complete." : "The upload ended before the image data was complete.");
     }
     await new Promise<void>((resolve, reject) => {
       out.end((error?: Error | null) => (error ? reject(error) : resolve()));
@@ -71,9 +74,9 @@ export async function streamImageToFile(input: {
   }
   if (bytes < 1) {
     await unlink(temp).catch(() => undefined);
-    throw new ConflictException("The uploaded image is empty.");
+    throw new ConflictException(anyFile ? "The uploaded file is empty." : "The uploaded image is empty.");
   }
-  if (!matchesImageSignature(head.subarray(0, headLength), contentType)) {
+  if (!anyFile && !matchesImageSignature(head.subarray(0, headLength), contentType)) {
     await unlink(temp).catch(() => undefined);
     throw new ConflictException("That file is not a valid JPEG, PNG, WebP or AVIF image.");
   }

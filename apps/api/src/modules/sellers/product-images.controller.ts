@@ -4,15 +4,8 @@ import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { CompleteProductImageDto, PrepareProductImageDto, UpdateProductImageDto } from "./dto/product-image.dto";
 import { localMediaCacheControl, localMediaRequestAllowed } from "../media/media-access";
+import { contentTypeForExtension, isActiveContentType } from "../media/media-file-types";
 import { localMediaRoot, ProductImagesService } from "./product-images.service";
-
-const CONTENT_TYPES: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".avif": "image/avif",
-};
 
 @Controller()
 export class ProductImagesController {
@@ -129,7 +122,17 @@ export class ProductImagesController {
       response.status(404).json({ message: "Media not found." });
       return;
     }
-    response.setHeader("Content-Type", CONTENT_TYPES[path.extname(target).toLowerCase()] ?? "application/octet-stream");
+    const contentType = contentTypeForExtension(path.extname(target).slice(1));
+    response.setHeader("Content-Type", contentType);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    // HTML/SVG/XML/JS/CSS files may be stored and downloaded, but never open
+    // inline in the site origin where they could run script.
+    if (isActiveContentType(contentType)) {
+      response.setHeader("Content-Disposition", `attachment; filename="${path.basename(target)}"`);
+      response.setHeader("Content-Security-Policy", "sandbox");
+    } else {
+      response.setHeader("Content-Disposition", `inline; filename="${path.basename(target)}"`);
+    }
     // Object keys are random UUIDs: a key never changes its bytes, so the
     // browser may keep a public photo forever and skip the round trip.
     response.setHeader("Cache-Control", localMediaCacheControl(storageKey));

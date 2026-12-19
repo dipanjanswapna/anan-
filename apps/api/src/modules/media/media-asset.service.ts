@@ -3,15 +3,16 @@ import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { MediaSweepService } from "./media-sweep.service";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, rename, unlink } from "node:fs/promises";
+import { open, unlink } from "node:fs/promises";
 import * as path from "node:path";
 import type { Request } from "express";
 import { streamImageToFile, matchesImageSignature } from "../sellers/stream-image";
 import { publicMediaUrl, mediaStorageIsLocal } from "../sellers/media-url";
+import { extensionForUpload, normalizeContentType } from "./media-file-types";
 
-const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
+/** Formats whose magic bytes are verified even in the any-file pipeline. */
+const SIGNATURE_CHECKED_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 const MAX_BYTES = 10 * 1024 * 1024;
-const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
 
 export type MediaAssetStatus = "ACTIVE" | "ARCHIVED" | "DELETED";
 
@@ -41,17 +42,18 @@ export class MediaAssetService {
     if (!input.storageKey || !input.contentType || !input.sizeBytes || !input.fileName) {
       throw new BadRequestException("Missing required fields.");
     }
-    if (!ALLOWED.has(input.contentType)) throw new BadRequestException("Unsupported image type.");
+    const contentType = normalizeContentType(input.contentType);
     if (input.sizeBytes < 1 || input.sizeBytes > MAX_BYTES) throw new BadRequestException("File size out of range.");
+    if (input.altText && input.altText.length > 180) throw new BadRequestException("Alt text must be 180 characters or fewer.");
     const url = publicMediaUrl(input.storageKey);
     const asset = await this.prisma.mediaAsset.create({
       data: {
         storageKey: input.storageKey,
         url,
-        contentType: input.contentType,
+        contentType,
         sizeBytes: input.sizeBytes,
         fileName: input.fileName,
-        altText: input.altText ?? null,
+        altText: input.altText || null,
         width: input.width ?? null,
         height: input.height ?? null,
         ownerType: input.ownerType ?? null,
@@ -64,15 +66,28 @@ export class MediaAssetService {
 
   async directUpload(authorization: string | undefined, request: Request, ownerType?: string, ownerId?: string) {
     const rawContentType = request.headers["content-type"];
-    const contentType = typeof rawContentType === "string" ? rawContentType.split(";")[0].trim() : "";
-    if (!ALLOWED.has(contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
-    const altText = typeof request.query?.altText === "string" ? (request.query.altText as string).trim() : "";
-    if (!altText || altText.length > 180) throw new ConflictException("Alt text is required (max 180 chars).");
-    const fileName = typeof request.query?.fileName === "string" ? (request.query.fileName as string).trim() : "image";
-    const storageKey = `media/${randomUUID()}.${EXT[contentType]}`;
+    const contentType = normalizeContentType(typeof rawContentType === "string" ? rawContentType : "");
+    const rawAltText = typeof request.query?.altText === "string" ? (request.query.altText as string).trim() : "";
+    if (rawAltText.length > 180) throw new ConflictException("Alt text must be 180 characters or fewer.");
+    const rawFileName = typeof request.query?.fileName === "string" ? (request.query.fileName as string).trim() : "";
+    const fileName = (rawFileName.split(/[\\/]/).pop() || "file").slice(0, 180);
+    const altText = rawAltText || fileName;
+    const storageKey = `media/${randomUUID()}.${extensionForUpload(contentType, fileName)}`;
     const root = path.resolve(process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media"));
     const target = path.resolve(root, storageKey);
-    const sizeBytes = await streamImageToFile({ stream: request as any, target, contentType, maxBytes: MAX_BYTES });
+    const sizeBytes = await streamImageToFile({ stream: request as any, target, contentType, maxBytes: MAX_BYTES, mode: "any" });
+    // A file that claims to be JPEG/PNG/WebP/AVIF must still start with that
+    // image's real magic bytes; other formats are accepted as they are.
+    if (SIGNATURE_CHECKED_IMAGES.has(contentType)) {
+      const handle = await open(target, "r").catch(() => null);
+      const head = Buffer.alloc(32);
+      const read = handle ? (await handle.read(head, 0, 32, 0)).bytesRead : 0;
+      await handle?.close();
+      if (!matchesImageSignature(head.subarray(0, read), contentType)) {
+        await unlink(target).catch(() => undefined);
+        throw new ConflictException("That file is not a valid JPEG, PNG, WebP or AVIF image.");
+      }
+    }
     // When R2/S3 is configured, upload to object storage and remove the temp file.
     if (!mediaStorageIsLocal()) {
       try {

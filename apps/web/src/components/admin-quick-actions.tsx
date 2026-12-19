@@ -9,7 +9,7 @@ const actions = [
   { href: "/admin/returns", label: "Handle returns", detail: "Returns and disputes", icon: RotateCcw },
   { href: "/admin/orders", label: "View orders", detail: "Customer orders and fulfilment", icon: ArrowRight },
   { href: "/admin/cms", label: "Edit CMS", detail: "Hero slides, banners, blog", icon: ArrowRight },
-  { href: "/admin/media", label: "Media library", detail: "Upload and manage images", icon: ArrowRight },
+  { href: "/admin/media", label: "Media library", detail: "Upload and manage files", icon: ArrowRight },
 ];
 
 export function AdminQuickActions() {

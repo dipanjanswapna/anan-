@@ -738,3 +738,11 @@ Phase 6 left three gaps in automatic recovery. All three are closed and proven.
 - **Cloudflare:** connected token still fails with `403 9109 Invalid access token` and R2 is disabled on the account, so DNS/WAF/Turnstile/CDN/R2 cannot be changed from here. Cloudflare Browser Rendering is not used by ANAN code.
 - **Google Analytics:** connected account lists 6 GA4 properties, none named ANAN; no `NEXT_PUBLIC_GA_MEASUREMENT_ID` in the web app and no GA4 loader code. In-house analytics (`/api/v1/analytics/*`, `/admin/analytics`) remains the only live analytics.
 - **Google Calendar/Docs/Sheets, GitLab:** no runtime integration in ANAN; GitHub is the active repo used by both Vercel and Render; GitLab is unused.
+
+## 2026-12-19 — Any-format media upload (admin media library + CMS media)
+- `POST /api/v1/media/assets/upload`: accepts any file type up to 10 MB. Content-type is normalized; the stored extension comes from a shared map (`media-file-types.ts`) or the safe file name. JPEG/PNG/WebP/AVIF still pass magic-byte checks; other types are stored as-is. Alt text is optional (defaults to the file name).
+- Local serving (`GET /media/*` and web `/api/media/*` proxy): adds `X-Content-Type-Options: nosniff`; active types (HTML, SVG, XML, JS, CSS) are served as `Content-Disposition: attachment` with `Content-Security-Policy: sandbox`. Web proxy now forwards these headers.
+- CMS media storage (`CmsMediaStorageService`): accepts any format as DOCUMENT (PDF, Office, ZIP, text, CSV, audio, ... plus images/GIF/SVG/MP4/WebM), keeps signature checks for JPEG/PNG/WebP/MP4/WebM/PDF and SVG sanitizing; public CMS media route downloads active types as attachments in a sandbox.
+- Admin Media management (`/admin/media`): new "Upload file" control accepts any format; non-image assets show a file tile with an open link. Copy updated from images to files.
+- Supabase bucket `anan-public-media`: `allowed_mime_types` cleared (all types); `file_size_limit` stays 10 MB (matches the API cap).
+- Verification: API `tsc` 0; Jest `media-file-types.spec.ts` + `cms-media-storage.service.spec.ts` 8/8 pass; web `tsc` 0 and ESLint 0 on changed files. Live upload test pending deployment.
