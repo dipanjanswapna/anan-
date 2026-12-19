@@ -716,6 +716,9 @@ model SellerApplication {
   storeSlug        String                  @unique
   businessType          String
   businessCategorySlug  String?
+  // Argon2id hash of the password chosen with the application. Copied to the
+  // seller User when an admin approves; never returned by any API response.
+  passwordHash          String?
   phoneVerifiedAt       DateTime?
   message               String?
   status                SellerApplicationStatus @default(PENDING)

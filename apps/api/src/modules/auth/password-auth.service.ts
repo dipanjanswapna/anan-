@@ -212,6 +212,35 @@ export class PasswordAuthService {
     };
   }
 
+  /**
+   * Find a seller application whose stored password matches the attempt.
+   * Returns null when no application matches or the password is wrong, so the
+   * caller falls back to the normal generic refusal.
+   */
+  private async pendingSellerApplication(
+    isEmail: boolean,
+    key: string,
+    password: string,
+  ): Promise<{ status: string } | null> {
+    const store = this.prisma.sellerApplication;
+    if (!store?.findFirst) return null;
+    const phones = new Set<string>([key]);
+    if (!isEmail) {
+      const digits = key.replace(/\D/g, "");
+      if (/^\+8801\d{9}$/.test(key)) {
+        phones.add(digits);
+        phones.add(`0${digits.slice(3)}`);
+      }
+    }
+    const application = await store.findFirst({
+      where: isEmail ? { email: key } : { phone: { in: Array.from(phones) } },
+      select: { status: true, passwordHash: true },
+    });
+    if (!application?.passwordHash) return null;
+    if (!(await verifyPassword(password, application.passwordHash))) return null;
+    return { status: application.status };
+  }
+
   async login(input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN" }, ip?: string | null): Promise<PasswordLoginResult> {
     const identifier = input.identifier.trim();
     const isEmail = isEmailShape(identifier);
@@ -224,9 +253,21 @@ export class PasswordAuthService {
       },
     });
 
-    // Same work for a missing account, so a wrong email is not faster than a
-    // wrong password. A single message keeps account existence private.
+    // A seller who applied with a password has no User row until approval.
+    // A correct password on the application gets a clear refusal; any other
+    // case keeps the generic answer so account existence stays private.
     if (!user?.passwordHash) {
+      const pending = await this.pendingSellerApplication(isEmail, key, input.password);
+      if (pending) {
+        await this.logIdentity({ action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: `seller-application-${pending.status.toLowerCase()}` });
+        if (pending.status === "REJECTED") {
+          throw new ForbiddenException("Your seller application was not approved. Contact ANAN support.");
+        }
+        if (pending.status === "APPROVED") {
+          throw new ForbiddenException("Your seller account is not active yet. Contact ANAN support.");
+        }
+        throw new ForbiddenException("Your seller application is still waiting for ANAN approval. You can sign in after approval.");
+      }
       await verifyDummyPassword(input.password);
       await this.logIdentity({ action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "unknown-account" });
       throw new UnauthorizedException("The email or mobile number and password do not match.");

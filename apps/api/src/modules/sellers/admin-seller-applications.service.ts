@@ -61,6 +61,8 @@ private adminAccess(): AdminAccessService {
         )) {
           throw new ConflictException("An account already uses this phone or email. Resolve identity linking manually before approval.");
         }
+        // The password chosen with the application becomes the seller's login
+        // password. An existing account that already has a password keeps it.
         const sellerUser = existing
           ? await tx.user.update({
               where: { id: existing.id },
@@ -70,6 +72,7 @@ private adminAccess(): AdminAccessService {
                 normalizedEmail: existing.email ?? application.email,
                 phone: existing.phone ?? application.phone,
                 normalizedPhone: existing.phone ?? application.phone,
+                ...(existing.passwordHash || !application.passwordHash ? {} : { passwordHash: application.passwordHash }),
               },
               select: { id: true },
             })
@@ -82,6 +85,7 @@ private adminAccess(): AdminAccessService {
                 normalizedPhone: application.phone,
                 role: "SELLER",
                 isActive: true,
+                passwordHash: application.passwordHash ?? undefined,
               },
               select: { id: true },
             });
@@ -118,7 +122,9 @@ private adminAccess(): AdminAccessService {
       return {
         application: updated, sellerAccountProvisioned: Boolean(provisionedUserId),
         message: input.action === "APPROVED"
-          ? "Application approved. Seller account is provisioned; phone OTP verification is required before seller sign-in."
+          ? application.passwordHash
+            ? "Application approved. The seller can now sign in with the email or mobile number and the password set during application."
+            : "Application approved. Seller account is provisioned; phone OTP verification is required before seller sign-in."
           : input.action === "REJECTED" ? "Application rejected." : "Application moved to review.",
       };
     }, { isolationLevel: "Serializable" });

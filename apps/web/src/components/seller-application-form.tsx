@@ -26,6 +26,8 @@ type FormState = {
   businessType: string;
   businessCategorySlug: string;
   message: string;
+  password: string;
+  confirmPassword: string;
 };
 
 const initialForm: FormState = {
@@ -36,6 +38,8 @@ const initialForm: FormState = {
   businessType: "",
   businessCategorySlug: "",
   message: "",
+  password: "",
+  confirmPassword: "",
 };
 
 const normalizePhone = (value: string) => {
@@ -110,6 +114,8 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
       const phone = normalizePhone(form.phone);
       if (phoneRequired && !isValidPhone(phone)) throw new Error("Enter a valid Bangladeshi mobile number, for example 01712345678.");
       if (otpEnabled && !/^\d{6}$/.test(code)) throw new Error("Verify your mobile number with the 6-digit code before you apply.");
+      if (form.password.length < 12) throw new Error("Use at least 12 characters for your password.");
+      if (form.password !== form.confirmPassword) throw new Error("The two passwords do not match.");
       const body: Record<string, unknown> = {
         contactName: form.contactName,
         email: form.email,
@@ -117,6 +123,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         businessType: form.businessType || "General",
         businessCategorySlug: form.businessCategorySlug || undefined,
         message: form.message || undefined,
+        password: form.password,
       };
       if (phoneRequired || form.phone.trim()) { body.phone = phone; }
       if (otpEnabled) body.code = code;
@@ -130,7 +137,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         const message = Array.isArray(result.message) ? result.message.join(" ") : result.message;
         throw new Error(message || "We couldn't submit your application.");
       }
-      setSuccess("Application received! ANAN's seller team will review your details. Your store is not active until approval is complete.");
+      setSuccess("Application received! ANAN's seller team will review your details. You can sign in with your email or mobile number and the password you chose only after ANAN approves your application. Your store is not active until approval is complete.");
       setForm(initialForm);
       setCode("");
       setCodeSent(false);
@@ -169,7 +176,10 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         <CheckCircle2 size={28} className="mb-3"/>
         <h2 className="text-lg font-bold">Thank you for applying!</h2>
         <p className="mt-2 text-sm leading-6">{success}</p>
-        <button type="button" onClick={() => setSuccess("")} className="mt-5 text-sm font-bold underline">Submit another application</button>
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <a href="/seller/login" className="text-sm font-bold underline">Go to seller sign in</a>
+          <button type="button" onClick={() => setSuccess("")} className="text-sm font-bold underline">Submit another application</button>
+        </div>
       </div>
     );
   }
@@ -212,6 +222,15 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         <label className="block text-sm font-semibold text-[#443456]">Email address
           <input required type="email" maxLength={254} autoComplete="email" value={form.email} onChange={e => update("email", e.target.value)} className={fieldClass} placeholder="you@example.com"/>
         </label>
+        <label className="block text-sm font-semibold text-[#443456]">Password
+          <input required type="password" minLength={12} maxLength={200} autoComplete="new-password" value={form.password} onChange={e => update("password", e.target.value)} className={fieldClass} placeholder="At least 12 characters"/>
+        </label>
+        <label className="block text-sm font-semibold text-[#443456]">Confirm password
+          <input required type="password" minLength={12} maxLength={200} autoComplete="new-password" value={form.confirmPassword} onChange={e => update("confirmPassword", e.target.value)} className={fieldClass} placeholder="Type the same password again"/>
+        </label>
+        <p className="sm:col-span-2 -mt-2 text-[11px] leading-5 text-[#8d829c]">
+          Use at least 12 characters with upper-case and lower-case letters, a number and a symbol. You will use this password to sign in after ANAN approves your application; sign-in stays blocked until approval.
+        </p>
         {phoneRequired && (
           <label className="block text-sm font-semibold text-[#443456]">Bangladesh mobile number
             <input required type="tel" autoComplete="tel" value={form.phone} onChange={e => { update("phone", e.target.value); setCodeSent(false); setCode(""); }} className={fieldClass} placeholder="01712345678"/>

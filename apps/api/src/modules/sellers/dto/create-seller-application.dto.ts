@@ -39,4 +39,9 @@ export class CreateSellerApplicationDto {
   @IsString()
   @MaxLength(1000)
   message?: string;
+
+  /** Password the seller will use to sign in after ANAN approves the application. */
+  @IsString()
+  @Length(12, 200)
+  password!: string;
 }

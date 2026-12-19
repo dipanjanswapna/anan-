@@ -1,8 +1,9 @@
-import { ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { OtpPurpose, Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OtpService } from "../auth/otp.service";
+import { checkPasswordStrength, hashPassword } from "../auth/password";
 import { SellerOnboardingService } from "./seller-onboarding.service";
 import { CreateSellerApplicationDto } from "./dto/create-seller-application.dto";
 
@@ -27,6 +28,12 @@ export class SellerApplicationsService {
     if (settings.phoneRequired && !phone) {
       throw new ConflictException("Phone number is required for seller applications.");
     }
+
+    // The seller chooses their sign-in password now; login stays blocked until
+    // an admin approves the application and copies the hash to the seller User.
+    const strength = checkPasswordStrength(input.password, email);
+    if (!strength.ok) throw new BadRequestException(strength.message);
+    const passwordHash = await hashPassword(input.password);
 
     // Conditional OTP verification
     if (settings.phoneRequired && settings.otpEnabled) {
@@ -64,6 +71,7 @@ export class SellerApplicationsService {
             businessCategorySlug: input.businessCategorySlug?.trim() || null,
             phoneVerifiedAt: settings.phoneRequired && settings.otpEnabled && phone ? new Date() : null,
             message: input.message?.trim() || null,
+            passwordHash,
           },
           select: { id: true, storeName: true, status: true, createdAt: true },
         });
