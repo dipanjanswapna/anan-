@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminLiveQueues } from "@/components/admin-live-queues";
+import { AdminQuickActions } from "@/components/admin-quick-actions";
 import {
   ArrowRight, BadgePercent, Bell, Crown, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
   ShoppingBag, Sparkles, Store, Truck, Wallet,
@@ -165,6 +166,8 @@ export default function AdminHomePage() {
       </section>
 
       <AdminLiveQueues />
+
+      <AdminQuickActions />
 
       <section>
         <div className="mb-3 flex items-end justify-between gap-3">
