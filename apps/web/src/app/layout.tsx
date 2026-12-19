@@ -62,7 +62,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <CmsAnnouncementBar />
         <MetaPixel />
         <AnalyticsTracker />
-        <SpeedInsights />
+        <SpeedInsights /> {/* Vercel Speed Insights */}
         <SentryInit />
         <div id="content">{children}</div>
         <ConfirmDialogHost />
