@@ -4802,3 +4802,82 @@ model ApiMetricDaily {
   @@unique([dayKey, method, route, statusClass])
   @@index([dayKey, route])
 }
+
+/// In-form media asset. Replaces the old Media Library approval workflow:
+/// images are uploaded directly from the form where they are used, with no
+/// approval step. Only Product approval remains.
+model MediaAsset {
+  id          String            @id @default(cuid())
+  kind        String            @default("IMAGE")
+  storageKey  String            @unique
+  url         String
+  thumbnailUrl String?
+  fileName    String
+  contentType String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  altText     String?
+  caption     String?
+  checksum    String?
+  status      MediaAssetStatus   @default(ACTIVE)
+  archivedAt  DateTime?
+  deletedAt   DateTime?
+  ownerId     String?
+  ownerType   String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  usages      MediaUsage[]
+  variants    MediaVariant[]
+
+  @@index([status, createdAt])
+  @@index([ownerType, ownerId])
+}
+
+model MediaUsage {
+  id         String     @id @default(cuid())
+  assetId    String
+  entityType String
+  entityId   String
+  field      String
+  createdAt  DateTime   @default(now())
+  asset      MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, entityType, entityId, field])
+  @@index([entityType, entityId])
+  @@index([assetId])
+}
+
+model MediaVariant {
+  id          String     @id @default(cuid())
+  assetId     String
+  storageKey  String     @unique
+  variantType String
+  width       Int?
+  height      Int?
+  sizeBytes   Int?
+  contentType String?
+  createdAt   DateTime   @default(now())
+  asset       MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model MediaCleanupJob {
+  id         String   @id @default(cuid())
+  assetId    String?
+  storageKey String
+  status     String   @default("PENDING")
+  attempts   Int      @default(0)
+  lastError  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+enum MediaAssetStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+}

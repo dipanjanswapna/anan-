@@ -1,14 +1,15 @@
 import { Module } from "@nestjs/common";
+import { AuthModule } from "../auth/auth.module";
 import { MediaSweepService } from "./media-sweep.service";
 import { MediaSweepWorker } from "./media-sweep.worker";
+import { MediaAssetService } from "./media-asset.service";
+import { MediaAssetController } from "./media-asset.controller";
+import { MediaCleanupWorker } from "./media-cleanup.worker";
 
-/**
- * Media storage housekeeping. The sweep removes storage objects that no row
- * references any more (KI-060); the worker runs it on a schedule and is off
- * until `MEDIA_SWEEP_ENABLED=true`.
- */
 @Module({
-  providers: [MediaSweepService, MediaSweepWorker],
-  exports: [MediaSweepService],
+  imports: [AuthModule],
+  controllers: [MediaAssetController],
+  providers: [MediaSweepService, MediaSweepWorker, MediaAssetService, MediaCleanupWorker],
+  exports: [MediaSweepService, MediaAssetService],
 })
 export class MediaModule {}
