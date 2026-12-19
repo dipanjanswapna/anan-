@@ -278,7 +278,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "password.login.ip", this.rateLimits.limits.passwordLoginIp);
-    const loggedIn = await this.googleOneTap.login(input.credential, this.rateLimits.clientIp(request));
+    const loggedIn = await this.googleOneTap.login(input.credential, this.rateLimits.clientIp(request), input.password);
     await this.rateLimits.refund("password.login.ip", ip);
     return loggedIn;
   }
