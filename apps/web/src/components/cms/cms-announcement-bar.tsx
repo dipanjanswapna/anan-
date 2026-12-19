@@ -35,7 +35,7 @@ export function CmsAnnouncementBar() {
     return () => { cancelled = true; };
   }, [hiddenSection, pathname]);
 
-  if (hiddenSection || dismissed) return null;
+  if (hiddenSection || dismissed || !announcement) return null;
 
   function dismiss() {
     if (!announcement) return;

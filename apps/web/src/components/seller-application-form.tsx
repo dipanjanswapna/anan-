@@ -114,7 +114,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         contactName: form.contactName,
         email: form.email,
         storeName: form.storeName,
-        businessType: form.businessType,
+        businessType: form.businessType || "General",
         businessCategorySlug: form.businessCategorySlug || undefined,
         message: form.message || undefined,
       };
@@ -250,7 +250,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
           <p className="sm:col-span-2 text-[11px] leading-5 text-[#8d829c]">Your mobile number will be collected but not SMS-verified.</p>
         )}
         <label className="block text-sm font-semibold text-[#443456] sm:col-span-2">What do you plan to sell?
-          <select required value={form.businessCategorySlug} onChange={e => {
+          <select value={form.businessCategorySlug} onChange={e => {
             const selected = categories.find(c => c.slug === e.target.value);
             update("businessCategorySlug", e.target.value);
             update("businessType", selected?.nameEn ?? e.target.value);
@@ -260,15 +260,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
               <option key={c.id} value={c.slug}>{c.level && c.level > 1 ? `${"  ".repeat(c.level - 1)}${c.nameEn}` : c.nameEn}</option>
             ))}
             {categories.length === 0 && (
-              <>
-                <option>Electronics &amp; Gadgets</option>
-                <option>Fashion &amp; Clothing</option>
-                <option>Beauty &amp; Cosmetics</option>
-                <option>Home &amp; Kitchen</option>
-                <option>Grocery &amp; Food</option>
-                <option>Books &amp; Stationery</option>
-                <option>Other</option>
-              </>
+              <option value="" disabled>Categories are loading…</option>
             )}
           </select>
         </label>

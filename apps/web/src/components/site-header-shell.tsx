@@ -241,7 +241,6 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
         <div className="container-shell flex min-h-8 items-center justify-center gap-2 text-center text-[10px] font-bold uppercase tracking-[.12em] sm:text-[11px]">
           <Sparkles size={12} className="shrink-0" aria-hidden />
           <span>Thoughtful finds from approved sellers</span>
-          <span className="hidden text-white/80 sm:inline">· Cash on delivery across Bangladesh</span>
         </div>
       </div>
 
