@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS "SellerOnboardingSettings" (
   "monthlyLimit"              INTEGER NOT NULL DEFAULT 150,
   "perCategoryLimit"          INTEGER NOT NULL DEFAULT 10,
   "cooldownHours"             INTEGER NOT NULL DEFAULT 24,
-  "updatedAt"                 TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt"                 TIMESTAMP(3) NOT NULL,
   "updatedByUserId"           TEXT,
   CONSTRAINT "SellerOnboardingSettings_pkey" PRIMARY KEY ("id")
 );
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS "SellerOnboardingSettings" (
 INSERT INTO "SellerOnboardingSettings" ("id") VALUES ('default') ON CONFLICT ("id") DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS "SellerApplicationWaitlist" (
-  "id"               TEXT NOT NULL DEFAULT gen_random_uuid()::text,
+  "id"               TEXT NOT NULL,
   "email"            TEXT NOT NULL,
   "phone"            TEXT,
   "interestCategory" TEXT,
