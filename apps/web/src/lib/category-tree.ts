@@ -83,7 +83,3 @@ export function childCategories(categories: CatalogCategory[], slug: string | nu
   return categories.filter((category) => category.parentId === parent.id);
 }
 
-/** Indented label for flat pickers such as the seller product form. */
-export function categoryLabel(category: CatalogCategory): string {
-  return `${"— ".repeat(Math.max(0, category.level - 1))}${category.nameEn}`;
-}

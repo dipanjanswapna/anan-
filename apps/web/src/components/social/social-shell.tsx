@@ -9,7 +9,6 @@ import {
   Check,
   Clapperboard,
   Compass,
-  Heart,
   Home,
   MonitorSmartphone,
   Moon,
@@ -225,10 +224,3 @@ export function SocialShell({ children, flush = false }: { children: React.React
   );
 }
 
-export function SocialShopHint() {
-  return (
-    <p className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#5F636E]">
-      <Heart size={11} className="text-brand-600" aria-hidden /> Every post is shoppable — tap a tag to buy the look.
-    </p>
-  );
-}

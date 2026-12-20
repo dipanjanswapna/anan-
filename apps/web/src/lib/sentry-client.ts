@@ -22,6 +22,14 @@ export async function initSentryClient(): Promise<boolean> {
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
       dataCollection: { userInfo: false, cookies: false, httpBodies: [] },
+      // Browser-extension scripts run in the page and throw errors that are
+      // not ours (for example app:///executors/200.js). Drop those events.
+      denyUrls: [
+        /^app:\/\//i,
+        /^chrome-extension:\/\//i,
+        /^moz-extension:\/\//i,
+        /^safari(-web)?-extension:\/\//i,
+      ],
       beforeSend(event) {
         if (event.request) {
           if (event.request.headers) {
@@ -50,8 +58,4 @@ export function captureClientError(error: unknown, extra?: Record<string, unknow
       Sentry.captureException(error, extra ? { extra: scrubSentryData(extra) as Record<string, unknown> } : undefined),
     )
     .catch(() => undefined);
-}
-
-export function clientSentryStarted(): boolean {
-  return started;
 }

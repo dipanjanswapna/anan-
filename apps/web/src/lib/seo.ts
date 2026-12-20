@@ -1,5 +1,3 @@
-import type { Metadata } from "next";
-
 export const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://anan.com").replace(/\/$/, "");
 export const siteName = "ANAN";
 
@@ -20,12 +18,6 @@ export function cleanDescription(raw: string | null | undefined, fallback: strin
   return value.length > 160 ? value.slice(0, 157).trimEnd() + "…" : value;
 }
 
-export const noIndex: Metadata["robots"] = { index: false, follow: false };
-
-/** Private app pages: index = false plus user-agent blocks in robots.ts. */
-export function privateMetadata(title: string, description?: string): Metadata {
-  return { title, ...(description ? { description } : {}), robots: noIndex };
-}
 
 export function breadcrumbJsonLd(items: Array<{ name: string; path: string }>) {
   return {

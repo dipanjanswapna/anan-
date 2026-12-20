@@ -34,6 +34,8 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 
 ## Feature documentation
 
+- [Customer authentication: email, recovery, devices and 2FA](authentication/customer-auth-email-2fa.md) — signup, email verification, forgot/reset password, 2-device sessions, TOTP 2FA, recovery codes and security alerts
+- [Customer auth QA and security gate report](qa/customer-auth-qa-report.md) — automated checks, covered scenarios, gaps and release gate
 - [Google One Tap sign-in](authentication/google-one-tap.md) — `/login` and `/signup` Google prompt/button, server-side ID-token verification, session cookie bridge, setup and security rules
 - [Roles and admin provisioning](authentication/admin-provisioning.md) — how to tell ADMIN, SELLER and CUSTOMER apart in the database, the secure founder seed, the authorized `admin:create` CLI, admin password sign-in and recovery
 - [Dual login and phone verification](authentication/dual-login.md) — one account with email or mobile number plus a password, `ON_SIGNUP` vs `BEFORE_FIRST_PURCHASE`, the server-side checkout gate, identity changes and the password-reset flow

@@ -3,6 +3,7 @@ import { Inter, Noto_Sans_Bengali } from "next/font/google";
 import { CmsAnnouncementBar } from "@/components/cms/cms-announcement-bar";
 import { MetaPixel } from "@/components/meta-pixel";
 import { AnalyticsTracker } from "@/components/analytics-tracker";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import { SentryInit } from "@/components/sentry-init";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
@@ -61,6 +62,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <CmsAnnouncementBar />
         <MetaPixel />
         <AnalyticsTracker />
+        <SpeedInsights /> {/* Vercel Speed Insights */}
         <SentryInit />
         <div id="content">{children}</div>
         <ConfirmDialogHost />

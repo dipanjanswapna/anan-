@@ -20,10 +20,14 @@ import { OtpService } from "./otp.service";
 import { AdminLoginService, privilegedAccountNeedsSecondFactor } from "./admin-login.service";
 import { EmailVerificationService } from "./email-verification.service";
 import { AuthSettingsService } from "./auth-settings.service";
+import { AuthEmailsService } from "./auth-emails.service";
+import { CustomerTotpService } from "./customer-totp.service";
+import { issueSession, MAX_CUSTOMER_ACTIVE_SESSIONS } from "./session-issue";
 
-const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MS = 15 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
 
 export type VerificationPolicy = "ON_SIGNUP" | "BEFORE_FIRST_PURCHASE";
 
@@ -51,7 +55,7 @@ function publicUser(user: {
   name: string | null;
   email: string | null;
   phone: string | null;
-  role: UserRole;
+  role: UserRole | string;
   isSuperAdmin: boolean;
   emailVerifiedAt: Date | null;
   phoneVerifiedAt: Date | null;
@@ -93,6 +97,8 @@ export class PasswordAuthService {
     private readonly adminLogin?: AdminLoginService,
     private readonly emailVerification?: EmailVerificationService,
     private readonly authSettings?: AuthSettingsService,
+    private readonly authEmails?: AuthEmailsService,
+    private readonly customerTotp?: CustomerTotpService,
   ) {}
 
   /** Admin-controlled SMS channel. Missing in direct-construction tests = off. */
@@ -128,12 +134,15 @@ export class PasswordAuthService {
       .catch(() => undefined);
   }
 
-  private async issueSession(userId: string): Promise<IssuedSession> {
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    await this.prisma.customerSession.create({ data: { userId, tokenHash, expiresAt } });
-    return { sessionToken: rawToken, expiresAt: expiresAt.toISOString() };
+  private async issueSession(
+    userId: string,
+    options: { rememberDevice?: boolean; role?: string; ip?: string | null } = {},
+  ): Promise<IssuedSession> {
+    return issueSession(this.prisma, userId, {
+      rememberDevice: options.rememberDevice,
+      maxActiveSessions: options.role === UserRole.CUSTOMER ? MAX_CUSTOMER_ACTIVE_SESSIONS : undefined,
+      ipAddress: options.ip ?? null,
+    });
   }
 
   private async requirePasswordStrength(password: string, email?: string | null): Promise<void> {
@@ -144,15 +153,15 @@ export class PasswordAuthService {
   async signup(input: { name?: string; email?: string; phone?: string; password: string }, ip?: string | null) {
     const email = input.email ? normalizeEmail(input.email) : null;
     const phone = input.phone ? normalizePhoneKey(input.phone) : null;
-    if (!email && !phone) {
-      throw new BadRequestException("Give an email address or a mobile number to create your account.");
+    if (!email) {
+      throw new BadRequestException("Enter your email address to create your ANAN account.");
     }
-    if (email && !isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
+    if (!isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
     if (phone && !isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number, for example 01712345678.");
     await this.requirePasswordStrength(input.password, email);
 
     const existing = await this.prisma.user.findFirst({
-      where: { OR: [...(email ? [{ normalizedEmail: email }] : []), ...(phone ? [{ normalizedPhone: phone }] : [])] },
+      where: { OR: [{ normalizedEmail: email }, ...(phone ? [{ normalizedPhone: phone }] : [])] },
       select: { id: true },
     });
     if (existing) {
@@ -185,20 +194,17 @@ export class PasswordAuthService {
     });
 
     await ensureCreatorProfile(this.prisma, { id: user.id, phone: user.phone, name: user.name, email: user.email }).catch(() => undefined);
-    await this.logIdentity({ userId: user.id, action: "SIGNUP", outcome: "success", identifier: email ?? phone, ip });
+    await this.logIdentity({ userId: user.id, action: "SIGNUP", outcome: "success", identifier: email, ip });
 
-    const session = await this.issueSession(user.id);
-    const smsEnabled = await this.smsOtpEnabled();
-    let otpSent = false;
-    if (phone && smsEnabled) {
-      // When SMS OTP is on, every customer proves the mobile number at
-      // sign-up, whatever the purchase policy says. A delivery failure must
-      // not lose the new account: the code screen can ask for another code.
+    const session = await this.issueSession(user.id, { role: user.role, ip });
+    await this.authEmails?.sendWelcome({ id: user.id, email: user.email });
+    let verificationEmailSent = false;
+    if (this.emailVerification) {
       try {
-        await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
-        otpSent = true;
+        verificationEmailSent = (await this.emailVerification.requestForUser(user.id)).sent;
       } catch {
-        otpSent = false;
+        // A mail outage must not lose the new account; the security page can resend.
+        verificationEmailSent = false;
       }
     }
 
@@ -206,13 +212,48 @@ export class PasswordAuthService {
       ...session,
       user: publicUser(user),
       verificationPolicy: this.verificationPolicy,
-      requiresPhoneVerification: Boolean(phone) && !user.phoneVerifiedAt && smsEnabled,
-      otpSent,
-      message: "Your ANAN account is ready.",
+      requiresPhoneVerification: false,
+      otpSent: false,
+      verificationEmailSent,
+      message: verificationEmailSent
+        ? "Your ANAN account is ready. Check your email to verify your address."
+        : "Your ANAN account is ready. You can resend the verification email from account security.",
     };
   }
 
-  async login(input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN" }, ip?: string | null): Promise<PasswordLoginResult> {
+  /**
+   * Find a seller application whose stored password matches the attempt.
+   * Returns null when no application matches or the password is wrong, so the
+   * caller falls back to the normal generic refusal.
+   */
+  private async pendingSellerApplication(
+    isEmail: boolean,
+    key: string,
+    password: string,
+  ): Promise<{ status: string } | null> {
+    const store = this.prisma.sellerApplication;
+    if (!store?.findFirst) return null;
+    const phones = new Set<string>([key]);
+    if (!isEmail) {
+      const digits = key.replace(/\D/g, "");
+      if (/^\+8801\d{9}$/.test(key)) {
+        phones.add(digits);
+        phones.add(`0${digits.slice(3)}`);
+      }
+    }
+    const application = await store.findFirst({
+      where: isEmail ? { email: key } : { phone: { in: Array.from(phones) } },
+      select: { status: true, passwordHash: true },
+    });
+    if (!application?.passwordHash) return null;
+    if (!(await verifyPassword(password, application.passwordHash))) return null;
+    return { status: application.status };
+  }
+
+  async login(
+    input: { identifier: string; password: string; workspace?: "CUSTOMER" | "SELLER" | "ADMIN"; rememberDevice?: boolean },
+    ip?: string | null,
+  ): Promise<PasswordLoginResult> {
     const identifier = input.identifier.trim();
     const isEmail = isEmailShape(identifier);
     const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
@@ -224,9 +265,21 @@ export class PasswordAuthService {
       },
     });
 
-    // Same work for a missing account, so a wrong email is not faster than a
-    // wrong password. A single message keeps account existence private.
+    // A seller who applied with a password has no User row until approval.
+    // A correct password on the application gets a clear refusal; any other
+    // case keeps the generic answer so account existence stays private.
     if (!user?.passwordHash) {
+      const pending = await this.pendingSellerApplication(isEmail, key, input.password);
+      if (pending) {
+        await this.logIdentity({ action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: `seller-application-${pending.status.toLowerCase()}` });
+        if (pending.status === "REJECTED") {
+          throw new ForbiddenException("Your seller application was not approved. Contact ANAN support.");
+        }
+        if (pending.status === "APPROVED") {
+          throw new ForbiddenException("Your seller account is not active yet. Contact ANAN support.");
+        }
+        throw new ForbiddenException("Your seller application is still waiting for ANAN approval. You can sign in after approval.");
+      }
       await verifyDummyPassword(input.password);
       await this.logIdentity({ action: "PASSWORD_LOGIN", outcome: "failure", identifier, ip, detail: "unknown-account" });
       throw new UnauthorizedException("The email or mobile number and password do not match.");
@@ -340,16 +393,65 @@ export class PasswordAuthService {
       // accounts with no usable factor may continue to a direct session.
     }
 
-    const session = await this.issueSession(user.id);
+    // Customer/seller authenticator-app second factor. Admin and staff use the
+    // privileged gate above; a customer with 2FA on never gets a session from
+    // the password alone.
+    if (input.workspace !== "ADMIN" && this.customerTotp) {
+      const challenge = await this.customerTotp.createLoginChallenge(user, input.rememberDevice !== false);
+      if (challenge) {
+        await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip, detail: "mfa-pending" });
+        return {
+          authenticated: false,
+          mfaRequired: true,
+          mfaMethod: challenge.mfaMethod,
+          mfaChallengeToken: challenge.mfaChallengeToken,
+          mfaExpiresAt: challenge.mfaExpiresAt,
+          user: publicUser(user),
+          message: challenge.message,
+        };
+      }
+    }
+
+    const session = await this.issueSession(user.id, {
+      rememberDevice: input.rememberDevice !== false,
+      role: user.role,
+      ip,
+    });
     await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier, ip });
     auditAuth(this.logger, "password.login", "success", { role: user.role, userId: user.id });
+    await this.authEmails?.sendLoginAlert(user.id, { ip, method: "Email or mobile + password" });
 
     return {
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
       authenticated: true,
       user: publicUser(user),
-      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt && (await this.smsOtpEnabled()),
+      requiresPhoneVerification: false,
+      message: "You are signed in to ANAN.",
+    };
+  }
+
+  /** Finish a customer/seller sign-in that stopped for a TOTP code. */
+  async verifyLoginMfa(challengeToken: string, code: string, ip?: string | null): Promise<PasswordLoginResult> {
+    if (!this.customerTotp) {
+      throw new BadRequestException("Two-factor verification is not available on this server.");
+    }
+    const verified = await this.customerTotp.verifyLoginChallenge(challengeToken, code);
+    const user = verified.user;
+    const session = await this.issueSession(user.id, {
+      rememberDevice: verified.rememberDevice,
+      role: user.role,
+      ip,
+    });
+    await this.logIdentity({ userId: user.id, action: "PASSWORD_LOGIN", outcome: "success", identifier: user.email ?? user.phone, ip, detail: "mfa-verified" });
+    auditAuth(this.logger, "password.login", "success", { role: user.role, userId: user.id, mfa: true });
+    await this.authEmails?.sendLoginAlert(user.id, { ip, method: "Email or mobile + password + authenticator code" });
+    return {
+      sessionToken: session.sessionToken,
+      expiresAt: session.expiresAt,
+      authenticated: true,
+      user: publicUser(user),
+      requiresPhoneVerification: false,
       message: "You are signed in to ANAN.",
     };
   }
@@ -367,61 +469,265 @@ export class PasswordAuthService {
     return session.user;
   }
 
+  private hashResetToken(token: string): string {
+    return createHash("sha256").update(token).digest("hex");
+  }
+
+  private passwordResetResponse() {
+    return {
+      message: "If an account exists for this email address, we've sent a password reset link. Check your inbox and spam folder.",
+    };
+  }
+
   /**
-   * Find the account behind an email address or a mobile number.
-   * Returns the normalised phone, because every reset code goes out as SMS.
+   * Email a single-use 30-minute reset link. Unknown emails get the same
+   * generic answer, and a per-account 60-second cooldown silently skips a
+   * second mail, so the endpoint cannot be used to list account owners.
    */
-  private async resetTarget(identifierInput: string) {
-    const identifier = identifierInput.trim();
-    if (!identifier) return null;
-    const isEmail = isEmailShape(identifier);
-    const key = isEmail ? normalizeEmail(identifier) : normalizePhoneKey(identifier);
+  async requestPasswordReset(emailInput: string, ip?: string | null) {
+    const email = normalizeEmail(emailInput);
+    const generic = this.passwordResetResponse();
+    if (!isEmailShape(email)) return generic;
+
     const user = await this.prisma.user.findFirst({
-      where: { ...(isEmail ? { normalizedEmail: key } : { normalizedPhone: key }), isActive: true },
-      select: { id: true, email: true, phone: true, normalizedPhone: true },
+      where: { normalizedEmail: email, isActive: true },
+      select: { id: true, email: true },
     });
-    if (!user) return null;
-    const phone = user.normalizedPhone ?? (user.phone ? normalizePhoneKey(user.phone) : null);
-    if (!phone || !isVerifiablePhone(phone)) return null;
-    return { id: user.id, email: user.email, phone };
-  }
+    if (!user?.email) {
+      await verifyDummyPassword("reset-request-probe");
+      await this.logIdentity({ action: "PASSWORD_RESET", outcome: "failure", identifier: email, ip, detail: "unknown-email" });
+      return generic;
+    }
 
-  async requestPasswordReset(identifier: string, ip?: string | null) {
-    if (!(await this.smsOtpEnabled())) {
-      throw new ServiceUnavailableException("Password reset by SMS is switched off. Contact ANAN support.");
+    const tokens = this.prisma.passwordResetToken as unknown as {
+      findFirst?: (args: unknown) => Promise<{ id: string } | null>;
+    };
+    if (typeof tokens.findFirst === "function") {
+      const recent = await tokens.findFirst({
+        where: { userId: user.id, createdAt: { gt: new Date(Date.now() - PASSWORD_RESET_COOLDOWN_MS) } },
+        select: { id: true },
+      });
+      if (recent) return generic;
     }
-    // Only an existing password account gets a code; the response is the same
-    // either way so the endpoint cannot be used to list account owners.
-    const user = await this.resetTarget(identifier);
-    const phone = user?.phone ?? normalizePhoneKey(identifier);
-    if (user) {
-      try {
-        await this.otp.request(phone, OtpPurpose.PASSWORD_RESET);
-      } catch (error) {
-        if (error instanceof HttpException && error.getStatus() === HttpStatus.TOO_MANY_REQUESTS) throw error;
-        auditAuth(this.logger, "password.reset.request", "failure", { reason: "delivery-failed" });
-      }
-    }
-    await this.logIdentity({ userId: user?.id, action: "PASSWORD_RESET", outcome: "success", identifier: user?.phone ?? identifier, ip, detail: "code-requested" });
-    return { message: "If this number belongs to an account, a reset code has been sent." };
-  }
 
-  async resetPassword(input: { identifier: string; code: string; newPassword: string }, ip?: string | null) {
-    if (!(await this.smsOtpEnabled())) {
-      throw new ServiceUnavailableException("Password reset by SMS is switched off. Contact ANAN support.");
-    }
-    const user = await this.resetTarget(input.identifier);
-    if (!user) throw new BadRequestException("The code is invalid or expired.");
-    const phone = user.phone;
-    await this.requirePasswordStrength(input.newPassword, user.email);
-    await this.otp.consume(phone, OtpPurpose.PASSWORD_RESET, input.code);
-    const passwordHash = await hashPassword(input.newPassword);
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = this.hashResetToken(rawToken);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MS);
     await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: user.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } }),
-      this.prisma.customerSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
+      this.prisma.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      }),
+      this.prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash, expiresAt } }),
     ]);
-    await this.logIdentity({ userId: user.id, action: "PASSWORD_RESET", outcome: "success", identifier: phone, ip, detail: "completed" });
-    return { message: "Your password is changed. Sign in with the new password." };
+    await this.authEmails?.sendPasswordReset(user, rawToken);
+    await this.logIdentity({ userId: user.id, action: "PASSWORD_RESET", outcome: "success", identifier: email, ip, detail: "link-requested" });
+    auditAuth(this.logger, "password.reset.request", "success", { userId: user.id });
+    return generic;
+  }
+
+  /** Check a reset link before the customer fills in the new password form. */
+  async validatePasswordResetToken(token: string) {
+    const raw = token.trim();
+    const row = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash: this.hashResetToken(raw) },
+      select: { usedAt: true, expiresAt: true },
+    });
+    if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) {
+      throw new BadRequestException("This reset link is invalid or has expired. Request a new one.");
+    }
+    return { valid: true, expiresAt: row.expiresAt.toISOString() };
+  }
+
+  /**
+   * Spend a valid reset link once, save the new password hash, revoke every
+   * session and email a confirmation. Two-factor authentication stays on.
+   */
+  async resetPassword(input: { token: string; newPassword: string }, ip?: string | null) {
+    const raw = input.token.trim();
+    const row = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash: this.hashResetToken(raw) },
+      select: {
+        id: true,
+        userId: true,
+        usedAt: true,
+        expiresAt: true,
+        user: { select: { id: true, email: true, isActive: true } },
+      },
+    });
+    if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now() || !row.user?.isActive) {
+      throw new BadRequestException("This reset link is invalid or has expired. Request a new one.");
+    }
+    await this.requirePasswordStrength(input.newPassword, row.user.email);
+    const passwordHash = await hashPassword(input.newPassword);
+    const now = new Date();
+    const spent = await this.prisma.passwordResetToken.updateMany({
+      where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (spent.count !== 1) {
+      throw new BadRequestException("This reset link is invalid, expired, or already used. Request a new one.");
+    }
+    await this.prisma.$transaction([
+      this.prisma.user.update({
+        where: { id: row.userId },
+        data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
+      }),
+      this.prisma.customerSession.updateMany({
+        where: { userId: row.userId, revokedAt: null },
+        data: { revokedAt: now },
+      }),
+      this.prisma.passwordResetToken.updateMany({
+        where: { userId: row.userId, usedAt: null },
+        data: { usedAt: now },
+      }),
+    ]);
+    await this.logIdentity({ userId: row.userId, action: "PASSWORD_RESET", outcome: "success", identifier: row.user.email, ip, detail: "completed" });
+    auditAuth(this.logger, "password.reset", "success", { userId: row.userId });
+    await this.authEmails?.sendPasswordChanged(row.userId);
+    return { message: "Your password has been updated. Sign in with your new password." };
+  }
+
+  /** Change the password from inside the signed-in account. Other sessions end. */
+  async changePassword(
+    authorization: string | undefined,
+    input: { currentPassword: string; newPassword: string },
+    ip?: string | null,
+  ) {
+    const current = await this.accountFromSession(authorization);
+    if (!current.passwordHash) {
+      throw new BadRequestException("This account signs in with Google and has no password to change.");
+    }
+    if (!(await verifyPassword(input.currentPassword, current.passwordHash))) {
+      await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "failure", identifier: current.email, ip, detail: "wrong-current-password" });
+      throw new UnauthorizedException("The current password is incorrect.");
+    }
+    await this.requirePasswordStrength(input.newPassword, current.email);
+    if (input.currentPassword === input.newPassword) {
+      throw new BadRequestException("Choose a new password that is different from the current one.");
+    }
+    const passwordHash = await hashPassword(input.newPassword);
+    const tokenHash = createHash("sha256").update(authorization!.replace(/^Bearer\s+/i, "")).digest("hex");
+    const own = await this.prisma.customerSession.findFirst({ where: { tokenHash }, select: { id: true } });
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: current.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } }),
+      this.prisma.customerSession.updateMany({
+        where: { userId: current.id, revokedAt: null, ...(own ? { id: { not: own.id } } : {}) },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
+    await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "success", identifier: current.email, ip, detail: "changed" });
+    auditAuth(this.logger, "password.change", "success", { userId: current.id });
+    await this.authEmails?.sendPasswordChanged(current.id);
+    return { message: "Your password is updated. Other devices were signed out." };
+  }
+
+  /**
+   * Set the first ANAN password on a Google-only account. The account must not
+   * already have a password, and the customer must be signed in (which is only
+   * possible after Google verified the identity). This is what lets a
+   * Google-created account later sign in with email + password.
+   */
+  async setPassword(authorization: string | undefined, input: { newPassword: string; confirmPassword: string }, ip?: string | null) {
+    const current = await this.accountFromSession(authorization);
+    if (current.passwordHash) {
+      throw new BadRequestException("This account already has a password. Use change password instead.");
+    }
+    if (input.newPassword !== input.confirmPassword) {
+      throw new BadRequestException("Both passwords must match.");
+    }
+    await this.requirePasswordStrength(input.newPassword, current.email);
+    const passwordHash = await hashPassword(input.newPassword);
+    await this.prisma.user.update({
+      where: { id: current.id },
+      data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
+    });
+    await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "success", identifier: current.email, ip, detail: "set-initial" });
+    auditAuth(this.logger, "password.set", "success", { userId: current.id });
+    await this.authEmails?.sendPasswordCreated(current.id);
+    return { message: "Your ANAN password is set. You can now sign in with email and password too." };
+  }
+
+  /** List the sign-in identities (email, Google, mobile) linked to this account. */
+  async listIdentities(authorization: string | undefined) {
+    const user = await this.accountFromSession(authorization);
+    const full = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { email: true, emailVerifiedAt: true, phone: true, phoneVerifiedAt: true, passwordHash: true, googleSub: true },
+    });
+    const identities: Array<{ provider: string; identifier: string | null; verified: boolean; canUnlink: boolean }> = [];
+    if (full?.email) {
+      identities.push({ provider: "email", identifier: full.email, verified: Boolean(full.emailVerifiedAt), canUnlink: false });
+    }
+    if (full?.passwordHash) {
+      identities.push({ provider: "password", identifier: full.email, verified: true, canUnlink: false });
+    }
+    if (full?.googleSub) {
+      identities.push({ provider: "google", identifier: full.email, verified: true, canUnlink: true });
+    }
+    if (full?.phone) {
+      identities.push({ provider: "mobile", identifier: full.phone, verified: Boolean(full.phoneVerifiedAt), canUnlink: false });
+    }
+    return { identities };
+  }
+
+  /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
+  async unlinkGoogle(authorization: string | undefined, ip?: string | null, password?: string) {
+    const user = await this.accountFromSession(authorization);
+    const full = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { id: true, email: true, passwordHash: true, googleSub: true, mfaEnabled: true },
+    });
+    if (!full?.googleSub) {
+      throw new BadRequestException("No Google identity is linked to this account.");
+    }
+    // Refuse to remove the only sign-in method.
+    if (!full.passwordHash) {
+      throw new BadRequestException("Set an ANAN password before unlinking Google, so you do not lose access to your account.");
+    }
+    // Require the account password as proof of ownership before removing Google.
+    if (!password || !(await verifyPassword(password, full.passwordHash))) {
+      await this.logIdentity({ userId: full.id, action: "GOOGLE_UNLINKED", outcome: "failure", identifier: full.email, ip, detail: "wrong-password" });
+      throw new UnauthorizedException("The account password is incorrect.");
+    }
+    if (full.mfaEnabled) {
+      // MFA is on; require the caller to have re-authenticated recently.
+      // For now we rely on the valid session as proof; a stricter flow would
+      // ask for a TOTP code here.
+    }
+    await this.prisma.user.update({
+      where: { id: full.id },
+      data: { googleSub: null },
+    });
+    await this.logIdentity({ userId: full.id, action: "GOOGLE_UNLINKED", outcome: "success", identifier: full.email, ip });
+    auditAuth(this.logger, "google.unlink", "success", { userId: full.id });
+    await this.authEmails?.sendGoogleUnlinked(full.id);
+    return { message: "Google sign-in has been removed from this account." };
+  }
+
+  /** Recent sign-in and recovery events for the signed-in account. */
+  async loginHistory(authorization: string | undefined) {
+    const user = await this.accountFromSession(authorization);
+    const rows = await this.prisma.authIdentityLog.findMany({
+      where: {
+        userId: user.id,
+        action: { in: ["SIGNUP", "PASSWORD_LOGIN", "GOOGLE_ONE_TAP", "LOGIN_LOCKED", "MFA_VERIFIED", "MFA_RECOVERY_USED", "PASSWORD_RESET", "PASSWORD_CHANGED"] },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: { id: true, action: true, outcome: true, ipAddress: true, detail: true, createdAt: true },
+    });
+    return {
+      events: rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        outcome: row.outcome,
+        ipAddress: row.ipAddress,
+        detail: row.detail,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
   }
 
   /** Prove the saved number. This also marks a legacy account as verified. */
@@ -499,17 +805,35 @@ export class PasswordAuthService {
   async addEmail(userId: string, input: { email: string; password: string }, ip?: string | null) {
     const email = normalizeEmail(input.email);
     if (!isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true } });
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, passwordHash: true } });
     if (!user?.passwordHash) throw new UnauthorizedException("Set a password before adding an email address.");
     if (!(await verifyPassword(input.password, user.passwordHash))) throw new UnauthorizedException("The password is incorrect.");
     const taken = await this.prisma.user.findFirst({ where: { normalizedEmail: email }, select: { id: true } });
     if (taken && taken.id !== userId) throw new BadRequestException("This email address is already linked to another account.");
+    const previousEmail = user.email;
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: { email, normalizedEmail: email, emailVerifiedAt: null },
       select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
     });
     await this.logIdentity({ userId, action: "EMAIL_CHANGED", outcome: "success", identifier: email, ip });
-    return { user: publicUser(updated), message: "Email saved. You can now sign in with it." };
+    let verificationEmailSent = false;
+    if (this.emailVerification) {
+      try {
+        verificationEmailSent = (await this.emailVerification.requestForUser(userId)).sent;
+      } catch {
+        verificationEmailSent = false;
+      }
+    }
+    if (previousEmail && normalizeEmail(previousEmail) !== email) {
+      await this.authEmails?.sendEmailChanged(previousEmail, email);
+    }
+    return {
+      user: publicUser(updated),
+      verificationEmailSent,
+      message: verificationEmailSent
+        ? "Email saved. Check your new inbox for a verification link."
+        : "Email saved. You can resend the verification link from account security.",
+    };
   }
 }

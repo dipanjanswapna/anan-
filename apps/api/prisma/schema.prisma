@@ -149,8 +149,13 @@ model User {
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
   normalizedPhone        String?                   @unique
   passwordHash           String?
+  /// Google subject (`sub`) for the linked Google identity, if any. Unique so one
+  /// Google account can never be linked to two ANAN accounts.
+  googleSub              String?                   @unique
   /// Signed email-verification token rows. Only the SHA-256 hash is stored.
   emailVerificationTokens EmailVerificationToken[]
+  /// Single-use password-reset token rows. Only the SHA-256 hash is stored.
+  passwordResetTokens     PasswordResetToken[]
   /// MFA (TOTP) secret for admin accounts. AES-256-GCM encrypted at rest
   /// (see modules/auth/mfa.ts). Null until enrolment starts.
   mfaSecret              String?
@@ -263,6 +268,23 @@ model EmailVerificationToken {
   @@index([expiresAt])
 }
 
+/// Single-use email password-reset link. Only the SHA-256 hash of the raw
+/// token is stored; the raw token lives in the emailed URL for 30 minutes.
+/// `usedAt` is set atomically on the first successful reset and a new request
+/// marks earlier unused rows as spent, so old links stop working.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
 /// Append-only record of identity events (sign-in, sign-up, phone or password
 /// change). It never stores a password, an OTP or a session token.
 model AuthIdentityLog {
@@ -295,6 +317,8 @@ model AdminMfaChallenge {
   challengeHash  String    @unique
   method         String    @default("OTP")
   failedAttempts Int       @default(0)
+  /// Customer sign-in remembers the device unless the box was cleared.
+  rememberDevice Boolean   @default(true)
   expiresAt      DateTime
   consumedAt     DateTime?
   createdAt      DateTime  @default(now())
@@ -711,19 +735,60 @@ model SellerApplication {
   id               String                  @id @default(cuid())
   contactName      String
   email            String                  @unique
-  phone            String                  @unique
+  phone            String?                 @unique
   storeName        String
   storeSlug        String                  @unique
-  businessType     String
-  message          String?
-  status           SellerApplicationStatus @default(PENDING)
-  reviewNotes      String?
-  reviewedAt       DateTime?
-  reviewedByUserId String?
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  businessType          String
+  businessCategorySlug  String?
+  // Argon2id hash of the password chosen with the application. Copied to the
+  // seller User when an admin approves; never returned by any API response.
+  passwordHash          String?
+  phoneVerifiedAt       DateTime?
+  message               String?
+  status                SellerApplicationStatus @default(PENDING)
+  reviewNotes           String?
+  reviewedAt            DateTime?
+  reviewedByUserId      String?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
 
   @@index([status, createdAt])
+  @@index([email, status])
+  @@index([phone, status])
+}
+
+model SellerOnboardingSettings {
+  id                        String   @id @default("default")
+  enabled                   Boolean  @default(false)
+  phoneRequired             Boolean  @default(true)
+  otpEnabled                Boolean  @default(true)
+  emailVerificationRequired Boolean  @default(true)
+  manualApproval            Boolean  @default(true)
+  waitingListEnabled        Boolean  @default(true)
+  businessDocsRequired      Boolean  @default(false)
+  autoApproval              Boolean  @default(false)
+  maxPending                Int      @default(50)
+  dailyLimit                Int      @default(10)
+  weeklyLimit               Int      @default(50)
+  monthlyLimit              Int      @default(150)
+  perCategoryLimit          Int      @default(10)
+  cooldownHours             Int      @default(24)
+  updatedAt                 DateTime @updatedAt
+  updatedByUserId           String?
+}
+
+model SellerApplicationWaitlist {
+  id               String    @id @default(cuid())
+  email            String
+  phone            String?
+  interestCategory String?
+  notify           Boolean   @default(true)
+  joinedAt         DateTime  @default(now())
+  status           String    @default("WAITING")
+  convertedAt      DateTime?
+
+  @@index([email])
+  @@index([status, joinedAt])
 }
 
 model OtpChallenge {
@@ -4763,4 +4828,83 @@ model ApiMetricDaily {
 
   @@unique([dayKey, method, route, statusClass])
   @@index([dayKey, route])
+}
+
+/// In-form media asset. Replaces the old Media Library approval workflow:
+/// images are uploaded directly from the form where they are used, with no
+/// approval step. Only Product approval remains.
+model MediaAsset {
+  id          String            @id @default(cuid())
+  kind        String            @default("IMAGE")
+  storageKey  String            @unique
+  url         String
+  thumbnailUrl String?
+  fileName    String
+  contentType String
+  sizeBytes   Int
+  width       Int?
+  height      Int?
+  altText     String?
+  caption     String?
+  checksum    String?
+  status      MediaAssetStatus   @default(ACTIVE)
+  archivedAt  DateTime?
+  deletedAt   DateTime?
+  ownerId     String?
+  ownerType   String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  usages      MediaUsage[]
+  variants    MediaVariant[]
+
+  @@index([status, createdAt])
+  @@index([ownerType, ownerId])
+}
+
+model MediaUsage {
+  id         String     @id @default(cuid())
+  assetId    String
+  entityType String
+  entityId   String
+  field      String
+  createdAt  DateTime   @default(now())
+  asset      MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, entityType, entityId, field])
+  @@index([entityType, entityId])
+  @@index([assetId])
+}
+
+model MediaVariant {
+  id          String     @id @default(cuid())
+  assetId     String
+  storageKey  String     @unique
+  variantType String
+  width       Int?
+  height      Int?
+  sizeBytes   Int?
+  contentType String?
+  createdAt   DateTime   @default(now())
+  asset       MediaAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model MediaCleanupJob {
+  id         String   @id @default(cuid())
+  assetId    String?
+  storageKey String
+  status     String   @default("PENDING")
+  attempts   Int      @default(0)
+  lastError  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+enum MediaAssetStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
 }

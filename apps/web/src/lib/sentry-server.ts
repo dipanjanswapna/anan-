@@ -39,10 +39,6 @@ export async function initSentryServer(): Promise<boolean> {
   }
 }
 
-export function serverSentryStarted(): boolean {
-  return started;
-}
-
 /** Called by Next `onRequestError` for errors thrown in server routes/pages. */
 export async function captureRequestError(
   error: unknown,

@@ -126,37 +126,3 @@ export function SocialPromotionCard({
     </article>
   );
 }
-
-export function RelatedProductsSection({
-  products,
-  onHidden,
-  onReported,
-}: {
-  products: SocialPromotion[];
-  onHidden?: (id: string) => void;
-  onReported?: (id: string) => void;
-}) {
-  if (!products.length) return null;
-  return (
-    <section className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4">
-      <h2 className="mb-3 flex items-center gap-2 text-[13px] font-extrabold uppercase tracking-[.08em] text-[#282C3F]">
-        <ArrowRight size={16} className="text-[#C21847]" />
-        Related Products
-      </h2>
-      <div className="grid grid-cols-2 gap-3">
-        {products.map((product) => (
-          <SocialPromotionCard
-            key={product.id}
-            promotion={product}
-            spot="post"
-            onHidden={() => onHidden?.(product.id)}
-            onReported={() => onReported?.(product.id)}
-          />
-        ))}
-      </div>
-      <p className="mt-3 text-[10px] font-semibold text-[#5F636E]">
-        Products and prices come from the live ANAN Catalog.
-      </p>
-    </section>
-  );
-}

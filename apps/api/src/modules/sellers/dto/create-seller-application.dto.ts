@@ -10,13 +10,15 @@ export class CreateSellerApplicationDto {
   @MaxLength(254)
   email!: string;
 
+  @IsOptional()
   @IsPhoneNumber("BD")
-  phone!: string;
+  phone?: string;
 
-  /** The 6-digit code sent to `phone`. The number must be verified first. */
+  /** The 6-digit code sent to `phone`. Required only when SMS OTP verification is enabled. */
+  @IsOptional()
   @IsString()
   @Length(6, 6)
-  code!: string;
+  code?: string;
 
   @IsString()
   @MinLength(2)
@@ -30,6 +32,16 @@ export class CreateSellerApplicationDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(80)
+  businessCategorySlug?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(1000)
   message?: string;
+
+  /** Password the seller will use to sign in after ANAN approves the application. */
+  @IsString()
+  @Length(12, 200)
+  password!: string;
 }

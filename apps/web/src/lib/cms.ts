@@ -176,16 +176,6 @@ export type CmsBlogListItem = {
   viewCount: number;
 };
 
-export type CmsBlogDetail = CmsBlogListItem & {
-  contentEn: string | null;
-  contentBn: string | null;
-  authorBio: string | null;
-  seoTitle: string | null;
-  seoDescription: string | null;
-  ogImageUrl: string | null;
-  updatedAt: string;
-};
-
 export type CmsBlogList = {
   items: CmsBlogListItem[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
@@ -216,10 +206,6 @@ export function getCmsBlogList(params: { page?: number; category?: string; tag?:
   if (params.tag) search.set("tag", params.tag);
   const suffix = search.toString() ? `?${search.toString()}` : "";
   return getJson<CmsBlogList>(`/cms/public/blog${suffix}`, 60);
-}
-
-export function getCmsBlogPost(slug: string) {
-  return getJson<CmsBlogDetail>(`/cms/public/blog/${encodeURIComponent(slug)}`, 60);
 }
 
 export function getCmsNavigation() {

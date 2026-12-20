@@ -5,6 +5,8 @@ import { CreateCustomerAddressDto } from "./dto/create-customer-address.dto";
 import { UpdateCustomerAddressDto } from "./dto/update-customer-address.dto";
 import { UpdateCustomerProfileDto } from "./dto/update-customer-profile.dto";
 import { PromotionsService } from "../promotions/promotions.service";
+import { AuthEmailsService } from "../auth/auth-emails.service";
+import { EmailVerificationService } from "../auth/email-verification.service";
 import { POINTS_EXPIRY_MONTHS } from "./loyalty-policy";
 import { PAISA_PER_POINT_VALUE } from "./loyalty.service";
 
@@ -13,6 +15,8 @@ export class CustomersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly promotions: PromotionsService,
+    private readonly authEmails?: AuthEmailsService,
+    private readonly emailVerification?: EmailVerificationService,
   ) {}
 
   private async customerId(authorization?: string): Promise<string> {
@@ -49,18 +53,44 @@ export class CustomersService {
 
   async updateProfile(authorization: string | undefined, input: UpdateCustomerProfileDto) {
     const userId = await this.customerId(authorization);
+    const current = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { email: true, normalizedEmail: true },
+    });
+    const nextEmail = input.email !== undefined ? input.email.trim().toLowerCase() : undefined;
+    const previousEmail = current?.email ?? null;
+    const emailChanged = nextEmail !== undefined && nextEmail !== (current?.normalizedEmail ?? previousEmail ?? "");
     try {
       const user = await this.prisma.user.update({
         where: { id: userId },
         data: {
           ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-          ...(input.email !== undefined
-            ? { email: input.email.trim().toLowerCase(), normalizedEmail: input.email.trim().toLowerCase(), emailVerifiedAt: null }
+          ...(nextEmail !== undefined
+            ? { email: nextEmail, normalizedEmail: nextEmail, ...(emailChanged ? { emailVerifiedAt: null } : {}) }
             : {}),
         },
         select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true },
       });
-      return { user, message: "Your profile has been updated." };
+      let verificationEmailSent = false;
+      if (emailChanged && nextEmail) {
+        if (this.emailVerification) {
+          try {
+            verificationEmailSent = (await this.emailVerification.requestForUser(userId)).sent;
+          } catch {
+            verificationEmailSent = false;
+          }
+        }
+        await this.authEmails?.sendEmailChanged(previousEmail, nextEmail);
+      }
+      return {
+        user,
+        verificationEmailSent,
+        message: emailChanged
+          ? verificationEmailSent
+            ? "Your profile has been updated. Check your new email for a verification link."
+            : "Your profile has been updated. You can resend the verification link from account security."
+          : "Your profile has been updated.",
+      };
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
         throw new ConflictException("This email address is already linked to another account.");

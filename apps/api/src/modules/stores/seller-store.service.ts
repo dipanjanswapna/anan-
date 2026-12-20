@@ -19,6 +19,8 @@ import {
   UpdateStoreDto,
 } from "./dto/store.dto";
 import { StoreAuth, SellerContext } from "./store-auth.service";
+import { MediaAssetService } from "../media/media-asset.service";
+import type { Request } from "express";
 
 const RESERVED_SLUGS = new Set([
   "admin", "api", "account", "account-portal", "seller", "sellers", "stores", "store",
@@ -113,6 +115,7 @@ export class SellerStoreService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: StoreAuth,
+    private readonly mediaAssets: MediaAssetService,
   ) {}
 
   private async sellerId(authorization?: string) {
@@ -290,10 +293,16 @@ export class SellerStoreService {
     return this.get(authorization);
   }
 
+  /** In-form logo/banner upload: streams raw image bytes into the media store. */
+  async uploadInline(authorization: string | undefined, request: Request) {
+    const seller = await this.auth.seller(authorization);
+    return this.mediaAssets.directUpload(authorization, request, "SELLER_STORE", seller.id);
+  }
+
   async uploadMedia(authorization: string | undefined, input: StoreMediaDto) {
     const seller = await this.auth.seller(authorization);
     if (!mediaStorageIsLocal()) {
-      throw new ServiceUnavailableException("Direct store image upload is available in local media mode. Set a public image URL instead.");
+      throw new ServiceUnavailableException("Direct store image upload is available in local media mode. Use the media library upload instead.");
     }
     const base64 = input.dataBase64.includes(",") ? input.dataBase64.slice(input.dataBase64.indexOf(",") + 1) : input.dataBase64;
     let buffer: Buffer;

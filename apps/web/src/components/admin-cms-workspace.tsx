@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { formatDateTime } from "@/lib/format";
+import { InFormImageUpload } from "@/components/in-form-image-upload";
 
 const ENTITIES = [
   { key: "hero", label: "Hero slides", icon: "image" },
@@ -148,7 +149,6 @@ export function AdminCmsWorkspace() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [scheduleFor, setScheduleFor] = useState<string | null>(null);
   const [scheduleAt, setScheduleAt] = useState(() => new Date(Date.now() + 3600_000).toISOString().slice(0, 16));
-  const [mediaBusy, setMediaBusy] = useState("");
 
   const loadOverview = useCallback(async () => {
     const data = (await api("/api/cms/admin/overview")) as Overview;
@@ -247,21 +247,6 @@ export function AdminCmsWorkspace() {
       setError(reason instanceof Error ? reason.message : "Action failed.");
     } finally {
       setBusy("");
-    }
-  }
-
-  async function reviewMedia(asset: MediaAsset, decision: "APPROVE" | "REJECT") {
-    setMediaBusy(asset.id); setError(""); setMessage("");
-    try {
-      await api(`/api/cms/admin/media/${asset.id}/${decision.toLowerCase()}`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}),
-      });
-      setMessage(decision === "APPROVE" ? `Media approved: ${asset.fileName} is now served publicly.` : `Media rejected: ${asset.fileName} stays hidden. Replace the file to resubmit.`);
-      await Promise.all([loadMedia(), loadOverview()]);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Media review failed.");
-    } finally {
-      setMediaBusy("");
     }
   }
 
@@ -396,14 +381,12 @@ export function AdminCmsWorkspace() {
             <section className="mt-8">
               <h3 className="text-[14px] font-bold text-[#282C3F]">Media library</h3>
               <p className="mt-1 text-[11px] text-[#5F636E]">
-                {overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB
-                {overview?.media.pendingApproval ? ` · ${overview.media.pendingApproval} awaiting approval` : ""}.
-                New uploads start as Pending and are not served publicly until approved here.
+                {overview?.media.assets ?? 0} files · {Math.round((overview?.media.bytes ?? 0) / 1024)} KB.
+                Images uploaded through forms are served immediately without approval.
               </p>
               {media.length ? (
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {media.slice(0, 12).map((asset) => {
-                    const status = asset.approvalStatus ?? "PENDING";
                     return (
                       <figure key={asset.id} className="overflow-hidden rounded-[4px] border border-[#EAEAEC]">
                         {asset.kind === "IMAGE" ? (
@@ -413,13 +396,7 @@ export function AdminCmsWorkspace() {
                         )}
                         <figcaption className="px-2 py-1.5">
                           <span className="block truncate text-[10px] text-[#535766]">{asset.fileName}</span>
-                          <span className={`mt-1 inline-block rounded-full px-1.5 py-0.5 text-[9px] font-bold ${status === "APPROVED" ? "bg-emerald-100 text-emerald-800" : status === "REJECTED" ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"}`}>{status}</span>
-                          {status !== "APPROVED" ? (
-                            <span className="mt-1.5 flex gap-1">
-                              <button type="button" disabled={mediaBusy === asset.id} onClick={() => void reviewMedia(asset, "APPROVE")} className="rounded-[3px] bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-50">Approve</button>
-                              <button type="button" disabled={mediaBusy === asset.id} onClick={() => void reviewMedia(asset, "REJECT")} className="rounded-[3px] border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 disabled:opacity-50">Reject</button>
-                            </span>
-                          ) : null}
+                          <span className="mt-1 inline-block rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800">ACTIVE</span>
                         </figcaption>
                       </figure>
                     );
@@ -448,7 +425,25 @@ export function AdminCmsWorkspace() {
                 {editingId ? "Edit item" : `New ${ENTITIES.find((item) => item.key === entity)?.label.replace(/s$/, "")}`}
               </h3>
               <div className="mt-4 space-y-3">
-                {FIELDS[entity].map((field) => (
+                {FIELDS[entity].map((field) => {
+                  const isImageField = field.key.toLowerCase().includes("imageurl") || field.key.toLowerCase().includes("image_url") || field.key === "imageUrl" || field.key === "desktopImageUrl" || field.key === "mobileImageUrl" || field.key === "featuredImageUrl";
+                  if (isImageField) {
+                    return (
+                      <div key={field.key} className="block text-[11px] font-semibold text-[#535766]">
+                        {field.label}{field.required ? " *" : ""}
+                        <div className="mt-1">
+                          <InFormImageUpload
+                            value={form[field.key] || null}
+                            altText={form[`${field.key}Alt`] ?? ""}
+                            onAltTextChange={(v) => setForm((old) => ({ ...old, [`${field.key}Alt`]: v }))}
+                            onAssetChange={(_id, url) => setForm((old) => ({ ...old, [field.key]: url ?? "" }))}
+                            onRemove={() => setForm((old) => ({ ...old, [field.key]: "" }))}
+                          />
+                        </div>
+                      </div>
+                    );
+                  }
+                  return (
                   <label key={field.key} className="block text-[11px] font-semibold text-[#535766]">
                     {field.label}{field.required ? " *" : ""}
                     {field.type === "textarea" ? (
@@ -478,7 +473,8 @@ export function AdminCmsWorkspace() {
                       />
                     )}
                   </label>
-                ))}
+                  );
+                })}
               </div>
               <div className="mt-4 flex gap-2">
                 <button type="submit" disabled={busy === "save"} className="rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] px-4 py-2 text-[12px] font-bold text-white disabled:opacity-50">

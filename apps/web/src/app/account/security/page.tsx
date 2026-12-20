@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ChangePhoneForm, PhoneVerificationPanel } from "@/components/phone-verification";
 import { EmailVerificationSection } from "./EmailVerificationSection";
+import { CustomerSecurityCenter } from "./customer-security-center";
 
 type Profile = {
   id: string;
@@ -99,6 +100,8 @@ export default function AccountSecurityPage() {
           ) : null}
 
           <ChangePhoneForm currentPhone={profile?.phone} hasPassword={profile?.hasPassword !== false} onSaved={() => void load()} />
+
+          <CustomerSecurityCenter />
 
           <p className="text-[11.5px] text-[#535766]">
             <Link href="/account" className="font-bold text-[#C21847] hover:underline">

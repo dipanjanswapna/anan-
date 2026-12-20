@@ -4,15 +4,13 @@ const nextPlugin = require("@next/eslint-plugin-next");
 const tsParser = require("@typescript-eslint/parser");
 
 module.exports = [
-  // Next.js detects its ESLint plugin by resolving the config file itself.
-  { files: ["eslint.config.js"], plugins: { "@next/next": nextPlugin } },
+  { files: ["eslint.config.js"], plugins: { "@next/next": nextPlugin }, rules: {} },
   {
     files: ["**/*.{ts,tsx}"],
     plugins: { react: reactPlugin, "jsx-a11y": jsxA11yPlugin, "@next/next": nextPlugin },
     languageOptions: {
       parser: tsParser,
-      parserOptions: { sourceType: "module", ecmaVersion: 2022, requireConfigFile: false, project: "./tsconfig.json" },
-      globals: { window: "readonly", document: "readonly", fetch: "readonly", localStorage: "readonly", console: "readonly" },
+      parserOptions: { sourceType: "module", ecmaVersion: 2022, project: "./tsconfig.json" },
     },
     rules: {
       ...nextPlugin.configs.recommended.rules,

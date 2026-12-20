@@ -24,6 +24,17 @@
 
 ## Open risks
 
+### P1 — KI-094 Customer authentication live email, Google sign-in and UAT proof is pending
+- **Evidence:** local checks pass (new auth spec 7/7, full API Jest 22 suites / 97 tests, API + web typecheck, web lint, web `next build`). Live migration `20261219210000_customer_auth_email_security` applied. Live QA on Render deploy `dep-dcjfa4dbedkc73fdq790` (commit `5fe98bb`) found and fixed the signup 500 (`session-issue.ts` unbound `prisma.$transaction`), then passed signup/duplicate/weak/wrong-password, device A/B/C limit with oldest token 401, 6 concurrent logins leaving exactly 2 active sessions, unlinked mobile 401, generic forgot-password, reset/old-password/reuse/session-revocation, TOTP begin/confirm/regenerate, 2FA challenge/expired code, recovery login and replay refusal, disable 2FA, logout current/revoke-others, brute-force 429, login history, and Vercel auth pages all 200. Temp QA rows cleaned (0 remaining).
+- **Risk:** Render logs still report `email provider is not configured`; signup returns `verificationEmailSent: false`, so verification/reset/alert emails do not reach real inboxes and a valid signed verification link cannot be proven live. Live Google sign-in needs a configured test client and test user; passkeys, suspicious-login scoring and email retry history are not implemented.
+- **Action:** set `RESEND_API_KEY` + verified sending domain (or SMTP credentials) on Render, prove real inbox delivery for welcome, verification, reset, login alert, password changed and 2FA alerts, verify a real signed verification link (valid/reused/expired/resend cooldown), test real Google sign-in, then run limited human UAT and close or split remaining gaps.
+- **ID:** KI-094.
+- **Fix commit:** `5fe98bb` (live signup transaction binding fix).
+- **Proof:** `docs/qa/customer-auth-qa-report.md` live results table; local automated checks above.
+- **Verified:** Local + live API/database/session/2FA on Production via temporary QA users. Not verified: real inbox delivery, live valid verification link, live Google sign-in, Staging UAT.
+- **State:** Open — release gate blocked on live email delivery and human review.
+
+
 ### P1 — KI-001 Backup and restore are scripted, not yet proven on real PostgreSQL
 - **Evidence:** `scripts/backup-postgres.sh` and `scripts/backup-restore-test.sh`
   pass with stub tools (success, dump failure, row mismatch, source-overwrite
@@ -1457,3 +1468,42 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** `docs/authentication/admin-auth-2fa.md`; code in `admin-login.service.ts`, `admin-totp.service.ts`, `admin-mfa-policy.ts`.
 - **Verified:** API Jest 18 suites / 78 tests pass; API and web typecheck pass; web build passes. Not verified: real Google admin sign-in, live security notifications delivery and browser click-through.
 - **State:** Open; core implemented, advanced controls pending.
+
+## Resolved in the CLS layout pass
+
+- **Announcement bar shifted the page when it arrived:** the site-wide announcement bar (`apps/web/src/components/cms/cms-announcement-bar.tsx`) rendered nothing until the client fetch finished, so the page below moved down when the bar appeared. The bar container now keeps a fixed minimum height (`min-h-[36px]`, matching its natural height) on storefront routes, so the reserved space is there before the announcement data arrives.
+- **Hero carousel slide height changed between slides:** the slide wrapper now keeps the 16:5 ratio (`aspect-[16/5]`) on every slide, matching the link inside it, so slide changes do not change the banner height.
+- **Vercel Speed Insights was not collecting metrics:** the site did not load the Vercel Speed Insights component, so no Real Experience Score / CLS data was collected. Added `@vercel/speed-insights` `^2.1.1` to `apps/web` dependencies; `apps/web/src/app/layout.tsx` imports `SpeedInsights` from `@vercel/speed-insights/next` and renders `<SpeedInsights />` in the root layout body.
+- **Products loading skeleton did not match the product card:** the skeleton card image now uses `aspect-square`, matching the real `CatalogProductCard` image container.
+- **Hero carousel indicator dots shifted layout:** the active dot previously grew from `w-1.5` to `w-4`, which changed the width of the dots row on every slide change. The dot now keeps a fixed `w-1.5` box and scales with `transform: scaleX(...)`, so the dots row no longer reflows.
+- **Announcement bar reserved height was too small on mobile:** the bar now reserves `min-h-[52px]` on mobile (and `min-h-[36px]` from `sm` up), so multi-line announcements do not push the page down when they arrive.
+- **Raw images lacked intrinsic dimensions:** CMS banner, hero slide, category, social-highlight and blog images now carry `width`/`height` and `decoding="async"`, so the browser can reserve space before the image bytes arrive.
+- **Proof:** web `tsc --noEmit` 0; web ESLint on the changed files 0 errors (1 pre-existing `no-img-element` warning in `hero-carousel.tsx`); web `next build` compiled and generated 114 pages (build lint step printed `ESLint: Cannot convert undefined or null to object`, non-fatal in this environment). No web unit test files exist in this snapshot, so Vitest found no tests.
+- **Not verified:** browser-measured CLS on real pages (no browser in this workspace), Playwright e2e rerun, real deployment.
+
+## Customer authentication — 2026-12-19 update
+
+- **ID:** KI-094 (updated).
+- **Newly implemented:** Set ANAN Password (`POST /auth/password/set`) for Google-only accounts; Google sub tracking via `User.googleSub` with migration `20261219220000_customer_google_identity`; identity list (`GET /auth/identities`) and Google unlink (`POST /auth/identities/google/unlink`) with policy; security emails for password created, Google linked and Google unlinked; web proxy and security center UI for all three.
+- **Still blocked:** Real email delivery (Render email provider not configured); live Google sign-in with configured test client; safe ownership-proof linking flow for existing password accounts (currently links by email without re-auth challenge); nonce handling for Google token; staging E2E.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 18/18 pass.
+- **State:** Partial — code-side gaps reduced; external verification pending.
+
+## Customer authentication — safe linking update (2026-12-19)
+
+- **ID:** KI-094 (updated again).
+- **Newly implemented:** Safe ownership-proof linking in Google One Tap (password verification required before linking Google to an existing password account). Web UI password prompt added. `linkingRequired` response flag.
+- **Still blocked:** Render email provider not configured (RESEND_API_KEY + EMAIL_FROM needed); live Google sign-in verification; nonce handling for Google token; staging E2E.
+- **Email provider setup:** Set `RESEND_API_KEY` and `EMAIL_FROM` (or SMTP_HOST/SMTP_FROM) in Render environment variables, then redeploy. The code supports both Resend and SMTP.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass.
+- **State:** Partial — code-side gaps further reduced; external verification pending.
+
+## Customer auth Google linking & nonce hardening (2026-12-19)
+
+- **ID:** KI-094 (updated).
+- **Implemented:** Safe ownership-proof linking in Google One Tap (password verification required before linking Google to an existing password account). Password and nonce passed through DTO, controller and web proxy. Nonce replay protection added to Google ID token verification. Web UI password prompt for Google linking. `linkingRequired` response flag.
+- **Resolved:** Render email provider configured — `RESEND_API_KEY` set on `anan-api` service, `EMAIL_FROM=ANAN <onboarding@resend.dev>`, `EMAIL_PROVIDER=resend`, service redeployed (deploy `dep-dcjgfhtbedkc73fho8tg`, status `live`). Health check passed. No more "email provider is not configured" in logs.
+- **Still blocked:** Live Google sign-in verification (needs Google test user added in Google Cloud Console); staging E2E verification; real inbox delivery proof for welcome/verification/reset/login-alert/password-changed/2FA emails.
+- **Note:** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is already set on Vercel (production/preview/development) to `1070487496422-or19qi9os3d63l41e0l7u0audsera5d4.apps.googleusercontent.com`. Google OAuth client "ANAN Web Client" exists in Google Cloud Console. Live verification needs a test user added to the OAuth consent screen.
+- **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass; Render deploy live; health check `{"status":"ready"}`.
+- **State:** Code-side gaps resolved; email provider configured and deployed. External verification (live Google sign-in, inbox delivery proof, staging E2E) pending.

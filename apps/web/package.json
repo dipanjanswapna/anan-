@@ -16,6 +16,7 @@
     "@openuidev/react-ui": "0.20.6",
     "@openuidev/server": "0.9.1",
     "@sentry/nextjs": "^11.28.0",
+    "@vercel/speed-insights": "^2.1.1",
     "canvas-confetti": "^1.9.4",
     "lucide-react": "^0.468.0",
     "motion": "^15.0.3",

@@ -3,6 +3,7 @@ import {
 } from "@nestjs/common";
 import type { Response } from "express";
 import { CmsService } from "./cms.service";
+import { isActiveContentType } from "../media/media-file-types";
 
 @Controller("cms")
 export class CmsController {
@@ -66,9 +67,13 @@ export class CmsController {
     response.setHeader("Content-Length", String(buffer.length));
     response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     response.setHeader("X-Content-Type-Options", "nosniff");
-    response.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
-    if (asset.contentType === "image/svg+xml") {
+    // HTML, SVG, XML, JS and CSS can run script if opened inline: serve those
+    // as downloads in a sandbox instead of rendering them on the site origin.
+    if (isActiveContentType(asset.contentType)) {
+      response.setHeader("Content-Disposition", `attachment; filename="${safeName}"`);
       response.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    } else {
+      response.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
     }
     response.send(buffer);
   }

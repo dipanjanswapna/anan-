@@ -117,20 +117,20 @@ export function SellerDashboard() {
 
   if (loading) {
     return (
-      <div className="space-y-4" aria-busy="true">
-        <div className="h-28 animate-pulse rounded-[4px] bg-[#F1F7F3]" />
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[0, 1, 2].map((key) => <div key={key} className="h-24 animate-pulse rounded-[4px] bg-[#F3F7FA]" />)}
+      <div className="compact-page space-y-3" aria-busy="true">
+        <div className="h-20 animate-pulse rounded-[4px] bg-[#F1F7F3]" />
+        <div className="grid gap-2 sm:grid-cols-3">
+          {[0, 1, 2].map((key) => <div key={key} className="h-20 animate-pulse rounded-[4px] bg-[#F3F7FA]" />)}
         </div>
-        <p className="pt-1 text-[12px] text-[#9AA3AF]">Loading your seller workspace…</p>
+        <p className="pt-1 text-[11.5px] text-[#9AA3AF]">Loading your seller workspace…</p>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="rounded-[4px] border border-[#E7EDF3] bg-white p-8">
-        <p role="alert" className="text-[13px] font-semibold text-[#B0243F]">{error || "Seller workspace unavailable."}</p>
+      <div className="rounded-[4px] border border-[#E7EDF3] bg-white p-4">
+        <p role="alert" className="text-[12.5px] font-semibold text-[#B0243F]">{error || "Seller workspace unavailable."}</p>
         <Link href="/seller/login" className="mt-3 inline-flex text-[11px] font-bold uppercase tracking-[.06em] text-[#2F8A5B] underline underline-offset-2">
           Sign in again
         </Link>
@@ -146,52 +146,52 @@ export function SellerDashboard() {
   const recent = data.orders.slice(0, 4);
 
   return (
-    <div className="space-y-6">
-      <header className="overflow-hidden rounded-[4px] border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-5 sm:p-7">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="compact-page space-y-3">
+      <header className="rounded-[4px] border border-[#DDF3E4] bg-[linear-gradient(120deg,#F1FBF4_0%,#F0F8FF_52%,#F4F1FF_100%)] p-3 sm:p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[9.5px] font-bold uppercase tracking-[.2em] text-[#2F8A5B]">Store overview</p>
-            <h1 className="mt-2 truncate text-[25px] font-extrabold leading-tight tracking-[-.02em] text-[#22303F] sm:text-[29px]">
+            <p className="text-[9.5px] font-bold uppercase tracking-[.16em] text-[#2F8A5B]">Store overview</p>
+            <h1 className="mt-1 truncate text-[22px] font-extrabold leading-tight tracking-[-.02em] text-[#22303F]">
               {data.seller.storeName}
             </h1>
-            <p className="mt-2 max-w-xl text-[12px] leading-5 text-[#5C6875]">
+            <p className="mt-1 max-w-xl text-[11.5px] leading-4 text-[#5C6875]">
               Your orders, listings and money in one place. Orders are yours to accept or cancel — no Admin approval step.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Link href="/seller/orders" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#2F8A5B] px-4 text-[11.5px] font-bold text-white shadow-[0_6px_18px_rgba(47,138,91,.24)] transition hover:bg-[#277A50]">
-              <ShoppingBag size={14} aria-hidden /> Manage orders
+          <div className="flex flex-wrap gap-1.5">
+            <Link href="/seller/orders" className="compact-btn compact-btn-primary" style={{ background: "#2F8A5B", borderColor: "#2F8A5B" }}>
+              <ShoppingBag size={13} aria-hidden /> Manage orders
             </Link>
-            <Link href={`/stores/${encodeURIComponent(data.seller.storeSlug)}`} className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#CFE9DA] bg-white/80 px-4 text-[11.5px] font-bold text-[#2F7A56] transition hover:border-[#9FD6B8]">
-              <Store size={14} aria-hidden /> View store
+            <Link href={`/stores/${encodeURIComponent(data.seller.storeSlug)}`} className="compact-btn">
+              <Store size={13} aria-hidden /> View store
             </Link>
           </div>
         </div>
       </header>
 
-      <section aria-label="Order totals" className="grid gap-3 sm:grid-cols-3">
+      <section aria-label="Order totals" className="grid gap-2 sm:grid-cols-3">
         {stats.map((stat) => (
           <Link
             key={stat.label}
             href={stat.href}
-            className={`group rounded-[4px] border border-[#E7EDF3] bg-gradient-to-br ${stat.ring} p-5 transition hover:border-[#BFDCE8]`}
+            className={`group rounded-[4px] border border-[#E7EDF3] bg-gradient-to-br ${stat.ring} p-3 transition hover:border-[#BFDCE8]`}
           >
             <div className="flex items-start justify-between gap-2">
-              <p className="text-[10px] font-bold uppercase tracking-[.1em] text-[#7C8794]">{stat.label}</p>
-              <ArrowRight size={14} className="text-[#A9B4BF] transition group-hover:translate-x-0.5 group-hover:text-[#2F8A5B]" aria-hidden />
+              <p className="text-[10px] font-bold uppercase tracking-[.08em] text-[#7C8794]">{stat.label}</p>
+              <ArrowRight size={13} className="text-[#A9B4BF] transition group-hover:translate-x-0.5 group-hover:text-[#2F8A5B]" aria-hidden />
             </div>
-            <p className={`mt-2 text-[30px] font-extrabold leading-none tracking-[-.02em] ${stat.tone}`}>{stat.value}</p>
-            <p className="mt-2 text-[11px] text-[#5C6875]">{stat.detail}</p>
+            <p className={`mt-1.5 text-[24px] font-extrabold leading-none tracking-[-.02em] ${stat.tone}`}>{stat.value}</p>
+            <p className="mt-1 text-[11px] text-[#5C6875]">{stat.detail}</p>
           </Link>
         ))}
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-[1.15fr_.85fr]">
-        <section aria-labelledby="recent-orders" className="rounded-[4px] border border-[#E7EDF3] bg-white">
-          <div className="flex items-center justify-between gap-2 border-b border-[#F0F4F8] px-5 py-3.5">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,.85fr)]">
+        <section aria-labelledby="recent-orders" className="overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-[#F0F4F8] px-3 py-2.5">
             <div>
-              <h2 id="recent-orders" className="text-[14px] font-extrabold text-[#22303F]">Recent orders</h2>
-              <p className="mt-0.5 text-[11px] text-[#7C8794]">Open an order to accept, cancel or ship it.</p>
+              <h2 id="recent-orders" className="text-[13px] font-extrabold text-[#22303F]">Recent orders</h2>
+              <p className="text-[11px] text-[#7C8794]">Open an order to accept, cancel or ship it.</p>
             </div>
             <Link href="/seller/orders" className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2F8A5B]">
               All orders <ArrowRight size={12} aria-hidden />
@@ -201,15 +201,15 @@ export function SellerDashboard() {
             <ul className="divide-y divide-[#F0F4F8]">
               {recent.map((order) => (
                 <li key={order.id}>
-                  <Link href="/seller/orders" className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 transition hover:bg-[#FAFCFD]">
+                  <Link href="/seller/orders" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 transition hover:bg-[#FAFCFD]">
                     <div className="min-w-0">
                       <p className="font-mono text-[11.5px] font-extrabold text-[#22303F]">#{order.id.slice(-8).toUpperCase()}</p>
                       <p className="mt-0.5 truncate text-[10.5px] text-[#7C8794]">
                         {order.items.map((item) => `${item.productNameEn} × ${item.quantity}`).join(", ") || "Order items"}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] ${statusTone[order.status] ?? "bg-[#F2F3F6] text-[#6B7183]"}`}>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em] ${statusTone[order.status] ?? "bg-[#F2F3F6] text-[#6B7183]"}`}>
                         {order.status.replaceAll("_", " ")}
                       </span>
                       <span className="text-[11.5px] font-extrabold text-[#22303F]">{money(order.subtotalPaisa)}</span>
@@ -219,28 +219,28 @@ export function SellerDashboard() {
               ))}
             </ul>
           ) : (
-            <div className="px-5 py-10 text-center">
-              <Package size={20} className="mx-auto text-[#C4CDD6]" aria-hidden />
-              <p className="mt-2 text-[12px] font-bold text-[#22303F]">No orders yet</p>
-              <p className="mt-1 text-[11px] text-[#7C8794]">A new customer order shows up here straight away.</p>
+            <div className="px-3 py-6 text-center">
+              <Package size={18} className="mx-auto text-[#C4CDD6]" aria-hidden />
+              <p className="mt-1.5 text-[12px] font-bold text-[#22303F]">No orders yet</p>
+              <p className="mt-0.5 text-[11px] text-[#7C8794]">A new customer order shows up here straight away.</p>
             </div>
           )}
         </section>
 
-        <section aria-labelledby="quick-actions" className="rounded-[4px] border border-[#E7EDF3] bg-white">
-          <div className="border-b border-[#F0F4F8] px-5 py-3.5">
-            <h2 id="quick-actions" className="text-[14px] font-extrabold text-[#22303F]">Jump to</h2>
-            <p className="mt-0.5 text-[11px] text-[#7C8794]">Every part of your store, one tap away.</p>
+        <section aria-labelledby="quick-actions" className="min-w-0 overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
+          <div className="border-b border-[#F0F4F8] px-3 py-2.5">
+            <h2 id="quick-actions" className="text-[13px] font-extrabold text-[#22303F]">Jump to</h2>
+            <p className="text-[11px] text-[#7C8794]">Every part of your store, one tap away.</p>
           </div>
-          <div className="grid gap-2 p-3 sm:grid-cols-2">
+          <div className="grid gap-1.5 p-2 sm:grid-cols-2">
             {quickLinks.map((link) => (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`group flex items-center gap-2.5 rounded-xl border border-transparent bg-gradient-to-br ${link.tone} px-3 py-2.5 transition hover:border-[#D7E6EE]`}
+                className={`group flex items-center gap-2 rounded-[4px] border border-transparent bg-gradient-to-br ${link.tone} px-2.5 py-2 transition hover:border-[#D7E6EE]`}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/80">
-                  <link.icon size={15} aria-hidden />
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[4px] bg-white/80">
+                  <link.icon size={14} aria-hidden />
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-[11.5px] font-bold text-[#22303F]">{link.label}</span>
@@ -252,27 +252,27 @@ export function SellerDashboard() {
         </section>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-labelledby="preorder-overview" className="rounded-[4px] border border-[#E7EDF3] bg-white p-5">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <section aria-labelledby="preorder-overview" className="min-w-0 rounded-[4px] border border-[#E7EDF3] bg-white p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h2 id="preorder-overview" className="text-[14px] font-extrabold text-[#22303F]">Pre-orders</h2>
-              <p className="mt-0.5 text-[11px] text-[#7C8794]">Demand, advance money and stock arrival.</p>
+              <h2 id="preorder-overview" className="text-[13px] font-extrabold text-[#22303F]">Pre-orders</h2>
+              <p className="text-[11px] text-[#7C8794]">Demand, advance money and stock arrival.</p>
             </div>
             <Link href="/seller/preorders" className="text-[11px] font-bold text-[#2F8A5B] underline">Manage</Link>
           </div>
           {preOrders && preOrders.campaigns > 0 ? (
             <>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
                 {[
                   ["Reservations", `${preOrders.totalReservations} (${preOrders.reservedQuantity} units)`],
                   ["Advance collected", formatTaka(preOrders.advanceCollectedPaisa)],
                   ["Still to collect", formatTaka(preOrders.remainingPaisa)],
                   ["Target reached", preOrders.targetQuantity ? `${Math.min(100, Math.round((preOrders.reservedQuantity / preOrders.targetQuantity) * 100))}%` : "No target"],
                 ].map(([title, value]) => (
-                  <div key={title} className="rounded-xl bg-[#F6FAF8] p-3">
+                  <div key={title} className="rounded-[4px] bg-[#F6FAF8] px-2.5 py-2">
                     <p className="text-[9.5px] font-bold uppercase tracking-[.08em] text-[#7C8794]">{title}</p>
-                    <p className="mt-1 text-[12px] font-bold text-[#22303F]">{value}</p>
+                    <p className="mt-0.5 text-[12px] font-bold text-[#22303F]">{value}</p>
                   </div>
                 ))}
               </div>
@@ -281,29 +281,29 @@ export function SellerDashboard() {
               ) : null}
             </>
           ) : (
-            <p className="mt-3 rounded-xl bg-[#F6FAF8] p-3 text-[11px] leading-5 text-[#6B7683]">
+            <p className="mt-2 rounded-[4px] bg-[#F6FAF8] px-2.5 py-2 text-[11px] leading-5 text-[#6B7683]">
               No pre-order campaign yet. Start one from a product page to collect advance before stock arrives.
             </p>
           )}
         </section>
 
         {policies.length ? (
-          <section aria-labelledby="selling-rules" className="rounded-[4px] border border-[#E7EDF3] bg-white">
-            <div className="border-b border-[#F0F4F8] px-5 py-3.5">
-              <h2 id="selling-rules" className="text-[14px] font-extrabold text-[#22303F]">How selling works</h2>
-              <p className="mt-0.5 text-[11px] text-[#7C8794]">The same rules the Admin console shows you.</p>
+          <section aria-labelledby="selling-rules" className="min-w-0 overflow-hidden rounded-[4px] border border-[#E7EDF3] bg-white">
+            <div className="border-b border-[#F0F4F8] px-3 py-2.5">
+              <h2 id="selling-rules" className="text-[13px] font-extrabold text-[#22303F]">How selling works</h2>
+              <p className="text-[11px] text-[#7C8794]">The same rules the Admin console shows you.</p>
             </div>
             <ul className="divide-y divide-[#F0F4F8]">
               {policyKeys.map((key) => {
                 const policy = policies.find((item) => item.key === key);
                 if (!policy) return null;
                 return (
-                  <li key={policy.key} className="flex flex-wrap items-start justify-between gap-2 px-5 py-3">
+                  <li key={policy.key} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2">
                     <div className="min-w-0 max-w-md">
                       <p className="text-[11.5px] font-bold text-[#22303F]">{policy.label}</p>
-                      <p className="mt-0.5 text-[10.5px] leading-5 text-[#5C6875]">{policy.summary}</p>
+                      <p className="mt-0.5 text-[10.5px] leading-4 text-[#5C6875]">{policy.summary}</p>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.06em] ${policyTone[policy.status]}`}>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em] ${policyTone[policy.status]}`}>
                       {policy.status}</span>
                   </li>
                 );
@@ -313,15 +313,15 @@ export function SellerDashboard() {
         ) : null}
       </div>
 
-      <section className="grid gap-2 rounded-[4px] border border-[#E7EDF3] bg-[linear-gradient(120deg,#F7FCF9_0%,#F7FBFF_100%)] p-4 sm:grid-cols-3">
+      <section className="grid gap-1.5 rounded-[4px] border border-[#E7EDF3] bg-[linear-gradient(120deg,#F7FCF9_0%,#F7FBFF_100%)] p-2.5 sm:grid-cols-3">
         {[
           { href: "/seller/products/new", label: "Add a product", detail: "Save as a draft anytime", icon: Plus },
           { href: "/seller/promotions", label: "Coupons", detail: "Discounts for your buyers", icon: BadgePercent },
           { href: "/seller/chat", label: "Messages", detail: "Answer buyer questions", icon: MessageSquare },
         ].map((item) => (
-          <Link key={item.href} href={item.href} className="flex items-center gap-2.5 rounded-xl px-2 py-2 transition hover:bg-white">
-            <span className="grid h-9 w-9 place-items-center rounded-lg bg-white text-[#2F8A5B] shadow-[0_1px_2px_rgba(34,48,63,.06)]">
-              <item.icon size={15} aria-hidden />
+          <Link key={item.href} href={item.href} className="flex items-center gap-2 rounded-[4px] px-2 py-1.5 transition hover:bg-white">
+            <span className="grid h-7 w-7 place-items-center rounded-[4px] bg-white text-[#2F8A5B] shadow-[0_1px_2px_rgba(34,48,63,.06)]">
+              <item.icon size={14} aria-hidden />
             </span>
             <span>
               <span className="block text-[11.5px] font-bold text-[#22303F]">{item.label}</span>

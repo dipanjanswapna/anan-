@@ -22,7 +22,7 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @anan/api build
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @anan/api exec prisma migrate deploy && pnpm --filter @anan/api build
     startCommand: pnpm --filter @anan/api start
     healthCheckPath: /api/v1/health/ready
     envVars:

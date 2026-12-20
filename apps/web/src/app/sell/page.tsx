@@ -28,10 +28,9 @@ const benefits = [
 
 export default async function SellOnAnanPage() {
   const [config, categories] = await Promise.all([
-    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
+    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; otpEnabled: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
     fetchJson<Array<{ id: string; nameEn: string; slug: string }>>("/catalog/categories"),
   ]);
-
   return (
     <main className="min-h-screen bg-[var(--color-bg-page)] lg:h-dvh lg:overflow-hidden lg:grid lg:grid-cols-[.85fr_1.15fr]">
       {/* Marketing column — scrolls on its own on desktop, stacks on mobile. */}
@@ -91,7 +90,6 @@ export default async function SellOnAnanPage() {
               Seller sign in
             </Link>
           </div>
-
           <div className="rounded-[4px] border border-[var(--color-border)] bg-white p-5 shadow-[var(--shadow-nav)] sm:p-7">
             <SellerApplicationForm config={config} categories={categories ?? []} />
           </div>

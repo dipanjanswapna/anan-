@@ -5,6 +5,7 @@ import { toast } from "@/components/toast";
 import { useRouter } from "next/navigation";
 import { formatDateTime } from "@/lib/format";
 import { confirmAction } from "@/components/confirm-dialog";
+import { InFormImageUpload } from "@/components/in-form-image-upload";
 
 type Category = {
   id: string;
@@ -20,6 +21,7 @@ type Category = {
   ownProductCount: number;
   childCount: number;
   attributeCount: number;
+  imageUrl?: string | null;
   updatedAt: string;
 };
 
@@ -42,9 +44,10 @@ type Draft = {
   slug: string;
   sortOrder: string;
   isActive: boolean;
+  imageUrl: string;
 };
 
-const emptyDraft: Draft = { nameEn: "", nameBn: "", parentId: "", slug: "", sortOrder: "", isActive: true };
+const emptyDraft: Draft = { nameEn: "", nameBn: "", parentId: "", slug: "", sortOrder: "", isActive: true, imageUrl: "" };
 
 const inputClass =
   "h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[13px] text-[#282C3F] outline-none focus:border-[#FF3F6C]";
@@ -133,6 +136,7 @@ export function AdminCategories() {
           ...(draft.parentId ? { parentId: draft.parentId } : {}),
           ...(draft.slug.trim() ? { slug: draft.slug.trim() } : {}),
           ...(draft.sortOrder.trim() ? { sortOrder: Number(draft.sortOrder) } : {}),
+          ...(draft.imageUrl.trim() ? { imageUrl: draft.imageUrl.trim() } : {}),
           isActive: draft.isActive,
         }),
       });
@@ -160,6 +164,7 @@ export function AdminCategories() {
           slug: editDraft.slug.trim(),
           parentId: editDraft.parentId || null,
           ...(editDraft.sortOrder.trim() ? { sortOrder: Number(editDraft.sortOrder) } : {}),
+          ...(editDraft.imageUrl.trim() ? { imageUrl: editDraft.imageUrl.trim() } : {}),
           isActive: editDraft.isActive,
         }),
       },
@@ -225,6 +230,15 @@ export function AdminCategories() {
                 <option value="yes">Active</option>
                 <option value="no">Inactive</option>
               </select>
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelClass}>Category image</label>
+              <InFormImageUpload
+                value={draft.imageUrl || null}
+                altText="Category image"
+                onAssetChange={(_id, url) => setDraft((current) => ({ ...current, imageUrl: url ?? "" }))}
+                onRemove={() => setDraft((current) => ({ ...current, imageUrl: "" }))}
+              />
             </div>
           </div>
           <button
@@ -300,6 +314,7 @@ export function AdminCategories() {
                             slug: category.slug,
                             sortOrder: String(category.sortOrder),
                             isActive: category.isActive,
+                            imageUrl: (category as { imageUrl?: string | null }).imageUrl ?? "",
                           });
                         }}
                         className="rounded-lg border border-[#D4D5D9] px-2.5 py-1.5 text-[11px] font-bold text-[#535766]"
@@ -399,6 +414,15 @@ export function AdminCategories() {
                             <option value="yes">Active</option>
                             <option value="no">Inactive</option>
                           </select>
+                        </div>
+                        <div className="sm:col-span-2 lg:col-span-3">
+                          <label className={labelClass}>Category image</label>
+                          <InFormImageUpload
+                            value={editDraft.imageUrl || null}
+                            altText="Category image"
+                            onAssetChange={(_id, url) => setEditDraft((current) => ({ ...current, imageUrl: url ?? "" }))}
+                            onRemove={() => setEditDraft((current) => ({ ...current, imageUrl: "" }))}
+                          />
                         </div>
                       </div>
                       <div className="mt-3 flex flex-wrap items-center gap-2">

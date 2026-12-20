@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LoaderCircle, LockKeyhole, Mail, Smartphone } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "@/components/toast";
 
-type Mode = "signin" | "signup" | "reset";
+type Mode = "signin" | "signup";
 type Identity = "email" | "phone";
 type Workspace = "CUSTOMER" | "SELLER" | "ADMIN";
 
@@ -29,17 +29,25 @@ const noticeClass = "rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 p
 const errorClass = "rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]";
 
 const homeFor = (role: string, nextPath: string) => {
-  if (nextPath && nextPath !== "/account") return nextPath;
+  if (nextPath && nextPath !== "/account" && nextPath !== "/") return nextPath;
   if (role === "SELLER") return "/seller/dashboard";
   if (role === "ADMIN" || role === "STAFF") return "/admin";
   return "/account";
 };
 
+function passwordChecks(value: string) {
+  return [
+    { label: "At least 12 characters", ok: value.length >= 12 },
+    { label: "Upper and lower case letters", ok: /[a-z]/.test(value) && /[A-Z]/.test(value) },
+    { label: "At least one number", ok: /\d/.test(value) },
+    { label: "At least one symbol", ok: /[^A-Za-z0-9]/.test(value) },
+  ];
+}
+
 export function PasswordAuthForm({
   mode,
   nextPath = "/account",
   workspace = "CUSTOMER",
-  smsEnabled = false,
 }: {
   mode: Mode;
   nextPath?: string;
@@ -47,17 +55,22 @@ export function PasswordAuthForm({
   smsEnabled?: boolean;
 }) {
   const router = useRouter();
-  const [identity, setIdentity] = useState<Identity>(workspace === "ADMIN" ? "email" : "phone");
+  const [identity, setIdentity] = useState<Identity>("email");
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [step, setStep] = useState<"form" | "code" | "reset">("form");
+  const [accepted, setAccepted] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
+  const [showPassword, setShowPassword] = useState(false);
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const checks = passwordChecks(password);
+  const strength = checks.filter((check) => check.ok).length;
 
   async function post(path: string, body: unknown) {
     const response = await fetch(`/api/auth/password/${path}`, {
@@ -72,10 +85,14 @@ export function PasswordAuthForm({
   function validate() {
     const errors: Record<string, string> = {};
     if (mode === "signup" && name.trim().length < 2) errors.name = "Tell us your name (at least 2 characters).";
-    if (identity === "email" ? !isValidEmail(identifier.trim()) : !isValidPhone(normalizePhone(identifier))) {
-      errors.identifier = identity === "email" ? "Enter a valid email address." : "Enter a valid Bangladeshi mobile number, for example 01712345678.";
+    const emailOnly = mode === "signup" || identity === "email";
+    if (emailOnly ? !isValidEmail(identifier.trim()) : !isValidPhone(normalizePhone(identifier))) {
+      errors.identifier = emailOnly ? "Enter a valid email address." : "Enter a valid Bangladeshi mobile number, for example 01712345678.";
     }
     if (password.length < 12) errors.password = "Use at least 12 characters with upper case, lower case, a number and a symbol.";
+    else if (checks.some((check) => !check.ok)) errors.password = "Use upper case, lower case, a number and a symbol.";
+    if (mode === "signup" && confirmPassword !== password) errors.confirmPassword = "Both passwords must match.";
+    if (mode === "signup" && !accepted) errors.terms = "Please accept the terms and privacy notice to create an account.";
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
   }
@@ -92,44 +109,31 @@ export function PasswordAuthForm({
           identifier: identity === "phone" ? normalizePhone(identifier) : identifier.trim(),
           password,
           workspace,
+          rememberDevice,
         });
         if (!response.ok) throw new Error(String(data.message ?? "Sign-in failed."));
+        if (data.mfaRequired === true && typeof data.mfaChallengeToken === "string") {
+          setMfaToken(data.mfaChallengeToken);
+          setMfaCode("");
+          setNotice(String(data.message ?? "Enter the code from your authenticator app."));
+          return;
+        }
         const user = data.user as { role?: string } | undefined;
         window.dispatchEvent(new Event("anan:auth-changed"));
         router.push(homeFor(user?.role ?? "", nextPath));
         router.refresh();
         return;
       }
-      if (mode === "signup") {
-        const { response, data } = await post("signup", {
-          name: name.trim(),
-          ...(identity === "email" ? { email: identifier.trim() } : { phone: normalizePhone(identifier) }),
-          password,
-        });
-        if (!response.ok) throw new Error(String(data.message ?? "We could not create your account."));
-        if (identity === "phone" && (smsEnabled || data.otpSent === true)) {
-          // When SMS OTP is on, a phone account verifies the number at sign-up.
-          // With SMS switched off, the account is signed in immediately.
-          setStep("code");
-          setNotice(
-            data.otpSent === true
-              ? "Check your SMS for the 6-digit code. Your account is ready once the number is verified."
-              : "We could not send the code. Tap ‘Send a new code’ to try again.",
-          );
-          return;
-        }
-        window.dispatchEvent(new Event("anan:auth-changed"));
-        router.push("/account");
-        router.refresh();
-        return;
-      }
-      // reset — step one asks for the code
-      const { response, data } = await post("reset/request", {
-        identifier: identity === "email" ? identifier.trim() : normalizePhone(identifier),
+      const { response, data } = await post("signup", {
+        name: name.trim(),
+        email: identifier.trim(),
+        password,
       });
-      if (!response.ok) throw new Error(String(data.message ?? "We could not send a reset code."));
-      setStep("reset");
-      setNotice(String(data.message ?? "If this number belongs to an account, a code has been sent."));
+      if (!response.ok) throw new Error(String(data.message ?? "We could not create your account."));
+      toast("Account created");
+      window.dispatchEvent(new Event("anan:auth-changed"));
+      router.push(nextPath === "/account" ? "/account/security" : nextPath);
+      router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Try again.");
     } finally {
@@ -137,36 +141,26 @@ export function PasswordAuthForm({
     }
   }
 
-  async function submitCode(event: FormEvent) {
+  async function submitMfa(event: FormEvent) {
     event.preventDefault();
     setError("");
-    if (!/^\d{6}$/.test(code)) {
-      setFieldErrors({ code: "Enter the 6-digit code from your SMS." });
+    const candidate = mfaCode.trim().toUpperCase();
+    if (!/^\d{6}$/.test(candidate) && !/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/.test(candidate)) {
+      setFieldErrors({ mfa: "Enter the 6-digit code or an XXXX-XXXX recovery code." });
       return;
     }
     setFieldErrors({});
     setBusy(true);
     try {
-      if (mode === "signup") {
-        const { response, data } = await post("phone/verify", { code });
-        if (!response.ok) throw new Error(String(data.message ?? "That code could not be verified."));
-        window.dispatchEvent(new Event("anan:auth-changed"));
-        router.push("/account");
-        router.refresh();
-        return;
-      }
-      const { response, data } = await post("reset", {
-        identifier: identity === "email" ? identifier.trim() : normalizePhone(identifier),
-        code,
-        newPassword,
+      const { response, data } = await post("login/mfa", {
+        challengeToken: mfaToken,
+        code: candidate,
       });
-      if (!response.ok) throw new Error(String(data.message ?? "Your password could not be changed."));
-      setStep("form");
-      setPassword("");
-      setNewPassword("");
-      setCode("");
-      setNotice("Your password is changed. Sign in with the new password.");
-      toast("Password updated");
+      if (!response.ok) throw new Error(String(data.message ?? "That code could not be verified."));
+      const user = data.user as { role?: string } | undefined;
+      window.dispatchEvent(new Event("anan:auth-changed"));
+      router.push(homeFor(user?.role ?? "", nextPath));
+      router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Something went wrong. Try again.");
     } finally {
@@ -174,186 +168,220 @@ export function PasswordAuthForm({
     }
   }
 
-  const heading = mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Reset password";
-  const submitLabel = mode === "signin" ? "Sign in" : mode === "signup" ? "Create my account" : "Send reset code";
+  const heading = mode === "signin" ? "Welcome back." : "Create your account.";
+  const submitLabel = mode === "signin" ? "Sign in" : "Create account";
 
-  return (
-    <div className="auth-card rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7 commerce-rise">
-      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
-
-      {step === "code" ? (
-        <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
-          <p className={noticeClass}>Code sent to the mobile number on <strong>{identity === "email" ? identifier.trim() : normalizePhone(identifier)}</strong>.</p>
-          <div>
-            <label className={label} htmlFor="pw-code">6-digit code</label>
-            <input
-              id="pw-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              className="h-14 w-full rounded-[4px] border border-[#D4D5D9] text-center text-[20px] font-bold tracking-[.45em] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
-              placeholder="000000"
-            />
-            {fieldErrors.code ? <p className={errorText}>{fieldErrors.code}</p> : null}
-          </div>
-          {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
-          {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
-            {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
-            {busy ? "Verifying…" : "Verify number"}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setError("");
-              setBusy(true);
-              try {
-                const { response, data } = await post("phone/request", {});
-                if (!response.ok) throw new Error(String(data.message ?? "We could not send a new code."));
-                setNotice("A new code is on its way. Check your SMS.");
-              } catch (cause) {
-                setError(cause instanceof Error ? cause.message : "We could not send a new code.");
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="w-full text-[11px] font-bold uppercase tracking-[.05em] text-[#C21847]"
-          >
-            Send a new code
-          </button>
-        </form>
-      ) : step === "reset" ? (
-        <form onSubmit={submitCode} className="mt-4 space-y-3.5" noValidate>
+  if (mfaToken) {
+    return (
+      <div className="auth-card commerce-rise rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
+          <ShieldCheck size={12} aria-hidden /> Two-factor verification
+        </p>
+        <h2 className="mt-2 text-[19px] font-extrabold tracking-[-.01em] text-[#282C3F]">Enter your code</h2>
+        <form onSubmit={submitMfa} className="mt-4 space-y-3.5" noValidate>
           {notice ? <p className={noticeClass}>{notice}</p> : null}
           <div>
-            <label className={label} htmlFor="reset-code">6-digit code</label>
+            <label className={label} htmlFor="mfa-code">Authenticator code or recovery code</label>
             <input
-              id="reset-code"
-              inputMode="numeric"
-              maxLength={6}
-              value={code}
-              onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-              className="h-14 w-full rounded-[4px] border border-[#D4D5D9] text-center text-[20px] font-bold tracking-[.45em] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+              id="mfa-code"
+              inputMode="text"
+              autoComplete="one-time-code"
+              maxLength={9}
+              value={mfaCode}
+              onChange={(event) => setMfaCode(event.target.value)}
+              className="h-14 w-full rounded-[4px] border border-[#D4D5D9] bg-white text-center text-[20px] font-bold tracking-[.35em] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
               placeholder="000000"
             />
-          </div>
-          <div>
-            <label className={label} htmlFor="reset-password">New password</label>
-            <input
-              id="reset-password"
-              type="password"
-              autoComplete="new-password"
-              className={field}
-              value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
-            />
+            {fieldErrors.mfa ? <p className={errorText}>{fieldErrors.mfa}</p> : null}
+            <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
+              Lost your authenticator? Enter one unused recovery code (XXXX-XXXX). Each code works once.
+            </p>
           </div>
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
           <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
-            {busy ? "Saving…" : "Set new password"}
+            {busy ? "Verifying…" : "Verify and sign in"}
           </button>
           <button
             type="button"
-            onClick={() => { setStep("form"); setError(""); setNotice(""); }}
+            onClick={() => { setMfaToken(""); setError(""); setNotice(""); }}
             className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#535766]"
           >
             <ArrowLeft size={13} aria-hidden /> Back to sign in
           </button>
         </form>
-      ) : (
-        <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
-          <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Sign-in identity">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={identity === "email"}
-              onClick={() => { setIdentity("email"); setFieldErrors({}); }}
-              className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "email" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
-            >
-              <Mail size={13} aria-hidden /> Email
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={identity === "phone"}
-              onClick={() => { setIdentity("phone"); setFieldErrors({}); }}
-              className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "phone" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
-            >
-              <Smartphone size={13} aria-hidden /> Mobile
-            </button>
-          </div>
+      </div>
+    );
+  }
 
-          {mode === "signup" ? (
-            <div>
-              <label className={label} htmlFor="pw-name">Full name</label>
-              <input id="pw-name" className={field} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={100} />
-              {fieldErrors.name ? <p className={errorText}>{fieldErrors.name}</p> : null}
+  return (
+    <div className="auth-card commerce-rise rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
+      <p className="mt-2 text-[14px] font-extrabold tracking-[-.01em] text-[#282C3F]">
+        {mode === "signin" ? "Sign in securely to your ANAN account." : "Sign up with your email address."}
+      </p>
+
+      <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
+        {mode === "signin" ? (
+          <>
+            <p className={label}>Sign in with</p>
+            <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="Sign-in identity">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={identity === "email"}
+                onClick={() => { setIdentity("email"); setFieldErrors({}); }}
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "email" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
+              >
+                <Mail size={13} aria-hidden /> Email
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={identity === "phone"}
+                onClick={() => { setIdentity("phone"); setFieldErrors({}); }}
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "phone" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
+              >
+                <Smartphone size={13} aria-hidden /> Mobile
+              </button>
             </div>
-          ) : null}
+          </>
+        ) : null}
 
+        {mode === "signup" ? (
           <div>
-            <label className={label} htmlFor="pw-identifier">{identity === "email" ? "Email address" : "Mobile number"}</label>
-            <input
-              id="pw-identifier"
-              type={identity === "email" ? "email" : "tel"}
-              inputMode={identity === "email" ? "email" : "tel"}
-              autoComplete={identity === "email" ? "email" : "tel"}
-              className={field}
-              value={identifier}
-              onChange={(event) => setIdentifier(event.target.value)}
-              placeholder={identity === "email" ? "you@example.com" : "01712345678"}
-              maxLength={254}
-            />
-            {fieldErrors.identifier ? <p className={errorText}>{fieldErrors.identifier}</p> : null}
+            <label className={label} htmlFor="pw-name">Full name</label>
+            <input id="pw-name" className={field} value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" maxLength={100} placeholder="e.g. Ayesha Rahman" />
+            {fieldErrors.name ? <p className={errorText}>{fieldErrors.name}</p> : null}
           </div>
+        ) : null}
 
-          {mode !== "reset" ? (
-            <div>
-              <label className={label} htmlFor="pw-password">Password</label>
-              <input
-                id="pw-password"
-                type="password"
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                className={field}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                maxLength={200}
-              />
-              {fieldErrors.password ? <p className={errorText}>{fieldErrors.password}</p> : null}
-            </div>
+        <div>
+          <label className={label} htmlFor="pw-identifier">{identity === "email" || mode === "signup" ? "Email address" : "Mobile number"}</label>
+          <input
+            id="pw-identifier"
+            type={identity === "email" || mode === "signup" ? "email" : "tel"}
+            inputMode={identity === "email" || mode === "signup" ? "email" : "tel"}
+            autoComplete={identity === "email" || mode === "signup" ? "email" : "tel"}
+            className={field}
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
+            placeholder={identity === "email" || mode === "signup" ? "you@example.com" : "01712345678"}
+            maxLength={254}
+          />
+          {identity === "email" || mode === "signup" ? (
+            <p className="mt-1.5 text-[10.5px] leading-4 text-[#5F636E]">
+              {mode === "signup" ? "We will send a verification link to this address." : "Enter your email address."}
+            </p>
           ) : null}
+          {fieldErrors.identifier ? <p className={errorText}>{fieldErrors.identifier}</p> : null}
+        </div>
 
-          {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
-
-          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
-            {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
-            {busy ? "Please wait…" : submitLabel}
-          </button>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#535766]">
-            {mode === "signin" ? (
-              <>
-                <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Create an account</Link>
-                {smsEnabled ? (
-                  <Link href="/login/reset" className="font-bold text-[#C21847] hover:underline">Forgot password?</Link>
-                ) : null}
-              </>
-            ) : mode === "signup" ? (
-              <Link href="/login" className="font-bold text-[#C21847] hover:underline">Already have an account? Sign in</Link>
-            ) : (
-              <Link href="/login" className="font-bold text-[#C21847] hover:underline">Back to sign in</Link>
-            )}
+        <div>
+          <label className={label} htmlFor="pw-password">Password</label>
+          <div className="relative">
+            <input
+              id="pw-password"
+              type={showPassword ? "text" : "password"}
+              autoComplete={mode === "signup" ? "new-password" : "current-password"}
+              className={`${field} pr-11`}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              maxLength={200}
+              placeholder={mode === "signin" ? "Enter your password" : "Create a strong password"}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-[4px] text-[#535766] hover:text-[#282C3F]"
+            >
+              {showPassword ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
+            </button>
           </div>
-        </form>
-      )}
+          {mode === "signup" ? (
+            <>
+              <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden>
+                {[0, 1, 2, 3].map((index) => (
+                  <span key={index} className={`h-1 rounded-full ${index < strength ? (strength === 4 ? "bg-[#03A685]" : strength >= 2 ? "bg-[#FF905A]" : "bg-[#D61C4E]") : "bg-[#EAEAEC]"}`} />
+                ))}
+              </div>
+              <ul className="mt-2 grid gap-0.5 text-[10.5px] leading-4 text-[#535766]">
+                {checks.map((check) => (
+                  <li key={check.label} className={check.ok ? "text-[#037A61]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {fieldErrors.password ? <p className={errorText}>{fieldErrors.password}</p> : null}
+        </div>
+
+        {mode === "signup" ? (
+          <>
+            <div>
+              <label className={label} htmlFor="pw-confirm">Confirm password</label>
+              <input
+                id="pw-confirm"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                className={field}
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                maxLength={200}
+                placeholder="Re-enter your password"
+              />
+              {fieldErrors.confirmPassword ? <p className={errorText}>{fieldErrors.confirmPassword}</p> : null}
+            </div>
+            <label className="flex items-start gap-2.5 text-[11px] leading-5 text-[#535766]">
+              <input
+                type="checkbox"
+                checked={accepted}
+                onChange={(event) => setAccepted(event.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded-[2px] border-[#D4D5D9] accent-[#FF3F6C]"
+              />
+              <span>
+                I agree to ANAN’s{" "}
+                <Link href="/help#privacy" className="font-bold text-[#C21847] underline decoration-[#FFD9E2] underline-offset-2">terms and privacy notice</Link>.
+              </span>
+            </label>
+            {fieldErrors.terms ? <p className={errorText}>{fieldErrors.terms}</p> : null}
+          </>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-[11.5px] text-[#535766]">
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(event) => setRememberDevice(event.target.checked)}
+                className="h-4 w-4 rounded-[2px] border-[#D4D5D9] accent-[#FF3F6C]"
+              />
+              Remember this device
+            </label>
+            <Link href="/forgot-password" className="text-[11.5px] font-bold text-[#C21847] hover:underline">
+              Forgot password?
+            </Link>
+          </div>
+        )}
+
+        {error ? <p role="alert" className={errorClass}>{error}</p> : null}
+        {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
+
+        <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
+          {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
+          {busy ? "Please wait…" : submitLabel}
+        </button>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#535766]">
+          {mode === "signin" ? (
+            <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Don&apos;t have an account? Create an account</Link>
+          ) : (
+            <Link href="/login" className="font-bold text-[#C21847] hover:underline">Already have an account? Sign in</Link>
+          )}
+        </div>
+      </form>
 
       <p className="mt-5 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#5F636E]">
-        One account works with both email and mobile number. {smsEnabled ? "A verified mobile number" : "A mobile number"} is required before your first purchase.
+        Email is used for verification, password recovery and security alerts. A mobile number is needed before your first purchase.
       </p>
     </div>
   );

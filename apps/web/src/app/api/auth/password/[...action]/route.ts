@@ -14,14 +14,23 @@ const ALLOWED: Record<string, string> = {
   "admin/login/mfa": "/auth/admin/login/mfa",
   "admin/totp/setup/begin": "/auth/admin/totp/setup/begin",
   "admin/totp/setup/confirm": "/auth/admin/totp/setup/confirm",
+  "login/mfa": "/auth/login/mfa",
   "reset/request": "/auth/password/reset/request",
+  "reset/validate": "/auth/password/reset/validate",
   "reset": "/auth/password/reset",
+  "password/change": "/auth/password/change",
+  "password/set": "/auth/password/set",
+  "customer/totp/begin": "/auth/customer/totp/begin",
+  "customer/totp/confirm": "/auth/customer/totp/confirm",
+  "customer/totp/disable": "/auth/customer/totp/disable",
+  "customer/totp/recovery-codes/regenerate": "/auth/customer/totp/recovery-codes/regenerate",
   "phone/request": "/auth/phone/request",
   "phone/verify": "/auth/phone/verify",
   "phone/change": "/auth/phone/change",
   "email/add": "/auth/email/add",
   "email/verify/request": "/auth/email/verify/request",
   "email/verify": "/auth/email/verify",
+  "identities/google/unlink": "/auth/identities/google/unlink",
 };
 
 function json(body: unknown, status: number): NextResponse {
@@ -90,8 +99,48 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ac
   return response;
 }
 
-export async function GET(_request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
+const GET_PATHS: Record<string, string> = {
+  "customer/totp/status": "/auth/customer/totp/status",
+  "login-history": "/auth/login-history",
+  "sessions": "/auth/sessions",
+  "identities": "/auth/identities",
+};
+
+export async function GET(request: NextRequest, context: { params: Promise<{ action: string[] }> }) {
   const { action } = await context.params;
-  if ((action ?? []).join("/") !== "policy") return json({ message: "Not found." }, 404);
-  return json({ verificationPolicy: process.env.OTP_VERIFICATION_POLICY === "ON_SIGNUP" ? "ON_SIGNUP" : "BEFORE_FIRST_PURCHASE" }, 200);
+  const key = (action ?? []).join("/");
+  if (key === "policy") {
+    return json({ verificationPolicy: process.env.OTP_VERIFICATION_POLICY === "ON_SIGNUP" ? "ON_SIGNUP" : "BEFORE_FIRST_PURCHASE" }, 200);
+  }
+  const upstreamPath = GET_PATHS[key];
+  if (!upstreamPath) return json({ message: "Not found." }, 404);
+  const sessionToken = request.cookies.get("anan_session")?.value;
+  if (!sessionToken) return json({ message: "Please sign in to continue." }, 401);
+  const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30_000);
+  let upstream: Response;
+  try {
+    const userAgent = request.headers.get("user-agent");
+    const forwardedFor = request.headers.get("x-forwarded-for");
+    upstream = await fetch(`${apiBase}${upstreamPath}`, {
+      headers: {
+        authorization: `Bearer ${sessionToken}`,
+        ...(userAgent ? { "user-agent": userAgent } : {}),
+        ...(forwardedFor ? { "x-forwarded-for": forwardedFor } : {}),
+      },
+      cache: "no-store",
+      redirect: "manual",
+      signal: controller.signal,
+    });
+  } catch {
+    return json({ message: "The authentication service is temporarily unavailable." }, 503);
+  } finally {
+    clearTimeout(timeout);
+  }
+  if (upstream.status >= 300 && upstream.status < 400) return json({ message: "Upstream redirect not allowed." }, 502);
+  const payload = await upstream.json().catch(() => ({}));
+  const response = json(payload, upstream.status);
+  if (upstream.status === 401) response.cookies.delete("anan_session");
+  return response;
 }

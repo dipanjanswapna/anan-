@@ -39,6 +39,20 @@ export type UploadRouteRule = {
  */
 export const UPLOAD_ROUTES: readonly UploadRouteRule[] = [
   {
+    name: "media-asset-upload",
+    method: "POST",
+    pattern: /^\/api\/v1\/media\/assets\/upload\/?$/,
+    limitBytes: 14 * MB,
+    limitLabel: "14mb",
+  },
+  {
+    name: "seller-store-inline-upload",
+    method: "POST",
+    pattern: /^\/api\/v1\/sellers\/me\/store\/upload\/?$/,
+    limitBytes: 14 * MB,
+    limitLabel: "14mb",
+  },
+  {
     name: "product-image-direct-stream",
     method: "POST",
     pattern: /^\/api\/v1\/(?:sellers\/me|admin)\/products\/[^/]+\/images\/direct\/stream\/?$/,

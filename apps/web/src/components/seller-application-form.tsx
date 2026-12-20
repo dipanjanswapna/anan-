@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { CheckCircle2, Eye, EyeOff, LoaderCircle } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, LoaderCircle, Send } from "lucide-react";
 import { motion } from "motion/react";
 import { toast } from "@/components/toast";
 
@@ -10,6 +10,7 @@ type PublicConfig = {
   enabled: boolean;
   available: boolean;
   phoneRequired: boolean;
+  otpEnabled: boolean;
   waitingListEnabled: boolean;
   message: string;
 } | null;
@@ -74,11 +75,14 @@ function passwordChecks(value: string) {
 
 export function SellerApplicationForm({ config, categories = [] }: Props) {
   const [form, setForm] = useState(initialForm);
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [success, setSuccess] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [waitEmail, setWaitEmail] = useState("");
@@ -86,6 +90,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
   const [waitMsg, setWaitMsg] = useState("");
 
   const phoneRequired = config?.phoneRequired ?? true;
+  const otpEnabled = (config?.otpEnabled ?? true) && phoneRequired;
   const enabled = config?.enabled ?? false;
   const available = config?.available ?? false;
 
@@ -108,8 +113,36 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
     if (form.password.length < 12) errors.password = "Use at least 12 characters.";
     else if (checks.some((c) => !c.ok)) errors.password = "Use upper case, lower case, a number and a symbol.";
     if (form.confirmPassword !== form.password) errors.confirmPassword = "Both passwords must match.";
+    if (otpEnabled && !/^\d{6}$/.test(code)) errors.code = "Verify your mobile number with the 6-digit code before you apply.";
     setFieldErrors(errors);
     return Object.keys(errors).length === 0;
+  }
+
+  async function sendCode() {
+    setError("");
+    setNotice("");
+    const phone = normalizePhone(form.phone);
+    if (!isValidPhone(phone)) {
+      setError("Enter a valid Bangladeshi mobile number, for example 01712345678.");
+      return;
+    }
+    setSendingCode(true);
+    try {
+      const response = await fetch("/api/auth/otp/request", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ phone, purpose: "PHONE_VERIFICATION" }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || "We could not send the code. Try again.");
+      setForm((current) => ({ ...current, phone }));
+      setCodeSent(true);
+      setNotice(`A 6-digit code is on its way to ${phone}. Enter it below to verify this number.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "We could not send the code. Try again.");
+    } finally {
+      setSendingCode(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -130,6 +163,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         password: form.password,
       };
       if (phoneRequired || form.phone.trim()) body.phone = phone;
+      if (otpEnabled) body.code = code;
       const response = await fetch("/api/seller-applications", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -144,6 +178,8 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         "Application received! ANAN's seller team will review your details. You can sign in with your email or mobile number and the password you chose only after ANAN approves your application. Your store is not active until approval is complete."
       );
       setForm(initialForm);
+      setCode("");
+      setCodeSent(false);
       setNotice("");
       toast("Application submitted", "success");
       void import("canvas-confetti")
@@ -360,19 +396,55 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         {phoneRequired && (
           <label className="block sm:col-span-2">
             <span className={label}>Bangladesh mobile number</span>
+            <div className="flex gap-2">
+              <input
+                required
+                type="tel"
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => {
+                  update("phone", e.target.value);
+                  setCodeSent(false);
+                  setCode("");
+                }}
+                className={field}
+                placeholder="01712345678"
+              />
+              {otpEnabled && (
+                <button
+                  type="button"
+                  onClick={sendCode}
+                  disabled={sendingCode || !isValidPhone(normalizePhone(form.phone))}
+                  className="inline-flex h-12 shrink-0 items-center gap-2 rounded-[4px] border border-[var(--color-border-dark)] px-4 text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-main)] transition hover:border-[var(--color-text-main)] disabled:opacity-50"
+                >
+                  {sendingCode ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Send size={14} aria-hidden />}
+                  {codeSent ? "Resend" : "Send code"}
+                </button>
+              )}
+            </div>
+            {fieldErrors.phone ? <p className={errorText}>{fieldErrors.phone}</p> : null}
+            {!otpEnabled && (
+              <p className="mt-1.5 text-[11px] leading-5 text-[var(--color-text-muted)]">
+                Your mobile number will be collected but not SMS-verified.
+              </p>
+            )}
+          </label>
+        )}
+
+        {phoneRequired && otpEnabled && codeSent && (
+          <label className="block sm:col-span-2">
+            <span className={label}>6-digit code</span>
             <input
               required
-              type="tel"
-              autoComplete="tel"
-              value={form.phone}
-              onChange={(e) => update("phone", e.target.value)}
-              className={field}
-              placeholder="01712345678"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              className={`${field} text-center text-[18px] font-bold tracking-[.4em]`}
+              placeholder="000000"
             />
-            {fieldErrors.phone ? <p className={errorText}>{fieldErrors.phone}</p> : null}
-            <p className="mt-1.5 text-[11px] leading-5 text-[var(--color-text-muted)]">
-              Your mobile number will be collected but not SMS-verified.
-            </p>
+            {fieldErrors.code ? <p className={errorText}>{fieldErrors.code}</p> : null}
           </label>
         )}
 

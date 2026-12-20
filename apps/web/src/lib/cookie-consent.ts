@@ -31,15 +31,6 @@ export const COOKIE_CATEGORY_DESCRIPTIONS: Record<CookieCategory, string> = {
     "Remembers choices such as language and display preferences.",
 };
 
-export const DEFAULT_CONSENT: CookieConsent = {
-  necessary: true,
-  analytics: false,
-  marketing: false,
-  functional: false,
-  decidedAt: "",
-  version: COOKIE_CONSENT_VERSION,
-};
-
 export function readConsent(): CookieConsent | null {
   if (typeof window === "undefined") return null;
   try {
@@ -81,20 +72,6 @@ export function writeConsent(consent: CookieConsent): void {
   }
 }
 
-export function clearConsent(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(COOKIE_CONSENT_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-  try {
-    document.cookie = "anan_cookie_consent=; Path=/; Max-Age=0; SameSite=Lax";
-  } catch {
-    // ignore
-  }
-}
-
 export function acceptAllConsent(): CookieConsent {
   const consent: CookieConsent = {
     necessary: true,
@@ -119,10 +96,6 @@ export function rejectNonEssentialConsent(): CookieConsent {
   };
   writeConsent(consent);
   return consent;
-}
-
-export function hasConsented(): boolean {
-  return readConsent() !== null;
 }
 
 export function consentAllows(category: CookieCategory): boolean {

@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { hasValidMediaSignature } from "../social-studio/social-media-validation";
+import { extensionForUpload, normalizeContentType } from "../media/media-file-types";
 
 export type CmsStoredMedia = {
   kind: "IMAGE" | "VIDEO" | "DOCUMENT";
@@ -13,18 +14,13 @@ export type CmsStoredMedia = {
   checksum: string;
 };
 
-const IMAGE_EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-const VIDEO_EXTENSIONS: Record<string, string> = { "video/mp4": "mp4", "video/webm": "webm" };
-const DOCUMENT_EXTENSIONS: Record<string, string> = { "application/pdf": "pdf" };
+const SIGNATURE_IMAGES = new Set(["image/jpeg", "image/png", "image/webp"]);
+const VIDEO_EXTENSIONS = new Set(["video/mp4", "video/webm"]);
 const IMAGE_LIMIT = 10 * 1024 * 1024;
 /** Base64 uploads are capped by the 16 MB JSON body limit, so keep video small. */
 const VIDEO_LIMIT = 12 * 1024 * 1024;
 const DOCUMENT_LIMIT = 10 * 1024 * 1024;
 const SVG_LIMIT = 512 * 1024;
-
-function extensionFor(contentType: string): string | null {
-  return IMAGE_EXTENSIONS[contentType] ?? VIDEO_EXTENSIONS[contentType] ?? DOCUMENT_EXTENSIONS[contentType] ?? (contentType === "image/svg+xml" ? "svg" : null);
-}
 
 function safeFileName(value: string): string {
   const base = value.split(/[\\/]/).pop() ?? "file";
@@ -65,33 +61,36 @@ export class CmsMediaStorageService {
   async save(input: { fileName?: string; dataUrl?: string }): Promise<CmsStoredMedia> {
     const match = /^data:([a-z0-9.+/-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec((input.dataUrl ?? "").trim());
     if (!match) throw new BadRequestException("Upload a file as a base64 data URL.");
-    const contentType = match[1].toLowerCase();
-    const extension = extensionFor(contentType);
-    if (!extension) throw new BadRequestException("Use JPG, PNG, WebP, SVG, MP4, WebM or PDF.");
+    const contentType = normalizeContentType(match[1]);
+    const extension = extensionForUpload(contentType, input.fileName);
     let buffer: Buffer = Buffer.from(match[2].replace(/\s/g, ""), "base64");
     if (!buffer.length) throw new BadRequestException("The uploaded file is empty.");
 
     let kind: CmsStoredMedia["kind"];
-    if (IMAGE_EXTENSIONS[contentType]) {
-      kind = "IMAGE";
-      if (buffer.length > IMAGE_LIMIT) throw new BadRequestException("Images must be 10 MB or smaller.");
-      if (!hasValidMediaSignature("IMAGE", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
-        throw new BadRequestException("Image content does not match its declared type.");
-      }
-    } else if (VIDEO_EXTENSIONS[contentType]) {
-      kind = "VIDEO";
-      if (buffer.length > VIDEO_LIMIT) throw new BadRequestException("Videos must be 12 MB or smaller in local development.");
-      if (!hasValidMediaSignature("VIDEO", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
-        throw new BadRequestException("Video content does not match its declared type.");
-      }
-    } else if (contentType === "image/svg+xml") {
+    if (contentType === "image/svg+xml") {
       kind = "IMAGE";
       if (buffer.length > SVG_LIMIT) throw new BadRequestException("SVG files must be 512 KB or smaller.");
       buffer = sanitizeSvg(buffer);
-    } else {
+    } else if (contentType.startsWith("image/")) {
+      kind = "IMAGE";
+      if (buffer.length > IMAGE_LIMIT) throw new BadRequestException("Images must be 10 MB or smaller.");
+      if (SIGNATURE_IMAGES.has(contentType) && !hasValidMediaSignature("IMAGE", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
+        throw new BadRequestException("Image content does not match its declared type.");
+      }
+    } else if (VIDEO_EXTENSIONS.has(contentType)) {
+      kind = "VIDEO";
+      if (buffer.length > VIDEO_LIMIT) throw new BadRequestException("Videos must be 12 MB or smaller.");
+      if (!hasValidMediaSignature("VIDEO", contentType, new Uint8Array(buffer.subarray(0, 16)))) {
+        throw new BadRequestException("Video content does not match its declared type.");
+      }
+    } else if (contentType === "application/pdf") {
       kind = "DOCUMENT";
-      if (buffer.length > DOCUMENT_LIMIT) throw new BadRequestException("Documents must be 10 MB or smaller.");
+      if (buffer.length > DOCUMENT_LIMIT) throw new BadRequestException("Files must be 10 MB or smaller.");
       if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") throw new BadRequestException("PDF content does not match its declared type.");
+    } else {
+      // Any other file format is stored as a document (audio, Office, ZIP, text, code, ...).
+      kind = "DOCUMENT";
+      if (buffer.length > DOCUMENT_LIMIT) throw new BadRequestException("Files must be 10 MB or smaller.");
     }
 
     const bucket = kind === "IMAGE" ? "images" : kind === "VIDEO" ? "videos" : "documents";

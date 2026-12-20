@@ -7,12 +7,16 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { UserRole } from "@prisma/client";
-import { createHash, createPublicKey, randomBytes, verify as verifySignature, type JsonWebKey } from "node:crypto";
+import { createPublicKey, verify as verifySignature, type JsonWebKey } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { ensureCreatorProfile } from "../social-studio/creator-profile";
 import { auditAuth } from "./auth-audit";
 import { isEmailShape, maskIdentifier, normalizeEmail } from "./identity";
 import { AuthSettingsService } from "./auth-settings.service";
+import { AuthEmailsService } from "./auth-emails.service";
+import { CustomerTotpService } from "./customer-totp.service";
+import { issueSession, MAX_CUSTOMER_ACTIVE_SESSIONS } from "./session-issue";
+import { verifyPassword } from "./password";
 
 const CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -32,6 +36,7 @@ type GoogleJwtPayload = {
   name?: string;
   exp?: number;
   iat?: number;
+  nonce?: string;
 };
 
 type GoogleUser = {
@@ -43,8 +48,12 @@ type GoogleUser = {
   isSuperAdmin: boolean;
   emailVerifiedAt: Date | null;
   phoneVerifiedAt: Date | null;
+  googleSub?: string | null;
   isActive: boolean;
   sellerProfile?: { status: string } | null;
+  mfaEnabled?: boolean;
+  mfaSecret?: string | null;
+  passwordHash?: string | null;
 };
 
 function invalidCredential(): UnauthorizedException {
@@ -85,6 +94,8 @@ export class GoogleOneTapService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly authSettings?: AuthSettingsService,
+    private readonly customerTotp?: CustomerTotpService,
+    private readonly authEmails?: AuthEmailsService,
   ) {}
 
   /** The OAuth web client id from Google Cloud, shared by web and API. */
@@ -129,7 +140,7 @@ export class GoogleOneTapService {
     }
   }
 
-  async verifyCredential(credential: string, nowMs = Date.now()): Promise<GoogleJwtPayload> {
+  async verifyCredential(credential: string, nowMs = Date.now(), expectedNonce?: string): Promise<GoogleJwtPayload> {
     const clientId = this.clientId;
     if (!clientId) throw new ServiceUnavailableException("Google sign-in is not configured.");
     const parts = credential.split(".");
@@ -165,15 +176,20 @@ export class GoogleOneTapService {
     if (payload.email_verified !== true && payload.email_verified !== "true") {
       throw new ForbiddenException("Your Google email address is not verified.");
     }
+    // Nonce replay protection: when the browser sends a nonce, the JWT must
+    // carry the same value. This prevents a captured token from being replayed.
+    if (expectedNonce) {
+      if (typeof payload.nonce !== "string" || payload.nonce !== expectedNonce) throw invalidCredential();
+    }
     return payload;
   }
 
-  private async issueSession(userId: string) {
-    const rawToken = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(rawToken).digest("hex");
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    await this.prisma.customerSession.create({ data: { userId, tokenHash, expiresAt } });
-    return { sessionToken: rawToken, expiresAt: expiresAt.toISOString() };
+  private async issueSession(userId: string, role: string, ip?: string | null) {
+    return issueSession(this.prisma, userId, {
+      rememberDevice: true,
+      maxActiveSessions: role === "CUSTOMER" ? MAX_CUSTOMER_ACTIVE_SESSIONS : MAX_CUSTOMER_ACTIVE_SESSIONS,
+      ipAddress: ip ?? null,
+    });
   }
 
   private async logIdentity(input: {
@@ -198,8 +214,8 @@ export class GoogleOneTapService {
       .catch(() => undefined);
   }
 
-  async login(credential: string, ip?: string | null) {
-    const payload = await this.verifyCredential(credential);
+  async login(credential: string, ip?: string | null, password?: string, nonce?: string) {
+    const payload = await this.verifyCredential(credential, Date.now(), nonce);
     const email = normalizeEmail(payload.email ?? "");
     const include = { sellerProfile: { select: { status: true } } } as const;
 
@@ -213,6 +229,7 @@ export class GoogleOneTapService {
             name,
             email,
             normalizedEmail: email,
+            googleSub: payload.sub,
             role: UserRole.CUSTOMER,
             isActive: true,
             emailVerifiedAt: new Date(),
@@ -251,25 +268,76 @@ export class GoogleOneTapService {
         await this.prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: verifiedAt } }).catch(() => undefined);
         user = { ...user, emailVerifiedAt: verifiedAt };
       }
+      // Safe linking: when an existing account already has a password but no
+      // Google subject, require the account password as proof of ownership
+      // before linking Google. This prevents a stranger with a matching Google
+      // email from taking over a password-protected account.
+      if (user.passwordHash && !user.googleSub) {
+        if (!password) {
+          await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "linking-required" });
+          return {
+            authenticated: false,
+            linkingRequired: true,
+            user: publicUser(user),
+            message: "Enter your ANAN password to link this Google account.",
+          };
+        }
+        if (!(await verifyPassword(password, user.passwordHash))) {
+          await this.logIdentity({ userId: user.id, action: "GOOGLE_ONE_TAP", outcome: "failure", identifier: email, ip, detail: "linking-wrong-password" });
+          throw new UnauthorizedException("The account password is incorrect.");
+        }
+      }
+
+      // Record the Google subject so identity linking is stable and one Google
+      // account can never be linked to two ANAN accounts. Only set it when the
+      // account does not already have a different Google subject linked.
+      if (!user.googleSub) {
+        const wasPasswordAccount = Boolean(user.passwordHash);
+        await this.prisma.user.update({ where: { id: user.id }, data: { googleSub: payload.sub } }).catch(() => undefined);
+        user = { ...user!, googleSub: payload.sub ?? null };
+        if (wasPasswordAccount) {
+          await this.authEmails?.sendGoogleLinked(user!.id);
+        }
+      }
     }
 
-    const session = await this.issueSession(user.id);
+    if (this.customerTotp) {
+      const challenge = await this.customerTotp.createLoginChallenge(
+        { id: user!.id, mfaEnabled: Boolean(user!.mfaEnabled), mfaSecret: user!.mfaSecret ?? null },
+        true,
+      );
+      if (challenge) {
+        await this.logIdentity({ userId: user!.id, action: "GOOGLE_ONE_TAP", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
+        return {
+          authenticated: false,
+          mfaRequired: true,
+          mfaMethod: challenge.mfaMethod,
+          mfaChallengeToken: challenge.mfaChallengeToken,
+          mfaExpiresAt: challenge.mfaExpiresAt,
+          user: publicUser(user!),
+          message: challenge.message,
+        };
+      }
+    }
+
+    const session = await this.issueSession(user!.id, user!.role, ip);
     await this.logIdentity({
-      userId: user.id,
+      userId: user!.id,
       action: "GOOGLE_ONE_TAP",
       outcome: "success",
       identifier: email,
       ip,
       detail: created ? "account-created" : "linked-existing-account",
     });
-    auditAuth(this.logger, "google.one_tap", "success", { role: user.role, userId: user.id, created });
+    auditAuth(this.logger, "google.one_tap", "success", { role: user!.role, userId: user!.id, created });
+    if (!created) await this.authEmails?.sendLoginAlert(user!.id, { ip, method: "Google" });
 
     return {
       sessionToken: session.sessionToken,
       expiresAt: session.expiresAt,
       authenticated: true,
-      user: publicUser(user),
-      requiresPhoneVerification: Boolean(user.phone) && !user.phoneVerifiedAt && Boolean(this.authSettings && (await this.authSettings.isSmsOtpEnabled())),
+      user: publicUser(user!),
+      requiresPhoneVerification: false,
       message: created ? "Your ANAN account is ready. You are signed in with Google." : "You are signed in with Google.",
     };
   }

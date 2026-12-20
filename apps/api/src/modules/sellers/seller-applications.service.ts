@@ -1,8 +1,10 @@
-import { ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { OtpPurpose, Prisma } from "@prisma/client";
 import { randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OtpService } from "../auth/otp.service";
+import { checkPasswordStrength, hashPassword } from "../auth/password";
+import { SellerOnboardingService } from "./seller-onboarding.service";
 import { CreateSellerApplicationDto } from "./dto/create-seller-application.dto";
 
 @Injectable()
@@ -10,22 +12,37 @@ export class SellerApplicationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly otp: OtpService,
+    private readonly onboarding: SellerOnboardingService,
   ) {}
 
   async create(input: CreateSellerApplicationDto) {
     const email = input.email.trim().toLowerCase();
-    const phone = input.phone.trim();
-    const existing = await this.prisma.sellerApplication.findFirst({
-      where: { OR: [{ email }, { phone }] },
-      select: { id: true },
+    const phone = input.phone?.trim() || null;
+    const settings = await this.onboarding.enforceCapacityAndDuplicates({
+      email,
+      phone: phone ?? "",
+      businessCategorySlug: input.businessCategorySlug ?? null,
     });
-    if (existing) {
-      throw new ConflictException("An application already exists for this email address or phone number.");
+
+    // Phone required enforcement
+    if (settings.phoneRequired && !phone) {
+      throw new ConflictException("Phone number is required for seller applications.");
     }
 
-    // A seller must prove the mobile number before the application is filed.
-    // The code is consumed here, so one code opens exactly one application.
-    await this.otp.consume(phone, OtpPurpose.PHONE_VERIFICATION, input.code);
+    // The seller chooses their sign-in password now; login stays blocked until
+    // an admin approves the application and copies the hash to the seller User.
+    const strength = checkPasswordStrength(input.password, email);
+    if (!strength.ok) throw new BadRequestException(strength.message);
+    const passwordHash = await hashPassword(input.password);
+
+    // Conditional OTP verification
+    if (settings.phoneRequired && settings.otpEnabled) {
+      if (!phone) throw new ConflictException("Phone number is required for seller applications.");
+      if (!input.code) {
+        throw new ConflictException("SMS OTP verification is required.");
+      }
+      await this.otp.consume(phone, OtpPurpose.PHONE_VERIFICATION, input.code);
+    }
 
     const baseSlug = input.storeName
       .normalize("NFKD")
@@ -37,20 +54,33 @@ export class SellerApplicationsService {
     const storeSlug = `${baseSlug}-${randomBytes(3).toString("hex")}`;
 
     try {
-      const application = await this.prisma.sellerApplication.create({
-        data: {
-          contactName: input.contactName.trim(),
-          email,
-          phone,
-          storeName: input.storeName.trim(),
-          storeSlug,
-          businessType: input.businessType.trim(),
-          message: input.message?.trim() || null,
-        },
-        select: { id: true, storeName: true, status: true, createdAt: true },
-      });
+      const application = await this.prisma.$transaction(async (tx) => {
+        // Atomic capacity re-check inside transaction
+        const pending = await tx.sellerApplication.count({ where: { status: { in: ["PENDING", "UNDER_REVIEW"] } } });
+        if (pending >= settings.maxPending) {
+          throw new ConflictException("Application capacity reached. Please join the waiting list.");
+        }
+        return tx.sellerApplication.create({
+          data: {
+            contactName: input.contactName.trim(),
+            email,
+            phone: phone ?? null,
+            storeName: input.storeName.trim(),
+            storeSlug,
+            businessType: input.businessType.trim(),
+            businessCategorySlug: input.businessCategorySlug?.trim() || null,
+            phoneVerifiedAt: settings.phoneRequired && settings.otpEnabled && phone ? new Date() : null,
+            message: input.message?.trim() || null,
+            passwordHash,
+          },
+          select: { id: true, storeName: true, status: true, createdAt: true },
+        });
+      }, { isolationLevel: "Serializable" });
+
       return {
-        message: "Your seller application has been received. Your number is verified and our team will review it.",
+        message: settings.phoneRequired && settings.otpEnabled
+          ? "Your seller application has been received. Your number is verified and our team will review it."
+          : "Your seller application has been received and our team will review it.",
         application,
       };
     } catch (error) {

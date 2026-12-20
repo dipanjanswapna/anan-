@@ -185,7 +185,6 @@ export function AdminPasswordForm({ nextPath = "/admin" }: { nextPath?: string }
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [googleClientId]);
 
   async function submitCode(event: FormEvent<HTMLFormElement>) {
