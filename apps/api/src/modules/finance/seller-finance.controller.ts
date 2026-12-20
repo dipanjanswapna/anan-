@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Header, Headers, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Get, Header, Headers, Param, Patch, Post, Query, Res, UseGuards } from "@nestjs/common";
 import type { Response } from "express";
 import { SellerFinanceService, AdminFinanceService } from "./seller-finance.service";
+import { AdminStepUpGuard } from "../auth/admin-step-up.guard";
 
 @Controller("sellers/me/finance")
 export class SellerFinanceController {
@@ -105,6 +106,7 @@ export class AdminFinanceController {
   }
 
   @Patch(":id")
+  @UseGuards(AdminStepUpGuard)
   review(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,

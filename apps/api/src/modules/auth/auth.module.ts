@@ -1,6 +1,9 @@
 import { Module } from "@nestjs/common";
 import { EmailDeliveryModule } from "../outbox/email-delivery.module";
 import { AdminAccessService } from "./admin-access.service";
+import { AdminStepUpController } from "./admin-step-up.controller";
+import { AdminStepUpGuard } from "./admin-step-up.guard";
+import { AdminStepUpService } from "./admin-step-up.service";
 import { AdminBootstrapService } from "./admin-bootstrap.service";
 import { AdminLoginService } from "./admin-login.service";
 import { AdminProvisioningService } from "./admin-provisioning.service";
@@ -22,10 +25,12 @@ import { SessionService } from "./session.service";
 
 @Module({
   imports: [EmailDeliveryModule],
-  controllers: [AuthController, AdminSessionsController, AdminTotpController, CustomerTotpController],
+  controllers: [AuthController, AdminSessionsController, AdminTotpController, CustomerTotpController, AdminStepUpController],
   providers: [
     AdminAccessService,
     AdminLoginService,
+    AdminStepUpService,
+    AdminStepUpGuard,
     AdminBootstrapService,
     AdminProvisioningService,
     AdminTotpService,
@@ -40,6 +45,6 @@ import { SessionService } from "./session.service";
     AuthRateLimitService,
     AuthSettingsService,
   ],
-  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, AuthEmailsService, CustomerTotpService, EmailVerificationService, OtpService, OtpDeliveryService, AuthRateLimitService, AuthSettingsService, SessionService, AdminAccessService],
+  exports: [AdminProvisioningService, AdminBootstrapService, AdminTotpService, AuthEmailsService, CustomerTotpService, EmailVerificationService, OtpService, OtpDeliveryService, AuthRateLimitService, AuthSettingsService, SessionService, AdminAccessService, AdminStepUpService, AdminStepUpGuard],
 })
 export class AuthModule {}

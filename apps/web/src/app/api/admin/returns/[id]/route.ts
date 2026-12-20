@@ -8,9 +8,11 @@ export async function PATCH(request: NextRequest, context: Context) {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ message: "Invalid return request ID." }, { status: 400 });
   try {
     const body = await request.json();
+    const stepUp = request.headers.get("x-admin-step-up");
+    const headers: Record<string, string> = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    if (stepUp) headers["x-admin-step-up"] = stepUp;
     const upstream = await fetch(`${apiBase()}/admin/returns/${id}/review`, {
-      method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(body), cache: "no-store",
+      method: "PATCH", headers, body: JSON.stringify(body), cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));
     const response = NextResponse.json(payload, { status: upstream.status });

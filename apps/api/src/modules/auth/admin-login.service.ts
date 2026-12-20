@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OtpPurpose } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
@@ -7,6 +7,7 @@ import { auditAuth } from "./auth-audit";
 import { checkPasswordStrength, hashPassword, passwordNeedsUpgrade, verifyDummyPassword, verifyPassword } from "./password";
 import { OtpService } from "./otp.service";
 import { AuthSettingsService } from "./auth-settings.service";
+import { AuthEmailsService } from "./auth-emails.service";
 import { GoogleOneTapService } from "./google-one-tap.service";
 import { adminMfaPolicy } from "./admin-mfa-policy";
 import { maskIdentifier, normalizeEmail } from "./identity";
@@ -150,6 +151,7 @@ export class AdminLoginService {
     private readonly otp?: OtpService,
     private readonly authSettings?: AuthSettingsService,
     @Optional() private readonly google?: GoogleOneTapService,
+    @Optional() private readonly authEmails?: AuthEmailsService,
   ) {}
 
   private get mfaEnabled(): boolean {
@@ -361,7 +363,7 @@ export class AdminLoginService {
    * Confirm first-time TOTP enrolment and only then create the session. A
    * wrong code counts against the challenge; five wrong codes burn it.
    */
-  async confirmSetup(token: string, password: string | undefined, code: string, ip?: string | null) {
+  async confirmSetup(token: string, password: string | undefined, code: string, ip?: string | null, userAgent?: string | null) {
     if (!this.cryptoConfigured()) {
       throw new BadRequestException("Two-step sign-in cannot start on this server.");
     }
@@ -418,12 +420,12 @@ export class AdminLoginService {
       .create({ data: { actorUserId: user.id, action: "MFA_ENROLLED", targetType: "USER", targetId: user.id } })
       .catch(() => undefined);
     auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "enrolled", userId: user.id });
-    const session = await this.issueSession(user);
+    const session = await this.issueSession(user, ip ?? null, userAgent ?? null);
     auditAuth(this.logger, "admin.login.mfa_setup", "success", { stage: "session", userId: user.id, ip: ip ?? null });
     return { ...session, recoveryCodes: codes };
   }
 
-  async login(email: string, password: string): Promise<AdminLoginResult> {
+  async login(email: string, password: string, ip?: string | null, userAgent?: string | null): Promise<AdminLoginResult> {
     const normalized = email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
       where: { email: normalized },
@@ -444,6 +446,40 @@ export class AdminLoginService {
       },
     });
 
+    // Suspicious-login guard: too many recent failures for this account lock
+    // out further attempts for a short window. Best-effort on the DB.
+    if (user) {
+      const since = new Date(Date.now() - 15 * 60 * 1000);
+      const recentFailures = (await this.prisma.authIdentityLog?.count?.({ where: { userId: user.id, action: "ADMIN_PASSWORD_LOGIN", outcome: "failure", createdAt: { gte: since } } })) ?? 0;
+      if (recentFailures >= 5) {
+        auditAuth(this.logger, "admin.login", "denied", { reason: "too-many-failures", userId: user.id });
+        throw new HttpException("Too many failed sign-in attempts. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
+      }
+      // Distributed attack: the same account failing from several distinct IPs
+      // in the window suggests credential stuffing against one account.
+      const distinctIps = await this.prisma.authIdentityLog
+        ?.groupBy?.({ by: ["ipAddress"], where: { userId: user.id, action: "ADMIN_PASSWORD_LOGIN", outcome: "failure", createdAt: { gte: since } }, _count: { _all: true } })
+        ?.catch?.(() => []);
+      const ipCount = (distinctIps ?? []).filter((row: any) => row.ipAddress).length;
+      if (ipCount >= 3) {
+        auditAuth(this.logger, "admin.login", "denied", { reason: "distributed-attack", userId: user.id, distinctIps: ipCount });
+        throw new HttpException("Too many failed sign-in attempts. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
+      }
+    }
+    // Credential stuffing: one IP failing against many distinct accounts in the
+    // window is blocked regardless of the targeted account.
+    if (ip) {
+      const since = new Date(Date.now() - 15 * 60 * 1000);
+      const rows = await this.prisma.authIdentityLog
+        ?.findMany?.({ where: { ipAddress: ip, action: "ADMIN_PASSWORD_LOGIN", outcome: "failure", createdAt: { gte: since } }, select: { userId: true }, distinct: ["userId"] })
+        ?.catch?.(() => []);
+      const distinctAccounts = new Set((rows ?? []).map((r: any) => r.userId).filter(Boolean)).size;
+      if (distinctAccounts >= 3) {
+        auditAuth(this.logger, "admin.login", "denied", { reason: "credential-stuffing", ip, distinctAccounts });
+        throw new HttpException("Too many failed sign-in attempts. Try again in 15 minutes.", HttpStatus.TOO_MANY_REQUESTS);
+      }
+    }
+
     // A missing account still pays for one hash comparison.
     if (!user?.passwordHash) {
       await verifyDummyPassword(password);
@@ -453,6 +489,7 @@ export class AdminLoginService {
     const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
       auditAuth(this.logger, "admin.login", "denied", { reason: "incorrect-password", userId: user.id });
+      await this.prisma.authIdentityLog?.create?.({ data: { userId: user.id, action: "ADMIN_PASSWORD_LOGIN", outcome: "failure", identifier: user.email ? maskIdentifier(user.email) : null, ipAddress: ip ?? null, userAgent: userAgent ?? null, detail: "incorrect-password" } })?.catch?.(() => undefined);
       throw new UnauthorizedException("Email or password is incorrect.");
     }
     if (user.role !== "ADMIN" && user.role !== "STAFF") {
@@ -473,16 +510,20 @@ export class AdminLoginService {
         action: "ADMIN_PASSWORD_LOGIN",
         outcome: "success",
         identifier: user.email,
+        ip: ip ?? null,
+        userAgent: userAgent ?? null,
         detail: gate.mfaSetupRequired ? "mfa-setup-pending" : "mfa-pending",
       });
       return gate;
     }
-    const session = await this.issueSession(user);
+    const session = await this.issueSession(user, ip);
     await this.logIdentity({
       userId: user.id,
       action: "ADMIN_PASSWORD_LOGIN",
       outcome: "success",
       identifier: user.email,
+      ip: ip ?? null,
+      userAgent: userAgent ?? null,
       detail: "session",
     });
     return session;
@@ -495,7 +536,7 @@ export class AdminLoginService {
    * creates an admin account. The same role, status and 2FA policy gate runs
    * before any session is issued.
    */
-  async loginWithGoogle(credential: string, ip?: string | null): Promise<AdminLoginResult> {
+  async loginWithGoogle(credential: string, ip?: string | null, userAgent?: string | null): Promise<AdminLoginResult> {
     if (!this.google) {
       throw new ServiceUnavailableException("Google admin sign-in is not configured on this server.");
     }
@@ -521,16 +562,16 @@ export class AdminLoginService {
       },
     });
     if (!user) {
-      await this.logIdentity({ action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "unknown-account" });
+      await this.logIdentity({ action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, userAgent, detail: "unknown-account" });
       auditAuth(this.logger, "admin.google.login", "denied", { reason: "unknown-account", ip: ip ?? null });
       throw new UnauthorizedException("This Google account is not linked to an ANAN admin account.");
     }
     if (user.role !== "ADMIN" && user.role !== "STAFF") {
-      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "not-staff" });
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, userAgent, detail: "not-staff" });
       throw new UnauthorizedException("This account cannot open the admin console.");
     }
     if (!user.isActive) {
-      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "inactive" });
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, userAgent, detail: "inactive" });
       auditAuth(this.logger, "admin.google.login", "denied", { reason: "inactive", userId: user.id });
       throw new UnauthorizedException("This account is suspended. Contact the platform owner.");
     }
@@ -542,28 +583,30 @@ export class AdminLoginService {
     const policy = adminMfaPolicy({ role: user.role, isSuperAdmin: user.isSuperAdmin, permissions });
     const challenge = await this.createChallenge(candidate);
     if (challenge) {
-      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "mfa-pending" });
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, userAgent, detail: "mfa-pending" });
       auditAuth(this.logger, "admin.google.login", "success", { stage: "mfa-pending", userId: user.id });
       return challenge;
     }
     const cryptoOk = this.cryptoConfigured();
     if (!cryptoOk) {
       if (policy.mandatory) {
-        await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, detail: "second-factor-missing" });
+        await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "failure", identifier: email, ip, userAgent, detail: "second-factor-missing" });
         throw new ForbiddenException(
           "This admin account has mandatory two-factor authentication, and this server cannot enrol an authenticator app. Contact the platform owner.",
         );
       }
-      const direct = await this.issueSession(user);
-      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "session-no-mfa-optional" });
+      const direct = await this.issueSession(user, ip ?? null, userAgent ?? null, "Admin Google");
+      await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, userAgent, detail: "session-no-mfa-optional" });
       return direct;
     }
     if (user.mfaEnabled && user.mfaSecret) {
       // Should be handled by createChallenge; fail closed rather than skip MFA.
       throw new ForbiddenException("Two-factor verification is required for this account.");
     }
-    const session = await this.issueSession(user);
-    await this.logIdentity({ userId: user.id, action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, detail: "session-optional" });
+        const session = await this.issueSession(user, ip ?? null, userAgent ?? null, "Admin Google");
+    await this.logIdentity({
+      userId: user.id,
+      action: "ADMIN_GOOGLE_LOGIN", outcome: "success", identifier: email, ip, userAgent, detail: "session-optional" });
     return session;
   }
 
@@ -573,6 +616,7 @@ export class AdminLoginService {
     outcome: "success" | "failure";
     identifier?: string | null;
     ip?: string | null;
+    userAgent?: string | null;
     detail?: string;
   }): Promise<void> {
     await this.prisma.authIdentityLog
@@ -583,6 +627,7 @@ export class AdminLoginService {
           outcome: input.outcome,
           identifier: input.identifier ? maskIdentifier(input.identifier) : null,
           ipAddress: input.ip ?? null,
+          userAgent: input.userAgent ?? null,
           detail: input.detail ?? null,
         },
       })
@@ -596,7 +641,7 @@ export class AdminLoginService {
    * atomically on success; after five wrong codes it is spent too, so the
    * same token cannot be retried.
    */
-  async verifyMfa(challengeToken: string, code: string, ip?: string | null): Promise<AdminLoginResult> {
+  async verifyMfa(challengeToken: string, code: string, ip?: string | null, userAgent?: string | null): Promise<AdminLoginResult> {
     if (!this.mfaEnabled) {
       throw new BadRequestException("Two-step sign-in is not available on this server.");
     }
@@ -667,7 +712,7 @@ export class AdminLoginService {
           : "The code is wrong. Check the number again.",
       );
     }
-    return this.issueSession(user);
+    return this.issueSession(user, ip ?? null);
   }
 
   private async spendChallenge(id: string) {
@@ -784,13 +829,36 @@ export class AdminLoginService {
     email: string | null;
     role: string;
     isSuperAdmin: boolean;
-  }) {
+  }, ip?: string | null, userAgent?: string | null, method: string = "Admin password") {
     const now = new Date();
     const rawToken = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(rawToken).digest("hex");
     const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
-    await this.prisma.customerSession.create({ data: { userId: user.id, tokenHash, expiresAt } });
+    await this.prisma.customerSession.create({ data: { userId: user.id, tokenHash, expiresAt, ipAddress: ip ?? null, userAgent: userAgent ?? null } });
     auditAuth(this.logger, "admin.login", "success", { userId: user.id, role: user.role, superAdmin: user.isSuperAdmin });
+
+    // New-device alert: if this IP or user agent has never been seen for this
+    // account, notify. The composite (IP + user agent) is the device fingerprint;
+    // a known IP with a new user agent is treated as a new device.
+    try {
+      const ipPrior = ip
+        ? (await this.prisma.authIdentityLog?.count?.({
+            where: { userId: user.id, outcome: "success", ipAddress: ip },
+          })) ?? 0
+        : 0;
+      const uaPrior = userAgent
+        ? (await this.prisma.authIdentityLog?.count?.({
+            where: { userId: user.id, outcome: "success", userAgent },
+          })) ?? 0
+        : 0;
+      const isNewDevice = (ip ? ipPrior === 0 : false) || (userAgent ? uaPrior === 0 : false);
+      if (isNewDevice) {
+        await this.authEmails?.sendLoginAlert(user.id, { ip, userAgent, method });
+      }
+    } catch {
+      // best-effort
+    }
+
     return {
       authenticated: true,
       sessionToken: rawToken,

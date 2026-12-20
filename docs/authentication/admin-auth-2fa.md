@@ -90,10 +90,16 @@ Implemented now:
 - CSRF protection through same-origin checks on browser bridges.
 
 Not implemented yet:
-- New-device login alerts.
-- Extra verification for suspicious logins.
-- Step-up authentication before payment refund, payout and role change.
 - Dedicated admin login attempt table beyond `AuthIdentityLog`.
+
+Implemented now (2026-12-20):
+- New-device login alerts: a sign-in from an IP or user agent not previously
+  seen for the account sends an email alert (best-effort).
+- Suspicious-login guard: 5 failed password attempts for one account in 15
+  minutes returns HTTP 429; distributed-attack (3+ distinct IPs) and
+  credential-stuffing (3+ distinct accounts from one IP) detection added.
+- Step-up authentication before refund review and payout review (see
+  `admin-step-up.md`).
 
 These are tracked in `known_issues.md`.
 
@@ -106,3 +112,15 @@ These are tracked in `known_issues.md`.
 - API `tsc --noEmit`: 0 errors.
 - Web `tsc --noEmit`: 0 errors.
 - Web `next build`: success.
+
+## New-device alerts and suspicious-login guard (2026-12-20)
+
+- New device: when an admin signs in successfully from an IP or user agent
+  not previously seen for that account, an email alert is sent (best-effort)
+  via `AuthEmailsService.sendLoginAlert`. The device fingerprint is the
+  composite of IP address and user agent.
+- Suspicious login: after 5 failed password attempts for one account within
+  15 minutes, further attempts are refused with HTTP 429 until the window
+  passes. Distributed-attack (3+ distinct IPs for one account) and
+  credential-stuffing (3+ distinct accounts from one IP) patterns are also
+  blocked. Failures are recorded in `AuthIdentityLog` (with user agent).

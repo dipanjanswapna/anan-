@@ -36,14 +36,26 @@ export function AdminReturns() {
     setItems(payload.requests || []);
   }
   useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : "Unable to load returns.")).finally(() => setLoading(false)); }, []);
+  async function getStepUpToken(): Promise<string | null> {
+    const secret = window.prompt("Re-enter your admin password, or a current two-factor / recovery code if you sign in with Google:");
+    if (!secret) return null;
+    try {
+      const response = await fetch("/api/auth/admin/step-up", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: secret, code: secret }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.stepUpToken !== "string") { setError(payload.message || "Step-up authentication failed."); return null; }
+      return payload.stepUpToken;
+    } catch { setError("Step-up authentication service unavailable."); return null; }
+  }
   async function act(item: ReturnRequest, action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED") {
     const payment = refund[item.id] || { reference: "", method: "BKASH", amount: "", confirmed: false };
     if (action === "REFUNDED" && !payment.confirmed) { setError("Confirm the external refund was completed before recording it."); return; }
+    const stepUpToken = await getStepUpToken();
+    if (!stepUpToken) return;
     setBusy(item.id); setError(""); try {
       const body = action === "REFUNDED"
         ? { action, notes: notes[item.id] || "", refundReference: payment.reference, refundMethod: payment.method, refundAmountPaisa: payment.amount, confirmManualRefund: payment.confirmed }
         : { action, notes: notes[item.id] || "" };
-      const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}`, { method: "PATCH", headers: { "content-type": "application/json", "x-admin-step-up": stepUpToken }, body: JSON.stringify(body) });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || "Unable to update return request.");
       toast(payload.message || "Return request updated.");
@@ -64,9 +76,11 @@ export function AdminReturns() {
     const pay = refund[item.id] || { reference: "", method: "BKASH", amount: "", confirmed: false };
     const provider = gatewayEligibility[item.id]?.provider;
     if (!pay.amount) { setError("Enter the refund amount in paisa first."); return; }
+    const stepUpToken = await getStepUpToken();
+    if (!stepUpToken) { setGatewayBusy(""); return; }
     setGatewayBusy(item.id); setError(""); try {
       const response = await fetch(`/api/admin/returns/${encodeURIComponent(item.id)}`, {
-        method: "PATCH", headers: { "content-type": "application/json" },
+        method: "PATCH", headers: { "content-type": "application/json", "x-admin-step-up": stepUpToken },
         body: JSON.stringify({ action: "GATEWAY_REFUND", notes: notes[item.id] || "", refundAmountPaisa: pay.amount, refundProvider: provider ?? undefined }),
       });
       const payload = await response.json();

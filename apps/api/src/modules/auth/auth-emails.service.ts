@@ -129,7 +129,7 @@ export class AuthEmailsService {
     return this.sendToUser(userId, "Your ANAN password was changed", text, "password.changed");
   }
 
-  async sendLoginAlert(userId: string, input: { ip?: string | null; method: string }): Promise<boolean> {
+  async sendLoginAlert(userId: string, input: { ip?: string | null; userAgent?: string | null; method: string }): Promise<boolean> {
     const text = [
       "Hello,",
       "",
@@ -138,6 +138,7 @@ export class AuthEmailsService {
       `Method: ${input.method}`,
       `Time: ${new Date().toISOString()}`,
       ...(input.ip ? [`IP address: ${input.ip}`] : []),
+      ...(input.userAgent ? [`Device: ${input.userAgent}`] : []),
       "",
       "If this was you, no action is needed. If you do not recognise this sign-in, reset your password and contact ANAN Support.",
       "",
