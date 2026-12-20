@@ -140,111 +140,113 @@ enum ProductImageStatus {
 }
 
 model User {
-  id                     String                    @id @default(cuid())
-  name                   String?
-  email                  String?                   @unique
+  id                      String                    @id @default(cuid())
+  name                    String?
+  email                   String?                   @unique
   /// Lower-cased, trimmed email used for every lookup and the real unique key.
-  normalizedEmail        String?                   @unique
-  phone                  String?                   @unique
+  normalizedEmail         String?                   @unique
+  phone                   String?                   @unique
   /// E.164 form (`+8801XXXXXXXXX`) used for every lookup and the real unique key.
-  normalizedPhone        String?                   @unique
-  passwordHash           String?
+  normalizedPhone         String?                   @unique
+  passwordHash            String?
   /// Google subject (`sub`) for the linked Google identity, if any. Unique so one
   /// Google account can never be linked to two ANAN accounts.
-  googleSub              String?                   @unique
+  googleSub               String?                   @unique
   /// Signed email-verification token rows. Only the SHA-256 hash is stored.
   emailVerificationTokens EmailVerificationToken[]
   /// Single-use password-reset token rows. Only the SHA-256 hash is stored.
   passwordResetTokens     PasswordResetToken[]
   /// MFA (TOTP) secret for admin accounts. AES-256-GCM encrypted at rest
   /// (see modules/auth/mfa.ts). Null until enrolment starts.
-  mfaSecret              String?
-  mfaEnabled             Boolean                   @default(false)
+  mfaSecret               String?
+  mfaEnabled              Boolean                   @default(false)
   /// When TOTP was confirmed by a first successful code. Null = not enrolled.
-  mfaEnrolledAt          DateTime?
+  mfaEnrolledAt           DateTime?
   /// Recovery code hashes, one per line: `sha256hex` while unused,
   /// `sha256hex:usedAtIso` after use. Plaintext is shown once, never stored.
-  mfaRecoveryCodes       String?
+  mfaRecoveryCodes        String?
   /// Progressive throttling for password sign-in. Cleared on a success.
-  failedLoginCount       Int                       @default(0)
-  lockedUntil            DateTime?
-  role                   UserRole                  @default(CUSTOMER)
+  failedLoginCount        Int                       @default(0)
+  lockedUntil             DateTime?
+  role                    UserRole                  @default(CUSTOMER)
   /// The platform owner. Only a super admin may create another administrator.
-  isSuperAdmin           Boolean                   @default(false)
-  isActive               Boolean                   @default(true)
-  emailVerifiedAt        DateTime?
-  phoneVerifiedAt        DateTime?
-  sellerProfile          SellerProfile?
-  creatorProfile         CreatorProfile?
-  socialReports          SocialPostReport[]
-  creatorBlocks          CreatorBlock[]
-  socialFollows          CreatorFollow[]
-  socialLikes            SocialPostLike[]
-  socialComments         SocialPostComment[]
-  socialSaves            SocialPostSave[]
-  socialNotifications    SocialNotification[]      @relation("SocialNotificationRecipient")
-  socialActions          SocialNotification[]      @relation("SocialNotificationActor")
-  productReviews         ProductReview[]
-  socialRateLimitBuckets SocialRateLimitBucket[]
+  isSuperAdmin            Boolean                   @default(false)
+  isActive                Boolean                   @default(true)
+  emailVerifiedAt         DateTime?
+  phoneVerifiedAt         DateTime?
+  sellerProfile           SellerProfile?
+  creatorProfile          CreatorProfile?
+  socialReports           SocialPostReport[]
+  creatorBlocks           CreatorBlock[]
+  socialFollows           CreatorFollow[]
+  socialLikes             SocialPostLike[]
+  socialComments          SocialPostComment[]
+  socialSaves             SocialPostSave[]
+  socialNotifications     SocialNotification[]      @relation("SocialNotificationRecipient")
+  socialActions           SocialNotification[]      @relation("SocialNotificationActor")
+  productReviews          ProductReview[]
+  socialRateLimitBuckets  SocialRateLimitBucket[]
   /// ANAN Social UI theme preference: LIGHT, DARK or SYSTEM.
-  socialThemePreference  String?
+  socialThemePreference   String?
   /// Set by Admin moderation when a user may no longer participate in chat.
-  chatBlockedAt          DateTime?
-  chatBlockedReason      String?
-  chatBuyerConversations Conversation[]            @relation("ChatBuyer")
-  chatParticipants       ConversationParticipant[]
-  chatMessages           ChatMessage[]
-  chatAttachments        ChatAttachment[]
-  preOrderReservations   PreOrderReservation[]     @relation("CustomerPreOrders")
-  preOrderRefunds        PreOrderRefund[]          @relation("CustomerPreOrderRefunds")
-  chatReactions          ChatMessageReaction[]
-  chatBlocksInitiated    ChatBlock[]               @relation("ChatBlocker")
-  chatBlocksReceived     ChatBlock[]               @relation("ChatBlocked")
-  chatReportsFiled       ChatReport[]              @relation("ChatReporter")
-  chatReportsAgainst     ChatReport[]              @relation("ChatReported")
-  chatReportsResolved    ChatReport[]              @relation("ChatResolver")
-  chatNotifications      ChatNotification[]
-  chatAuditLogs          ChatAuditLog[]
-  cmsBanners             CmsBanner[]               @relation("CmsBannerApprovedBy")
-  cmsPages               CmsPage[]                 @relation("CmsPageApprovedBy")
-  cmsPageSections        CmsPageSection[]          @relation("CmsPageSectionApprovedBy")
-  cmsCampaigns           CmsCampaign[]             @relation("CmsCampaignApprovedBy")
-  cmsBlogPosts           CmsBlogPost[]             @relation("CmsBlogPostApprovedBy")
-  cmsAnnouncements       CmsAnnouncement[]         @relation("CmsAnnouncementApprovedBy")
-  cmsMediaApproved       CmsMediaAsset[]           @relation("CmsMediaApprovedBy")
-  customerNotifications  CustomerNotification[]
-  cmsRevisions           CmsRevision[]             @relation("CmsRevisionActor")
-  paymentAttempts        PaymentAttempt[]
-  cmsAuditLogs           CmsAuditLog[]             @relation("CmsAuditLogActor")
-  sessions               CustomerSession[]
-  adminMfaChallenges     AdminMfaChallenge[]
-  mfaRecoveryUsages      MfaRecoveryUsage[]
-  authIdentityLogs       AuthIdentityLog[]
-  addresses              CustomerAddress[]
-  cartItems              CartItem[]
-  wishlistItems          WishlistItem[]
-  orders                 Order[]
-  digitalOrders          DigitalOrder[]
-  digitalSubscriptions   DigitalSubscription[]
-  loyaltyAccount         LoyaltyAccount?
-  loyaltyEntries         LoyaltyLedger[]
-  walletTransactions     WalletTransaction[]
-  promoRedemptions       PromoRedemption[]
-  couponCollections      CouponCollection[]
-  returnRequests         ReturnRequest[]
-  adminPermissions       AdminPermission[]
-  adminAuditLogs         AdminAuditLog[]
-  categoryAuditLogs      CategoryAuditLog[]
-  storeFollows           StoreFollower[]
-  createdAt              DateTime                  @default(now())
-  updatedAt              DateTime                  @updatedAt
-  socialStoryReactions   SocialStoryReaction[]
-  digitalLedgers         DigitalLedgerEntry[]
-  storeVerifications     StoreVerification[]
-  discountCampaigns      DiscountCampaign[]
-  promoCodes             PromoCode[]
-  discountAuditLogs      DiscountAuditLog[]
-  riderProfile           Rider?
+  chatBlockedAt           DateTime?
+  chatBlockedReason       String?
+  chatBuyerConversations  Conversation[]            @relation("ChatBuyer")
+  chatParticipants        ConversationParticipant[]
+  chatMessages            ChatMessage[]
+  chatAttachments         ChatAttachment[]
+  preOrderReservations    PreOrderReservation[]     @relation("CustomerPreOrders")
+  preOrderRefunds         PreOrderRefund[]          @relation("CustomerPreOrderRefunds")
+  chatReactions           ChatMessageReaction[]
+  chatBlocksInitiated     ChatBlock[]               @relation("ChatBlocker")
+  chatBlocksReceived      ChatBlock[]               @relation("ChatBlocked")
+  chatReportsFiled        ChatReport[]              @relation("ChatReporter")
+  chatReportsAgainst      ChatReport[]              @relation("ChatReported")
+  chatReportsResolved     ChatReport[]              @relation("ChatResolver")
+  chatNotifications       ChatNotification[]
+  chatAuditLogs           ChatAuditLog[]
+  cmsBanners              CmsBanner[]               @relation("CmsBannerApprovedBy")
+  cmsPages                CmsPage[]                 @relation("CmsPageApprovedBy")
+  cmsPageSections         CmsPageSection[]          @relation("CmsPageSectionApprovedBy")
+  cmsCampaigns            CmsCampaign[]             @relation("CmsCampaignApprovedBy")
+  cmsBlogPosts            CmsBlogPost[]             @relation("CmsBlogPostApprovedBy")
+  cmsAnnouncements        CmsAnnouncement[]         @relation("CmsAnnouncementApprovedBy")
+  cmsMediaApproved        CmsMediaAsset[]           @relation("CmsMediaApprovedBy")
+  customerNotifications   CustomerNotification[]
+  cmsRevisions            CmsRevision[]             @relation("CmsRevisionActor")
+  paymentAttempts         PaymentAttempt[]
+  cmsAuditLogs            CmsAuditLog[]             @relation("CmsAuditLogActor")
+  sessions                CustomerSession[]
+  adminMfaChallenges      AdminMfaChallenge[]
+  mfaRecoveryUsages       MfaRecoveryUsage[]
+  authIdentityLogs        AuthIdentityLog[]
+  addresses               CustomerAddress[]
+  cartItems               CartItem[]
+  wishlistItems           WishlistItem[]
+  orders                  Order[]
+  digitalOrders           DigitalOrder[]
+  digitalSubscriptions    DigitalSubscription[]
+  loyaltyAccount          LoyaltyAccount?
+  loyaltyEntries          LoyaltyLedger[]
+  walletTransactions      WalletTransaction[]
+  promoRedemptions        PromoRedemption[]
+  couponCollections       CouponCollection[]
+  returnRequests          ReturnRequest[]
+  adminPermissions        AdminPermission[]
+  adminAuditLogs          AdminAuditLog[]
+  categoryAuditLogs       CategoryAuditLog[]
+  categoryVersions        CategoryVersion[]
+  productVersions         ProductVersion[]
+  storeFollows            StoreFollower[]
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  socialStoryReactions    SocialStoryReaction[]
+  digitalLedgers          DigitalLedgerEntry[]
+  storeVerifications      StoreVerification[]
+  discountCampaigns       DiscountCampaign[]
+  promoCodes              PromoCode[]
+  discountAuditLogs       DiscountAuditLog[]
+  riderProfile            Rider?
 
   @@index([role, isActive])
 }
@@ -255,14 +257,14 @@ model User {
 /// atomically on the first successful click, and the row binds the exact email
 /// it was issued for, so changing the saved address invalidates old links.
 model EmailVerificationToken {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   email     String
-  tokenHash String   @unique
+  tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([expiresAt])
@@ -733,25 +735,25 @@ model SellerProfile {
 }
 
 model SellerApplication {
-  id               String                  @id @default(cuid())
-  contactName      String
-  email            String                  @unique
-  phone            String?                 @unique
-  storeName        String
-  storeSlug        String                  @unique
-  businessType          String
-  businessCategorySlug  String?
+  id                   String                  @id @default(cuid())
+  contactName          String
+  email                String                  @unique
+  phone                String?                 @unique
+  storeName            String
+  storeSlug            String                  @unique
+  businessType         String
+  businessCategorySlug String?
   // Argon2id hash of the password chosen with the application. Copied to the
   // seller User when an admin approves; never returned by any API response.
-  passwordHash          String?
-  phoneVerifiedAt       DateTime?
-  message               String?
-  status                SellerApplicationStatus @default(PENDING)
-  reviewNotes           String?
-  reviewedAt            DateTime?
-  reviewedByUserId      String?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  passwordHash         String?
+  phoneVerifiedAt      DateTime?
+  message              String?
+  status               SellerApplicationStatus @default(PENDING)
+  reviewNotes          String?
+  reviewedAt           DateTime?
+  reviewedByUserId     String?
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
 
   @@index([status, createdAt])
   @@index([email, status])
@@ -840,6 +842,7 @@ model Category {
   attributes     CategoryAttribute[]
   auditLogs      CategoryAuditLog[]
   redirects      CategoryRedirect[]
+  versions       CategoryVersion[]
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
 
@@ -918,6 +921,26 @@ model CategoryAuditLog {
   @@index([actorUserId, createdAt])
 }
 
+/// Immutable snapshot of a category after each change. Version 1 is the
+/// created state; later rows record updates, archive, restore, bulk actions and
+/// reorder. Restoring a version copies its snapshot back onto the category.
+model CategoryVersion {
+  id          String    @id @default(cuid())
+  categoryId  String?
+  version     Int
+  action      String
+  actorUserId String?
+  snapshot    Json
+  changed     Json?
+  category    Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  actor       User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@unique([categoryId, version])
+  @@index([categoryId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
 /// Old category URLs remain reachable after a slug change. The storefront
 /// redirects /categories/:fromSlug to /categories/:toSlug.
 model CategoryRedirect {
@@ -929,6 +952,27 @@ model CategoryRedirect {
   createdAt  DateTime  @default(now())
 
   @@index([toSlug])
+}
+
+/// Immutable snapshot of a listing after each content change. Version 1 is the
+/// created state. Restoring a version copies its content back; stock, images
+/// and the live status follow their own rules and are never rolled back.
+model ProductVersion {
+  id          String   @id @default(cuid())
+  productId   String
+  version     Int
+  action      String
+  actorRole   String
+  actorUserId String?
+  snapshot    Json
+  changed     Json?
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+
+  @@unique([productId, version])
+  @@index([productId, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 /// One catalogue listing. `productCode` is the customer-facing reference printed
@@ -995,6 +1039,7 @@ model Product {
   variants             ProductVariant[]
   reviews              ProductReview[]
   changeLogs           ProductChangeLog[]
+  versions             ProductVersion[]
   socialPosts          SocialPostProduct[]
   socialStories        SocialStory[]
   storeCollectionItems StoreCollectionItem[]
@@ -4835,28 +4880,28 @@ model ApiMetricDaily {
 /// images are uploaded directly from the form where they are used, with no
 /// approval step. Only Product approval remains.
 model MediaAsset {
-  id          String            @id @default(cuid())
-  kind        String            @default("IMAGE")
-  storageKey  String            @unique
-  url         String
+  id           String           @id @default(cuid())
+  kind         String           @default("IMAGE")
+  storageKey   String           @unique
+  url          String
   thumbnailUrl String?
-  fileName    String
-  contentType String
-  sizeBytes   Int
-  width       Int?
-  height      Int?
-  altText     String?
-  caption     String?
-  checksum    String?
-  status      MediaAssetStatus   @default(ACTIVE)
-  archivedAt  DateTime?
-  deletedAt   DateTime?
-  ownerId     String?
-  ownerType   String?
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-  usages      MediaUsage[]
-  variants    MediaVariant[]
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  altText      String?
+  caption      String?
+  checksum     String?
+  status       MediaAssetStatus @default(ACTIVE)
+  archivedAt   DateTime?
+  deletedAt    DateTime?
+  ownerId      String?
+  ownerType    String?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  usages       MediaUsage[]
+  variants     MediaVariant[]
 
   @@index([status, createdAt])
   @@index([ownerType, ownerId])
@@ -4911,24 +4956,24 @@ enum MediaAssetStatus {
 }
 
 model SellerRole {
-  id          String                @id @default(cuid())
-  key         String                @unique
+  id          String                 @id @default(cuid())
+  key         String                 @unique
   name        String
   description String?
-  isSystem    Boolean               @default(true)
+  isSystem    Boolean                @default(true)
   permissions SellerRolePermission[]
   staff       SellerStaff[]
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
 }
 
 model SellerPermission {
-  id             String                  @id @default(cuid())
-  key            String                  @unique
-  description    String?
-  roleLinks      SellerRolePermission[]
-  staffLinks     SellerStaffPermission[]
-  createdAt      DateTime                @default(now())
+  id          String                  @id @default(cuid())
+  key         String                  @unique
+  description String?
+  roleLinks   SellerRolePermission[]
+  staffLinks  SellerStaffPermission[]
+  createdAt   DateTime                @default(now())
 }
 
 model SellerRolePermission {
@@ -4941,16 +4986,16 @@ model SellerRolePermission {
 }
 
 model SellerStaff {
-  id               String                  @id @default(cuid())
-  storeId          String
-  userId           String
-  roleId           String
-  status           String                  @default("ACTIVE")
-  invitedByUserId  String?
-  role             SellerRole              @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  permissions      SellerStaffPermission[]
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @updatedAt
+  id              String                  @id @default(cuid())
+  storeId         String
+  userId          String
+  roleId          String
+  status          String                  @default("ACTIVE")
+  invitedByUserId String?
+  role            SellerRole              @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  permissions     SellerStaffPermission[]
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
 
   @@unique([storeId, userId])
   @@index([storeId])
@@ -4968,16 +5013,16 @@ model SellerStaffPermission {
 }
 
 model SellerAuthorizationAudit {
-  id            String   @id @default(cuid())
-  actorId       String?
-  actorType     String
-  storeId       String?
-  eventType     String
-  resourceType  String?
-  resourceId    String?
-  outcome       String
-  metadata      Json?
-  createdAt     DateTime @default(now())
+  id           String   @id @default(cuid())
+  actorId      String?
+  actorType    String
+  storeId      String?
+  eventType    String
+  resourceType String?
+  resourceId   String?
+  outcome      String
+  metadata     Json?
+  createdAt    DateTime @default(now())
 
   @@index([storeId, createdAt])
   @@index([actorId, createdAt])

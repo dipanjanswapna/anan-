@@ -15,6 +15,7 @@ import {
 } from "./product-studio";
 import { isValidGtin } from "../catalog/gtin";
 import { seoBlockers } from "../catalog/seo-validation";
+import { productSnapshotDiff, readProductSnapshot, sanitizeProductSnapshot, type ProductSnapshot } from "./product-versions";
 
 const productSelect = {
   id: true,
@@ -201,12 +202,28 @@ export class SellerProductsService {
     }
   }
 
+  /**
+   * Products may only be attached to a subcategory (level 3). A mother
+   * category or mid-level category cannot carry products directly, and every
+   * ancestor in the chain must be active and not archived.
+   */
   private async requireActiveCategory(categoryId: string) {
     const category = await this.prisma.category.findFirst({
       where: { id: categoryId, isActive: true, archivedAt: null },
+      select: { id: true, parentId: true },
+    });
+    if (!category) throw new ConflictException("Choose an active subcategory for this product.");
+    if (!category.parentId) throw new ConflictException("Products can only be assigned to a subcategory, not a mother category.");
+    const parent = await this.prisma.category.findFirst({
+      where: { id: category.parentId, isActive: true, archivedAt: null },
+      select: { id: true, parentId: true },
+    });
+    if (!parent || !parent.parentId) throw new ConflictException("Products can only be assigned to a subcategory, not a category.");
+    const grandparent = await this.prisma.category.findFirst({
+      where: { id: parent.parentId, isActive: true, archivedAt: null },
       select: { id: true },
     });
-    if (!category) throw new ConflictException("Choose an active category for this product.");
+    if (!grandparent) throw new ConflictException("The parent category chain is inactive. Choose an active subcategory.");
   }
 
   /**
@@ -491,6 +508,7 @@ export class SellerProductsService {
           summary: `${options.role === "ADMIN" ? "Created by ANAN Admin" : "Draft created"} with ${variants.length} variant${variants.length === 1 ? "" : "s"}.`,
         },
       });
+      await this.recordVersion(tx, created.id, "CREATED", actorUserId, options.role);
       return created;
     });
 
@@ -502,13 +520,17 @@ export class SellerProductsService {
           message: "Draft saved. Add at least one picture before publishing.",
         };
       }
-      const published = await this.prisma.product.update({
-        where: { id: product.id },
-        data: { status: "APPROVED", publishedAt: new Date(), reviewedAt: new Date(), reviewedByUserId: actorUserId ?? null },
-        select: productSelect,
-      });
-      await this.prisma.productChangeLog.create({
-        data: { productId: product.id, actorUserId: actorUserId ?? null, actorRole: options.role, action: "PUBLISHED", summary: "Published to the catalogue." },
+      const published = await this.prisma.$transaction(async (tx) => {
+        const saved = await tx.product.update({
+          where: { id: product.id },
+          data: { status: "APPROVED", publishedAt: new Date(), reviewedAt: new Date(), reviewedByUserId: actorUserId ?? null },
+          select: productSelect,
+        });
+        await tx.productChangeLog.create({
+          data: { productId: product.id, actorUserId: actorUserId ?? null, actorRole: options.role, action: "PUBLISHED", summary: "Published to the catalogue." },
+        });
+        await this.recordVersion(tx, product.id, "PUBLISHED", actorUserId, options.role);
+        return saved;
       });
       return { product: this.serialize(published), message: `Published with product code ${productCode}.` };
     }
@@ -583,6 +605,7 @@ export class SellerProductsService {
       attributeValues = await this.validateAttributeValues(nextCategoryId, [], false);
     }
     const sizeChart = input.sizeChart !== undefined ? normalizeSizeChart(input.sizeChart) : undefined;
+    const beforeSnapshot = await readProductSnapshot(this.prisma, productId);
 
     const data: Prisma.ProductUpdateInput = {
       ...(input.nameEn !== undefined ? { nameEn: input.nameEn.trim() } : {}),
@@ -657,31 +680,7 @@ export class SellerProductsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      if (variants) {
-        // Keep existing variant ids: carts and order lines point at them, so a
-        // save must not delete and recreate every row. Rows whose colour/size
-        // was removed are deleted only when no order line references them.
-        const current = await tx.productVariant.findMany({
-          where: { productId },
-          select: { id: true, colorName: true, size: true, _count: { select: { orderItems: true } } },
-        });
-        const keyOf = (colorName: string, size: string) => `${colorName.trim().toLowerCase()}::${size.trim().toLowerCase()}`;
-        const plannedKeys = new Set(variants.map((variant) => keyOf(variant.colorName, variant.size)));
-        const removed = current.filter((row) => !plannedKeys.has(keyOf(row.colorName, row.size)));
-        const blocked = removed.find((row) => row._count.orderItems > 0);
-        if (blocked) {
-          throw new ConflictException(
-            `Variant ${blocked.colorName} / ${blocked.size} appears in customer orders and cannot be removed. Set its stock to 0 instead.`,
-          );
-        }
-        if (removed.length) await tx.productVariant.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } });
-        const currentByKey = new Map(current.map((row) => [keyOf(row.colorName, row.size), row.id]));
-        for (const variant of variants) {
-          const existingId = currentByKey.get(keyOf(variant.colorName, variant.size));
-          if (existingId) await tx.productVariant.update({ where: { id: existingId }, data: variant });
-          else await tx.productVariant.create({ data: { productId, ...variant } });
-        }
-      }
+      if (variants) await this.applyVariantPlan(tx, productId, variants);
       if (attributeValues !== undefined) {
         await tx.productAttributeValue.deleteMany({ where: { productId } });
         if (attributeValues.length) {
@@ -718,6 +717,7 @@ export class SellerProductsService {
           },
         });
       }
+      await this.recordVersion(tx, productId, needsReapproval ? "RESUBMITTED" : "UPDATED", actorUserId, role, beforeSnapshot);
       return saved;
     });
 
@@ -773,6 +773,7 @@ export class SellerProductsService {
       await tx.productChangeLog.create({
         data: { productId, actorUserId: userId, actorRole: "SELLER", action: "SUBMITTED", summary: "Submitted for Admin approval." },
       });
+      await this.recordVersion(tx, productId, "SUBMITTED", userId, "SELLER");
       return saved;
     });
     return { product: this.serialize(updated), message: "Submitted for Admin review. It becomes public after approval." };
@@ -792,6 +793,7 @@ export class SellerProductsService {
       await tx.productChangeLog.create({
         data: { productId, actorUserId: userId, actorRole: "SELLER", action: "ARCHIVED", summary: "Archived by the seller." },
       });
+      await this.recordVersion(tx, productId, "ARCHIVED", userId, "SELLER");
       return saved;
     });
     return { product: this.serialize(updated), message: "Product archived and removed from the public catalogue." };
@@ -811,6 +813,7 @@ export class SellerProductsService {
       await tx.productChangeLog.create({
         data: { productId, actorUserId: userId, actorRole: "SELLER", action: "RESTORED", summary: "Restored as a draft." },
       });
+      await this.recordVersion(tx, productId, "RESTORED", userId, "SELLER");
       return saved;
     });
     return { product: this.serialize(updated), message: "Product restored as a draft. Submit it for review when ready." };
@@ -843,6 +846,7 @@ export class SellerProductsService {
         this.prisma.productImage.deleteMany({ where: { productId } }),
         this.prisma.productVariant.deleteMany({ where: { productId } }),
         this.prisma.productChangeLog.deleteMany({ where: { productId } }),
+        this.prisma.productVersion.deleteMany({ where: { productId } }),
         this.prisma.product.delete({ where: { id: productId } }),
       ]);
     } catch (error) {
@@ -852,6 +856,253 @@ export class SellerProductsService {
       throw error;
     }
     return { id: productId, actorUserId: userId, message: `“${product.nameEn}” was deleted from your store.` };
+  }
+
+  /**
+   * Applies a planned colour × size table to the saved variants. Existing
+   * variant ids are kept because carts and order lines point at them; removed
+   * combinations are deleted only when no order line references them.
+   */
+  private async applyVariantPlan(tx: Prisma.TransactionClient, productId: string, variants: PlannedVariant[]) {
+    const current = await tx.productVariant.findMany({
+      where: { productId },
+      select: { id: true, colorName: true, size: true, _count: { select: { orderItems: true } } },
+    });
+    const keyOf = (colorName: string, size: string) => `${colorName.trim().toLowerCase()}::${size.trim().toLowerCase()}`;
+    const plannedKeys = new Set(variants.map((variant) => keyOf(variant.colorName, variant.size)));
+    const removed = current.filter((row) => !plannedKeys.has(keyOf(row.colorName, row.size)));
+    const blocked = removed.find((row) => row._count.orderItems > 0);
+    if (blocked) {
+      throw new ConflictException(
+        `Variant ${blocked.colorName} / ${blocked.size} appears in customer orders and cannot be removed. Set its stock to 0 instead.`,
+      );
+    }
+    if (removed.length) await tx.productVariant.deleteMany({ where: { id: { in: removed.map((row) => row.id) } } });
+    const currentByKey = new Map(current.map((row) => [keyOf(row.colorName, row.size), row.id]));
+    for (const variant of variants) {
+      const existingId = currentByKey.get(keyOf(variant.colorName, variant.size));
+      if (existingId) await tx.productVariant.update({ where: { id: existingId }, data: variant });
+      else await tx.productVariant.create({ data: { productId, ...variant } });
+    }
+  }
+
+  /**
+   * Writes the next immutable content snapshot for a listing. The product row
+   * is locked first so two concurrent changes cannot allocate the same version
+   * number. `before` lets the caller record the changed fields in `changed`.
+   */
+  async recordVersion(
+    tx: Prisma.TransactionClient,
+    productId: string,
+    action: string,
+    actorUserId: string | undefined,
+    actorRole: "SELLER" | "ADMIN",
+    before?: ProductSnapshot | null,
+  ) {
+    await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
+    const latest = await tx.productVersion.findFirst({
+      where: { productId },
+      orderBy: { version: "desc" },
+      select: { version: true },
+    });
+    const snapshot = await readProductSnapshot(tx, productId);
+    if (!snapshot) return;
+    const diff = before ? productSnapshotDiff(before, snapshot) : {};
+    await tx.productVersion.create({
+      data: {
+        productId,
+        version: (latest?.version ?? 0) + 1,
+        action,
+        actorRole,
+        actorUserId: actorUserId ?? null,
+        snapshot: snapshot as unknown as Prisma.InputJsonValue,
+        ...(Object.keys(diff).length ? { changed: diff as unknown as Prisma.InputJsonValue } : {}),
+      },
+    });
+  }
+
+  private async listVersions(productId: string) {
+    const versions = await this.prisma.productVersion.findMany({
+      where: { productId },
+      orderBy: { version: "desc" },
+      select: {
+        id: true,
+        version: true,
+        action: true,
+        actorRole: true,
+        changed: true,
+        snapshot: true,
+        createdAt: true,
+        actor: { select: { id: true, email: true } },
+      },
+    });
+    return { versions };
+  }
+
+  async versions(authorization: string | undefined, productId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    return this.listVersions(productId);
+  }
+
+  /** Admin read of version history for any listing. */
+  async versionsOnBehalfOf(productId: string) {
+    const product = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found.");
+    return this.listVersions(productId);
+  }
+
+  async restoreVersion(authorization: string | undefined, productId: string, versionNumber: number) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    if (product.status === "ARCHIVED") throw new ConflictException("Restore this archived product before restoring an older version.");
+    if (product.status === "SUSPENDED") {
+      throw new ConflictException("ANAN Admin suspended this listing. Contact seller support before restoring a version.");
+    }
+    return this.applyVersionRestore(productId, versionNumber, { actorUserId: userId, role: "SELLER" });
+  }
+
+  /** Admin restore of any listing; the listing status stays unchanged. */
+  async restoreVersionOnBehalfOf(productId: string, actorUserId: string, versionNumber: number) {
+    const product = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found.");
+    return this.applyVersionRestore(productId, versionNumber, { actorUserId, role: "ADMIN" });
+  }
+
+  private async applyVersionRestore(
+    productId: string,
+    versionNumber: number,
+    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN" },
+  ) {
+    if (!Number.isInteger(versionNumber) || versionNumber < 1) throw new ConflictException("Choose a valid version to restore.");
+    const version = await this.prisma.productVersion.findFirst({
+      where: { productId, version: versionNumber },
+      select: { version: true, snapshot: true },
+    });
+    if (!version) throw new NotFoundException("Product version not found.");
+    const existing = await this.prisma.product.findUnique({
+      where: { id: productId },
+      select: { ...UPDATE_EXISTING_SELECT, stockOnHand: true },
+    });
+    if (!existing) throw new NotFoundException("Product not found.");
+    const restored = sanitizeProductSnapshot(version.snapshot);
+    await this.requireActiveCategory(restored.categoryId);
+    this.validatePricing(restored.pricePaisa, restored.compareAtPricePaisa, restored.costPricePaisa);
+    const attributes = restored.attributes === null ? null : normalizeAttributes(restored.attributes);
+    const sizeChart = restored.sizeChart === null ? null : normalizeSizeChart(restored.sizeChart);
+    const attributeValues = await this.validateAttributeValues(restored.categoryId, restored.attributeValues, true);
+    // Stock is operational: a variant that still exists keeps its current
+    // stock, and only a re-created combination takes the old snapshot number.
+    const currentVariants = await this.prisma.productVariant.findMany({
+      where: { productId },
+      select: { colorName: true, size: true, stockOnHand: true },
+    });
+    const stockByKey = new Map(
+      currentVariants.map((variant) => [`${variant.colorName.trim().toLowerCase()}::${variant.size.trim().toLowerCase()}`, variant.stockOnHand]),
+    );
+    const variants = await this.planVariants(
+      existing.productCode,
+      restored.variants.map((variant) => ({
+        colorName: variant.colorName,
+        colorHex: variant.colorHex,
+        size: variant.size,
+        sku: variant.sku,
+        barcode: variant.barcode,
+        pricePaisa: variant.pricePaisa,
+        stockOnHand: stockByKey.get(`${variant.colorName.toLowerCase()}::${variant.size.toLowerCase()}`) ?? variant.stockOnHand,
+      })),
+      productId,
+    );
+    const beforeSnapshot = await readProductSnapshot(this.prisma, productId);
+    const needsReapproval = actor.role === "SELLER" && existing.status === "APPROVED";
+    const data: Prisma.ProductUpdateInput = {
+      nameEn: restored.nameEn,
+      nameBn: restored.nameBn,
+      category: { connect: { id: restored.categoryId } },
+      brand: restored.brand,
+      shortDescriptionEn: restored.shortDescriptionEn,
+      shortDescriptionBn: restored.shortDescriptionBn,
+      descriptionEn: restored.descriptionEn,
+      descriptionBn: restored.descriptionBn,
+      tags: restored.tags.slice(0, 20),
+      searchKeywords: restored.searchKeywords,
+      productType: restored.productType,
+      visibility: restored.visibility,
+      pricePaisa: BigInt(restored.pricePaisa),
+      compareAtPricePaisa: restored.compareAtPricePaisa === null ? null : BigInt(restored.compareAtPricePaisa),
+      costPricePaisa: restored.costPricePaisa === null ? null : BigInt(restored.costPricePaisa),
+      weightGrams: restored.weightGrams,
+      lengthMm: restored.lengthMm,
+      widthMm: restored.widthMm,
+      heightMm: restored.heightMm,
+      shippingClass: restored.shippingClass,
+      manufacturer: restored.manufacturer,
+      countryOfOrigin: restored.countryOfOrigin,
+      warrantyDays: restored.warrantyDays,
+      returnDays: restored.returnDays,
+      returnEligible: restored.returnEligible,
+      videoUrl: restored.videoUrl,
+      seoTitle: restored.seoTitle,
+      seoDescription: restored.seoDescription,
+      attributes: attributes ? (attributes as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
+      sizeChart: sizeChart ? (sizeChart as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
+      ...(variants.length ? { stockOnHand: variants.reduce((sum, variant) => sum + variant.stockOnHand, 0) } : {}),
+      ...(needsReapproval
+        ? {
+            status: "PENDING_APPROVAL",
+            reviewNotes: "An earlier version was restored by the seller. Awaiting re-approval before it returns to the catalogue.",
+            reviewedAt: null,
+            publishedAt: null,
+          }
+        : {}),
+    };
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
+      await this.applyVariantPlan(tx, productId, variants);
+      await tx.productAttributeValue.deleteMany({ where: { productId } });
+      if (attributeValues.length) {
+        await tx.productAttributeValue.createMany({ data: attributeValues.map((value) => ({ productId, ...value })) });
+      }
+      const saved = await tx.product.update({ where: { id: productId }, data, select: productSelect });
+      await tx.productChangeLog.create({
+        data: {
+          productId,
+          actorUserId: actor.actorUserId ?? null,
+          actorRole: actor.role,
+          action: "VERSION_RESTORED",
+          summary: needsReapproval
+            ? `Restored version V${versionNumber}; the live page is paused for Admin approval.`
+            : `Restored version V${versionNumber}.`,
+          changes: { version: versionNumber, reapproval: needsReapproval },
+        },
+      });
+      if (actor.role === "ADMIN") {
+        await tx.adminAuditLog.create({
+          data: {
+            actorUserId: actor.actorUserId!,
+            action: "PRODUCT_VERSION_RESTORED",
+            targetType: "PRODUCT",
+            targetId: productId,
+            metadata: { productName: saved.nameEn, version: versionNumber },
+          },
+        });
+      }
+      await this.recordVersion(tx, productId, "RESTORED", actor.actorUserId, actor.role, beforeSnapshot);
+      return saved;
+    });
+
+    return {
+      product: this.serialize(updated),
+      message:
+        actor.role === "ADMIN"
+          ? `Listing restored to version V${versionNumber}.`
+          : needsReapproval
+            ? `Restored to version V${versionNumber} and sent for Admin approval. The live page is paused until it is approved again.`
+            : `Restored to version V${versionNumber}.`,
+    };
   }
 
   async changeLog(authorization: string | undefined, productId: string) {

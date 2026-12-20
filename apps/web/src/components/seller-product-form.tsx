@@ -8,6 +8,7 @@ import { formatDateTime, prettyStatus } from "@/lib/format";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
 import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
 import { SellerProductImages } from "@/components/seller-product-images";
+import { ProductVersions } from "@/components/product-versions";
 import { toast } from "@/components/toast";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
@@ -104,7 +105,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
         </div>
       ) : (
         <>
-          <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
+          <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} mediaCount={0} />
           {busy && <p className="mt-2 text-[11px] text-[#5F636E]">Saving the draft and its pre-order settings…</p>}
           <p className="mt-4 rounded-xl border border-dashed border-[#E5E8EF] bg-[#FCFCFD] px-4 py-3 text-[11.5px] leading-5 text-[#8C92A0]">After you save the draft, the picture uploader opens here. Each picture is matched to a colour and its SKU — no separate page.</p>
           <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
@@ -123,6 +124,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [error, setError] = useState("");
   const [message, setMessage] = useState(created ? "Draft created. Add at least one image, then submit it for review." : "");
   const [logs, setLogs] = useState<ChangeLog[]>([]);
+  const [versionKey, setVersionKey] = useState(0);
 
   const loadHistory = async () => {
     const data = await api(`/api/seller/products/${productId}/changelog`);
@@ -150,6 +152,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       });
       setProduct(data.product as SellerProduct);
       toast(data.message || "Product saved");
+      setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
@@ -167,6 +170,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
       setProduct(data.product as SellerProduct);
       toast(data.message || "Product updated");
+      setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
@@ -192,7 +196,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const locked = product.status === "SUSPENDED";
 
   return (
-    <div className="mt-6 grid gap-5 lg:grid-cols-[1.75fr_.85fr]">
+    <div className="mt-6 grid gap-5">
       <div className="min-w-0">
         {locked ? (
           <div className="rounded-[4px] border border-rose-200 bg-rose-50 p-5 text-sm leading-6 text-rose-800">
@@ -209,13 +213,15 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             busy={busy}
             error={error}
             message={message}
+            mediaCount={imageCount}
+            mediaSlot={<SellerProductImages productId={product.id} />}
+            previewImageUrl={product.images.find((image) => image.isPrimary)?.url ?? product.images[0]?.url ?? null}
           />
         )}
         {locked && error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-        {!locked ? <SellerProductImages productId={product.id} /> : null}
       </div>
 
-      <aside className="space-y-4">
+      <aside className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#282C3F]">Listing status</h2>
@@ -302,6 +308,19 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             <p className="mt-2 text-[11px] text-[#535766]">No saved changes yet.</p>
           )}
         </section>
+
+        <ProductVersions
+          productId={product.id}
+          basePath="/api/seller/products"
+          refreshKey={versionKey}
+          onRestored={(restored, restoredMessage) => {
+            setProduct(restored as SellerProduct);
+            toast(restoredMessage);
+            setVersionKey((key) => key + 1);
+            void loadHistory().catch(() => undefined);
+            router.refresh();
+          }}
+        />
 
         <section className="rounded-[4px] bg-[#f4effb] p-5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-[#7a5fa0]">Public link</p>

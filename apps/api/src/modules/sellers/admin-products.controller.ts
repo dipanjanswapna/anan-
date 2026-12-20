@@ -46,4 +46,18 @@ export class AdminProductsController {
   ) {
     return this.products.review(authorization, productId, input);
   }
+
+  @Get(":productId/versions")
+  versions(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.versions(authorization, productId);
+  }
+
+  @Post(":productId/versions/:version/restore")
+  restoreVersion(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("version") version: string,
+  ) {
+    return this.products.restoreVersion(authorization, productId, Number(version));
+  }
 }

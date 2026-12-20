@@ -219,7 +219,18 @@ private adminAccess(): AdminAccessService {
           summary,
         },
       });
+      await this.sellerProducts.recordVersion(tx, product.id, `ADMIN_${input.action}`, actor.userId, "ADMIN");
       return { product: updated, message };
     }, { isolationLevel: "Serializable" });
+  }
+
+  async versions(authorization: string | undefined, productId: string) {
+    await this.adminContext(authorization);
+    return this.sellerProducts.versionsOnBehalfOf(productId);
+  }
+
+  async restoreVersion(authorization: string | undefined, productId: string, versionNumber: number) {
+    const actor = await this.adminContext(authorization);
+    return this.sellerProducts.restoreVersionOnBehalfOf(productId, actor.userId, versionNumber);
   }
 }

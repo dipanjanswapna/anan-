@@ -1,8 +1,31 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, LoaderCircle, Palette, Plus, Ruler, Save, Trash2, X } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  ImageIcon,
+  LoaderCircle,
+  Palette,
+  Plus,
+  Ruler,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import { formatTaka, paisaToTakaInput, takaToPaisa } from "@/lib/format";
+import {
+  productSlug,
+  studioChecks,
+  studioReadiness,
+  variantRowInputsValid,
+  type StudioReadiness,
+  type StudioReadinessInput,
+  type StudioStepId,
+} from "@/lib/product-studio";
 
 export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; level?: number };
 
@@ -35,6 +58,7 @@ export type BuilderSizeChart = { unit: "cm" | "inch"; headers: string[]; rows: {
 export type BuilderProduct = {
   id: string;
   productCode: string;
+  slug?: string;
   status: string;
   nameEn: string;
   nameBn: string | null;
@@ -87,8 +111,79 @@ const PRODUCT_TYPES = [
   { value: "GROUPED", label: "Grouped collection" },
 ] as const;
 
+const STUDIO_STEPS: Array<{
+  id: StudioStepId;
+  number: string;
+  title: string;
+  short: string;
+  description: string;
+}> = [
+  {
+    id: "basic",
+    number: "01",
+    title: "Basic information",
+    short: "Basic info",
+    description: "Name, brand, descriptions, tags and search keywords. Write once for shoppers on both Bangla and English.",
+  },
+  {
+    id: "category",
+    number: "02",
+    title: "Category & attributes",
+    short: "Category",
+    description: "Choose a Mother Category, then a Category, then a Subcategory. Required fields load from that subcategory.",
+  },
+  {
+    id: "media",
+    number: "03",
+    title: "Media Studio",
+    short: "Media",
+    description: "Main picture, gallery pictures and colour pictures. A listing needs at least one valid picture before publishing.",
+  },
+  {
+    id: "variants",
+    number: "04",
+    title: "Variants",
+    short: "Variants",
+    description: "Build a colour × size grid with its own SKU, barcode, price and stock. Each combination must be unique.",
+  },
+  {
+    id: "pricing",
+    number: "05",
+    title: "Pricing",
+    short: "Pricing",
+    description: "Selling price, regular price and private cost price. Amounts are typed in taka and stored as integer paisa.",
+  },
+  {
+    id: "inventory",
+    number: "06",
+    title: "Inventory",
+    short: "Inventory",
+    description: "Available stock, low-stock alert, warehouse and stock tracking. Variant stock is the single source of truth when variants exist.",
+  },
+  {
+    id: "shipping",
+    number: "07",
+    title: "Shipping & policies",
+    short: "Shipping",
+    description: "Weight, package size, shipping class, returns, warranty, size chart and product specifications.",
+  },
+  {
+    id: "seo",
+    number: "08",
+    title: "SEO & publishing",
+    short: "SEO",
+    description: "Search snippet, product video, product type, visibility, URL slug and product code. Admin approval still controls publishing.",
+  },
+];
+
 let rowSeed = 0;
 const nextKey = () => `row-${(rowSeed += 1)}`;
+
+const compactInput =
+  "w-full rounded-[4px] border border-[var(--color-border-dark)] bg-white px-2.5 py-2 text-xs text-[var(--color-text-main)] outline-none transition focus:border-[var(--color-brand-primary)] focus:ring-2 focus:ring-[var(--color-brand-tint)]";
+
+const secondaryButton =
+  "inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-border-dark)] bg-white px-3 py-2 text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-main)] transition hover:border-[var(--color-text-main)] disabled:cursor-not-allowed disabled:opacity-40";
 
 /** Common garment colours, ready to pick. Any other colour can be added by
  * name and a swatch, so a seller never has to type hex codes by hand. */
@@ -127,25 +222,170 @@ function categoryChain(categories: BuilderCategory[], id: string | undefined) {
   return chain;
 }
 
-function Section({
-  step,
-  title,
-  description,
-  children,
+function LivePreview({
+  nameEn,
+  brand,
+  categoryPath,
+  pricePaisa,
+  comparePaisa,
+  discount,
+  stockLabel,
+  stockTone,
+  colourHexes,
+  imageUrl,
+  visibility,
 }: {
-  step: string;
-  title: string;
-  description: string;
-  children: React.ReactNode;
+  nameEn: string;
+  brand: string;
+  categoryPath: string;
+  pricePaisa: number | null;
+  comparePaisa: number | null;
+  discount: number | null;
+  stockLabel: string;
+  stockTone: "ok" | "warn" | "muted";
+  colourHexes: string[];
+  imageUrl?: string | null;
+  visibility: "PUBLIC" | "HIDDEN";
+}) {
+  const price = pricePaisa !== null && pricePaisa >= 100 ? formatTaka(pricePaisa) : "৳—";
+  return (
+    <section className="anan-panel overflow-hidden" aria-label="Product card preview">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
+        <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[var(--color-text-sub)]">Product card preview</p>
+        <span className="rounded-full bg-[var(--color-brand-tint)] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[.06em] text-[var(--color-brand-hover)]">
+          {visibility === "PUBLIC" ? "Public view" : "Hidden view"}
+        </span>
+      </div>
+      <div className="p-4">
+        <div className="relative aspect-square w-full overflow-hidden rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
+          {imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <div className="grid h-full place-items-center text-center text-[var(--color-text-muted)]">
+              <div>
+                <ImageIcon size={28} className="mx-auto" aria-hidden />
+                <p className="mt-2 text-[10.5px] font-semibold">Main picture appears here</p>
+              </div>
+            </div>
+          )}
+        </div>
+        <p className="mt-3 truncate text-[11px] font-extrabold uppercase tracking-[.04em] text-[var(--color-text-main)]">{brand || "Brand"}</p>
+        <p className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-[var(--color-text-sub)]">{nameEn || "Product name"}</p>
+        <p className="mt-2 flex flex-wrap items-baseline gap-2">
+          <span className="text-[15px] font-extrabold text-[var(--color-text-main)]">{price}</span>
+          {comparePaisa !== null && pricePaisa !== null && comparePaisa > pricePaisa ? (
+            <span className="text-[11px] text-[var(--color-text-muted)] line-through">{formatTaka(comparePaisa)}</span>
+          ) : null}
+          {discount !== null ? <span className="text-[11px] font-bold text-[#B33E00]">({discount}% OFF)</span> : null}
+        </p>
+        <p
+          className={`mt-2 inline-flex items-center gap-1.5 text-[11px] font-bold ${
+            stockTone === "ok"
+              ? "text-[var(--color-success)]"
+              : stockTone === "warn"
+                ? "text-[#B33E00]"
+                : "text-[var(--color-text-muted)]"
+          }`}
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
+          {stockLabel}
+        </p>
+        {colourHexes.length ? (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--color-border)] pt-3">
+            <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[var(--color-text-muted)]">Colours</span>
+            {colourHexes.map((hex) => (
+              <span
+                key={hex}
+                className="h-4 w-4 rounded-full border border-[var(--color-border-dark)]"
+                style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : "#282C3F" }}
+                aria-hidden
+              />
+            ))}
+          </div>
+        ) : null}
+        <p className="mt-3 truncate text-[10.5px] text-[var(--color-text-muted)]">{categoryPath}</p>
+      </div>
+      <p className="border-t border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-4 py-2.5 text-[10px] leading-4 text-[var(--color-text-muted)]">
+        Preview only. The public page uses saved pictures, stock and Admin approval.
+      </p>
+    </section>
+  );
+}
+
+function ReadinessPanel({
+  readiness,
+  activeStep,
+  onSelect,
+}: {
+  readiness: StudioReadiness;
+  activeStep: StudioStepId;
+  onSelect: (id: StudioStepId) => void;
 }) {
   return (
-    <section className="border-t border-[#F2F4F8] px-4 py-5 first:border-t-0 sm:px-6 sm:py-6 lg:px-8">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-full bg-[#FFF3F7] px-2.5 py-1 text-[9.5px] font-extrabold tracking-[.12em] text-[#D2406B]">{step}</span>
-        <h2 className="text-[15px] font-extrabold text-[#33384A] sm:text-[16px]">{title}</h2>
+    <section className="anan-panel" aria-label="Listing readiness">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
+        <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[var(--color-text-sub)]">Listing readiness</p>
+        <span className="text-[11px] font-extrabold text-[var(--color-text-main)]">{readiness.percent}%</span>
       </div>
-      <p className="mt-2 max-w-2xl text-[11.5px] leading-5 text-[#8C92A0]">{description}</p>
-      <div className="mt-4 grid gap-4 sm:mt-5 sm:gap-5">{children}</div>
+      <ul className="divide-y divide-[var(--color-border)]">
+        {readiness.steps.map((step) => {
+          const meta = STUDIO_STEPS.find((item) => item.id === step.id);
+          const active = activeStep === step.id;
+          return (
+            <li key={step.id}>
+              <button
+                type="button"
+                onClick={() => onSelect(step.id)}
+                aria-current={active ? "step" : undefined}
+                className={`flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition hover:bg-[var(--color-bg-subtle)] ${
+                  active ? "bg-[var(--color-brand-tint)]" : ""
+                }`}
+              >
+                {step.complete ? (
+                  <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-[var(--color-success)]" aria-hidden />
+                ) : (
+                  <AlertCircle size={14} className="mt-0.5 shrink-0 text-[#B33E00]" aria-hidden />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-bold text-[var(--color-text-main)]">
+                      {meta?.number} {meta?.short ?? step.id}
+                    </span>
+                    <span className={`text-[9.5px] font-bold uppercase tracking-[.05em] ${step.complete ? "text-[var(--color-success)]" : "text-[#B33E00]"}`}>
+                      {step.complete ? "Ready" : "Needs attention"}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 block text-[10.5px] leading-4 text-[var(--color-text-sub)]">{step.detail}</span>
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function SmartChecks({ checks }: { checks: string[] }) {
+  return (
+    <section className="anan-panel p-4" aria-label="Smart checks">
+      <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[var(--color-text-sub)]">Smart checks</p>
+      {checks.length ? (
+        <ul className="mt-2.5 grid gap-2">
+          {checks.map((check) => (
+            <li key={check} className="flex items-start gap-2 text-[11px] leading-4 text-[var(--color-text-sub)]">
+              <AlertCircle size={13} className="mt-0.5 shrink-0 text-[#B33E00]" aria-hidden />
+              <span>{check}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-2.5 flex items-start gap-2 text-[11px] leading-4 text-[var(--color-text-sub)]">
+          <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[var(--color-success)]" aria-hidden />
+          No obvious problems found in the details you entered.
+        </p>
+      )}
     </section>
   );
 }
@@ -161,6 +401,9 @@ export function ProductBuilder({
   error,
   message,
   afterForm,
+  mediaCount = 0,
+  mediaSlot,
+  previewImageUrl,
 }: {
   categories: BuilderCategory[];
   product?: BuilderProduct | null;
@@ -170,8 +413,15 @@ export function ProductBuilder({
   error?: string;
   message?: string;
   afterForm?: React.ReactNode;
+  /** Pictures already saved for this listing. */
+  mediaCount?: number;
+  /** Optional uploader rendered inside the Media Studio step. */
+  mediaSlot?: React.ReactNode;
+  /** Main picture used in the live card preview. */
+  previewImageUrl?: string | null;
 }) {
   const editing = Boolean(product);
+  const [activeStep, setActiveStep] = useState<StudioStepId>("basic");
   const [nameEn, setNameEn] = useState(product?.nameEn ?? "");
   const [nameBn, setNameBn] = useState(product?.nameBn ?? "");
   const [brand, setBrand] = useState(product?.brand ?? "");
@@ -247,7 +497,7 @@ export function ProductBuilder({
     }
     return [...seen.values()];
   });
-  const [customColour, setCustomColour] = useState({ name: "", hex: "#2F8A5B" });
+  const [customColour, setCustomColour] = useState({ name: "", hex: "#282C3F" });
   const [sizeDraft, setSizeDraft] = useState("");
   const [localError, setLocalError] = useState("");
 
@@ -296,13 +546,82 @@ export function ProductBuilder({
 
   const pricePaisa = takaToPaisa(price);
   const comparePaisa = compareAt.trim() ? takaToPaisa(compareAt) : null;
+  const costPaisa = cost.trim() ? takaToPaisa(cost) : null;
   const discount = useMemo(() => {
     if (pricePaisa === null || comparePaisa === null || comparePaisa <= pricePaisa) return null;
     return Math.round(((comparePaisa - pricePaisa) / comparePaisa) * 100);
   }, [pricePaisa, comparePaisa]);
+  const margin =
+    pricePaisa !== null && costPaisa !== null && pricePaisa >= 100 && costPaisa <= pricePaisa
+      ? pricePaisa - costPaisa
+      : null;
+  const marginPercent = margin !== null && pricePaisa ? Math.round((margin / pricePaisa) * 100) : null;
   const totalVariantStock = variantRows.reduce((sum, row) => sum + (Number.parseInt(row.stock, 10) || 0), 0);
   const colourCount = new Set(variantRows.map((row) => row.colorName.trim().toLowerCase()).filter(Boolean)).size;
   const sizeCount = new Set(variantRows.map((row) => row.size.trim().toLowerCase()).filter(Boolean)).size;
+  const variantsValid = variantRowInputsValid(variantRows);
+  const requiredAttributesMissing = attributeDefs.filter(
+    (definition) => definition.isRequired && !(attributeValues[definition.id] ?? "").trim(),
+  ).length;
+  const stockUnits = variantRows.length
+    ? totalVariantStock
+    : Number.parseInt(stock, 10) || 0;
+  const stockLabel = !trackInventory
+    ? "Stock not tracked"
+    : stockUnits > 0
+      ? `In stock · ${stockUnits} unit${stockUnits === 1 ? "" : "s"}`
+      : "Out of stock";
+  const stockTone: "ok" | "warn" | "muted" = !trackInventory ? "muted" : stockUnits > 0 ? "ok" : "warn";
+  const categoryPath = categoryId
+    ? categoryChain(categories, categoryId).map((category) => category.nameEn).join(" → ")
+    : "Subcategory not set";
+  const activeIndex = STUDIO_STEPS.findIndex((step) => step.id === activeStep);
+  const activeMeta = STUDIO_STEPS[activeIndex] ?? STUDIO_STEPS[0];
+
+  const readinessInput: StudioReadinessInput = {
+    nameEn,
+    categoryId,
+    attributeState,
+    requiredAttributesMissing,
+    mediaCount,
+    variantRowCount: variantRows.length,
+    variantsValid,
+    productType,
+    pricePaisa,
+    compareRaw: compareAt,
+    comparePaisa,
+    costRaw: cost,
+    costPaisa,
+    stockRaw: stock,
+    variantStockTotal: totalVariantStock,
+    lowStockAlertRaw: lowStockAlert,
+    weightGramsRaw: weightGrams,
+    videoUrl,
+    seoTitle,
+    seoDescription,
+  };
+  const readiness = studioReadiness(readinessInput);
+  const checks = studioChecks(readinessInput);
+  const stepReady = (id: StudioStepId) => readiness.steps.some((step) => step.id === id && step.complete);
+  const previewColours = Array.from(
+    new Map(
+      variantRows
+        .filter((row) => row.colorName.trim())
+        .map((row) => [row.colorName.trim().toLowerCase(), row.colorHex] as const),
+    ).values(),
+  ).slice(0, 5);
+
+  function selectStep(id: StudioStepId) {
+    setActiveStep(id);
+    setLocalError("");
+  }
+
+  function focusStep(id: StudioStepId) {
+    setActiveStep(id);
+    if (typeof window !== "undefined") {
+      document.getElementById("product-studio")?.scrollIntoView({ block: "start" });
+    }
+  }
 
   function updateVariant(key: string, patch: Partial<VariantRow>) {
     setVariantRows((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -349,35 +668,57 @@ export function ProductBuilder({
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLocalError("");
-    if (nameEn.trim().length < 3) return setLocalError("Enter a product name of at least 3 characters.");
-    if (!categoryId) return setLocalError("Choose a Mother Category, then a Category.");
-    if (attributeState === "loading") return setLocalError("Category fields are still loading. Try saving again in a moment.");
-    if (attributeState === "error") return setLocalError("Category fields could not be loaded. Refresh the page before saving.");
+    if (nameEn.trim().length < 3) {
+      focusStep("basic");
+      return setLocalError("Enter a product name of at least 3 characters.");
+    }
+    if (!categoryId) {
+      focusStep("category");
+      return setLocalError("Choose a Mother Category, then a Category, then a Subcategory.");
+    }
+    if (attributeState === "loading") {
+      focusStep("category");
+      return setLocalError("Category fields are still loading. Try saving again in a moment.");
+    }
+    if (attributeState === "error") {
+      focusStep("category");
+      return setLocalError("Category fields could not be loaded. Refresh the page before saving.");
+    }
     const missingRequired = attributeDefs.find((definition) => definition.isRequired && !(attributeValues[definition.id] ?? "").trim());
-    if (missingRequired) return setLocalError(`${missingRequired.labelEn} is required for this category.`);
-    if (pricePaisa === null || pricePaisa < 100) return setLocalError("Enter a price of at least ৳1.");
-    if (compareAt.trim() && comparePaisa === null) return setLocalError("The compare-at price is not a valid amount.");
-    if (comparePaisa !== null && comparePaisa <= pricePaisa) return setLocalError("The compare-at price must be higher than the selling price.");
-    const costPaisa = cost.trim() ? takaToPaisa(cost) : null;
-    if (cost.trim() && costPaisa === null) return setLocalError("The cost price is not a valid amount.");
+    if (missingRequired) {
+      focusStep("category");
+      return setLocalError(`${missingRequired.labelEn} is required for this category.`);
+    }
+    if (pricePaisa === null || pricePaisa < 100) {
+      focusStep("pricing");
+      return setLocalError("Enter a price of at least ৳1.");
+    }
+    if (compareAt.trim() && comparePaisa === null) {
+      focusStep("pricing");
+      return setLocalError("The compare-at price is not a valid amount.");
+    }
+    if (comparePaisa !== null && comparePaisa <= pricePaisa) {
+      focusStep("pricing");
+      return setLocalError("The compare-at price must be higher than the selling price.");
+    }
+    if (cost.trim() && costPaisa === null) {
+      focusStep("pricing");
+      return setLocalError("The cost price is not a valid amount.");
+    }
+    if (!variantsValid) {
+      focusStep("variants");
+      return setLocalError("Each variant needs a colour, a size, whole-number stock and a unique colour × size combination. Variant prices must be at least ৳1 when set.");
+    }
 
-    const variants = variantRows
-      .filter((row) => row.colorName.trim() && row.size.trim())
-      .map((row) => ({
-        colorName: row.colorName.trim(),
-        colorHex: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F",
-        size: row.size.trim(),
-        ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
-        ...(row.barcode.trim() ? { barcode: row.barcode.trim() } : {}),
-        stockOnHand: Number.parseInt(row.stock, 10) || 0,
-        ...(row.price.trim() && takaToPaisa(row.price) !== null ? { pricePaisa: takaToPaisa(row.price) } : {}),
-      }));
-    const duplicate = variants.find(
-      (variant, index) =>
-        variants.findIndex((other) => `${other.colorName.toLowerCase()}::${other.size.toLowerCase()}` === `${variant.colorName.toLowerCase()}::${variant.size.toLowerCase()}`) !== index,
-    );
-    if (duplicate) return setLocalError(`${duplicate.colorName} / ${duplicate.size} is listed twice. Each colour and size combination must be unique.`);
-    if (variants.length && variants.some((variant) => variant.stockOnHand < 0)) return setLocalError("Variant stock cannot be negative.");
+    const variants = variantRows.map((row) => ({
+      colorName: row.colorName.trim(),
+      colorHex: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F",
+      size: row.size.trim(),
+      ...(row.sku.trim() ? { sku: row.sku.trim() } : {}),
+      ...(row.barcode.trim() ? { barcode: row.barcode.trim() } : {}),
+      stockOnHand: Number.parseInt(row.stock, 10) || 0,
+      ...(row.price.trim() && takaToPaisa(row.price) !== null ? { pricePaisa: takaToPaisa(row.price) } : {}),
+    }));
 
     const headers = chartHeaders.map((header) => header.trim());
     const sizeChart = chartEnabled
@@ -390,6 +731,7 @@ export function ProductBuilder({
         }
       : null;
     if (sizeChart && (!sizeChart.headers.length || !sizeChart.rows.length)) {
+      focusStep("shipping");
       return setLocalError("A size chart needs at least one measurement column and one size row, or turn it off.");
     }
 
@@ -442,543 +784,982 @@ export function ProductBuilder({
   }
 
   const shownError = localError || error;
+  const slug = editing && product?.slug ? product.slug : productSlug(nameEn);
 
   return (
-    <form onSubmit={submit} className="product-studio overflow-hidden rounded-[4px] border border-[#EFF1F6] bg-white shadow-[0_1px_2px_rgba(40,44,63,.04)]">
-      <Section step="A · 01" title="Basic information" description="What the product is, who it is for and where it belongs in the catalogue.">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="field-label">
-            Product name (English) *
-            <input value={nameEn} onChange={(event) => setNameEn(event.target.value)} maxLength={160} required minLength={3} placeholder="e.g. Handwoven cotton panjabi" className="field-input" />
-          </label>
-          <label className="field-label">
-            Product name (বাংলা)
-            <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className="field-input" />
-          </label>
-          <label className="field-label">
-            Brand
-            <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className="field-input" />
-            <span className="field-hint">Optional. Shown on the product page and used by brand filters.</span>
-          </label>
-          <div className="field-label">
-            Category path *
-            <div className="mt-1 grid gap-2 rounded-[4px] border border-[#EAEAEC] bg-[#FAFAFB] p-3 sm:grid-cols-3">
-              <select
-                value={motherId}
-                onChange={(event) => {
-                  setMotherId(event.target.value);
-                  setBranchId("");
-                  setCategoryId("");
-                  setAttributeValues({});
-                }}
-                aria-label="Mother Category"
-                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px]"
-              >
-                <option value="">1. Mother Category</option>
-                {categories.filter((category) => !category.parentId).map((category) => (
-                  <option key={category.id} value={category.id}>{category.nameEn}</option>
-                ))}
-              </select>
-              <select
-                value={branchId}
-                disabled={!motherId}
-                onChange={(event) => {
-                  setBranchId(event.target.value);
-                  setCategoryId(event.target.value);
-                  setAttributeValues({});
-                }}
-                aria-label="Category"
-                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#5F636E]"
-              >
-                <option value="">2. Category</option>
-                {categories.filter((category) => category.parentId === motherId).map((category) => (
-                  <option key={category.id} value={category.id}>{category.nameEn}</option>
-                ))}
-              </select>
-              <select
-                value={categoryId && categoryId !== branchId ? categoryId : branchId}
-                disabled={!branchId}
-                onChange={(event) => setCategoryId(event.target.value)}
-                aria-label="Subcategory"
-                className="rounded-[4px] border border-[#D4D5D9] bg-white px-2 py-2 text-[11.5px] disabled:bg-[#F5F5F6] disabled:text-[#5F636E]"
-              >
-                <option value="">3. Subcategory</option>
-                {branchId ? <option value={branchId}>Use this Category itself (no subcategory)</option> : null}
-                {categories.filter((category) => category.parentId === branchId).map((category) => (
-                  <option key={category.id} value={category.id}>{category.nameEn}</option>
-                ))}
-              </select>
+    <form
+      id="product-studio"
+      onSubmit={submit}
+      noValidate
+      className="product-studio overflow-hidden rounded-[4px] border border-[var(--color-border)] bg-white shadow-[0_1px_2px_rgba(40,44,63,.04)]"
+    >
+      <header className="border-b border-[var(--color-border)] px-4 py-4 sm:px-6 sm:py-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] bg-[linear-gradient(135deg,var(--color-brand-600)_0%,var(--color-offer)_100%)] text-[18px] font-black leading-none text-white"
+              aria-hidden
+            >
+              A
+            </span>
+            <div className="min-w-0">
+              <p className="text-[10px] font-extrabold uppercase tracking-[.14em] text-[var(--color-brand-hover)]">ANAN Product Studio</p>
+              <h2 className="mt-0.5 text-[18px] font-extrabold leading-tight tracking-[-.01em] text-[var(--color-text-main)] sm:text-[20px]">
+                {editing ? "Edit product listing" : "Create a new product"}
+              </h2>
+              <p className="mt-1 text-[11.5px] leading-5 text-[var(--color-text-sub)]">
+                Build the listing step by step. Your details stay private until Admin approves it.
+              </p>
             </div>
-            {categoryId ? (
-              <span className="mt-1 block text-[10.5px] font-semibold text-[#03A685]">
-                Selected: {categoryChain(categories, categoryId).map((category) => category.nameEn).join(" → ")}
-              </span>
-            ) : (
-              <span className="field-hint">Choose a Mother Category, then a Category. Pick a Subcategory when one applies.</span>
-            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.06em] text-[var(--color-text-sub)]">
+              {editing ? "Editing listing" : "New listing"}
+            </span>
+            <span className="rounded-full bg-[var(--color-brand-tint)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.06em] text-[var(--color-brand-hover)]">
+              {product?.status ? product.status.replaceAll("_", " ") : "Draft"}
+            </span>
           </div>
         </div>
-        <label className="field-label">
-          Short description (English)
-          <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className="field-input" />
-        </label>
-        <label className="field-label">
-          Short description (বাংলা)
-          <input value={shortDescriptionBn} onChange={(event) => setShortDescriptionBn(event.target.value)} maxLength={400} placeholder="ঐচ্ছিক এক লাইনের বাংলা বর্ণনা" className="field-input" />
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="field-label">
-            Description (English)
-            <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className="field-input resize-y" />
-          </label>
-          <label className="field-label">
-            Description (বাংলা)
-            <textarea value={descriptionBn} onChange={(event) => setDescriptionBn(event.target.value)} rows={5} maxLength={5000} placeholder="ঐচ্ছিক বাংলা বিবরণ" className="field-input resize-y" />
-          </label>
+        <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+          <div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-subtle)]">
+              <div
+                className="h-full rounded-full bg-[var(--color-brand-primary)] transition-[width] duration-300"
+                style={{ width: `${readiness.percent}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[10.5px] text-[var(--color-text-sub)]">
+              {readiness.completed} of {readiness.total} sections ready for publishing. You can still save a draft at any time.
+            </p>
+          </div>
+          <p className="text-[10.5px] text-[var(--color-text-muted)] sm:text-right">
+            Product code{" "}
+            <span className="font-mono font-bold text-[var(--color-text-main)]">
+              {product?.productCode ?? "generated on save"}
+            </span>
+          </p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="field-label">
-            Tags
-            <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="panjabi, cotton, eid" className="field-input" />
-            <span className="field-hint">Comma separated. Used for filtering and search.</span>
-          </label>
-          <label className="field-label">
-            Search keywords
-            <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className="field-input" />
-          </label>
-        </div>
-      </Section>
+      </header>
 
-      <Section step="A · 01b" title="Category fields" description="These fields come from the category that ANAN Admin set up. They load automatically after you choose a category, and they appear on the product page as specifications and filters. A field marked * is required, so the product cannot be saved until you fill it in.">
-        {!categoryId ? (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">Choose a category above to load its product fields.</p>
-        ) : attributeState === "loading" ? (
-          <p className="inline-flex items-center gap-2 text-[11.5px] text-[#535766]"><LoaderCircle size={14} className="animate-spin" aria-hidden /> Loading category fields…</p>
-        ) : attributeState === "error" ? (
-          <p className="rounded-[4px] bg-amber-50 p-3 text-[11.5px] text-amber-900">Category fields could not be loaded. Refresh this page before saving.</p>
-        ) : attributeDefs.length ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {attributeDefs.map((definition) => {
-              const value = attributeValues[definition.id] ?? "";
-              const update = (next: string) => setAttributeValues((current) => ({ ...current, [definition.id]: next }));
-              const label = (
-                <>
-                  {definition.labelEn}{definition.isRequired ? " *" : ""}
-                  {definition.isFilterable ? <span className="ml-1 text-[9px] font-bold uppercase tracking-[.04em] text-[#03A685]">Filter</span> : null}
-                </>
-              );
-              if (definition.type === "DROPDOWN") {
-                return (
-                  <label key={definition.id} className="field-label">
-                    {label}
-                    <select value={value} onChange={(event) => update(event.target.value)} required={definition.isRequired} className="field-input">
-                      <option value="">Choose {definition.labelEn.toLowerCase()}</option>
-                      {definition.options.map((option) => <option key={option.id} value={option.value}>{option.labelEn}</option>)}
-                    </select>
-                  </label>
-                );
-              }
-              if (definition.type === "MULTI_SELECT") {
-                const chosen = value.split(",").map((entry) => entry.trim()).filter(Boolean);
-                return (
-                  <label key={definition.id} className="field-label">
-                    {label}
-                    <select
-                      multiple
-                      value={chosen}
-                      onChange={(event) => update([...event.target.selectedOptions].map((option) => option.value).join(", "))}
-                      required={definition.isRequired}
-                      className="field-input min-h-[94px]"
-                    >
-                      {definition.options.map((option) => <option key={option.id} value={option.value}>{option.labelEn}</option>)}
-                    </select>
-                    <span className="field-hint">Hold Ctrl / Cmd to choose more than one.</span>
-                  </label>
-                );
-              }
-              if (definition.type === "BOOLEAN") {
-                return (
-                  <label key={definition.id} className="field-label">
-                    {label}
-                    <select value={value} onChange={(event) => update(event.target.value)} required={definition.isRequired} className="field-input">
-                      <option value="">Choose yes or no</option>
-                      <option value="true">Yes</option>
-                      <option value="false">No</option>
-                    </select>
-                  </label>
-                );
-              }
-              if (definition.type === "COLOR") {
-                return (
-                  <label key={definition.id} className="field-label">
-                    {label}
-                    <span className="flex items-center gap-2">
-                      <input type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#282C3F"} onChange={(event) => update(event.target.value.toUpperCase())} aria-label={`${definition.labelEn} colour`} className="h-9 w-12 rounded-[4px] border border-[#D4D5D9] bg-white p-1" />
-                      <input value={value} onChange={(event) => update(event.target.value)} maxLength={7} placeholder="#282C3F" className="field-input font-mono" />
-                    </span>
-                  </label>
-                );
-              }
+      <div className="grid gap-5 p-4 sm:p-6 xl:grid-cols-[216px_minmax(0,1fr)_300px] xl:items-start">
+        <nav aria-label="Product sections" className="hidden xl:sticky xl:top-4 xl:block">
+          <p className="px-2 pb-2 text-[9.5px] font-extrabold uppercase tracking-[.14em] text-[var(--color-text-muted)]">Creation sections</p>
+          <ol className="grid gap-1">
+            {STUDIO_STEPS.map((step) => {
+              const active = activeStep === step.id;
+              const complete = stepReady(step.id);
               return (
-                <label key={definition.id} className="field-label">
-                  {label}
-                  <input
-                    value={value}
-                    onChange={(event) => update(event.target.value)}
-                    type={definition.type === "NUMBER" ? "number" : definition.type === "DATE" ? "date" : "text"}
-                    required={definition.isRequired}
-                    maxLength={definition.type === "TEXT" ? 1000 : undefined}
-                    className="field-input"
-                  />
-                </label>
+                <li key={step.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectStep(step.id)}
+                    aria-current={active ? "step" : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-left transition ${
+                      active
+                        ? "bg-[var(--color-brand-tint)] text-[var(--color-brand-hover)]"
+                        : "text-[var(--color-text-sub)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-main)]"
+                    }`}
+                  >
+                    <span
+                      className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-extrabold ${
+                        active
+                          ? "bg-[var(--color-brand-primary)] text-white"
+                          : complete
+                            ? "bg-[var(--color-bg-subtle)] text-[var(--color-success)]"
+                            : "bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]"
+                      }`}
+                    >
+                      {step.number}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-bold">{step.short}</span>
+                    {complete ? (
+                      <CheckCircle2 size={13} className="shrink-0 text-[var(--color-success)]" aria-hidden />
+                    ) : (
+                      <Circle size={11} className="shrink-0 text-[var(--color-border-dark)]" aria-hidden />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-4 border-t border-[var(--color-border)] px-2 pt-3 text-[10px] leading-4 text-[var(--color-text-muted)]">
+            A draft is private. A listing goes live only after Admin approval.
+          </p>
+        </nav>
+
+        <div className="grid min-w-0 content-start gap-4">
+          <div
+            role="tablist"
+            aria-label="Product sections"
+            className="soft-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 xl:hidden"
+          >
+            {STUDIO_STEPS.map((step) => {
+              const active = activeStep === step.id;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => selectStep(step.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border px-2.5 py-2 text-[10.5px] font-bold transition ${
+                    active
+                      ? "border-[var(--color-brand-primary)] bg-[var(--color-brand-primary)] text-white"
+                      : "border-[var(--color-border)] bg-white text-[var(--color-text-sub)] hover:border-[var(--color-border-dark)]"
+                  }`}
+                >
+                  <span className={`text-[9px] font-extrabold ${active ? "text-white/80" : "text-[var(--color-text-muted)]"}`}>{step.number}</span>
+                  {step.short}
+                  {stepReady(step.id) ? (
+                    <CheckCircle2 size={11} className={active ? "text-white" : "text-[var(--color-success)]"} aria-hidden />
+                  ) : null}
+                </button>
               );
             })}
           </div>
-        ) : (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">This category has no extra fields. You can save the product now.</p>
-        )}
-      </Section>
 
-      <Section step="A · 02" title="Pricing" description="All amounts are in taka. Money is stored as integer paisa on the server.">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="field-label">
-            Selling price (৳) *
-            <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" required placeholder="2200" className="field-input" />
-          </label>
-          <label className="field-label">
-            Regular price / compare-at (৳)
-            <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className="field-input" />
-            <span className="field-hint">Shown struck through. Must be higher than the selling price.</span>
-          </label>
-          <label className="field-label">
-            Cost price (৳)
-            <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className="field-input" />
-            <span className="field-hint">Private to you and Admin. Never shown to shoppers.</span>
-          </label>
-        </div>
-        <div className="rounded-[4px] border border-[#EAEAEC] bg-[#fcfbfe] p-4">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-[#5F636E]">Storefront preview</p>
-          <p className="mt-1.5 flex flex-wrap items-baseline gap-2">
-            <span className="text-lg font-extrabold text-[#282C3F]">{pricePaisa !== null ? formatTaka(pricePaisa) : "৳—"}</span>
-            {comparePaisa !== null && <span className="text-xs text-[#5F636E] line-through">{formatTaka(comparePaisa)}</span>}
-            {discount !== null && <span className="text-xs font-bold text-[#B33E00]">({discount}% OFF)</span>}
-          </p>
-        </div>
-      </Section>
-
-      <Section step="A · 03" title="Inventory" description="Stock, low-stock alerts and where the item ships from.">
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="field-label">
-            {variantRows.length ? "Stock (from variants)" : "Available stock *"}
-            <input value={variantRows.length ? String(totalVariantStock) : stock} onChange={(event) => setStock(event.target.value)} disabled={variantRows.length > 0} inputMode="numeric" className="field-input disabled:bg-[#F5F5F6]" />
-            <span className="field-hint">{variantRows.length ? "Sum of the variant stock below." : "Whole units available to sell."}</span>
-          </label>
-          <label className="field-label">
-            Low stock alert at
-            <input value={lowStockAlert} onChange={(event) => setLowStockAlert(event.target.value)} inputMode="numeric" className="field-input" />
-          </label>
-          <label className="field-label">
-            Warehouse / location
-            <input value={warehouse} onChange={(event) => setWarehouse(event.target.value)} maxLength={80} placeholder="Dhaka main warehouse" className="field-input" />
-          </label>
-        </div>
-        <label className="flex items-center gap-2.5 text-[12px] font-semibold text-[#535766]">
-          <input type="checkbox" checked={trackInventory} onChange={(event) => setTrackInventory(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
-          Track inventory and stop orders when stock reaches zero
-        </label>
-      </Section>
-
-      <Section step="A · 04" title="Variants — colour and size" description="Pick a colour from the palette or add your own custom shade. Each colour × size combination gets its own stock, price, SKU and barcode. Leave SKU blank and ANAN generates it from the product code.">
-        <div className="grid gap-4 rounded-xl border border-[#E9F0EA] bg-[linear-gradient(120deg,#F7FCF8_0%,#F6FBFF_100%)] p-4">
-          <div>
-            <p className="text-[11.5px] font-bold text-[#42505F]">1. Pick the colours</p>
-            <p className="mt-0.5 text-[10.5px] text-[#7C8794]">Tap a colour to add it. Tap again to remove it.</p>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {COLOUR_LIBRARY.map((colour) => {
-                const selected = colourList.some((entry) => entry.name.toLowerCase() === colour.name.toLowerCase());
-                return (
-                  <button
-                    key={colour.name}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => (selected ? removeColour(colour.name) : addColour(colour.name, colour.hex))}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                      selected ? "border-[#2F8A5B] bg-white text-[#1F6B4A] shadow-[0_0_0_2px_rgba(47,138,91,.14)]" : "border-[#DCE5EC] bg-white/80 text-[#55606D] hover:border-[#B9DEC9]"
-                    }`}
-                  >
-                    <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
-                    {colour.name}
-                  </button>
-                );
-              })}
+          {(shownError || message) && (
+            <div className="grid gap-2">
+              {shownError ? (
+                <p role="alert" className="flex items-start gap-2 rounded-[4px] border border-[#FFD0C2] bg-[#FFF4F0] p-3 text-xs leading-5 text-[#B23B1F]">
+                  <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
+                  {shownError}
+                </p>
+              ) : null}
+              {message ? (
+                <p role="status" className="rounded-[4px] border border-[#BFE5D9] bg-[#EFFAF6] p-3 text-xs leading-5 text-[#116B56]">
+                  {message}
+                </p>
+              ) : null}
             </div>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="field-label max-w-44">
-              Custom colour name
-              <input value={customColour.name} onChange={(event) => setCustomColour((current) => ({ ...current, name: event.target.value }))} maxLength={40} placeholder="Bottle green" className="field-input" />
-            </label>
-            <label className="field-label">
-              Shade
-              <span className="flex items-center gap-1.5">
-                <input type="color" value={customColour.hex} onChange={(event) => setCustomColour((current) => ({ ...current, hex: event.target.value.toUpperCase() }))} aria-label="Custom colour shade" className="h-9 w-12 rounded-[4px] border border-[#D4D5D9] bg-white p-1" />
-                <span className="font-mono text-[11px] text-[#55606D]">{customColour.hex}</span>
+          )}
+
+          <section className="anan-panel min-w-0" aria-labelledby="product-studio-step-title">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-4 sm:px-6">
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[var(--color-brand-hover)]">
+                  Section {activeMeta.number} · {activeIndex + 1} of {STUDIO_STEPS.length}
+                </p>
+                <h3 id="product-studio-step-title" className="mt-1 text-[17px] font-extrabold tracking-[-.01em] text-[var(--color-text-main)]">
+                  {activeMeta.title}
+                </h3>
+                <p className="mt-1 max-w-2xl text-[11.5px] leading-5 text-[var(--color-text-sub)]">{activeMeta.description}</p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-[.05em] ${
+                  stepReady(activeStep)
+                    ? "bg-[#EFFAF6] text-[var(--color-success)]"
+                    : "bg-[#FFF7E6] text-[#92400E]"
+                }`}
+              >
+                {stepReady(activeStep) ? <CheckCircle2 size={12} aria-hidden /> : <AlertCircle size={12} aria-hidden />}
+                {stepReady(activeStep) ? "Complete" : "Needs attention"}
               </span>
-            </label>
-            <button
-              type="button"
-              onClick={() => {
-                const name = customColour.name.trim();
-                if (!name) return setLocalError("Write a name for the custom colour.");
-                addColour(name, customColour.hex);
-                setCustomColour({ name: "", hex: "#2F8A5B" });
-                setLocalError("");
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#CBE7D5] bg-white px-3 text-[11px] font-bold text-[#2F7A56] hover:border-[#9FD6B8]"
-            >
-              <Palette size={13} aria-hidden /> Add custom colour
-            </button>
-          </div>
-          {colourList.length ? (
-            <div className="flex flex-wrap items-center gap-2 border-t border-[#E9F0EA] pt-2.5">
-              <p className="text-[10.5px] font-bold uppercase tracking-[.06em] text-[#7C8794]">Chosen</p>
-              {colourList.map((colour) => (
-                <span key={colour.name.toLowerCase()} className="inline-flex items-center gap-1.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-[#22303F] shadow-[0_1px_2px_rgba(34,48,63,.06)]">
-                  <span className="h-2.5 w-2.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
-                  {colour.name}
-                  <button type="button" onClick={() => removeColour(colour.name)} aria-label={`Remove ${colour.name}`} className="grid h-4 w-4 place-items-center rounded-full text-[#9AA3AF] hover:bg-[#FFEDEF] hover:text-[#B0243F]">
-                    <X size={10} aria-hidden />
-                  </button>
-                </span>
-              ))}
             </div>
-          ) : null}
-          <div className="grid gap-3 border-t border-[#E9F0EA] pt-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <label className="field-label">
-              2. Sizes
-              <input value={sizeDraft} onChange={(event) => setSizeDraft(event.target.value)} placeholder="S, M, L, XL" className="field-input" />
-              <span className="field-hint">Comma separated. Every chosen colour gets each size.</span>
-            </label>
-            <div className="flex items-center gap-2">
+
+            <div className="grid gap-5 px-4 py-5 sm:px-6 sm:py-6">
+              {activeStep === "basic" ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      Product name (English) *
+                      <input
+                        value={nameEn}
+                        onChange={(event) => setNameEn(event.target.value)}
+                        maxLength={160}
+                        aria-required="true"
+                        placeholder="e.g. Handwoven cotton panjabi"
+                        className="field-input"
+                      />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>At least 3 characters.</span>
+                        <span>{nameEn.length}/160</span>
+                      </span>
+                    </label>
+                    <label className="field-label">
+                      Product name (বাংলা)
+                      <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className="field-input" />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>Optional Bangla name.</span>
+                        <span>{nameBn.length}/160</span>
+                      </span>
+                    </label>
+                    <label className="field-label">
+                      Brand
+                      <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className="field-input" />
+                      <span className="field-hint">Optional. Shown on the product page and used by brand filters.</span>
+                    </label>
+                    <label className="field-label">
+                      Product type
+                      <select value={productType} onChange={(event) => setProductType(event.target.value as typeof productType)} className="field-input">
+                        {PRODUCT_TYPES.map((type) => (
+                          <option key={type.value} value={type.value}>{type.label}</option>
+                        ))}
+                      </select>
+                      <span className="field-hint">A listing with colour × size variants is stored as Variable.</span>
+                    </label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      Short description (English)
+                      <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className="field-input" />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>Shown on cards and in search.</span>
+                        <span>{shortDescriptionEn.length}/400</span>
+                      </span>
+                    </label>
+                    <label className="field-label">
+                      Short description (বাংলা)
+                      <input value={shortDescriptionBn} onChange={(event) => setShortDescriptionBn(event.target.value)} maxLength={400} placeholder="ঐচ্ছিক এক লাইনের বাংলা বর্ণনা" className="field-input" />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>Optional Bangla summary.</span>
+                        <span>{shortDescriptionBn.length}/400</span>
+                      </span>
+                    </label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      Description (English)
+                      <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className="field-input resize-y" />
+                      <span className="field-hint">{descriptionEn.length}/5000</span>
+                    </label>
+                    <label className="field-label">
+                      Description (বাংলা)
+                      <textarea value={descriptionBn} onChange={(event) => setDescriptionBn(event.target.value)} rows={5} maxLength={5000} placeholder="ঐচ্ছিক বাংলা বিবরণ" className="field-input resize-y" />
+                      <span className="field-hint">{descriptionBn.length}/5000</span>
+                    </label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      Tags
+                      <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="panjabi, cotton, eid" className="field-input" />
+                      <span className="field-hint">Comma separated. Used for filtering and search.</span>
+                    </label>
+                    <label className="field-label">
+                      Search keywords
+                      <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className="field-input" />
+                      <span className="field-hint">Optional. Keep this separate from tags.</span>
+                    </label>
+                  </div>
+                </>
+              ) : null}
+
+              {activeStep === "category" ? (
+                <>
+                  <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 sm:p-4">
+                    <p className="text-[11px] font-bold text-[var(--color-text-main)]">Category path *</p>
+                    <p className="mt-0.5 text-[10.5px] leading-4 text-[var(--color-text-sub)]">
+                      Mother Category → Category → Subcategory. Products attach only to a subcategory.
+                    </p>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                      <label className="field-label">
+                        1. Mother Category
+                        <select
+                          value={motherId}
+                          onChange={(event) => {
+                            setMotherId(event.target.value);
+                            setBranchId("");
+                            setCategoryId("");
+                            setAttributeValues({});
+                          }}
+                          className="field-input"
+                        >
+                          <option value="">Choose Mother Category</option>
+                          {categories.filter((category) => !category.parentId).map((category) => (
+                            <option key={category.id} value={category.id}>{category.nameEn}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field-label">
+                        2. Category
+                        <select
+                          value={branchId}
+                          disabled={!motherId}
+                          onChange={(event) => {
+                            setBranchId(event.target.value);
+                            setCategoryId("");
+                            setAttributeValues({});
+                          }}
+                          className="field-input disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-muted)]"
+                        >
+                          <option value="">Choose Category</option>
+                          {categories.filter((category) => category.parentId === motherId).map((category) => (
+                            <option key={category.id} value={category.id}>{category.nameEn}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="field-label">
+                        3. Subcategory (required)
+                        <select
+                          value={categoryId && categoryId !== branchId ? categoryId : ""}
+                          disabled={!branchId}
+                          onChange={(event) => setCategoryId(event.target.value)}
+                          className="field-input disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-muted)]"
+                        >
+                          <option value="">Choose Subcategory</option>
+                          {categories.filter((category) => category.parentId === branchId).map((category) => (
+                            <option key={category.id} value={category.id}>{category.nameEn}</option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    {categoryId ? (
+                      <p className="mt-3 text-[10.5px] font-bold text-[var(--color-success)]">
+                        Selected: {categoryPath}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-[12px] font-extrabold text-[var(--color-text-main)]">Category fields</h4>
+                      {categoryId ? (
+                        <span className={`text-[10.5px] font-bold ${requiredAttributesMissing ? "text-[#B33E00]" : "text-[var(--color-success)]"}`}>
+                          {requiredAttributesMissing ? `${requiredAttributesMissing} required field${requiredAttributesMissing === 1 ? "" : "s"} missing` : "Required fields complete"}
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-5 text-[var(--color-text-sub)]">
+                      These fields come from the category that ANAN Admin set up. They load automatically when you choose a subcategory, and appear on the product page as specifications and filters.
+                    </p>
+                    <div className="mt-3">
+                      {!categoryId ? (
+                        <p className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] p-5 text-center text-[11.5px] text-[var(--color-text-sub)]">
+                          Choose a subcategory above to load its product fields.
+                        </p>
+                      ) : attributeState === "loading" ? (
+                        <p className="inline-flex items-center gap-2 text-[11.5px] text-[var(--color-text-sub)]">
+                          <LoaderCircle size={14} className="animate-spin" aria-hidden /> Loading category fields…
+                        </p>
+                      ) : attributeState === "error" ? (
+                        <p role="alert" className="rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11.5px] text-[#8A5A10]">
+                          Category fields could not be loaded. Refresh this page before saving.
+                        </p>
+                      ) : attributeDefs.length ? (
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          {attributeDefs.map((definition) => {
+                            const value = attributeValues[definition.id] ?? "";
+                            const update = (next: string) => setAttributeValues((current) => ({ ...current, [definition.id]: next }));
+                            const label = (
+                              <>
+                                {definition.labelEn}{definition.isRequired ? " *" : ""}
+                                {definition.isFilterable ? (
+                                  <span className="ml-1 text-[9px] font-bold uppercase tracking-[.04em] text-[var(--color-success)]">Filter</span>
+                                ) : null}
+                              </>
+                            );
+                            if (definition.type === "DROPDOWN") {
+                              return (
+                                <label key={definition.id} className="field-label">
+                                  {label}
+                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} className="field-input">
+                                    <option value="">Choose {definition.labelEn.toLowerCase()}</option>
+                                    {definition.options.map((option) => (
+                                      <option key={option.id} value={option.value}>{option.labelEn}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              );
+                            }
+                            if (definition.type === "MULTI_SELECT") {
+                              const chosen = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+                              return (
+                                <label key={definition.id} className="field-label">
+                                  {label}
+                                  <select
+                                    multiple
+                                    value={chosen}
+                                    onChange={(event) => update([...event.target.selectedOptions].map((option) => option.value).join(", "))}
+                                    aria-required={definition.isRequired}
+                                    className="field-input min-h-[94px]"
+                                  >
+                                    {definition.options.map((option) => (
+                                      <option key={option.id} value={option.value}>{option.labelEn}</option>
+                                    ))}
+                                  </select>
+                                  <span className="field-hint">Hold Ctrl / Cmd to choose more than one.</span>
+                                </label>
+                              );
+                            }
+                            if (definition.type === "BOOLEAN") {
+                              return (
+                                <label key={definition.id} className="field-label">
+                                  {label}
+                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} className="field-input">
+                                    <option value="">Choose yes or no</option>
+                                    <option value="true">Yes</option>
+                                    <option value="false">No</option>
+                                  </select>
+                                </label>
+                              );
+                            }
+                            if (definition.type === "COLOR") {
+                              return (
+                                <label key={definition.id} className="field-label">
+                                  {label}
+                                  <span className="flex items-center gap-2">
+                                    <input
+                                      type="color"
+                                      value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#282C3F"}
+                                      onChange={(event) => update(event.target.value.toUpperCase())}
+                                      aria-label={`${definition.labelEn} colour`}
+                                      className="mt-1.5 h-10 w-12 rounded-[4px] border border-[var(--color-border-dark)] bg-white p-1"
+                                    />
+                                    <input value={value} onChange={(event) => update(event.target.value)} maxLength={7} placeholder="#282C3F" className="field-input font-mono" />
+                                  </span>
+                                </label>
+                              );
+                            }
+                            return (
+                              <label key={definition.id} className="field-label">
+                                {label}
+                                <input
+                                  value={value}
+                                  onChange={(event) => update(event.target.value)}
+                                  type={definition.type === "NUMBER" ? "number" : definition.type === "DATE" ? "date" : "text"}
+                                  aria-required={definition.isRequired}
+                                  maxLength={definition.type === "TEXT" ? 1000 : undefined}
+                                  className="field-input"
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] p-5 text-center text-[11.5px] text-[var(--color-text-sub)]">
+                          This category has no extra fields. You can continue to the next section.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {activeStep === "media" ? (
+                <div className="grid gap-4">
+                  {mediaSlot ? (
+                    <div className="min-w-0">{mediaSlot}</div>
+                  ) : (
+                    <div className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] bg-[var(--color-bg-subtle)] px-4 py-8 text-center">
+                      <ImageIcon size={28} className="mx-auto text-[var(--color-text-muted)]" aria-hidden />
+                      <p className="mt-3 text-[13px] font-extrabold text-[var(--color-text-main)]">
+                        {editing ? "Manage pictures in the Product pictures panel" : "Add pictures right after you save the draft"}
+                      </p>
+                      <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[var(--color-text-sub)]">
+                        {editing
+                          ? "Use the Product pictures panel on this page to upload a picture for each colour, set the default picture and remove old ones."
+                          : "Save this draft first. The picture uploader then opens on the same page. Each picture is tied to a colour, and the first picture becomes the default across the shop."}
+                      </p>
+                    </div>
+                  )}
+                  <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 text-[11px] leading-5 text-[var(--color-text-sub)]">
+                    <p className="font-bold text-[var(--color-text-main)]">
+                      {mediaCount > 0
+                        ? `${mediaCount} picture${mediaCount === 1 ? "" : "s"} added for this listing.`
+                        : "No picture added yet."}
+                    </p>
+                    <p className="mt-1">
+                      You can save a draft without pictures, but a listing needs at least one valid picture, a default picture and Admin approval before it goes public.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              {activeStep === "variants" ? (
+                <>
+                  <div className="grid gap-4 rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 sm:p-4">
+                    <div>
+                      <p className="text-[11.5px] font-bold text-[var(--color-text-main)]">1. Pick the colours</p>
+                      <p className="mt-0.5 text-[10.5px] text-[var(--color-text-sub)]">Tap a colour to add it. Tap again to remove it.</p>
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        {COLOUR_LIBRARY.map((colour) => {
+                          const selected = colourList.some((entry) => entry.name.toLowerCase() === colour.name.toLowerCase());
+                          return (
+                            <button
+                              key={colour.name}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => (selected ? removeColour(colour.name) : addColour(colour.name, colour.hex))}
+                              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                                selected
+                                  ? "border-[var(--color-brand-primary)] bg-white text-[var(--color-brand-hover)] shadow-[0_0_0_2px_var(--color-brand-tint)]"
+                                  : "border-[var(--color-border)] bg-white text-[var(--color-text-sub)] hover:border-[var(--color-brand-300)]"
+                              }`}
+                            >
+                              <span className="h-3.5 w-3.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
+                              {colour.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <label className="field-label max-w-44">
+                        Custom colour name
+                        <input value={customColour.name} onChange={(event) => setCustomColour((current) => ({ ...current, name: event.target.value }))} maxLength={40} placeholder="Bottle green" className="field-input" />
+                      </label>
+                      <label className="field-label">
+                        Shade
+                        <span className="mt-1.5 flex items-center gap-1.5">
+                          <input
+                            type="color"
+                            value={customColour.hex}
+                            onChange={(event) => setCustomColour((current) => ({ ...current, hex: event.target.value.toUpperCase() }))}
+                            aria-label="Custom colour shade"
+                            className="h-9 w-12 rounded-[4px] border border-[var(--color-border-dark)] bg-white p-1"
+                          />
+                          <span className="font-mono text-[11px] text-[var(--color-text-sub)]">{customColour.hex}</span>
+                        </span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = customColour.name.trim();
+                          if (!name) return setLocalError("Write a name for the custom colour.");
+                          addColour(name, customColour.hex);
+                          setCustomColour({ name: "", hex: "#282C3F" });
+                          setLocalError("");
+                        }}
+                        className={secondaryButton}
+                      >
+                        <Palette size={13} aria-hidden /> Add custom colour
+                      </button>
+                    </div>
+                    {colourList.length ? (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[var(--color-border)] pt-3">
+                        <p className="text-[10px] font-bold uppercase tracking-[.06em] text-[var(--color-text-muted)]">Chosen</p>
+                        {colourList.map((colour) => (
+                          <span key={colour.name.toLowerCase()} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-main)]">
+                            <span className="h-2.5 w-2.5 rounded-full border border-black/10" style={{ backgroundColor: colour.hex }} aria-hidden />
+                            {colour.name}
+                            <button
+                              type="button"
+                              onClick={() => removeColour(colour.name)}
+                              aria-label={`Remove ${colour.name}`}
+                              className="grid h-4 w-4 place-items-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-brand-tint)] hover:text-[var(--color-brand-hover)]"
+                            >
+                              <X size={10} aria-hidden />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div className="grid gap-3 border-t border-[var(--color-border)] pt-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                      <label className="field-label">
+                        2. Sizes
+                        <input value={sizeDraft} onChange={(event) => setSizeDraft(event.target.value)} placeholder="S, M, L, XL" className="field-input" />
+                        <span className="field-hint">Comma separated. Every chosen colour gets each size.</span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setColourList([])} disabled={!colourList.length} className={secondaryButton}>
+                          Clear colours
+                        </button>
+                        <button
+                          type="button"
+                          onClick={buildGrid}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[4px] bg-[var(--color-brand-primary)] px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-white transition hover:bg-[var(--color-brand-hover)]"
+                        >
+                          <Palette size={14} aria-hidden /> Build grid
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {variantRows.length ? (
+                    <div className="overflow-x-auto soft-scrollbar">
+                      <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+                        <thead>
+                          <tr className="bg-[var(--color-bg-subtle)] text-[10px] uppercase tracking-wider text-[var(--color-text-sub)]">
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Colour</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Hex</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Size</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">SKU (auto if blank)</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Barcode (auto if blank)</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Price (৳)</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold">Stock</th>
+                            <th className="border-b border-[var(--color-border)] px-2.5 py-2.5 font-bold"><span className="sr-only">Remove</span></th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {variantRows.map((row) => (
+                            <tr key={row.key} className="border-b border-[var(--color-border)] last:border-b-0">
+                              <td className="p-2"><input value={row.colorName} onChange={(event) => updateVariant(row.key, { colorName: event.target.value })} maxLength={40} aria-label="Colour name" className={compactInput} /></td>
+                              <td className="p-2">
+                                <span className="flex items-center gap-1.5">
+                                  <span className="h-5 w-5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F" }} aria-hidden />
+                                  <input value={row.colorHex} onChange={(event) => updateVariant(row.key, { colorHex: event.target.value })} maxLength={7} aria-label="Colour hex" className={`${compactInput} w-20 font-mono text-[11px]`} />
+                                </span>
+                              </td>
+                              <td className="p-2"><input value={row.size} onChange={(event) => updateVariant(row.key, { size: event.target.value })} maxLength={20} aria-label="Size" className={`${compactInput} w-20`} /></td>
+                              <td className="p-2"><input value={row.sku} onChange={(event) => updateVariant(row.key, { sku: event.target.value })} maxLength={64} aria-label="SKU" placeholder="auto" className={`${compactInput} font-mono text-[11px]`} /></td>
+                              <td className="p-2"><input value={row.barcode} onChange={(event) => updateVariant(row.key, { barcode: event.target.value })} inputMode="numeric" maxLength={14} aria-label="Barcode" placeholder="8–14 digits" className={`${compactInput} font-mono text-[11px]`} /></td>
+                              <td className="p-2"><input value={row.price} onChange={(event) => updateVariant(row.key, { price: event.target.value })} inputMode="decimal" aria-label="Variant price" placeholder="same" className={`${compactInput} w-20`} /></td>
+                              <td className="p-2"><input value={row.stock} onChange={(event) => updateVariant(row.key, { stock: event.target.value })} inputMode="numeric" aria-label="Variant stock" className={`${compactInput} w-16`} /></td>
+                              <td className="p-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setVariantRows((rows) => rows.filter((item) => item.key !== row.key))}
+                                  aria-label={`Remove ${row.colorName} ${row.size}`}
+                                  className="grid h-8 w-8 place-items-center rounded-[4px] border border-[var(--color-border)] text-[var(--color-text-sub)] transition hover:border-[#FDA4AF] hover:bg-[#FFF1F2] hover:text-[#BE123C]"
+                                >
+                                  <Trash2 size={13} aria-hidden />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] p-5 text-center text-[11.5px] leading-5 text-[var(--color-text-sub)]">
+                      No variants yet. A single-size product can use plain stock; a clothing or shoe listing should build a colour × size grid.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setVariantRows((rows) => [...rows, { key: nextKey(), colorName: "", colorHex: "#282C3F", size: "", sku: "", barcode: "", price: "", stock: "0" }])}
+                      className={secondaryButton}
+                    >
+                      <Plus size={13} aria-hidden /> Add one variant
+                    </button>
+                    {variantRows.length > 0 ? (
+                      <p className="text-[11px] text-[var(--color-text-sub)]">
+                        {variantRows.length} combination{variantRows.length === 1 ? "" : "s"} · {colourCount} colour{colourCount === 1 ? "" : "s"} · {sizeCount} size{sizeCount === 1 ? "" : "s"} · {totalVariantStock} units
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              ) : null}
+
+              {activeStep === "pricing" ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <label className="field-label">
+                      Selling price (৳) *
+                      <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" aria-required="true" placeholder="2200" className="field-input" />
+                      <span className="field-hint">What the customer pays.</span>
+                    </label>
+                    <label className="field-label">
+                      Regular price / compare-at (৳)
+                      <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className="field-input" />
+                      <span className="field-hint">Optional. Shown struck through; must be higher than the selling price.</span>
+                    </label>
+                    <label className="field-label">
+                      Cost price (৳)
+                      <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className="field-input" />
+                      <span className="field-hint">Private to you and Admin. Never shown to shoppers.</span>
+                    </label>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-sub)]">Storefront price preview</p>
+                      <p className="mt-1.5 flex flex-wrap items-baseline gap-2">
+                        <span className="text-lg font-extrabold text-[var(--color-text-main)]">{pricePaisa !== null && pricePaisa >= 100 ? formatTaka(pricePaisa) : "৳—"}</span>
+                        {comparePaisa !== null && pricePaisa !== null && comparePaisa > pricePaisa ? (
+                          <span className="text-xs text-[var(--color-text-muted)] line-through">{formatTaka(comparePaisa)}</span>
+                        ) : null}
+                        {discount !== null ? <span className="text-xs font-bold text-[#B33E00]">({discount}% OFF)</span> : null}
+                      </p>
+                    </div>
+                    <div className="rounded-[4px] border border-[var(--color-border)] bg-white p-4">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-sub)]">Private margin estimate</p>
+                      {margin !== null ? (
+                        <p className="mt-1.5 flex flex-wrap items-baseline gap-2">
+                          <span className="text-lg font-extrabold text-[var(--color-text-main)]">{formatTaka(margin)}</span>
+                          {marginPercent !== null ? <span className="text-xs font-bold text-[var(--color-success)]">{marginPercent}% margin</span> : null}
+                        </p>
+                      ) : (
+                        <p className="mt-1.5 text-xs text-[var(--color-text-muted)]">Add a cost price to see an estimate.</p>
+                      )}
+                      <p className="mt-1 text-[10.5px] leading-4 text-[var(--color-text-muted)]">Selling price minus cost price, before any marketplace charges.</p>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+
+              {activeStep === "inventory" ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <label className="field-label">
+                      {variantRows.length ? "Stock (from variants)" : "Available stock *"}
+                      <input
+                        value={variantRows.length ? String(totalVariantStock) : stock}
+                        onChange={(event) => setStock(event.target.value)}
+                        disabled={variantRows.length > 0}
+                        inputMode="numeric"
+                        className="field-input disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-sub)]"
+                      />
+                      <span className="field-hint">
+                        {variantRows.length ? "Sum of the variant stock below. Change stock in the Variants section." : "Whole units available to sell."}
+                      </span>
+                    </label>
+                    <label className="field-label">
+                      Low stock alert at
+                      <input value={lowStockAlert} onChange={(event) => setLowStockAlert(event.target.value)} inputMode="numeric" className="field-input" />
+                      <span className="field-hint">Alert when stock reaches this number.</span>
+                    </label>
+                    <label className="field-label">
+                      Warehouse / location
+                      <input value={warehouse} onChange={(event) => setWarehouse(event.target.value)} maxLength={80} placeholder="Dhaka main warehouse" className="field-input" />
+                      <span className="field-hint">Optional. Where this item ships from.</span>
+                    </label>
+                  </div>
+                  <label className="flex items-start gap-2.5 text-[12px] font-semibold leading-5 text-[var(--color-text-sub)]">
+                    <input type="checkbox" checked={trackInventory} onChange={(event) => setTrackInventory(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand-primary)]" />
+                    Track inventory and stop orders when stock reaches zero
+                  </label>
+                  {variantRows.length > 0 ? (
+                    <p className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-[11px] leading-5 text-[var(--color-text-sub)]">
+                      Variant stock is the source of truth for this listing. Add or change stock in the Variants section so the total stays in sync.
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
+
+              {activeStep === "shipping" ? (
+                <>
+                  <div className="grid gap-4 sm:grid-cols-4">
+                    <label className="field-label">Weight (g)<input value={weightGrams} onChange={(event) => setWeightGrams(event.target.value)} inputMode="numeric" placeholder="450" className="field-input" /></label>
+                    <label className="field-label">Length (mm)<input value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} inputMode="numeric" placeholder="300" className="field-input" /></label>
+                    <label className="field-label">Width (mm)<input value={widthMm} onChange={(event) => setWidthMm(event.target.value)} inputMode="numeric" placeholder="220" className="field-input" /></label>
+                    <label className="field-label">Height (mm)<input value={heightMm} onChange={(event) => setHeightMm(event.target.value)} inputMode="numeric" placeholder="40" className="field-input" /></label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <label className="field-label">Shipping class<input value={shippingClass} onChange={(event) => setShippingClass(event.target.value)} maxLength={60} placeholder="Standard / Fragile" className="field-input" /></label>
+                    <label className="field-label">Manufacturer<input value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} maxLength={120} placeholder="Factory or brand" className="field-input" /></label>
+                    <label className="field-label">Country of origin<input value={countryOfOrigin} onChange={(event) => setCountryOfOrigin(event.target.value)} maxLength={80} placeholder="Bangladesh" className="field-input" /></label>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-3">
+                    <label className="field-label">Warranty (days)<input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" placeholder="0" className="field-input" /></label>
+                    <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className="field-input" /></label>
+                    <label className="flex items-end gap-2.5 pb-2 text-[12px] font-semibold text-[var(--color-text-sub)]">
+                      <input type="checkbox" checked={returnEligible} onChange={(event) => setReturnEligible(event.target.checked)} className="h-4 w-4 accent-[var(--color-brand-primary)]" />
+                      Returns and exchanges allowed
+                    </label>
+                  </div>
+
+                  <div className="border-t border-[var(--color-border)] pt-4">
+                    <label className="flex items-start gap-2.5 text-[12px] font-semibold leading-5 text-[var(--color-text-sub)]">
+                      <input type="checkbox" checked={chartEnabled} onChange={(event) => setChartEnabled(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand-primary)]" />
+                      Show a size chart on this product
+                    </label>
+                    {chartEnabled ? (
+                      <div className="mt-3 grid gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-text-sub)]"><Ruler size={13} aria-hidden /> Unit</span>
+                          <select value={chartUnit} onChange={(event) => setChartUnit(event.target.value === "inch" ? "inch" : "cm")} aria-label="Size chart unit" className={compactInput}>
+                            <option value="cm">Centimetres</option>
+                            <option value="inch">Inches</option>
+                          </select>
+                          <button type="button" onClick={() => setChartHeaders((headers) => [...headers, `Column ${headers.length + 1}`].slice(0, 6))} disabled={chartHeaders.length >= 6} className={secondaryButton}>
+                            <Plus size={12} aria-hidden /> Measurement column
+                          </button>
+                          <button type="button" onClick={() => setChartRows((rows) => [...rows, { key: nextKey(), size: "", cells: chartHeaders.map(() => "") }])} className={secondaryButton}>
+                            <Plus size={12} aria-hidden /> Size row
+                          </button>
+                        </div>
+                        <div className="overflow-x-auto soft-scrollbar">
+                          <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+                            <thead>
+                              <tr className="bg-[var(--color-bg-subtle)]">
+                                <th className="border-b border-[var(--color-border)] p-2 text-[10px] uppercase tracking-wider text-[var(--color-text-sub)]">Size</th>
+                                {chartHeaders.map((header, index) => (
+                                  <th key={index} className="border-b border-[var(--color-border)] p-2">
+                                    <input value={header} onChange={(event) => updateChartHeader(index, event.target.value)} maxLength={24} aria-label={`Measurement column ${index + 1}`} className={compactInput} />
+                                  </th>
+                                ))}
+                                <th className="border-b border-[var(--color-border)] p-2"><span className="sr-only">Remove</span></th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {chartRows.map((row) => (
+                                <tr key={row.key} className="border-b border-[var(--color-border)] last:border-b-0">
+                                  <td className="p-2"><input value={row.size} onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, size: event.target.value } : item)))} maxLength={20} aria-label="Size label" placeholder="M" className={`${compactInput} w-20`} /></td>
+                                  {chartHeaders.map((_, index) => (
+                                    <td key={index} className="p-2">
+                                      <input
+                                        value={row.cells[index] ?? ""}
+                                        onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, cells: chartHeaders.map((__, position) => (position === index ? event.target.value : (item.cells[position] ?? ""))) } : item)))}
+                                        maxLength={20}
+                                        aria-label={`${row.size || "Size"} ${chartHeaders[index] || "measurement"}`}
+                                        className={`${compactInput} w-24`}
+                                      />
+                                    </td>
+                                  ))}
+                                  <td className="p-2">
+                                    <button type="button" onClick={() => setChartRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove size row" className="grid h-8 w-8 place-items-center rounded-[4px] border border-[var(--color-border)] text-[var(--color-text-sub)] transition hover:border-[#FDA4AF] hover:bg-[#FFF1F2] hover:text-[#BE123C]">
+                                      <Trash2 size={13} aria-hidden />
+                                    </button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="grid gap-2 border-t border-[var(--color-border)] pt-4">
+                    <p className="text-[11px] font-bold text-[var(--color-text-sub)]">Specifications (shown in Product details)</p>
+                    {attributeRows.map((row) => (
+                      <div key={row.key} className="flex flex-wrap gap-2">
+                        <input value={row.label} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, label: event.target.value } : item)))} maxLength={60} aria-label="Specification label" placeholder="Fabric" className={`${compactInput} w-40`} />
+                        <input value={row.value} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, value: event.target.value } : item)))} maxLength={300} aria-label="Specification value" placeholder="100% cotton" className={`${compactInput} min-w-[180px] flex-1`} />
+                        <button type="button" onClick={() => setAttributeRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove specification" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[var(--color-border)] text-[var(--color-text-sub)] transition hover:border-[#FDA4AF] hover:bg-[#FFF1F2] hover:text-[#BE123C]">
+                          <Trash2 size={13} aria-hidden />
+                        </button>
+                      </div>
+                    ))}
+                    <button type="button" onClick={() => setAttributeRows((rows) => [...rows, { key: nextKey(), label: "", value: "" }])} className={`${secondaryButton} w-fit`}>
+                      <Plus size={13} aria-hidden /> Add specification
+                    </button>
+                  </div>
+                </>
+              ) : null}
+
+              {activeStep === "seo" ? (
+                <>
+                  <label className="field-label">
+                    Product video URL
+                    <input value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} maxLength={500} placeholder="https://…/product-demo.mp4" className="field-input" />
+                    <span className="field-hint">Optional direct video link. Media moderation applies.</span>
+                  </label>
+                  {videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim()) ? (
+                    <p role="alert" className="text-[11px] font-semibold text-[#B23B1F]">Product video URL must start with http:// or https://.</p>
+                  ) : null}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      SEO title
+                      <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className="field-input" />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>Up to 70 characters.</span>
+                        <span>{seoTitle.length}/70</span>
+                      </span>
+                    </label>
+                    <label className="field-label">
+                      Meta description
+                      <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className="field-input resize-y" />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>Up to 320 characters.</span>
+                        <span>{seoDescription.length}/320</span>
+                      </span>
+                    </label>
+                  </div>
+                  <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-sub)]">Search snippet preview</p>
+                    <p className="mt-2 break-words text-[15px] font-semibold leading-5 text-[var(--color-brand-hover)]">
+                      {seoTitle.trim() || nameEn.trim() || "Product title in search"}
+                    </p>
+                    <p className="mt-0.5 break-all text-[11px] text-[var(--color-success)]">/products/{slug}</p>
+                    <p className="mt-1 line-clamp-2 break-words text-[11.5px] leading-5 text-[var(--color-text-sub)]">
+                      {seoDescription.trim() || shortDescriptionEn.trim() || "Add a meta description to show a useful summary in search results."}
+                    </p>
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <label className="field-label">
+                      Visibility
+                      <select value={visibility} onChange={(event) => setVisibility(event.target.value as "PUBLIC" | "HIDDEN")} className="field-input">
+                        <option value="PUBLIC">Public — show in the catalogue once approved</option>
+                        <option value="HIDDEN">Hidden — approved but not listed</option>
+                      </select>
+                      <span className="field-hint">Public does not mean live. Admin approval is still required.</span>
+                    </label>
+                    <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 text-[11px] leading-5 text-[var(--color-text-sub)]">
+                      <p>
+                        {editing && product
+                          ? `Product code ${product.productCode}. The code is kept after the first save.`
+                          : "A unique 8-digit product code is generated when you save."}
+                      </p>
+                      <p className="mt-1 break-all">
+                        URL slug: <span className="font-mono text-[var(--color-text-main)]">{slug}</span>
+                        {editing ? " (kept from the first save)" : ""}
+                      </p>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] px-4 py-3 sm:px-6">
               <button
                 type="button"
-                onClick={() => setColourList([])}
-                disabled={!colourList.length}
-                className="inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-3 text-xs font-bold text-[#535766] disabled:opacity-40"
+                onClick={() => selectStep(STUDIO_STEPS[Math.max(0, activeIndex - 1)].id)}
+                disabled={activeIndex === 0}
+                className={secondaryButton}
               >
-                Clear colours
+                <ChevronLeft size={13} aria-hidden /> Previous
               </button>
-              <button type="button" onClick={buildGrid} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2F8A5B] px-4 py-3 text-xs font-bold text-white hover:bg-[#277A50]">
-                <Palette size={14} aria-hidden /> Build grid
+              <p className="order-last w-full text-center text-[10.5px] text-[var(--color-text-muted)] sm:order-none sm:w-auto">
+                Your work stays here when you switch sections.
+              </p>
+              <button
+                type="button"
+                onClick={() => selectStep(STUDIO_STEPS[Math.min(STUDIO_STEPS.length - 1, activeIndex + 1)].id)}
+                disabled={activeIndex === STUDIO_STEPS.length - 1}
+                className={secondaryButton}
+              >
+                Next <ChevronRight size={13} aria-hidden />
               </button>
             </div>
-          </div>
-        </div>
+          </section>
 
-        {variantRows.length ? (
-          <div className="overflow-x-auto soft-scrollbar">
-            <table className="w-full min-w-[720px] border-separate border-spacing-y-2 text-left text-xs">
-              <thead>
-                <tr className="text-[10px] uppercase tracking-wider text-[#5F636E]">
-                  <th className="px-2 font-bold">Colour</th>
-                  <th className="px-2 font-bold">Hex</th>
-                  <th className="px-2 font-bold">Size</th>
-                  <th className="px-2 font-bold">SKU (auto if blank)</th>
-                  <th className="px-2 font-bold">Barcode (auto if blank)</th>
-                  <th className="px-2 font-bold">Price (৳)</th>
-                  <th className="px-2 font-bold">Stock</th>
-                  <th className="px-2 font-bold"><span className="sr-only">Remove</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {variantRows.map((row) => (
-                  <tr key={row.key} className="bg-white">
-                    <td className="px-2"><input value={row.colorName} onChange={(event) => updateVariant(row.key, { colorName: event.target.value })} maxLength={40} aria-label="Colour name" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
-                    <td className="px-2">
-                      <span className="flex items-center gap-1.5">
-                        <span className="h-5 w-5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F" }} aria-hidden />
-                        <input value={row.colorHex} onChange={(event) => updateVariant(row.key, { colorHex: event.target.value })} maxLength={7} aria-label="Colour hex" className="w-20 rounded-[4px] border border-[#EAEAEC] px-1.5 py-2 font-mono text-[11px]" />
-                      </span>
-                    </td>
-                    <td className="px-2"><input value={row.size} onChange={(event) => updateVariant(row.key, { size: event.target.value })} maxLength={20} aria-label="Size" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
-                    <td className="px-2"><input value={row.sku} onChange={(event) => updateVariant(row.key, { sku: event.target.value })} maxLength={64} aria-label="SKU" placeholder="auto" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2 font-mono text-[11px]" /></td>
-                    <td className="px-2"><input value={row.barcode} onChange={(event) => updateVariant(row.key, { barcode: event.target.value })} inputMode="numeric" maxLength={14} aria-label="Barcode" placeholder="8–14 digits" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-2 font-mono text-[11px]" /></td>
-                    <td className="px-2"><input value={row.price} onChange={(event) => updateVariant(row.key, { price: event.target.value })} inputMode="decimal" aria-label="Variant price" placeholder="same" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
-                    <td className="px-2"><input value={row.stock} onChange={(event) => updateVariant(row.key, { stock: event.target.value })} inputMode="numeric" aria-label="Variant stock" className="w-16 rounded-[4px] border border-[#EAEAEC] px-2 py-2" /></td>
-                    <td className="px-2">
-                      <button type="button" onClick={() => setVariantRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label={`Remove ${row.colorName} ${row.size}`} className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700">
-                        <Trash2 size={13} aria-hidden />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="rounded-[4px] border border-dashed border-[#D4D5D9] p-5 text-center text-[11.5px] text-[#5F636E]">
-            No variants yet. A single-size product can use plain stock; a clothing or shoe listing should build a colour × size grid.
-          </p>
-        )}
-
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setVariantRows((rows) => [...rows, { key: nextKey(), colorName: "", colorHex: "#282C3F", size: "", sku: "", barcode: "", price: "", stock: "0" }])}
-            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"
-          >
-            <Plus size={13} aria-hidden /> Add one variant
-          </button>
-          {variantRows.length > 0 && (
-            <p className="text-[11px] text-[#5F636E]">
-              {variantRows.length} combinations · {colourCount} colours · {sizeCount} sizes · {totalVariantStock} units
-            </p>
-          )}
-        </div>
-      </Section>
-
-      <Section step="A · 05" title="Size chart" description="Optional measurement table shown as “Size chart” on the product page, in centimetres or inches.">
-        <label className="flex items-center gap-2.5 text-[12px] font-semibold text-[#535766]">
-          <input type="checkbox" checked={chartEnabled} onChange={(event) => setChartEnabled(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
-          Show a size chart on this product
-        </label>
-        {chartEnabled && (
-          <div className="grid gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#535766]"><Ruler size={13} aria-hidden /> Unit</span>
-              <select value={chartUnit} onChange={(event) => setChartUnit(event.target.value === "inch" ? "inch" : "cm")} aria-label="Size chart unit" className="rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-xs">
-                <option value="cm">Centimetres</option>
-                <option value="inch">Inches</option>
-              </select>
-              <button type="button" onClick={() => setChartHeaders((headers) => [...headers, `Column ${headers.length + 1}`].slice(0, 6))} disabled={chartHeaders.length >= 6} className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#535766] disabled:opacity-40"><Plus size={12} aria-hidden /> Measurement column</button>
-              <button type="button" onClick={() => setChartRows((rows) => [...rows, { key: nextKey(), size: "", cells: chartHeaders.map(() => "") }])} className="inline-flex items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2.5 py-1.5 text-[11px] font-bold text-[#535766]"><Plus size={12} aria-hidden /> Size row</button>
+          <details className="anan-panel xl:hidden">
+            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-[11px] font-bold uppercase tracking-[.06em] text-[var(--color-text-main)]">
+              Preview &amp; readiness
+              <span className="text-[10.5px] font-extrabold text-[var(--color-brand-hover)]">{readiness.percent}%</span>
+            </summary>
+            <div className="grid gap-4 border-t border-[var(--color-border)] p-4">
+              <LivePreview
+                nameEn={nameEn}
+                brand={brand}
+                categoryPath={categoryPath}
+                pricePaisa={pricePaisa}
+                comparePaisa={comparePaisa}
+                discount={discount}
+                stockLabel={stockLabel}
+                stockTone={stockTone}
+                colourHexes={previewColours}
+                imageUrl={previewImageUrl}
+                visibility={visibility}
+              />
+              <ReadinessPanel readiness={readiness} activeStep={activeStep} onSelect={selectStep} />
+              <SmartChecks checks={checks} />
             </div>
-            <div className="overflow-x-auto soft-scrollbar">
-              <table className="w-full min-w-[520px] text-left text-xs">
-                <thead>
-                  <tr>
-                    <th className="p-1.5 text-[10px] uppercase tracking-wider text-[#5F636E]">Size</th>
-                    {chartHeaders.map((header, index) => (
-                      <th key={index} className="p-1.5">
-                        <input value={header} onChange={(event) => updateChartHeader(index, event.target.value)} maxLength={24} aria-label={`Measurement column ${index + 1}`} className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[11px]" />
-                      </th>
-                    ))}
-                    <th className="p-1.5"><span className="sr-only">Remove</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {chartRows.map((row) => (
-                    <tr key={row.key}>
-                      <td className="p-1.5"><input value={row.size} onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, size: event.target.value } : item)))} maxLength={20} aria-label="Size label" placeholder="M" className="w-20 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5" /></td>
-                      {chartHeaders.map((_, index) => (
-                        <td key={index} className="p-1.5">
-                          <input
-                            value={row.cells[index] ?? ""}
-                            onChange={(event) => setChartRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, cells: chartHeaders.map((__, position) => (position === index ? event.target.value : (item.cells[position] ?? ""))) } : item)))}
-                            maxLength={20}
-                            aria-label={`${row.size || "Size"} ${chartHeaders[index] || "measurement"}`}
-                            className="w-24 rounded-[4px] border border-[#EAEAEC] px-2 py-1.5"
-                          />
-                        </td>
-                      ))}
-                      <td className="p-1.5">
-                        <button type="button" onClick={() => setChartRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove size row" className="grid h-8 w-8 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </Section>
+          </details>
+        </div>
 
-      <Section step="A · 06" title="Shipping & specifications" description="Needed for accurate delivery fees and the Product details panel.">
-        <div className="grid gap-4 sm:grid-cols-4">
-          <label className="field-label">Weight (g)<input value={weightGrams} onChange={(event) => setWeightGrams(event.target.value)} inputMode="numeric" placeholder="450" className="field-input" /></label>
-          <label className="field-label">Length (mm)<input value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} inputMode="numeric" placeholder="300" className="field-input" /></label>
-          <label className="field-label">Width (mm)<input value={widthMm} onChange={(event) => setWidthMm(event.target.value)} inputMode="numeric" placeholder="220" className="field-input" /></label>
-          <label className="field-label">Height (mm)<input value={heightMm} onChange={(event) => setHeightMm(event.target.value)} inputMode="numeric" placeholder="40" className="field-input" /></label>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="field-label">Shipping class<input value={shippingClass} onChange={(event) => setShippingClass(event.target.value)} maxLength={60} placeholder="Standard / Fragile" className="field-input" /></label>
-          <label className="field-label">Manufacturer<input value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} maxLength={120} placeholder="Factory or brand" className="field-input" /></label>
-          <label className="field-label">Country of origin<input value={countryOfOrigin} onChange={(event) => setCountryOfOrigin(event.target.value)} maxLength={80} placeholder="Bangladesh" className="field-input" /></label>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <label className="field-label">Warranty (days)<input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" placeholder="0" className="field-input" /></label>
-          <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className="field-input" /></label>
-          <label className="flex items-end gap-2.5 pb-2 text-[12px] font-semibold text-[#535766]">
-            <input type="checkbox" checked={returnEligible} onChange={(event) => setReturnEligible(event.target.checked)} className="h-4 w-4 accent-[#FF3F6C]" />
-            Returns and exchanges allowed
-          </label>
-        </div>
-        <div className="grid gap-2">
-          <p className="text-[11px] font-bold text-[#535766]">Specifications (shown in Product details)</p>
-          {attributeRows.map((row) => (
-            <div key={row.key} className="flex flex-wrap gap-2">
-              <input value={row.label} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, label: event.target.value } : item)))} maxLength={60} aria-label="Specification label" placeholder="Fabric" className="w-40 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
-              <input value={row.value} onChange={(event) => setAttributeRows((rows) => rows.map((item) => (item.key === row.key ? { ...item, value: event.target.value } : item)))} maxLength={300} aria-label="Specification value" placeholder="100% cotton" className="min-w-[180px] flex-1 rounded-[4px] border border-[#EAEAEC] px-2 py-2 text-xs" />
-              <button type="button" onClick={() => setAttributeRows((rows) => rows.filter((item) => item.key !== row.key))} aria-label="Remove specification" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#5F636E] hover:border-rose-200 hover:text-rose-700"><Trash2 size={13} aria-hidden /></button>
-            </div>
-          ))}
-          <button type="button" onClick={() => setAttributeRows((rows) => [...rows, { key: nextKey(), label: "", value: "" }])} className="inline-flex w-fit items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300"><Plus size={13} aria-hidden /> Add specification</button>
-        </div>
-      </Section>
+        <aside className="hidden xl:sticky xl:top-4 xl:grid xl:gap-4">
+          <LivePreview
+            nameEn={nameEn}
+            brand={brand}
+            categoryPath={categoryPath}
+            pricePaisa={pricePaisa}
+            comparePaisa={comparePaisa}
+            discount={discount}
+            stockLabel={stockLabel}
+            stockTone={stockTone}
+            colourHexes={previewColours}
+            imageUrl={previewImageUrl}
+            visibility={visibility}
+          />
+          <ReadinessPanel readiness={readiness} activeStep={activeStep} onSelect={selectStep} />
+          <SmartChecks checks={checks} />
+        </aside>
+      </div>
 
-      <Section step="A · 07" title="SEO & publishing" description="Search preview, visibility and product video. A listing still goes live only after Admin approval.">
-        <label className="field-label">Product video URL<input value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} maxLength={500} placeholder="https://…/product-demo.mp4" className="field-input" /><span className="field-hint">Optional direct video link. Media moderation applies.</span></label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="field-label">
-            SEO title
-            <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className="field-input" />
-            <span className="field-hint">{seoTitle.length}/70 characters</span>
-          </label>
-          <label className="field-label">
-            Meta description
-            <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className="field-input resize-y" />
-            <span className="field-hint">{seoDescription.length}/320 characters</span>
-          </label>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="field-label">
-            Product type
-            <select value={productType} onChange={(event) => setProductType(event.target.value as typeof productType)} className="field-input">
-              {PRODUCT_TYPES.map((type) => (
-                <option key={type.value} value={type.value}>{type.label}</option>
-              ))}
-            </select>
-            <span className="field-hint">A listing with variants is always stored as Variable.</span>
-          </label>
-          <label className="field-label">
-            Visibility
-            <select value={visibility} onChange={(event) => setVisibility(event.target.value as "PUBLIC" | "HIDDEN")} className="field-input">
-              <option value="PUBLIC">Public — show in the catalogue once approved</option>
-              <option value="HIDDEN">Hidden — approved but not listed</option>
-            </select>
-          </label>
-        </div>
-        <p className="break-all text-[11px] text-[#5F636E]">
-          {editing && product ? `Product code ${product.productCode}` : "A unique 8-digit product code is generated when you save."}
-          {" · URL slug: "}
-          {(nameEn || "product").toLowerCase().replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-") || "product"}
-          {editing && product ? " (kept from the first save)" : ""}
+      <div className="safe-bottom sticky bottom-0 z-20 flex flex-col gap-2 border-t border-[var(--color-border)] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+        <p className="text-[10.5px] leading-4 text-[var(--color-text-sub)] sm:max-w-lg">
+          Nothing is public until the listing has a picture and Admin approves it. You can save a draft at any time.
+          {shownError ? " Fix the highlighted section, then save again." : ""}
         </p>
-      </Section>
-
-      {(shownError || message) && (
-        <div className="px-5 pb-2 sm:px-7">
-          {shownError && <p role="alert" className="flex items-start gap-2 rounded-[4px] bg-red-50 p-3 text-xs leading-5 text-red-700"><AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />{shownError}</p>}
-          {message && <p role="status" className="rounded-[4px] bg-emerald-50 p-3 text-xs leading-5 text-emerald-700">{message}</p>}
-        </div>
-      )}
-
-      <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t border-[#F2F4F8] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:gap-3 sm:px-6 lg:px-8">
-        <button disabled={busy || !categories.length} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[linear-gradient(120deg,#2F8A5B_0%,#3FA0C9_100%)] px-5 py-3 text-xs font-bold text-white transition hover:brightness-105 disabled:opacity-50 sm:w-auto">
+        <button type="submit" disabled={busy || !categories.length} className="cta-primary min-h-[44px] w-full disabled:cursor-not-allowed sm:w-auto">
           {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Save size={14} aria-hidden />}
-          {submitLabel}
+          {busy ? "Saving…" : submitLabel}
         </button>
-        <p className="text-[10.5px] leading-4 text-[#8C92A0] sm:text-[11px]">Nothing is public until the listing has a picture and Admin approves it. You can save a draft at any time.</p>
       </div>
       {afterForm}
     </form>

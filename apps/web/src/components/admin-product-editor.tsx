@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, ImagePlus, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
+import { ProductVersions } from "@/components/product-versions";
 import { prepareImageBlob } from "@/lib/prepare-image";
 
 type AdminProduct = Omit<BuilderProduct, "categoryId"> & {
@@ -52,6 +53,7 @@ export function AdminProductEditor({ productId, categories }: { productId: strin
   const [file, setFile] = useState<File | null>(null);
   const [altText, setAltText] = useState("");
   const [colour, setColour] = useState("");
+  const [versionKey, setVersionKey] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -94,6 +96,7 @@ export function AdminProductEditor({ productId, categories }: { productId: strin
       const names = Array.from(new Set((next.variants ?? []).map((variant) => variant.colorName).filter(Boolean)));
       setColour((current) => (current && names.includes(current) ? current : names[0] ?? ""));
       setMessage(data.message || "Listing updated.");
+      setVersionKey((key) => key + 1);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the listing.");
     } finally {
@@ -186,7 +189,7 @@ export function AdminProductEditor({ productId, categories }: { productId: strin
   });
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[1.6fr_.9fr]">
+    <div className="grid gap-5">
       <div className="min-w-0">
         {message && <p role="status" className="mb-4 flex items-start gap-2 rounded-[4px] bg-emerald-50 p-3 text-xs leading-5 text-emerald-700"><CheckCircle2 size={14} className="mt-0.5 shrink-0" aria-hidden />{message}</p>}
         {error && <p role="alert" className="mb-4 flex items-start gap-2 rounded-[4px] bg-red-50 p-3 text-xs leading-5 text-red-700"><AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />{error}</p>}
@@ -205,10 +208,12 @@ export function AdminProductEditor({ productId, categories }: { productId: strin
             busy={busy}
             error=""
             message=""
+            mediaCount={images.length}
+            previewImageUrl={images.find((image) => image.isPrimary)?.url ?? images[0]?.url ?? null}
           />
         )}
       </div>
-      <aside className="space-y-4">
+      <aside className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#282C3F]">Listing summary</h2>
@@ -266,6 +271,19 @@ export function AdminProductEditor({ productId, categories }: { productId: strin
             </button>
           </div>
         </section>
+
+        <ProductVersions
+          productId={product.id}
+          basePath="/api/admin/products"
+          refreshKey={versionKey}
+          onRestored={(restored, restoredMessage) => {
+            const next = restored as AdminProduct;
+            setProduct(next);
+            setImages((next.images ?? []).map((image) => ({ ...image, url: imageUrl(image) })));
+            setMessage(restoredMessage);
+            setVersionKey((key) => key + 1);
+          }}
+        />
 
         <button type="button" onClick={() => void reload().catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to reload."))} className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] bg-white px-3 text-[11px] font-bold text-[#535766] hover:border-brand-300">
           <RefreshCw size={12} aria-hidden /> Reload from server

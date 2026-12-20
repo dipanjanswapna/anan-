@@ -218,7 +218,7 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
           </label>
         </div>
       </section>
-      <ProductBuilder categories={categories} submitLabel="Create product" onSubmit={create} busy={busy} error={error} message={message} />
+      <ProductBuilder categories={categories} submitLabel="Create product" onSubmit={create} busy={busy} error={error} message={message} mediaCount={0} />
     </div>
   );
 }
