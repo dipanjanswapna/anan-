@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { ShieldCheck, Sparkles, Truck } from "lucide-react";
 
@@ -101,13 +104,13 @@ export function AuthLayout({
         </header>
 
         <div className="flex flex-1 overflow-y-auto px-4 pb-10 pt-8 sm:px-6 lg:px-10">
-          <div className="m-auto w-full max-w-[460px] auth-rise">
-            <div className="mb-6">
+          <motion.div className="m-auto w-full max-w-[460px]" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: "easeOut", delay: 0.05 }}>
+            <motion.div className="mb-6" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: "easeOut" }}>
               <h2 className="text-[24px] font-bold leading-tight text-[var(--color-text-main)] sm:text-[24px]">{heading}</h2>
               <p className="mt-1.5 text-[12.5px] leading-6 text-[var(--color-text-sub)]">{subheading}</p>
-            </div>
+            </motion.div>
             {children}
-          </div>
+          </motion.div>
         </div>
 
         <footer className="container-shell flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] py-4 text-[10.5px] text-[var(--color-text-muted)]">
