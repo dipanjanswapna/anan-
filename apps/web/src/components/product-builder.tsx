@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Circle,
   ImageIcon,
   LoaderCircle,
   Palette,
@@ -882,81 +881,50 @@ export function ProductBuilder({
         </div>
       </header>
 
-      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start xl:grid-cols-[216px_minmax(0,1fr)_300px]">
-        <nav aria-label="Product sections" className="hidden xl:sticky xl:top-4 xl:block">
-          <p className="px-2 pb-2 text-[9.5px] font-extrabold uppercase tracking-[.14em] text-[var(--color-text-muted)]">Creation sections</p>
-          <ol className="grid gap-1">
-            {STUDIO_STEPS.map((step) => {
-              const active = activeStep === step.id;
-              const complete = stepReady(step.id);
-              return (
-                <li key={step.id}>
+      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+        <div className="grid min-w-0 content-start gap-4">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[9.5px] font-extrabold uppercase tracking-[.14em] text-[var(--color-text-muted)]">Creation sections</p>
+              <p className="text-[9.5px] text-[var(--color-text-muted)]">A draft is private. A listing goes live only after Admin approval.</p>
+            </div>
+            <div
+              role="tablist"
+              aria-label="Product sections"
+              className="soft-scrollbar -mx-1 mt-2 flex gap-1.5 overflow-x-auto px-1 pb-1"
+            >
+              {STUDIO_STEPS.map((step) => {
+                const active = activeStep === step.id;
+                const complete = stepReady(step.id);
+                return (
                   <button
+                    key={step.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls="product-studio-step"
                     onClick={() => selectStep(step.id)}
-                    aria-current={active ? "step" : undefined}
-                    className={`flex w-full items-center gap-2.5 rounded-[4px] px-2.5 py-2 text-left transition ${
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border px-2.5 py-2 text-[10.5px] font-bold transition sm:px-3 sm:text-[11px] ${
                       active
-                        ? "bg-[var(--color-brand-tint)] text-[var(--color-brand-hover)]"
-                        : "text-[var(--color-text-sub)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-main)]"
+                        ? "border-[var(--color-brand-primary)] bg-[var(--color-brand-primary)] text-white"
+                        : "border-[var(--color-border)] bg-white text-[var(--color-text-sub)] hover:border-[var(--color-border-dark)]"
                     }`}
                   >
                     <span
-                      className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-extrabold ${
-                        active
-                          ? "bg-[var(--color-brand-primary)] text-white"
-                          : complete
-                            ? "bg-[var(--color-bg-subtle)] text-[var(--color-success)]"
-                            : "bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]"
+                      className={`grid h-4 w-4 shrink-0 place-items-center rounded-full text-[8.5px] font-extrabold ${
+                        active ? "bg-white/20 text-white" : complete ? "bg-[var(--color-bg-subtle)] text-[var(--color-success)]" : "bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]"
                       }`}
                     >
                       {step.number}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-bold">{step.short}</span>
+                    {step.short}
                     {complete ? (
-                      <CheckCircle2 size={13} className="shrink-0 text-[var(--color-success)]" aria-hidden />
-                    ) : (
-                      <Circle size={11} className="shrink-0 text-[var(--color-border-dark)]" aria-hidden />
-                    )}
+                      <CheckCircle2 size={11} className={active ? "text-white" : "text-[var(--color-success)]"} aria-hidden />
+                    ) : null}
                   </button>
-                </li>
-              );
-            })}
-          </ol>
-          <p className="mt-4 border-t border-[var(--color-border)] px-2 pt-3 text-[10px] leading-4 text-[var(--color-text-muted)]">
-            A draft is private. A listing goes live only after Admin approval.
-          </p>
-        </nav>
-
-        <div className="grid min-w-0 content-start gap-4">
-          <div
-            role="tablist"
-            aria-label="Product sections"
-            className="soft-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 xl:hidden"
-          >
-            {STUDIO_STEPS.map((step) => {
-              const active = activeStep === step.id;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => selectStep(step.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-[4px] border px-2.5 py-2 text-[10.5px] font-bold transition ${
-                    active
-                      ? "border-[var(--color-brand-primary)] bg-[var(--color-brand-primary)] text-white"
-                      : "border-[var(--color-border)] bg-white text-[var(--color-text-sub)] hover:border-[var(--color-border-dark)]"
-                  }`}
-                >
-                  <span className={`text-[9px] font-extrabold ${active ? "text-white/80" : "text-[var(--color-text-muted)]"}`}>{step.number}</span>
-                  {step.short}
-                  {stepReady(step.id) ? (
-                    <CheckCircle2 size={11} className={active ? "text-white" : "text-[var(--color-success)]"} aria-hidden />
-                  ) : null}
-                </button>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
 
           {(shownError || message) && (
@@ -975,7 +943,7 @@ export function ProductBuilder({
             </div>
           )}
 
-          <section className="anan-panel min-w-0" aria-labelledby="product-studio-step-title">
+          <section id="product-studio-step" className="anan-panel min-w-0" aria-labelledby="product-studio-step-title">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-4 sm:px-6">
               <div className="min-w-0">
                 <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[var(--color-brand-hover)]">

@@ -315,14 +315,15 @@ export class MediaSweepService {
 
   /** Every object key a row still points at. Nothing here may be deleted. */
   async referencedKeys(): Promise<Set<string>> {
-    const [productImages, socialMedia, chatAttachments, cmsAssets] = await Promise.all([
+    const [productImages, stagedImages, socialMedia, chatAttachments, cmsAssets] = await Promise.all([
       this.prisma.productImage.findMany({ select: { storageKey: true } }),
+      this.prisma.productMediaUpload.findMany({ select: { storageKey: true } }),
       this.prisma.socialMedia.findMany({ where: { storageKey: { not: null } }, select: { storageKey: true } }),
       this.prisma.chatAttachment.findMany({ select: { storageKey: true } }),
       this.prisma.cmsMediaAsset.findMany({ select: { storageKey: true } }),
     ]);
     const keys = new Set<string>();
-    for (const row of [...productImages, ...socialMedia, ...chatAttachments, ...cmsAssets]) {
+    for (const row of [...productImages, ...stagedImages, ...socialMedia, ...chatAttachments, ...cmsAssets]) {
       if (row.storageKey) keys.add(row.storageKey);
     }
     return keys;
@@ -345,6 +346,14 @@ export class MediaSweepService {
     );
     const limit = Math.max(1, Math.min(5_000, options.limit ?? DEFAULT_LIMIT));
     const cutoff = new Date(Date.now() - graceHours * 60 * 60 * 1000);
+
+    // Abandoned pre-draft Media Studio uploads are dropped after 7 days, so
+    // their stored files become sweepable orphans instead of staying forever.
+    if (apply) {
+      const staleCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const stale = await this.prisma.productMediaUpload.deleteMany({ where: { updatedAt: { lt: staleCutoff } } });
+      if (stale.count > 0) this.logger.log(`Dropped ${stale.count} stale staged media row(s).`);
+    }
 
     const [objects, referenced] = await Promise.all([this.listObjects(), this.referencedKeys()]);
     const orphans = objects

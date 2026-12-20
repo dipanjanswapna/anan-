@@ -1538,11 +1538,11 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 ### P1 — KI-097 Media Studio staging: crop, abandoned-upload cleanup and browser/DB proof pending
 - **Area:** Product Studio Media Studio (Seller + Admin), `product-media` API routes.
 - **Evidence:** new `ProductMediaUpload` model and migration `20261222000000_product_media_staging`; `ProductImagesService` staging methods and `SellerProductsService.attachStagedMedia`; shared `media-studio.tsx` with tabs, upload-before-save, default picture, colour galleries, alt edit, reorder, replace, rotate and delete; seller/admin proxies under `/api/seller|admin/product-media`; duplicate-name endpoints and warnings; default-picture validation in seller submit and Admin review.
-- **Impact:** Abandoned staging rows and their stored files are not swept yet. Crop is not built (Rotate 90° is). Uploaded colour pictures on an edited listing must match an already saved variant colour. Migration is not applied to the local database (no PostgreSQL here).
-- **Action:** Apply `20261222000000_product_media_staging` (CI replay), add a periodic sweep for stale `ProductMediaUpload` rows/files, add crop, then signed-in browser proof of upload → default → colour gallery → save draft → publish validation.
+- **Impact:** Crop is not built (Rotate 90° is). Uploaded colour pictures on an edited listing must match an already saved variant colour. Migration is not applied to the local database (no PostgreSQL here), but CI empty-database replay passed and the Render production deploy applied it.
+- **Action:** Add crop, then signed-in browser proof of upload → default → colour gallery → save draft → publish validation. Stale staging rows/files are now swept (`referencedKeys` includes staged keys; rows older than 7 days are dropped on apply).
 - **ID:** KI-097.
 - **Fix commit:** this branch.
-- **Proof:** API `prisma validate`, `tsc --noEmit`, `nest build` 0; web `tsc --noEmit`, ESLint 0 errors, `next build` 0; `product-version.spec.ts` 8/8; `product-studio.test.ts` 10/10. Not verified: empty-database migration replay, real PostgreSQL staging/attach, signed-in browser and mobile view.
+- **Proof:** API `prisma validate`, `tsc --noEmit`, `nest build` 0; web `tsc --noEmit`, ESLint 0 errors, `next build` 0; `product-version.spec.ts` 11/11 (duplicate detection, staged-media attach, default-picture validation); `product-studio.test.ts` 10/10. CI empty-database migration replay passed on PR #90; Render production deploy `dep-dck49e56e07s73epku00` is live. Not verified: signed-in browser and mobile view, real upload/staging round-trip.
 - **State:** Code complete on this branch; migration replay and browser proof pending.
 
 ### P1 — KI-096 Product version history + restore: API + tests done, migration not applied and browser path not checked
