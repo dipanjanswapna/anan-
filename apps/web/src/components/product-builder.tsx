@@ -881,7 +881,7 @@ export function ProductBuilder({
         </div>
       </header>
 
-      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+      <div className="grid gap-5 p-4 sm:p-6">
         <div className="grid min-w-0 content-start gap-4">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1713,32 +1713,9 @@ export function ProductBuilder({
             </div>
           </section>
 
-          <details className="anan-panel lg:hidden">
-            <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-[11px] font-bold uppercase tracking-[.06em] text-[var(--color-text-main)]">
-              Preview &amp; readiness
-              <span className="text-[10.5px] font-extrabold text-[var(--color-brand-hover)]">{readiness.percent}%</span>
-            </summary>
-            <div className="grid gap-4 border-t border-[var(--color-border)] p-4">
-              <LivePreview
-                nameEn={nameEn}
-                brand={brand}
-                categoryPath={categoryPath}
-                pricePaisa={pricePaisa}
-                comparePaisa={comparePaisa}
-                discount={discount}
-                stockLabel={stockLabel}
-                stockTone={stockTone}
-                colourHexes={previewColours}
-                imageUrl={previewImageUrl}
-                visibility={visibility}
-              />
-              <ReadinessPanel readiness={readiness} activeStep={activeStep} onSelect={selectStep} />
-              <SmartChecks checks={checks} />
-            </div>
-          </details>
         </div>
 
-        <aside className="hidden lg:sticky lg:top-4 lg:grid lg:gap-4">
+        <div className="grid gap-4 md:grid-cols-3">
           <LivePreview
             nameEn={nameEn}
             brand={brand}
@@ -1754,7 +1731,7 @@ export function ProductBuilder({
           />
           <ReadinessPanel readiness={readiness} activeStep={activeStep} onSelect={selectStep} />
           <SmartChecks checks={checks} />
-        </aside>
+        </div>
       </div>
 
       <div className="safe-bottom sticky bottom-0 z-20 flex flex-col gap-2 border-t border-[var(--color-border)] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
