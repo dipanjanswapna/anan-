@@ -146,7 +146,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    const loggedIn = await this.adminLogin.login(input.email, input.password);
+    const loggedIn = await this.adminLogin.login(input.email, input.password, this.rateLimits.clientIp(request), request.headers?.["user-agent"] as string | undefined);
     await this.rateLimits.refund("admin.login.ip", ip);
     return loggedIn;
   }
@@ -164,7 +164,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    const loggedIn = await this.adminLogin.loginWithGoogle(input.credential, this.rateLimits.clientIp(request));
+    const loggedIn = await this.adminLogin.loginWithGoogle(input.credential, this.rateLimits.clientIp(request), request.headers?.["user-agent"] as string | undefined);
     await this.rateLimits.refund("admin.login.ip", ip);
     return loggedIn;
   }
@@ -196,7 +196,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    const result = await this.adminLogin.confirmSetup(input.setupToken, input.password, input.code, this.rateLimits.clientIp(request));
+    const result = await this.adminLogin.confirmSetup(input.setupToken, input.password, input.code, this.rateLimits.clientIp(request), request.headers?.["user-agent"] as string | undefined);
     await this.rateLimits.refund("admin.login.ip", ip);
     return result;
   }
@@ -216,7 +216,7 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     const ip = await this.enforceIpLimit(request, response, "admin.login.ip", this.rateLimits.limits.adminLoginIp);
-    const verified = await this.adminLogin.verifyMfa(input.challengeToken, input.code, this.rateLimits.clientIp(request));
+    const verified = await this.adminLogin.verifyMfa(input.challengeToken, input.code, this.rateLimits.clientIp(request), request.headers?.["user-agent"] as string | undefined);
     await this.rateLimits.refund("admin.login.ip", ip);
     return verified;
   }

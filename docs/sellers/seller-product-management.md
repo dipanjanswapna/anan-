@@ -62,6 +62,10 @@ Per product (server-generated, never trusted from the client):
 | `GET` | `/admin/products/sellers` | Approved sellers the Admin can author listings for |
 | `POST` | `/admin/products` | Admin creates a product on a seller's behalf (`sellerId`, optional `publishNow`) |
 | `PATCH` | `/admin/products/:productId/review` | `{ action: "APPROVE" \| "REQUEST_CHANGES" \| "REJECT" \| "SUSPEND" \| "RESTORE", notes? }`; `REQUEST_CHANGES` and `REJECT` require notes |
+| `GET` | `/sellers/me/products/:productId/versions` | Saved content versions, newest first, with actor and changed fields |
+| `POST` | `/sellers/me/products/:productId/versions/:version/restore` | Restore the listing details from a saved version (seller ownership required) |
+| `GET` | `/admin/products/:productId/versions` | Admin read of any listing's saved versions (`CATALOG_MANAGE`) |
+| `POST` | `/admin/products/:productId/versions/:version/restore` | Admin restore of any listing; status stays unchanged |
 | `POST` | `/admin/products/:productId/images/direct/stream` | Admin streamed image upload |
 | `GET` | `/products/:productId/reviews` | Published reviews + rating summary |
 | `GET` | `/products/:productId/reviews/eligibility` | Why the viewer can/cannot review (`SIGN_IN`, `NOT_PURCHASED`, `ALREADY_REVIEWED`, `ELIGIBLE`) |
@@ -71,19 +75,37 @@ Per product (server-generated, never trusted from the client):
 
 `PATCH` accepts any subset. Send `compareAtPricePaisa: null` to clear a markdown; send an empty string for optional text to clear it. Keep `variants` out of a PATCH to leave variants untouched; send an empty array to remove them all.
 
-## Form sections (Product Builder)
+## Form sections (Product Studio)
 
-`apps/web/src/components/product-builder.tsx` is shared by seller create/edit and Admin create:
+`apps/web/src/components/product-builder.tsx` is shared by seller create/edit and Admin create/edit. It follows the brand v2 system (white canvas, pink/magenta accent, charcoal text, 4px controls, uppercase bold primary action) and presents eight steps instead of one long form. Desktop shows a section rail on the left, the active editor in the middle, and live card preview + listing readiness + deterministic smart checks on the right. Mobile/tablet uses horizontal step tabs with the same panels in a collapsible drawer.
 
-- **A. Basic information** — English/Bangla name, brand, category, short + long description, tags, search keywords.
-- **B. Media** — picture upload sits inside the same form: match each photo to a colour/SKU. The first photo is the default. Product video URL lives here too.
-- **C. Pricing** — regular price, sale price, cost price, live discount readout (all integer paisa).
-- **D. Inventory** — SKU base, barcode, stock, low-stock alert, tracking toggle, warehouse.
-- **E. Variants** — colour picker: tap a palette colour, or add a custom name and shade, then a size list builds the grid. Per-variant SKU/price/stock and the size chart editor sit here too.
-- **F. Shipping & specifications** — weight, dimensions, shipping class, manufacturer, country of origin, warranty, return window + eligibility, attribute rows.
-- **G. SEO & publishing** — SEO title, meta description, slug preview, visibility, product type.
+- **01 Basic information** — English/Bangla name, brand, product type, short + long descriptions, tags, search keywords, character counters.
+- **02 Category & attributes** — cascading Mother Category → Category → Subcategory picker, then the dynamic fields loaded from `/api/catalog/category-attributes`; required-field counter.
+- **03 Media Studio** — picture count and status; the seller edit uploader (`SellerProductImages`) renders inside this step. Seller create/Admin create explain that pictures open after saving the draft; Admin edit points to its Product pictures panel.
+- **04 Variants** — colour palette or custom colour name/shade, size list, colour × size grid with per-variant SKU, barcode, price and stock. Duplicate/blank combinations and invalid stock or price block the local save.
+- **05 Pricing** — selling price, regular price, cost price, live discount readout and a private margin estimate (selling price minus cost, before marketplace charges; all integer paisa).
+- **06 Inventory** — stock, low-stock alert, warehouse, tracking toggle. Variant stock is summed and read-only while variants exist.
+- **07 Shipping & policies** — weight, dimensions, shipping class, manufacturer, country of origin, warranty, return window + eligibility, size chart editor and manual specification rows.
+- **08 SEO & publishing** — product video URL, SEO title (70 chars), meta description (320 chars), search snippet preview, visibility, product code and URL slug.
 
-Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`. Bundle/grouped are metadata only; there is no bundle pricing engine or grouped parent/child resolution yet. Schedule publication is not implemented (no schema field).
+The progress header shows section completion and product code. `apps/web/src/lib/product-studio.ts` holds pure helpers for slug generation, variant-row validation, readiness scoring and smart checks; `product-studio.test.ts` covers them (10 tests). Readiness is advisory only — the existing server validation and approval workflow remain the source of truth. Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`. Bundle/grouped are metadata only; there is no bundle pricing engine or grouped parent/child resolution yet. Schedule publication is not implemented (no schema field). AI content generation, background removal, duplicate-image detection and bulk import are not part of this pass (KI-095).
+
+## Version history
+
+Every listing save records one immutable `ProductVersion` row: version number, action (`CREATED`, `UPDATED`, `RESUBMITTED`, `SUBMITTED`, `ARCHIVED`, `RESTORED`, `PUBLISHED`, `ADMIN_APPROVE`/`ADMIN_REJECT`/…, `VERSION_RESTORED`), actor, role, createdAt, a JSON snapshot and the changed fields. The product row is locked (`SELECT … FOR UPDATE`) before the next version number is allocated, so concurrent saves cannot collide on `(productId, version)`. Version rows cascade-delete with the product. Migration: `20261221000000_product_version_history`.
+
+The snapshot holds the listing content: names, descriptions, category, brand, tags, search keywords, product type, visibility, prices, weight/dimensions, shipping facts, warranty/return terms, video, SEO fields, specification rows, size chart, category attribute values and the colour × size variant table. Stock figures are stored for the history view only.
+
+Restore rules (`apps/api/src/modules/sellers/product-versions.ts` validates the stored snapshot first):
+
+- The stored category must still be an active subcategory with an active parent chain; prices, category attribute values (required fields included) and variants are re-validated with the same rules as a normal save.
+- **Stock is not rolled back.** A colour/size combination that still exists keeps its current stock; only a re-created combination takes the old snapshot number.
+- Variants referenced by customer orders cannot be removed by a restore (same refusal as a normal save). SKU/barcode clashes with another product refuse the restore.
+- **Status and approval:** a seller restore on a live (`APPROVED`) listing moves it to `PENDING_APPROVAL` and pauses the public page, like any other content edit. An Admin restore leaves the status unchanged. Seller restore is refused on archived or suspended listings.
+- Pictures, product code, slug and publication dates are not part of a restore. A restore writes a `ProductChangeLog` entry (`VERSION_RESTORED`), an Admin audit row (`PRODUCT_VERSION_RESTORED`) for Admin restores, and a new `RESTORED` version.
+- A corrupted snapshot (wrong types, oversized text, invalid price/variant) is refused without touching the listing.
+
+UI: `apps/web/src/components/product-versions.tsx` renders the "Saved versions" panel in the Seller Centre editor (`/api/seller/products/:id/versions`) and the Admin editor (`/api/admin/products/:id/versions`). Each row shows version, action, time, actor, changed fields and a Restore button with a confirm prompt. The older `ProductChangeLog` timeline stays as "Revision history". Tests: `apps/api/src/modules/sellers/product-version.spec.ts` (8 tests).
 
 ## Customer product experience
 
@@ -102,7 +124,8 @@ Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`.
 
 - `/seller/products` — status counts, filters, search, submit, archive, restore, delete, Admin change-request and rejection notes.
 - `/seller/products/new` — full Product Studio, saves a private draft, then opens the colour picture uploader inline.
-- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, inline picture uploader by colour, public link.
+- `/seller/products/[productId]` — studio edit, listing status/lifecycle panel, Admin change-request/rejection notes, revision history from `ProductChangeLog`, saved versions with restore, inline picture uploader by colour, public link.
+- `/admin/products/[productId]` — Admin editor: full studio, Product pictures panel (set default / remove / upload), listing summary and saved versions with restore.
 - `/admin/products` — review queue with tabs (awaiting/changes requested/live/suspended/rejected/drafts/archived), approve, request-changes-with-note, reject-with-reason, suspend, restore, publish draft.
 - `/admin/products/new` — Admin authoring: seller picker, full studio, image upload by colour (live at once), approve & publish after reading the listing summary.
 

@@ -11,9 +11,12 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   try {
     const body = await request.json().catch(() => ({}));
+    const stepUp = request.headers.get("x-admin-step-up");
+    const headers: Record<string, string> = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+    if (stepUp) headers["x-admin-step-up"] = stepUp;
     const upstream = await fetch(`${apiBase()}/admin/settlements/${path[0]}`, {
       method: "PATCH",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      headers,
       body: JSON.stringify(body),
       cache: "no-store",
     });

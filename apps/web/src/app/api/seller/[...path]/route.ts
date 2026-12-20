@@ -103,6 +103,12 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (path.length === 3 && path[0] === "products" && idPattern.test(path[1]) && ["submit", "archive", "restore"].includes(path[2]) && method === "POST") {
     upstreamPath = `/sellers/me/products/${path[1]}/${path[2]}`;
   }
+  if (path.length === 3 && path[0] === "products" && idPattern.test(path[1]) && ["changelog", "versions"].includes(path[2]) && method === "GET") {
+    upstreamPath = `/sellers/me/products/${path[1]}/${path[2]}`;
+  }
+  if (path.length === 5 && path[0] === "products" && idPattern.test(path[1]) && path[2] === "versions" && /^\d{1,9}$/.test(path[3]) && path[4] === "restore" && method === "POST") {
+    upstreamPath = `/sellers/me/products/${path[1]}/versions/${path[3]}/restore`;
+  }
 
   if (path[0] === "store" && path.every((segment) => idPattern.test(segment))) {
     const allowed =

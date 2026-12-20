@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Headers, Param, Patch, Query } from "@nestjs/common";
+import { Body, Controller, Get, Headers, Param, Patch, Query, UseGuards } from "@nestjs/common";
 import { ReviewAdminReturnDto } from "./dto/return-review.dto";
 import { AdminNotificationsService } from "./admin-notifications.service";
+import { AdminStepUpGuard } from "../auth/admin-step-up.guard";
 
 @Controller("admin/returns")
 export class AdminReturnsController {
@@ -17,6 +18,7 @@ export class AdminReturnsController {
   }
 
   @Patch(":id/review")
+  @UseGuards(AdminStepUpGuard)
   review(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,

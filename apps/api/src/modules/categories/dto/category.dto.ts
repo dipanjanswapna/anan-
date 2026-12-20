@@ -1,6 +1,8 @@
 import { Type } from "class-transformer";
 import {
   IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
   IsBoolean,
   IsIn,
   IsInt,
@@ -153,6 +155,25 @@ export class UpdateCategoryDto {
 export class MoveCategoryDto {
   @IsIn(["UP", "DOWN"])
   direction!: "UP" | "DOWN";
+}
+
+export class BulkCategoryActionDto {
+  @IsIn(["activate", "deactivate", "archive"])
+  action!: "activate" | "deactivate" | "archive";
+
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(200)
+  ids!: string[];
+}
+
+export class ReorderCategoryDto {
+  @IsArray()
+  @IsString({ each: true })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  ids!: string[];
 }
 
 export class CategoryAttributeOptionDto {

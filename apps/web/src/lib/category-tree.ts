@@ -5,7 +5,7 @@
  * `parentId` and a 1-based `level`; these helpers rebuild the shape navigation,
  * breadcrumbs and filter lists need. Three levels are expected:
  * mother category → category → subcategory (Fashion → Men → Punjabi), with
- * products allowed on any level.
+ * products assigned only to subcategories (level 3).
  */
 
 export type CatalogCategory = {
