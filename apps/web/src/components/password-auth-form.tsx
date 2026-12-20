@@ -22,11 +22,11 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const field =
-  "h-12 w-full rounded-xl border border-[#D4D5D9] bg-white px-4 text-[14px] text-[#282C3F] outline-none transition placeholder:text-[#9CA3AF] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FF3F6C]/10";
-const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
-const errorText = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
-const noticeClass = "rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#282C3F]";
-const errorClass = "rounded-xl border border-[#FFD4C7] bg-[#FFF6F3] px-4 py-3 text-[12px] leading-5 text-[#FF5722]";
+  "h-12 w-full rounded border border-[var(--color-border-dark)] bg-white px-4 text-[14px] text-[var(--color-text-main)] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--color-brand-primary)] focus:ring-4 focus:ring-[var(--color-brand-primary)]/10";
+const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[var(--color-text-sub)]";
+const errorText = "mt-1.5 text-[11.5px] font-semibold text-[var(--color-error)]";
+const noticeClass = "rounded-[4px] border border-[var(--color-brand-tint)] bg-[var(--color-brand-tint)] px-3.5 py-2.5 text-[11.5px] leading-5 text-[var(--color-text-main)]";
+const errorClass = "rounded border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3 text-[12px] leading-5 text-[var(--color-error)]";
 
 const homeFor = (role: string, nextPath: string) => {
   if (nextPath && nextPath !== "/account" && nextPath !== "/") return nextPath;
@@ -173,11 +173,11 @@ export function PasswordAuthForm({
 
   if (mfaToken) {
     return (
-      <div className="auth-card commerce-rise rounded-2xl border border-[#EAEAEC] bg-white p-6 shadow-[0_10px_40px_-10px_rgba(40,44,63,0.15)] sm:p-8">
-        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
+      <div className="auth-card commerce-rise rounded border border-[var(--color-border)] bg-white p-6 shadow-[0_4px_12px_0_rgba(0,0,0,0.05)] sm:p-8">
+        <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[var(--color-brand-hover)]">
           <ShieldCheck size={12} aria-hidden /> Two-factor verification
         </p>
-        <h2 className="mt-2 text-[19px] font-extrabold tracking-[-.01em] text-[#282C3F]">Enter your code</h2>
+        <h2 className="mt-2 text-[19px] font-extrabold tracking-[-.01em] text-[var(--color-text-main)]">Enter your code</h2>
         <form onSubmit={submitMfa} className="mt-4 space-y-3.5" noValidate>
           {notice ? <p className={noticeClass}>{notice}</p> : null}
           <div>
@@ -189,23 +189,23 @@ export function PasswordAuthForm({
               maxLength={9}
               value={mfaCode}
               onChange={(event) => setMfaCode(event.target.value)}
-              className="h-14 w-full rounded-[4px] border border-[#D4D5D9] bg-white text-center text-[20px] font-bold tracking-[.35em] text-[#282C3F] outline-none focus:border-[#FF3F6C]"
+              className="h-14 w-full rounded-[4px] border border-[var(--color-border-dark)] bg-white text-center text-[20px] font-bold tracking-[.35em] text-[var(--color-text-main)] outline-none focus:border-[var(--color-brand-primary)]"
               placeholder="000000"
             />
             {fieldErrors.mfa ? <p className={errorText}>{fieldErrors.mfa}</p> : null}
-            <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
+            <p className="mt-1.5 text-[11px] leading-5 text-[var(--color-text-sub)]">
               Lost your authenticator? Enter one unused recovery code (XXXX-XXXX). Each code works once.
             </p>
           </div>
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#FF3F6C] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(255,63,108,0.35)] transition hover:bg-[#E83560] disabled:opacity-45 disabled:cursor-not-allowed">
+          <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
             {busy ? "Verifying…" : "Verify and sign in"}
           </button>
           <button
             type="button"
             onClick={() => { setMfaToken(""); setError(""); setNotice(""); }}
-            className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[#535766]"
+            className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-sub)]"
           >
             <ArrowLeft size={13} aria-hidden /> Back to sign in
           </button>
@@ -215,9 +215,9 @@ export function PasswordAuthForm({
   }
 
   return (
-    <div className="auth-card commerce-rise rounded-2xl border border-[#EAEAEC] bg-white p-6 shadow-[0_10px_40px_-10px_rgba(40,44,63,0.15)] sm:p-8">
-      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
-      <p className="mt-2 text-[14px] font-extrabold tracking-[-.01em] text-[#282C3F]">
+    <div className="auth-card commerce-rise rounded border border-[var(--color-border)] bg-white p-6 shadow-[0_4px_12px_0_rgba(0,0,0,0.05)] sm:p-8">
+      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[var(--color-text-muted)]">{heading}</p>
+      <p className="mt-2 text-[14px] font-extrabold tracking-[-.01em] text-[var(--color-text-main)]">
         {mode === "signin" ? "Sign in securely to your ANAN account." : "Sign up with your email address."}
       </p>
 
@@ -231,7 +231,7 @@ export function PasswordAuthForm({
                 role="tab"
                 aria-selected={identity === "email"}
                 onClick={() => { setIdentity("email"); setFieldErrors({}); }}
-                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "email" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "email" ? "border-[var(--color-text-main)] bg-[var(--color-text-main)] text-white" : "border-[var(--color-border-dark)] text-[var(--color-text-sub)]"}`}
               >
                 <Mail size={13} aria-hidden /> Email
               </button>
@@ -240,7 +240,7 @@ export function PasswordAuthForm({
                 role="tab"
                 aria-selected={identity === "phone"}
                 onClick={() => { setIdentity("phone"); setFieldErrors({}); }}
-                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "phone" ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#D4D5D9] text-[#535766]"}`}
+                className={`flex h-10 items-center justify-center gap-1.5 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.05em] ${identity === "phone" ? "border-[var(--color-text-main)] bg-[var(--color-text-main)] text-white" : "border-[var(--color-border-dark)] text-[var(--color-text-sub)]"}`}
               >
                 <Smartphone size={13} aria-hidden /> Mobile
               </button>
@@ -270,7 +270,7 @@ export function PasswordAuthForm({
             maxLength={254}
           />
           {identity === "email" || mode === "signup" ? (
-            <p className="mt-1.5 text-[10.5px] leading-4 text-[#5F636E]">
+            <p className="mt-1.5 text-[10.5px] leading-4 text-[var(--color-text-muted)]">
               {mode === "signup" ? "We will send a verification link to this address." : "Enter your email address."}
             </p>
           ) : null}
@@ -294,7 +294,7 @@ export function PasswordAuthForm({
               type="button"
               onClick={() => setShowPassword((value) => !value)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-[4px] text-[#535766] hover:text-[#282C3F]"
+              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-[4px] text-[var(--color-text-sub)] hover:text-[var(--color-text-main)]"
             >
               {showPassword ? <EyeOff size={15} aria-hidden /> : <Eye size={15} aria-hidden />}
             </button>
@@ -303,10 +303,10 @@ export function PasswordAuthForm({
             <>
               <div className="mt-2 grid grid-cols-4 gap-1" aria-hidden>
                 {[0, 1, 2, 3].map((index) => (
-                  <span key={index} className={`h-1 rounded-full ${index < strength ? (strength === 4 ? "bg-[#03A685]" : strength >= 2 ? "bg-[#FF905A]" : "bg-[#D61C4E]") : "bg-[#EAEAEC]"}`} />
+                  <span key={index} className={`h-1 rounded-full ${index < strength ? (strength === 4 ? "bg-[var(--color-success)]" : strength >= 2 ? "bg-[var(--color-offer)]" : "bg-[var(--color-brand-primary)]") : "bg-[var(--color-border)]"}`} />
                 ))}
               </div>
-              <ul className="mt-2 grid gap-0.5 text-[10.5px] leading-4 text-[#535766]">
+              <ul className="mt-2 grid gap-0.5 text-[10.5px] leading-4 text-[var(--color-text-sub)]">
                 {checks.map((check) => (
                   <li key={check.label} className={check.ok ? "text-[#037A61]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
                 ))}
@@ -332,32 +332,32 @@ export function PasswordAuthForm({
               />
               {fieldErrors.confirmPassword ? <p className={errorText}>{fieldErrors.confirmPassword}</p> : null}
             </div>
-            <label className="flex items-start gap-2.5 text-[11px] leading-5 text-[#535766]">
+            <label className="flex items-start gap-2.5 text-[11px] leading-5 text-[var(--color-text-sub)]">
               <input
                 type="checkbox"
                 checked={accepted}
                 onChange={(event) => setAccepted(event.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded-[2px] border-[#D4D5D9] accent-[#FF3F6C]"
+                className="mt-0.5 h-4 w-4 rounded-[2px] border-[var(--color-border-dark)] accent-[var(--color-brand-primary)]"
               />
               <span>
                 I agree to ANAN’s{" "}
-                <Link href="/help#privacy" className="font-bold text-[#C21847] underline decoration-[#FFD9E2] underline-offset-2">terms and privacy notice</Link>.
+                <Link href="/help#privacy" className="font-bold text-[var(--color-brand-hover)] underline decoration-[var(--color-brand-tint)] underline-offset-2">terms and privacy notice</Link>.
               </span>
             </label>
             {fieldErrors.terms ? <p className={errorText}>{fieldErrors.terms}</p> : null}
           </>
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="flex items-center gap-2 text-[11.5px] text-[#535766]">
+            <label className="flex items-center gap-2 text-[11.5px] text-[var(--color-text-sub)]">
               <input
                 type="checkbox"
                 checked={rememberDevice}
                 onChange={(event) => setRememberDevice(event.target.checked)}
-                className="h-4 w-4 rounded-[2px] border-[#D4D5D9] accent-[#FF3F6C]"
+                className="h-4 w-4 rounded-[2px] border-[var(--color-border-dark)] accent-[var(--color-brand-primary)]"
               />
               Remember this device
             </label>
-            <Link href="/forgot-password" className="text-[11.5px] font-bold text-[#C21847] hover:underline">
+            <Link href="/forgot-password" className="text-[11.5px] font-bold text-[var(--color-brand-hover)] hover:underline">
               Forgot password?
             </Link>
           </div>
@@ -366,21 +366,21 @@ export function PasswordAuthForm({
         {error ? <p role="alert" className={errorClass}>{error}</p> : null}
         {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
 
-        <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#FF3F6C] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(255,63,108,0.35)] transition hover:bg-[#E83560] disabled:opacity-45 disabled:cursor-not-allowed">
+        <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
           {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
           {busy ? "Please wait…" : submitLabel}
         </button>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[#535766]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[var(--color-text-sub)]">
           {mode === "signin" ? (
-            <Link href="/signup" className="font-bold text-[#C21847] hover:underline">Don&apos;t have an account? Create an account</Link>
+            <Link href="/signup" className="font-bold text-[var(--color-brand-hover)] hover:underline">Don&apos;t have an account? Create an account</Link>
           ) : (
-            <Link href="/login" className="font-bold text-[#C21847] hover:underline">Already have an account? Sign in</Link>
+            <Link href="/login" className="font-bold text-[var(--color-brand-hover)] hover:underline">Already have an account? Sign in</Link>
           )}
         </div>
       </form>
 
-      <p className="mt-5 border-t border-[#EAEAEC] pt-4 text-[10px] leading-4 text-[#5F636E]">
+      <p className="mt-5 border-t border-[var(--color-border)] pt-4 text-[10px] leading-4 text-[var(--color-text-muted)]">
         Email is used for verification, password recovery and security alerts. A mobile number is needed before your first purchase.
       </p>
     </div>

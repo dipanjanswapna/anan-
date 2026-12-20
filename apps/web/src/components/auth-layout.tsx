@@ -20,108 +20,106 @@ export function AuthLayout({
   deliveryDetail?: string;
 }) {
   return (
-    <main className="auth-page min-h-screen bg-white">
-      <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-        <aside className="relative isolate hidden overflow-hidden bg-[linear-gradient(160deg,#1a1d2e_0%,#282C3F_45%,#FF3F6C_100%)] lg:flex lg:flex-col lg:justify-between lg:p-14 xl:p-20">
-          {/* Soft background image with a slow ken-burns drift. */}
-          <img
-            src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1200&q=80"
-            alt="Curated clothing in soft natural light"
-            className="absolute inset-0 -z-20 h-full w-full object-cover auth-kenburns"
-          />
-          <div
-            className="absolute inset-0 -z-10 bg-[linear-gradient(160deg,rgba(40,44,63,0.94)_0%,rgba(40,44,63,0.80)_52%,rgba(255,63,108,0.74)_100%)]"
-            aria-hidden
-          />
-          {/* Gentle floating accent orbs. */}
-          <span className="auth-orb auth-orb-1" aria-hidden />
-          <span className="auth-orb auth-orb-2" aria-hidden />
+    <main className="auth-page min-h-screen bg-[var(--color-bg-page)] lg:h-dvh lg:overflow-hidden lg:grid lg:grid-cols-[1.05fr_1fr]">
+      {/* Marketing panel — fixed on desktop, hidden on mobile. */}
+      <aside className="relative isolate hidden overflow-hidden bg-[linear-gradient(160deg,#1a1d2e_0%,#282C3F_45%,#FF3F6C_100%)] lg:flex lg:h-dvh lg:flex-col lg:justify-between lg:overflow-hidden lg:p-14 xl:p-20">
+        <img
+          src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1200&q=80"
+          alt="Curated clothing in soft natural light"
+          className="absolute inset-0 -z-20 h-full w-full object-cover auth-kenburns"
+        />
+        <div
+          className="absolute inset-0 -z-10 bg-[linear-gradient(160deg,rgba(40,44,63,0.94)_0%,rgba(40,44,63,0.80)_52%,rgba(255,63,108,0.74)_100%)]"
+          aria-hidden
+        />
+        <span className="auth-orb auth-orb-1" aria-hidden />
+        <span className="auth-orb auth-orb-2" aria-hidden />
 
-          <Link href="/" className="relative flex w-fit items-center gap-2 text-white auth-rise" aria-label="ANAN home">
+        <Link href="/" className="relative flex w-fit items-center gap-2 text-white auth-rise" aria-label="ANAN home">
+          <span
+            className="grid h-9 w-9 place-items-center rounded bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[18px] font-black leading-none text-white"
+            aria-hidden
+          >
+            A
+          </span>
+          <span className="text-[20px] font-extrabold uppercase leading-none tracking-[-.5px]">ANAN</span>
+        </Link>
+
+        <div className="relative max-w-[460px]">
+          <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-[#FFD9E2] auth-rise auth-rise-1">The ANAN marketplace</p>
+          <h1 className="mt-4 text-[32px] font-black leading-[1.05] tracking-[-1.2px] text-white xl:text-[32px] auth-rise auth-rise-2">
+            Everyday things,
+            <br />
+            beautifully found.
+          </h1>
+          <p className="mt-4 text-[13px] leading-6 text-white/70 auth-rise auth-rise-3">
+            Sign in with your mobile number to keep your cart, wishlist and delivery details together — no passwords to
+            remember.
+          </p>
+          <ul className="mt-8 space-y-3.5">
+            {benefits.map((benefit, index) => {
+              const detail = benefit.title === "Delivered nationwide" ? deliveryDetail : benefit.detail;
+              return (
+                <li
+                  key={benefit.title}
+                  className="flex items-start gap-3 auth-rise"
+                  style={{ animationDelay: `${0.28 + index * 0.08}s` }}
+                >
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded border border-white/20 bg-white/10 text-white transition hover:bg-white/20">
+                    <benefit.icon size={16} aria-hidden />
+                  </span>
+                  <span>
+                    <span className="block text-[12.5px] font-bold text-white">{benefit.title}</span>
+                    <span className="mt-0.5 block text-[11px] text-white/60">{detail}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        <p className="relative text-[10.5px] font-medium text-white/50 auth-fade">Bangladesh · BDT ৳ · English / বাংলা</p>
+      </aside>
+
+      {/* Form column — scrolls internally on desktop, page scrolls on mobile. */}
+      <section className="flex min-h-screen flex-col bg-[var(--color-bg-page)] lg:h-dvh lg:overflow-hidden">
+        <header className="container-shell flex items-center justify-between gap-3 border-b border-[var(--color-border)] py-4">
+          <Link href="/" className="flex items-center gap-2 lg:invisible" aria-label="ANAN home">
             <span
-              className="grid h-9 w-9 place-items-center rounded-[6px] bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[18px] font-black leading-none text-white"
+              className="grid h-8 w-8 place-items-center rounded bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[16px] font-black leading-none text-white"
               aria-hidden
             >
               A
             </span>
-            <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-.5px]">ANAN</span>
+            <span className="text-[20px] font-extrabold uppercase leading-none tracking-[-.5px] text-[var(--color-text-main)]">ANAN</span>
           </Link>
+          <Link
+            href="/products"
+            className="text-[11px] font-bold uppercase tracking-[.06em] text-[var(--color-text-sub)] transition hover:text-[var(--color-brand-hover)]"
+          >
+            Continue shopping →
+          </Link>
+        </header>
 
-          <div className="relative max-w-[460px]">
-            <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-[#FFD9E2] auth-rise auth-rise-1">The ANAN marketplace</p>
-            <h1 className="mt-4 text-[42px] font-black leading-[1.05] tracking-[-1.6px] text-white xl:text-[50px] auth-rise auth-rise-2">
-              Everyday things,
-              <br />
-              beautifully found.
-            </h1>
-            <p className="mt-4 text-[13.5px] leading-7 text-white/70 auth-rise auth-rise-3">
-              Sign in with your mobile number to keep your cart, wishlist and delivery details together — no passwords to
-              remember.
-            </p>
-            <ul className="mt-8 space-y-3.5">
-              {benefits.map((benefit, index) => {
-                const detail = benefit.title === "Delivered nationwide" ? deliveryDetail : benefit.detail;
-                return (
-                  <li
-                    key={benefit.title}
-                    className="flex items-start gap-3 auth-rise"
-                    style={{ animationDelay: `${0.28 + index * 0.08}s` }}
-                  >
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border border-white/20 bg-white/10 text-white transition hover:bg-white/20">
-                      <benefit.icon size={16} aria-hidden />
-                    </span>
-                    <span>
-                      <span className="block text-[12.5px] font-bold text-white">{benefit.title}</span>
-                      <span className="mt-0.5 block text-[11px] text-white/60">{detail}</span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-
-          <p className="relative text-[10.5px] font-medium text-white/50 auth-fade">Bangladesh · BDT ৳ · English / বাংলা</p>
-        </aside>
-
-        <section className="flex min-h-screen flex-col bg-white">
-          <header className="container-shell flex items-center justify-between gap-3 border-b border-[#EAEAEC] py-4">
-            <Link href="/" className="flex items-center gap-2 lg:invisible" aria-label="ANAN home">
-              <span
-                className="grid h-8 w-8 place-items-center rounded-[6px] bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[16px] font-black leading-none text-white"
-                aria-hidden
-              >
-                A
-              </span>
-              <span className="text-[20px] font-extrabold uppercase leading-none tracking-[-.5px] text-[#282C3F]">ANAN</span>
-            </Link>
-            <Link
-              href="/products"
-              className="text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
-            >
-              Continue shopping →
-            </Link>
-          </header>
-
-          <div className="flex flex-1 items-center justify-center px-4 pb-10 pt-8 sm:px-6 lg:px-10">
-            <div className="w-full max-w-[460px] auth-rise">
-              <div className="mb-6">
-                <h2 className="text-[24px] font-bold leading-tight text-[#282C3F] sm:text-[28px]">{heading}</h2>
-                <p className="mt-1.5 text-[12.5px] leading-6 text-[#535766]">{subheading}</p>
-              </div>
-              {children}
+        <div className="flex flex-1 items-center justify-center overflow-y-auto px-4 pb-10 pt-8 sm:px-6 lg:px-10">
+          <div className="w-full max-w-[460px] auth-rise">
+            <div className="mb-6">
+              <h2 className="text-[24px] font-bold leading-tight text-[var(--color-text-main)] sm:text-[24px]">{heading}</h2>
+              <p className="mt-1.5 text-[12.5px] leading-6 text-[var(--color-text-sub)]">{subheading}</p>
             </div>
+            {children}
           </div>
+        </div>
 
-          <footer className="container-shell flex flex-wrap items-center justify-between gap-2 border-t border-[#EAEAEC] py-4 text-[10.5px] text-[#5F636E]">
-            <span>© 2026 ANAN</span>
-            <span className="flex items-center gap-4">
-              <Link href="/help#privacy" className="hover:text-[#C21847]">Privacy</Link>
-              <Link href="/help#returns" className="hover:text-[#C21847]">Returns</Link>
-              <Link href="/help" className="hover:text-[#C21847]">Help</Link>
-            </span>
-          </footer>
-        </section>
-      </div>
+        <footer className="container-shell flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] py-4 text-[10.5px] text-[var(--color-text-muted)]">
+          <span>© 2026 ANAN</span>
+          <span className="flex items-center gap-4">
+            <Link href="/help#privacy" className="hover:text-[var(--color-brand-hover)]">Privacy</Link>
+            <Link href="/help#returns" className="hover:text-[var(--color-brand-hover)]">Returns</Link>
+            <Link href="/help" className="hover:text-[var(--color-brand-hover)]">Help</Link>
+          </span>
+        </footer>
+      </section>
     </main>
   );
 }
