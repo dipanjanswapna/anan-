@@ -16,7 +16,9 @@ async function fetchJson<T>(path: string): Promise<T | null> {
 
 export const metadata = {
   title: "Sell on ANAN — Grow your business",
-  description: "Apply to become an ANAN seller and reach customers across Bangladesh.", alternates: { canonical: "/sell" } };
+  description: "Apply to become an ANAN seller and reach customers across Bangladesh.",
+  alternates: { canonical: "/sell" },
+};
 
 const benefits = [
   { icon: ChartNoAxesCombined, title: "Reach more customers", detail: "Introduce your products to shoppers across Bangladesh." },
@@ -26,27 +28,72 @@ const benefits = [
 
 export default async function SellOnAnanPage() {
   const [config, categories] = await Promise.all([
-    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
+    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; otpEnabled: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
     fetchJson<Array<{ id: string; nameEn: string; slug: string }>>("/catalog/categories"),
   ]);
   return (
-    <main className="min-h-screen bg-[#faf9fc]">
-      <div className="container-shell py-6">
-        <Link href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-brand-700"><ArrowLeft size={16}/> Back to ANAN</Link>
-        <section className="mx-auto mt-8 grid max-w-6xl gap-8 lg:grid-cols-[.85fr_1.15fr] lg:gap-12">
-          <div className="pt-3">
-            <span className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-2 text-[11px] font-bold uppercase tracking-wider text-brand-700"><BadgeCheck size={14}/> Seller partner programme</span>
-            <h1 className="mt-5 text-4xl font-extrabold leading-tight tracking-[-1.8px] text-[#281743] sm:text-5xl">Your business deserves a bigger stage.</h1>
-            <p className="mt-5 text-sm leading-7 text-[#796d88]">Apply to join ANAN's multi-vendor marketplace. Share a few details about your business and our team will guide you through verification.</p>
-            <div className="mt-8 space-y-5">
-              {benefits.map(item => <div key={item.title} className="flex gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-brand-600 shadow-sm"><item.icon size={19}/></span><div><h2 className="text-sm font-bold text-[#38294e]">{item.title}</h2><p className="mt-1 text-xs leading-5 text-[#91869e]">{item.detail}</p></div></div>)}
+    <main className="min-h-screen bg-[var(--color-bg-page)] lg:h-dvh lg:overflow-hidden lg:grid lg:grid-cols-[.85fr_1.15fr]">
+      {/* Marketing column — scrolls on its own on desktop, stacks on mobile. */}
+      <div className="px-4 py-6 sm:px-6 lg:h-dvh lg:overflow-y-auto lg:px-10 lg:py-10 xl:px-14">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 text-[12px] font-bold uppercase tracking-[.06em] text-[var(--color-brand-hover)]"
+        >
+          <ArrowLeft size={14} aria-hidden /> Back to ANAN
+        </Link>
+
+        <div className="mt-6 max-w-[460px]">
+          <span className="inline-flex items-center gap-2 rounded-[4px] bg-[var(--color-brand-tint)] px-3 py-2 text-[10.5px] font-bold uppercase tracking-[.12em] text-[var(--color-brand-hover)]">
+            <BadgeCheck size={13} aria-hidden /> Seller partner programme
+          </span>
+
+          <h1 className="mt-5 text-[30px] font-black leading-[1.05] tracking-[-1.2px] text-[var(--color-text-main)] sm:text-[38px] lg:text-[40px]">
+            Your business deserves a bigger stage.
+          </h1>
+          <p className="mt-4 text-[13.5px] leading-6 text-[var(--color-text-sub)]">
+            Apply to join ANAN&apos;s multi-vendor marketplace. Share a few details about your business and our team will guide you through verification.
+          </p>
+
+          <ul className="mt-7 space-y-4">
+            {benefits.map((item) => (
+              <li key={item.title} className="flex gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[4px] border border-[var(--color-border)] bg-white text-[var(--color-brand-hover)] shadow-[var(--shadow-nav)]">
+                  <item.icon size={18} aria-hidden />
+                </span>
+                <div>
+                  <h2 className="text-[13px] font-bold text-[var(--color-text-main)]">{item.title}</h2>
+                  <p className="mt-1 text-[11.5px] leading-5 text-[var(--color-text-sub)]">{item.detail}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {/* Form column — scrolls internally on desktop. */}
+      <div className="px-4 pb-10 pt-2 sm:px-6 lg:h-dvh lg:overflow-y-auto lg:px-8 lg:py-8 xl:px-12">
+        <div className="mx-auto w-full max-w-[620px]">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--color-brand-hover)]">Get started</p>
+              <h2 className="mt-1.5 text-[22px] font-extrabold leading-tight text-[var(--color-text-main)] sm:text-[24px]">
+                Apply to sell on ANAN
+              </h2>
+              <p className="mt-1.5 text-[12px] leading-5 text-[var(--color-text-sub)]">
+                No subscription fee. Seller approval is required before selling.
+              </p>
             </div>
+            <Link
+              href="/seller/login"
+              className="inline-flex h-9 items-center rounded-[4px] border border-[var(--color-border-dark)] px-3 text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-main)] transition hover:border-[var(--color-text-main)]"
+            >
+              Seller sign in
+            </Link>
           </div>
-          <div className="rounded-[26px] border border-[#eee8f5] bg-white p-5 shadow-[0_18px_60px_rgba(47,25,75,.06)] sm:p-8">
-            <div className="mb-7 flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-brand-600">Get started</p><h2 className="mt-2 text-2xl font-extrabold text-[#2b1b43]">Apply to sell on ANAN</h2><p className="mt-2 text-xs leading-5 text-[#958ba2]">No subscription fee. Seller approval is required before selling.</p></div><Link href="/seller/login" className="rounded-xl border border-brand-200 px-3 py-2 text-xs font-bold text-brand-700">Seller sign in</Link></div>
-            <SellerApplicationForm config={config} categories={categories ?? []}/>
+          <div className="rounded-[4px] border border-[var(--color-border)] bg-white p-5 shadow-[var(--shadow-nav)] sm:p-7">
+            <SellerApplicationForm config={config} categories={categories ?? []} />
           </div>
-        </section>
+        </div>
       </div>
     </main>
   );
