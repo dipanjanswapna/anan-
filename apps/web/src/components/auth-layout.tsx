@@ -100,8 +100,8 @@ export function AuthLayout({
           </Link>
         </header>
 
-        <div className="flex flex-1 items-center justify-center overflow-y-auto px-4 pb-10 pt-8 sm:px-6 lg:px-10">
-          <div className="w-full max-w-[460px] auth-rise">
+        <div className="flex flex-1 overflow-y-auto px-4 pb-10 pt-8 sm:px-6 lg:px-10">
+          <div className="m-auto w-full max-w-[460px] auth-rise">
             <div className="mb-6">
               <h2 className="text-[24px] font-bold leading-tight text-[var(--color-text-main)] sm:text-[24px]">{heading}</h2>
               <p className="mt-1.5 text-[12.5px] leading-6 text-[var(--color-text-sub)]">{subheading}</p>

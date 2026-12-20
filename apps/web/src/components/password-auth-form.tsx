@@ -197,7 +197,7 @@ export function PasswordAuthForm({
             </p>
           </div>
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
+          <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
             {busy ? "Verifying…" : "Verify and sign in"}
           </button>
@@ -302,7 +302,7 @@ export function PasswordAuthForm({
               </div>
               <ul className="mt-2 grid gap-0.5 text-[10.5px] leading-4 text-[var(--color-text-sub)]">
                 {checks.map((check) => (
-                  <li key={check.label} className={check.ok ? "text-[#037A61]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
+                  <li key={check.label} className={check.ok ? "text-[var(--color-success)]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
                 ))}
               </ul>
             </>
@@ -360,7 +360,7 @@ export function PasswordAuthForm({
         {error ? <p role="alert" className={errorClass}>{error}</p> : null}
         {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
 
-        <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
+        <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
           {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
           {busy ? "Please wait…" : submitLabel}
         </button>
