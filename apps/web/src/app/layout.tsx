@@ -7,6 +7,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import { SentryInit } from "@/components/sentry-init";
 import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
+import { AppProviders } from "@/components/providers/app-providers";
 import { ToastHost } from "@/components/toast";
 import "@openuidev/react-ui/styles/index.css";
 import "./globals.css";
@@ -64,7 +65,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <AnalyticsTracker />
         <SpeedInsights /> {/* Vercel Speed Insights */}
         <SentryInit />
-        <div id="content">{children}</div>
+        <AppProviders>
+          <div id="content">{children}</div>
+        </AppProviders>
         <ConfirmDialogHost />
         <ToastHost />
         <CookieConsentBanner />

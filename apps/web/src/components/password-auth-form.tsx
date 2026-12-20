@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, ShieldCheck, Smartphone } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { motion } from "motion/react";
 import { toast } from "@/components/toast";
 
 type Mode = "signin" | "signup";
@@ -197,10 +198,10 @@ export function PasswordAuthForm({
             </p>
           </div>
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
+          <motion.button type="submit" disabled={busy} whileTap={{ scale: 0.97 }} whileHover={{ scale: 1.02 }} className="flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
             {busy ? "Verifying…" : "Verify and sign in"}
-          </button>
+          </motion.button>
           <button
             type="button"
             onClick={() => { setMfaToken(""); setError(""); setNotice(""); }}
@@ -215,7 +216,7 @@ export function PasswordAuthForm({
 
   return (
     <div className="auth-card commerce-rise rounded border border-[var(--color-border)] bg-white p-6 shadow-[0_4px_12px_0_rgba(0,0,0,0.05)] sm:p-8">
-      <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
+      <motion.form onSubmit={submit} className="mt-4 space-y-3.5" noValidate initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, ease: "easeOut" }}>
         {mode === "signin" ? (
           <>
             <p className={label}>Sign in with</p>
@@ -302,7 +303,7 @@ export function PasswordAuthForm({
               </div>
               <ul className="mt-2 grid gap-0.5 text-[10.5px] leading-4 text-[var(--color-text-sub)]">
                 {checks.map((check) => (
-                  <li key={check.label} className={check.ok ? "text-[#037A61]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
+                  <li key={check.label} className={check.ok ? "text-[var(--color-success)]" : undefined}>{check.ok ? "✓" : "○"} {check.label}</li>
                 ))}
               </ul>
             </>
@@ -360,10 +361,10 @@ export function PasswordAuthForm({
         {error ? <p role="alert" className={errorClass}>{error}</p> : null}
         {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
 
-        <button type="submit" disabled={busy} className="h-12 w-full rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
+        <motion.button type="submit" disabled={busy} whileTap={{ scale: 0.97 }} whileHover={{ scale: 1.02 }} className="flex h-12 w-full items-center justify-center gap-2 rounded bg-[var(--color-brand-primary)] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:opacity-45 disabled:cursor-not-allowed">
           {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
           {busy ? "Please wait…" : submitLabel}
-        </button>
+        </motion.button>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11.5px] text-[var(--color-text-sub)]">
           {mode === "signin" ? (
@@ -372,7 +373,7 @@ export function PasswordAuthForm({
             <Link href="/login" className="font-bold text-[var(--color-brand-hover)] hover:underline">Already have an account? Sign in</Link>
           )}
         </div>
-      </form>
+      </motion.form>
 
       <p className="mt-5 border-t border-[var(--color-border)] pt-4 text-[10px] leading-4 text-[var(--color-text-muted)]">
         Email is used for verification, password recovery and security alerts. A mobile number is needed before your first purchase.
