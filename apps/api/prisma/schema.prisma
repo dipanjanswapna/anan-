@@ -1124,6 +1124,28 @@ model ProductImage {
   @@index([status, createdAt])
 }
 
+/// Product media uploaded before a Product row exists. Uploads are owned by
+/// the signed-in Seller or Admin and a browser workspace token, then attached
+/// to the new Product inside its create transaction.
+model ProductMediaUpload {
+  id          String   @id @default(cuid())
+  ownerUserId String
+  scope       String
+  token       String
+  storageKey  String   @unique
+  contentType String
+  sizeBytes   Int
+  altText     String
+  colorName   String?
+  sortOrder   Int      @default(0)
+  isPrimary   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([ownerUserId, token, sortOrder])
+  @@index([createdAt])
+}
+
 /// One sellable colour × size combination. SKU and barcode are the real
 /// product identifiers printed on the tag/packaging, so both are unique.
 model ProductVariant {

@@ -60,6 +60,13 @@ private adminAccess(): AdminAccessService {
     return this.sellerProducts.updateOnBehalfOf(productId, actor.userId, input);
   }
 
+  /** Duplicate-name check for the seller chosen in the Admin creator. */
+  async duplicates(authorization: string | undefined, sellerId: string | undefined, name: string | undefined) {
+    await this.adminContext(authorization);
+    if (!sellerId || !/^[a-zA-Z0-9_-]{1,64}$/.test(sellerId)) return { duplicates: [] };
+    return this.sellerProducts.findDuplicatesOnBehalfOf(sellerId, { name });
+  }
+
   async list(authorization: string | undefined, query: AdminProductQueryDto) {
     await this.adminContext(authorization);
     const page = query.page ?? 1;
@@ -138,11 +145,13 @@ private adminAccess(): AdminAccessService {
           status: true,
           nameEn: true,
           seller: { select: { userId: true } },
+          images: { select: { isPrimary: true } },
           _count: { select: { images: true } },
         },
       });
       if (!product) throw new NotFoundException("Product not found.");
       const approvedImages = product._count.images;
+      const hasDefaultImage = product.images.some((image) => image.isPrimary);
       const now = new Date();
 
       let status: "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "SUSPENDED" | "PENDING_APPROVAL";
@@ -154,6 +163,7 @@ private adminAccess(): AdminAccessService {
             throw new ConflictException("Only products awaiting approval or Admin drafts can be published.");
           }
           if (approvedImages < 1) throw new ConflictException("This product has no picture yet. Ask the seller to add one.");
+          if (!hasDefaultImage) throw new ConflictException("This product has no default picture. Ask the seller to choose one.");
           status = "APPROVED";
           summary = "Approved and published to the catalogue.";
           message = "Product approved and published to the public catalogue.";
@@ -183,6 +193,7 @@ private adminAccess(): AdminAccessService {
         default: {
           if (product.status !== "SUSPENDED") throw new ConflictException("Only suspended products can be restored.");
           if (approvedImages < 1) throw new ConflictException("This product has no approved image. Leave it suspended and ask the seller to upload media.");
+          if (!hasDefaultImage) throw new ConflictException("This product has no default picture. Leave it suspended and ask the seller to choose one.");
           status = "APPROVED";
           summary = notes ? `Suspension lifted: ${notes}` : "Suspension lifted by Admin.";
           message = "Suspension lifted. The product is live again.";

@@ -2,7 +2,6 @@ import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
   Optional,
   NotFoundException,
@@ -18,6 +17,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { mediaStorageIsLocal, s3StorageConfigured, publicMediaUrl } from "./media-url";
 import { streamImageToFile } from "./stream-image";
 import { MediaSweepService } from "../media/media-sweep.service";
+import { MAX_PRODUCT_IMAGES, type UpdateProductImageDto } from "./dto/product-image.dto";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -27,6 +27,7 @@ const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
   "image/avif": "avif",
 };
+const TOKEN_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
 export function localMediaRoot(): string {
   return process.env.MEDIA_LOCAL_DIR?.trim() || path.resolve(process.cwd(), ".media");
@@ -60,6 +61,19 @@ function canonicalQuery(values: Record<string, string>) {
     .join("&");
 }
 
+type ImageRecord = {
+  id: string;
+  productId?: string;
+  storageKey: string;
+  altText: string;
+  colorName: string | null;
+  sortOrder: number;
+  isPrimary: boolean;
+  contentType?: string;
+  sizeBytes?: number;
+  status?: string;
+};
+
 @Injectable()
 export class ProductImagesService {
   constructor(
@@ -69,10 +83,9 @@ export class ProductImagesService {
     @Optional() private readonly sweep?: MediaSweepService,
   ) {}
 
-private adminAccess(): AdminAccessService {
+  private adminAccess(): AdminAccessService {
     return this.access ?? new AdminAccessService(this.prisma);
   }
-
 
   private storageConfig() {
     const region = this.config.get<string>("AWS_REGION");
@@ -97,12 +110,12 @@ private adminAccess(): AdminAccessService {
         tokenHash, revokedAt: null, expiresAt: { gt: new Date() },
         user: { role: "SELLER", isActive: true, sellerProfile: { is: { status: "APPROVED" } } },
       },
-      select: { id: true, user: { select: { sellerProfile: { select: { id: true } } } } },
+      select: { id: true, userId: true, user: { select: { sellerProfile: { select: { id: true } } } } },
     });
     const seller = session?.user.sellerProfile;
     if (!seller) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return seller;
+    return { id: seller.id, userId: session.userId };
   }
 
   private async adminContext(authorization?: string) {
@@ -172,13 +185,32 @@ private adminAccess(): AdminAccessService {
     }
   }
 
+  /** Validates alt text and accepts an optional colour name. */
+  private cleanAltText(raw: unknown) {
+    const altText = typeof raw === "string" ? raw.trim() : "";
+    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
+    return altText;
+  }
+
+  private cleanColorName(raw: unknown) {
+    return typeof raw === "string" && raw.trim() ? raw.trim().slice(0, 40) : null;
+  }
+
+  /** Colour galleries are optional. When a colour is given it must be one of the product's colours. */
+  private canonicalColour(colour: string | null, colours: string[]) {
+    if (!colour) return null;
+    if (!colours.length) return colour;
+    const match = colours.find((name) => name.toLowerCase() === colour.toLowerCase());
+    if (!match) throw new ConflictException("That colour is not on this product. Add the colour and SKU first.");
+    return match;
+  }
+
   async createUpload(authorization: string | undefined, productId: string, input: { contentType: string; sizeBytes: number; altText: string }) {
     const seller = await this.sellerContext(authorization);
     if (!input || !ALLOWED_TYPES.has(input.contentType) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > MAX_IMAGE_BYTES) {
       throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image up to 10 MB.");
     }
-    const altText = typeof input.altText === "string" ? input.altText.trim() : "";
-    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
+    const altText = this.cleanAltText(input.altText);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: { id: true },
@@ -195,7 +227,7 @@ private adminAccess(): AdminAccessService {
 
   /**
    * Shared validation for streamed direct uploads:
-   * content type, alt text, colour match, product ownership and storage key.
+   * content type, alt text, optional colour match, product ownership and storage key.
    */
   private async resolveImageUpload(
     asAdmin: boolean,
@@ -204,21 +236,15 @@ private adminAccess(): AdminAccessService {
     input: { contentType: string; altText: string; colorName?: string | null },
   ) {
     if (!input || !ALLOWED_TYPES.has(input.contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
-    const altText = typeof input.altText === "string" ? input.altText.trim() : "";
-    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
-    const colorName = typeof input.colorName === "string" && input.colorName.trim() ? input.colorName.trim().slice(0, 40) : null;
+    const altText = this.cleanAltText(input.altText);
+    const requestedColour = this.cleanColorName(input.colorName);
     const product = await this.prisma.product.findFirst({
       where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
       select: { id: true, sellerId: true, variants: { select: { colorName: true } } },
     });
     if (!product) throw new NotFoundException("Product not found.");
-    const colours = new Set(product.variants.map((variant) => variant.colorName));
-    if (colours.size > 0 && !colorName) {
-      throw new ConflictException("Choose the colour this photo shows.");
-    }
-    if (colorName && colours.size > 0 && !colours.has(colorName)) {
-      throw new ConflictException("That colour is not on this product. Add the colour and SKU first.");
-    }
+    const colours = Array.from(new Set(product.variants.map((variant) => variant.colorName)));
+    const colorName = this.canonicalColour(requestedColour, colours);
     const storageKey = `products/${product.sellerId}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
     return { product, storageKey, altText, colorName, contentType: input.contentType };
   }
@@ -235,7 +261,7 @@ private adminAccess(): AdminAccessService {
   }) {
     return this.prisma.$transaction(async (tx) => {
       const count = await tx.productImage.count({ where: { productId: input.productId } });
-      if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
+      if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
       // The first photo is the default picture everywhere in the app.
       const primary = await tx.productImage.count({ where: { productId: input.productId, isPrimary: true } });
       return tx.productImage.create({
@@ -273,6 +299,32 @@ private adminAccess(): AdminAccessService {
     };
   }
 
+  /** Streams the request body to local disk, then moves it to remote storage when configured. */
+  private async storeStream(request: Request, storageKey: string, contentType: string) {
+    const root = path.resolve(localMediaRoot());
+    const target = path.resolve(root, storageKey);
+    const sizeBytes = await streamImageToFile({ stream: request, target, contentType, maxBytes: MAX_IMAGE_BYTES });
+    if (!mediaStorageIsLocal()) {
+      try {
+        if (!this.sweep) throw new ServiceUnavailableException("Media storage is not configured.");
+        const buffer = await readFile(target);
+        await this.sweep.putObject(storageKey, buffer, contentType);
+        await unlink(target).catch(() => undefined);
+      } catch (error) {
+        await unlink(target).catch(() => undefined);
+        throw error;
+      }
+    }
+    return sizeBytes;
+  }
+
+  private async discardStored(storageKey: string) {
+    const root = path.resolve(localMediaRoot());
+    const target = path.resolve(root, storageKey);
+    await unlink(target).catch(() => undefined);
+    if (!mediaStorageIsLocal()) await this.sweep?.deleteObject(storageKey).catch(() => undefined);
+  }
+
   /**
    * Streaming direct upload (KI-076): the browser sends the raw image bytes
    * as the request body (Content-Type: image/jpeg, ...). Alt text and colour
@@ -285,31 +337,14 @@ private adminAccess(): AdminAccessService {
     const contentType = typeof rawContentType === "string" ? rawContentType.split(";")[0].trim() : "";
     if (!ALLOWED_TYPES.has(contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
     const query = (request.query ?? {}) as Record<string, unknown>;
-    const altText = typeof query.altText === "string" ? (query.altText as string).trim() : "";
-    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
-    const colorNameRaw = typeof query.colorName === "string" ? (query.colorName as string).trim() : "";
     const placement = await this.resolveImageUpload(asAdmin, seller, productId, {
       contentType,
-      altText,
-      colorName: colorNameRaw ? colorNameRaw.slice(0, 40) : null,
+      altText: typeof query.altText === "string" ? query.altText : "",
+      colorName: typeof query.colorName === "string" ? query.colorName : null,
     });
     const existing = await this.prisma.productImage.count({ where: { productId: placement.product.id } });
-    if (existing >= 8) throw new ConflictException("A product can have at most 8 images.");
-    const root = path.resolve(localMediaRoot());
-    const target = path.resolve(root, placement.storageKey);
-    const sizeBytes = await streamImageToFile({ stream: request, target, contentType, maxBytes: MAX_IMAGE_BYTES });
-    if (!mediaStorageIsLocal()) {
-      // Remote object storage (S3/R2 or Supabase): move the bytes off local disk.
-      try {
-        if (!this.sweep) throw new ServiceUnavailableException("Media storage is not configured.");
-        const buffer = await readFile(target);
-        await this.sweep.putObject(placement.storageKey, buffer, contentType);
-        await unlink(target).catch(() => undefined);
-      } catch (error) {
-        await unlink(target).catch(() => undefined);
-        throw error;
-      }
-    }
+    if (existing >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
+    const sizeBytes = await this.storeStream(request, placement.storageKey, contentType);
     try {
       return await this.registerDirectImage({
         productId: placement.product.id,
@@ -321,9 +356,8 @@ private adminAccess(): AdminAccessService {
         reviewedByUserId: admin?.userId ?? null,
       });
     } catch (error) {
-      // The record was refused (for example the 8-image cap raced): remove the stored file.
-      await unlink(target).catch(() => undefined);
-      if (!mediaStorageIsLocal()) await this.sweep?.deleteObject(placement.storageKey).catch(() => undefined);
+      // The record was refused (for example the image cap raced): remove the stored file.
+      await this.discardStored(placement.storageKey);
       throw error;
     }
   }
@@ -337,18 +371,14 @@ private adminAccess(): AdminAccessService {
     if (!ALLOWED_TYPES.has(input.contentType) || !Number.isInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > MAX_IMAGE_BYTES) {
       throw new ConflictException("Invalid image metadata.");
     }
-    const altText = typeof input.altText === "string" ? input.altText.trim() : "";
-    if (!altText || altText.length > 180) throw new ConflictException("Image alt text is required and must be 180 characters or fewer.");
+    const altText = this.cleanAltText(input.altText);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: { id: true, variants: { select: { colorName: true } } },
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
-    const colorName = typeof input.colorName === "string" && input.colorName.trim() ? input.colorName.trim().slice(0, 40) : null;
-    const colours = new Set(product.variants.map((variant) => variant.colorName));
-    if (colours.size > 0 && (!colorName || !colours.has(colorName))) {
-      throw new ConflictException("Choose the colour this photo shows.");
-    }
+    const colours = Array.from(new Set(product.variants.map((variant) => variant.colorName)));
+    const colorName = this.canonicalColour(this.cleanColorName(input.colorName), colours);
     const existing = await this.prisma.productImage.findUnique({ where: { storageKey: input.storageKey } });
     if (existing) {
       if (existing.productId !== productId) throw new ConflictException("This image key is already associated with another product.");
@@ -357,7 +387,7 @@ private adminAccess(): AdminAccessService {
     await this.verifyUploadedObject(input.storageKey, input.contentType, input.sizeBytes);
     const image = await this.prisma.$transaction(async (tx) => {
       const count = await tx.productImage.count({ where: { productId } });
-      if (count >= 8) throw new ConflictException("A product can have at most 8 images.");
+      if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
       const primary = await tx.productImage.count({ where: { productId, isPrimary: true } });
       return tx.productImage.create({
         data: {
@@ -378,12 +408,12 @@ private adminAccess(): AdminAccessService {
     if (asAdmin) await this.adminContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
-      select: { id: true, status: true, _count: { select: { images: true } } },
+      select: { id: true, status: true, variants: { select: { colorName: true } }, _count: { select: { images: true } } },
     });
     if (!product) throw new NotFoundException("Product not found.");
     const image = await this.prisma.productImage.findFirst({
       where: { id: imageId, productId },
-      select: { id: true, isPrimary: true },
+      select: { id: true, isPrimary: true, sortOrder: true },
     });
     if (!image) throw new NotFoundException("Image not found.");
     return { product, image };
@@ -392,7 +422,7 @@ private adminAccess(): AdminAccessService {
   private async imageList(productId: string) {
     const images = await this.prisma.productImage.findMany({
       where: { productId },
-      orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }],
+      orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
     });
     return images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) }));
   }
@@ -403,8 +433,51 @@ private adminAccess(): AdminAccessService {
     await this.prisma.$transaction(async (tx) => {
       await tx.productImage.updateMany({ where: { productId, isPrimary: true }, data: { isPrimary: false } });
       await tx.productImage.update({ where: { id: imageId }, data: { isPrimary: true } });
-    });
+    }, { isolationLevel: "Serializable" });
     return { images: await this.imageList(productId), message: "Default picture updated." };
+  }
+
+  /**
+   * Media Studio controls for a saved product: set default, edit alt text,
+   * assign a colour gallery, or reorder with its neighbour.
+   */
+  async updateImage(authorization: string | undefined, productId: string, imageId: string, input: UpdateProductImageDto, asAdmin = false) {
+    const { product, image } = await this.imageTarget(authorization, productId, imageId, asAdmin);
+    if (input.action === "primary") return this.setPrimaryImage(authorization, productId, imageId, asAdmin);
+
+    if (input.action === "alt") {
+      const altText = this.cleanAltText(input.altText);
+      await this.prisma.productImage.update({ where: { id: imageId }, data: { altText } });
+      return { images: await this.imageList(productId), message: "Alt text updated." };
+    }
+
+    if (input.action === "colour") {
+      const colours = Array.from(new Set(product.variants.map((variant) => variant.colorName)));
+      const colorName = this.canonicalColour(this.cleanColorName(input.colorName), colours);
+      await this.prisma.productImage.update({ where: { id: imageId }, data: { colorName } });
+      return { images: await this.imageList(productId), message: colorName ? `Picture assigned to ${colorName}.` : "Picture moved to the general gallery." };
+    }
+
+    if (input.action === "move") {
+      const direction = input.direction === "up" ? -1 : 1;
+      await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.productImage.findMany({
+          where: { productId },
+          orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        const position = rows.findIndex((row) => row.id === imageId);
+        const target = position + direction;
+        if (position < 0 || target < 0 || target >= rows.length) return;
+        [rows[position], rows[target]] = [rows[target], rows[position]];
+        for (const [index, row] of rows.entries()) {
+          await tx.productImage.update({ where: { id: row.id }, data: { sortOrder: index } });
+        }
+      }, { isolationLevel: "Serializable" });
+      return { images: await this.imageList(productId), message: "Picture order updated." };
+    }
+
+    return { images: await this.imageList(productId) };
   }
 
   /**
@@ -428,7 +501,7 @@ private adminAccess(): AdminAccessService {
         });
         if (next) await tx.productImage.update({ where: { id: next.id }, data: { isPrimary: true } });
       }
-    });
+    }, { isolationLevel: "Serializable" });
     return { images: await this.imageList(productId), message: "Picture removed." };
   }
 
@@ -440,7 +513,155 @@ private adminAccess(): AdminAccessService {
     const seller = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
-    const images = await this.prisma.productImage.findMany({ where: { productId }, orderBy: { sortOrder: "asc" } });
-    return { images: images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) })) };
+    return { images: await this.imageList(productId) };
+  }
+
+  async listAdminImages(authorization: string | undefined, productId: string) {
+    await this.adminContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found.");
+    return { images: await this.imageList(productId) };
+  }
+
+  // ---------------------------------------------------------------- staging
+  // Pictures uploaded before the draft is saved. Rows are owned by the signed-in
+  // user and a workspace token, and are moved to ProductImage when the draft is
+  // created with { mediaToken }.
+
+  private async stageOwner(authorization: string | undefined, asAdmin: boolean) {
+    if (asAdmin) {
+      const actor = await this.adminContext(authorization);
+      return { ownerUserId: actor.userId, scope: "ADMIN" as const };
+    }
+    const seller = await this.sellerContext(authorization);
+    return { ownerUserId: seller.userId, scope: "SELLER" as const };
+  }
+
+  private stageToken(raw: unknown) {
+    const token = typeof raw === "string" ? raw.trim() : "";
+    if (!TOKEN_PATTERN.test(token)) throw new ConflictException("Invalid media workspace. Reload the page and try again.");
+    return token;
+  }
+
+  private async stagedList(ownerUserId: string, scope: string, token: string) {
+    const images = await this.prisma.productMediaUpload.findMany({
+      where: { ownerUserId, scope, token },
+      orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+    return images.map((image) => ({ ...image, publicUrl: this.publicUrl(image.storageKey) }));
+  }
+
+  async listStagedMedia(authorization: string | undefined, rawToken: unknown, asAdmin = false) {
+    const owner = await this.stageOwner(authorization, asAdmin);
+    const token = this.stageToken(rawToken);
+    return { images: await this.stagedList(owner.ownerUserId, owner.scope, token) };
+  }
+
+  async directStageStream(authorization: string | undefined, request: Request, asAdmin = false) {
+    const owner = await this.stageOwner(authorization, asAdmin);
+    const rawContentType = request.headers["content-type"];
+    const contentType = typeof rawContentType === "string" ? rawContentType.split(";")[0].trim() : "";
+    if (!ALLOWED_TYPES.has(contentType)) throw new ConflictException("Use a JPEG, PNG, WebP or AVIF image.");
+    const query = (request.query ?? {}) as Record<string, unknown>;
+    const token = this.stageToken(query.token);
+    const altText = this.cleanAltText(query.altText);
+    const colorName = this.cleanColorName(query.colorName);
+    const existing = await this.prisma.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token } });
+    if (existing >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
+    const storageKey = `products/staging/${owner.ownerUserId}/${randomUUID()}.${EXTENSIONS[contentType]}`;
+    const sizeBytes = await this.storeStream(request, storageKey, contentType);
+    try {
+      const image = await this.prisma.$transaction(async (tx) => {
+        const count = await tx.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token } });
+        if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
+        const primary = await tx.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token, isPrimary: true } });
+        return tx.productMediaUpload.create({
+          data: {
+            ownerUserId: owner.ownerUserId,
+            scope: owner.scope,
+            token,
+            storageKey,
+            contentType,
+            sizeBytes,
+            altText,
+            colorName,
+            sortOrder: count,
+            isPrimary: primary === 0,
+          },
+        });
+      }, { isolationLevel: "Serializable" });
+      return { image: { ...image, publicUrl: this.publicUrl(image.storageKey) }, message: "Image added." };
+    } catch (error) {
+      await this.discardStored(storageKey);
+      throw error;
+    }
+  }
+
+  private async stagedTarget(authorization: string | undefined, imageId: string, asAdmin: boolean) {
+    const owner = await this.stageOwner(authorization, asAdmin);
+    const image = await this.prisma.productMediaUpload.findFirst({
+      where: { id: imageId, ownerUserId: owner.ownerUserId, scope: owner.scope },
+    });
+    if (!image) throw new NotFoundException("Image not found.");
+    return { ...owner, image };
+  }
+
+  async updateStagedMedia(authorization: string | undefined, imageId: string, input: UpdateProductImageDto, asAdmin = false) {
+    const owner = await this.stagedTarget(authorization, imageId, asAdmin);
+    const { ownerUserId, scope, image } = owner;
+    const token = image.token;
+    if (input.action === "primary") {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.productMediaUpload.updateMany({ where: { ownerUserId, scope, token, isPrimary: true }, data: { isPrimary: false } });
+        await tx.productMediaUpload.update({ where: { id: imageId }, data: { isPrimary: true } });
+      }, { isolationLevel: "Serializable" });
+      return { images: await this.stagedList(ownerUserId, scope, token), message: "Default picture updated." };
+    }
+    if (input.action === "alt") {
+      const altText = this.cleanAltText(input.altText);
+      await this.prisma.productMediaUpload.update({ where: { id: imageId }, data: { altText } });
+      return { images: await this.stagedList(ownerUserId, scope, token), message: "Alt text updated." };
+    }
+    if (input.action === "colour") {
+      const colorName = this.cleanColorName(input.colorName);
+      await this.prisma.productMediaUpload.update({ where: { id: imageId }, data: { colorName } });
+      return { images: await this.stagedList(ownerUserId, scope, token), message: colorName ? `Picture assigned to ${colorName}.` : "Picture moved to the general gallery." };
+    }
+    if (input.action === "move") {
+      const direction = input.direction === "up" ? -1 : 1;
+      await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.productMediaUpload.findMany({
+          where: { ownerUserId, scope, token },
+          orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        const position = rows.findIndex((row) => row.id === imageId);
+        const target = position + direction;
+        if (position < 0 || target < 0 || target >= rows.length) return;
+        [rows[position], rows[target]] = [rows[target], rows[position]];
+        for (const [index, row] of rows.entries()) {
+          await tx.productMediaUpload.update({ where: { id: row.id }, data: { sortOrder: index } });
+        }
+      }, { isolationLevel: "Serializable" });
+      return { images: await this.stagedList(ownerUserId, scope, token), message: "Picture order updated." };
+    }
+    return { images: await this.stagedList(ownerUserId, scope, token) };
+  }
+
+  async removeStagedMedia(authorization: string | undefined, imageId: string, asAdmin = false) {
+    const { ownerUserId, scope, image } = await this.stagedTarget(authorization, imageId, asAdmin);
+    const token = image.token;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.productMediaUpload.delete({ where: { id: imageId } });
+      if (image.isPrimary) {
+        const next = await tx.productMediaUpload.findFirst({
+          where: { ownerUserId, scope, token },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: { id: true },
+        });
+        if (next) await tx.productMediaUpload.update({ where: { id: next.id }, data: { isPrimary: true } });
+      }
+    }, { isolationLevel: "Serializable" });
+    return { images: await this.stagedList(ownerUserId, scope, token), message: "Picture removed." };
   }
 }

@@ -140,11 +140,6 @@ export function studioReadiness(input: StudioReadinessInput): StudioReadiness {
       detail: categoryDetail,
     },
     {
-      id: "media",
-      complete: mediaComplete,
-      detail: mediaComplete ? `${input.mediaCount} picture${input.mediaCount === 1 ? "" : "s"} added.` : "Add at least one picture before publishing.",
-    },
-    {
       id: "variants",
       complete: variantsComplete,
       detail: !variantsComplete
@@ -154,6 +149,11 @@ export function studioReadiness(input: StudioReadinessInput): StudioReadiness {
         : input.variantRowCount > 0
           ? `${input.variantRowCount} variant${input.variantRowCount === 1 ? "" : "s"} ready.`
           : "Single stock product — no variants needed.",
+    },
+    {
+      id: "media",
+      complete: mediaComplete,
+      detail: mediaComplete ? `${input.mediaCount} picture${input.mediaCount === 1 ? "" : "s"} added.` : "Add at least one picture before publishing.",
     },
     {
       id: "pricing",

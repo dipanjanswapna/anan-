@@ -5,20 +5,21 @@ import { AdminProductCreator } from "@/components/admin-product-creator";
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; level?: number };
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
-async function getCategories(): Promise<Category[]> {
+async function getCategories(): Promise<{ items: Category[]; failed: boolean }> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
-    if (!response.ok) return [];
-    return (await response.json()) as Category[];
+    const response = await fetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
+    if (!response.ok) return { items: [], failed: true };
+    const payload = await response.json();
+    return { items: Array.isArray(payload) ? (payload as Category[]) : [], failed: false };
   } catch {
-    return [];
+    return { items: [], failed: true };
   }
 }
 
 export const metadata = { title: "New product — ANAN Admin" };
 
 export default async function AdminNewProductPage() {
-  const categories = await getCategories();
+  const { items: categories, failed } = await getCategories();
   return (
     <div className="space-y-6">
       <div>
@@ -36,7 +37,9 @@ export default async function AdminNewProductPage() {
       </div>
       {!categories.length && (
         <p role="alert" className="rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11.5px] leading-5 text-[#8A5A10]">
-          Categories could not be loaded. Make sure the ANAN API is running, then refresh this page.
+          {failed
+            ? "Categories could not be loaded. The catalogue API did not answer. Refresh this page in a moment."
+            : "No product categories exist yet. Add a Mother Category, a Category and a Subcategory in Admin → Categories first, then refresh this page."}
         </p>
       )}
       <AdminProductCreator categories={categories} />
