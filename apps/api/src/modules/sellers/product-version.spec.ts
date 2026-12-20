@@ -28,6 +28,17 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown> = 
     if (typeof cond === "object" && !(cond instanceof Date) && !(cond instanceof Uint8Array)) {
       const filter = cond as Record<string, unknown>;
       if ("in" in filter && !(filter.in as unknown[]).includes(value)) return false;
+      if ("not" in filter && value === filter.not) return false;
+      if ("not" in filter && typeof filter.not === "object" && filter.not !== null) {
+        const nested = filter.not as Record<string, unknown>;
+        if ("in" in nested && (nested.in as unknown[]).includes(value)) return false;
+      }
+      if ("equals" in filter) {
+        const expected = String(filter.equals);
+        const actual = String(value ?? "");
+        const equal = filter.mode === "insensitive" ? actual.toLowerCase() === expected.toLowerCase() : actual === expected;
+        if (!equal) return false;
+      }
       continue;
     }
     if (value !== cond) return false;
@@ -60,7 +71,8 @@ function makeFake() {
   const changeLogs: Record<string, unknown>[] = [];
   const versions: Record<string, any>[] = [];
   const audits: Record<string, unknown>[] = [];
-  const images: Array<{ productId: string; altText: string }> = [];
+  const images: Array<{ productId: string; altText: string; isPrimary?: boolean; colorName?: string | null; [key: string]: unknown }> = [];
+  const stagedUploads: Array<{ id: string; ownerUserId: string; scope: string; token: string; storageKey: string; altText: string; colorName?: string | null; isPrimary?: boolean; sortOrder?: number; [key: string]: unknown }> = [];
   const orderCounts = new Map<string, number>();
   let seq = 0;
 
@@ -73,12 +85,12 @@ function makeFake() {
       if (key === "category") out.category = categoryById(row.categoryId) ?? null;
       else if (key === "images") {
         out.images = images.filter((image) => image.productId === row.id).map((image, index) => ({
-          id: `img_${index}`,
-          storageKey: `products/${row.id}/${index}.jpg`,
+          id: image.id ?? `img_${index}`,
+          storageKey: image.storageKey ?? `products/${row.id}/${index}.jpg`,
           altText: image.altText,
           status: "APPROVED",
-          isPrimary: index === 0,
-          colorName: null,
+          isPrimary: image.isPrimary ?? index === 0,
+          colorName: image.colorName ?? null,
           rejectionReason: null,
         }));
       } else if (key === "variants") out.variants = variants.filter((variant) => variant.productId === row.id);
@@ -159,6 +171,13 @@ function makeFake() {
         if (!row) return null;
         return select ? viewProduct(row, select) : row;
       },
+      findMany: async ({ where, select, take }: any) => {
+        const rows = products
+          .filter((product) => matches(product, where ?? {}))
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+          .slice(0, take ?? 100);
+        return rows.map((row) => (select ? viewProduct(row, select) : { ...row }));
+      },
       create: async ({ data, select }: any) => {
         const now = new Date();
         const { variants: variantData, ...rest } = data;
@@ -226,6 +245,29 @@ function makeFake() {
     },
     productImage: {
       count: async ({ where }: any) => images.filter((image) => image.productId === where.productId).length,
+      create: async ({ data }: any) => {
+        const row = { id: `img_${images.length + 1}`, ...data };
+        images.push(row);
+        return { ...row };
+      },
+    },
+    productMediaUpload: {
+      findMany: async ({ where, select }: any) =>
+        stagedUploads
+          .filter((row) => matches(row, where ?? {}))
+          .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+          .map((row) => (select ? pick(row, select) : { ...row })),
+      deleteMany: async ({ where }: any) => {
+        const ids = new Set(where?.id?.in ?? []);
+        let count = 0;
+        for (let index = stagedUploads.length - 1; index >= 0; index -= 1) {
+          if (ids.has(stagedUploads[index].id)) {
+            stagedUploads.splice(index, 1);
+            count += 1;
+          }
+        }
+        return { count };
+      },
     },
     productVariant: {
       findUnique: async ({ where, select }: any) => {
@@ -312,7 +354,7 @@ function makeFake() {
     },
   };
 
-  return { prisma, products, variants, versions, changeLogs, audits, images, orderCounts };
+  return { prisma, products, variants, versions, changeLogs, audits, images, stagedUploads, orderCounts };
 }
 
 function makeService(accessOverride?: { require: () => Promise<{ id: string }> }) {
@@ -498,5 +540,53 @@ describe("Product version history", () => {
     expect((result.product as any).nameEn).toBe("Cotton Panjabi");
     expect((result.product as any).status).toBe("APPROVED");
     expect(allowed.audits.some((entry) => entry.action === "PRODUCT_VERSION_RESTORED")).toBe(true);
+  });
+});
+
+describe("Product Studio media and duplicate detection", () => {
+  it("finds same-seller duplicate names case-insensitively and ignores self, other sellers and archived rows", async () => {
+    const { products } = makeService();
+    const first = await products.create(SELLER_A, baseInput as any);
+    await products.create(SELLER_B, baseInput as any);
+    await products.create(SELLER_A, { ...baseInput, nameEn: "Denim Jacket" } as any);
+
+    const found = await products.findDuplicates(SELLER_A, { name: "  cotton PANJABI  " });
+    expect(found.duplicates.map((row) => row.id)).toEqual([first.product.id]);
+
+    const excluded = await products.findDuplicates(SELLER_A, { name: "Cotton Panjabi", excludeId: first.product.id });
+    expect(excluded.duplicates).toEqual([]);
+
+    await products.archive(SELLER_A, first.product.id);
+    const archived = await products.findDuplicates(SELLER_A, { name: "Cotton Panjabi" });
+    expect(archived.duplicates).toEqual([]);
+  });
+
+  it("moves pre-draft Media Studio uploads onto the new draft with one default and canonical colours", async () => {
+    const { products, stagedUploads, images } = makeService();
+    stagedUploads.push(
+      { id: "stage_1", ownerUserId: "user_1", scope: "SELLER", token: "mediaworkspace1", storageKey: "products/staging/user_1/a.jpg", altText: "Front", colorName: "navy", isPrimary: true, sortOrder: 0 },
+      { id: "stage_2", ownerUserId: "user_1", scope: "SELLER", token: "mediaworkspace1", storageKey: "products/staging/user_1/b.jpg", altText: "Back", colorName: "Purple", isPrimary: false, sortOrder: 1 },
+      { id: "stage_other", ownerUserId: "user_2", scope: "SELLER", token: "mediaworkspace1", storageKey: "products/staging/user_2/c.jpg", altText: "Other", colorName: null, isPrimary: true, sortOrder: 0 },
+    );
+    const created = await products.create(SELLER_A, {
+      ...baseInput,
+      mediaToken: "mediaworkspace1",
+      variants: [{ colorName: "Navy", colorHex: "#1F3A5F", size: "M", stockOnHand: 4 }],
+    } as any);
+    const attached = images.filter((image) => image.productId === created.product.id);
+    expect(attached).toHaveLength(2);
+    expect(attached.filter((image) => image.isPrimary)).toHaveLength(1);
+    expect(attached.find((image) => image.altText === "Front")?.colorName).toBe("Navy");
+    expect(attached.find((image) => image.altText === "Back")?.colorName).toBeNull();
+    expect(stagedUploads.map((row) => row.id)).toEqual(["stage_other"]);
+  });
+
+  it("blocks seller submit and Admin approval until a default picture is set", async () => {
+    const { products, admin, prisma, images } = makeService();
+    const created = await products.create(SELLER_A, baseInput as any);
+    images.push({ productId: created.product.id, altText: "Front", isPrimary: false });
+    await expect(products.submit(SELLER_A, created.product.id)).rejects.toThrow(/default product picture/i);
+    await prisma.product.update({ where: { id: created.product.id }, data: { status: "PENDING_APPROVAL" } });
+    await expect(admin.review(SELLER_A, created.product.id, { action: "APPROVE" } as any)).rejects.toThrow(/default picture/i);
   });
 });
