@@ -88,7 +88,7 @@ export class CustomerTotpService {
         tokenHash: this.hashToken(this.tokenFromHeader(authorization)),
         revokedAt: null,
         expiresAt: { gt: new Date() },
-        user: { isActive: true, role: "CUSTOMER" },
+        user: { isActive: true, role: { in: ["CUSTOMER", "SELLER"] } },
       },
       select: { id: true, userId: true },
     });
@@ -110,9 +110,10 @@ export class CustomerTotpService {
         mfaSecret: true,
         mfaEnrolledAt: true,
         mfaRecoveryCodes: true,
+        sellerProfile: { select: { status: true } },
       },
     });
-    if (!user || !user.isActive || user.role !== "CUSTOMER") {
+    if (!user || !user.isActive || (user.role !== "CUSTOMER" && user.role !== "SELLER")) {
       throw new UnauthorizedException("Your session has expired. Please sign in again.");
     }
     return { sessionId: session.id, user };
@@ -178,6 +179,9 @@ export class CustomerTotpService {
   /** Begin enrolment. Needs a verified email and the account password. */
   async begin(authorization: string | undefined, password?: string) {
     const { user } = await this.sessionUser(authorization);
+    if (user.role === "SELLER" && user.sellerProfile?.status !== "APPROVED") {
+      throw new ForbiddenException("Your seller account is still awaiting approval.");
+    }
     if (!user.emailVerifiedAt) {
       throw new ForbiddenException("Verify your email address before turning on two-factor authentication.");
     }
