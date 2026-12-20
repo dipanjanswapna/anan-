@@ -50,7 +50,7 @@ export class SellerOnboardingService {
       // Table may not exist yet (pre-migration). Fall back to defaults so the
       // storefront keeps working; admin settings persistence requires the migration.
       return {
-        id: SETTINGS_ID, enabled: false, phoneRequired: true, otpEnabled: true,
+        id: SETTINGS_ID, enabled: false, phoneRequired: true, otpEnabled: false,
         emailVerificationRequired: true, manualApproval: true, waitingListEnabled: true,
         businessDocsRequired: false, autoApproval: false, maxPending: 50, dailyLimit: 10,
         weeklyLimit: 50, monthlyLimit: 150, perCategoryLimit: 10, cooldownHours: 24,
@@ -67,7 +67,7 @@ export class SellerOnboardingService {
       enabled: settings.enabled,
       available,
       phoneRequired: settings.phoneRequired,
-      otpEnabled: settings.otpEnabled && settings.phoneRequired,
+      otpEnabled: false,
       emailVerificationRequired: settings.emailVerificationRequired,
       manualApproval: settings.manualApproval,
       waitingListEnabled: settings.waitingListEnabled,
@@ -110,8 +110,8 @@ export class SellerOnboardingService {
       perCategoryLimit: typeof input.perCategoryLimit === "number" && input.perCategoryLimit > 0 ? input.perCategoryLimit : current.perCategoryLimit,
       cooldownHours: typeof input.cooldownHours === "number" && input.cooldownHours >= 0 ? input.cooldownHours : current.cooldownHours,
     };
-    // OTP cannot be on when phone is not required.
-    if (!next.phoneRequired) next.otpEnabled = false;
+          // SMS OTP verification is removed from the seller system; always off.
+    next.otpEnabled = false;
     const updated = await this.prisma.sellerOnboardingSettings.update({
       where: { id: SETTINGS_ID },
       data: { ...next, updatedByUserId: actor.id },

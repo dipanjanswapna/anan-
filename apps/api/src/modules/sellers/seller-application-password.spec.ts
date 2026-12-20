@@ -23,7 +23,7 @@ describe("Seller application password", () => {
       sellerApplication: { count: jest.fn(), create },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
-    const service = new SellerApplicationsService(prisma, {} as never, onboardingMock() as never);
+    const service = new SellerApplicationsService(prisma, onboardingMock() as never);
     await expect(service.create({
       contactName: "Ayesha Rahman",
       email: "ayesha@example.com",
@@ -46,7 +46,7 @@ describe("Seller application password", () => {
       },
       $transaction: jest.fn(async (cb: any) => cb(prisma)),
     };
-    const service = new SellerApplicationsService(prisma, {} as never, onboardingMock() as never);
+    const service = new SellerApplicationsService(prisma, onboardingMock() as never);
     const result: any = await service.create({
       contactName: "Ayesha Rahman",
       email: "Ayesha@Example.com",

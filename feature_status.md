@@ -772,3 +772,43 @@ Phase 6 left three gaps in automatic recovery. All three are closed and proven.
 - Migration `20261219193000_seller_application_password` (`ADD COLUMN IF NOT EXISTS "passwordHash" TEXT`) applied by Render `prisma migrate deploy`; `_prisma_migrations` recorded finished. Existing prod column had been added first by SQL, so the first Render build failed with P3009; the failed row was marked rolled back and the idempotent migration then applied.
 - Verification: API Jest `seller-application-password.spec.ts` 7/7 pass; API `tsc --noEmit` 0; web `tsc --noEmit` 0 and ESLint 0 on the form. Live (Render `dep-dcje4lu1egvs73ba45vg`, Vercel `/sell` shows the password fields, temp rows deleted afterwards): weak password → 400; strong application → 201; seller login before approval by email and by phone → 403 waiting; wrong password → 401; admin approval → 200 and password hash copied; seller login after approval by email and phone → 200 + valid session (`SELLER`).
 - Not verified: browser form submission through the `/sell` page (only live HTML + API checks); seller OTP sign-in path unchanged; existing pending applications have no password and still need the old OTP route or a manual reset.
+
+## 2026-12-20 — Seller phone OTP removal + TOTP 2FA integration (web)
+- Removed all SMS/phone OTP from the seller flow: `SellerApplicationsService` no longer depends on `OtpService`; `phoneVerifiedAt` always null; `SellerOnboardingSettings.otpEnabled` forced false in code (column kept for compat); `code` field removed from `CreateSellerApplicationDto`; approval message updated; deleted `seller-otp-form.tsx`; removed OTP UI from application form, seller login and admin onboarding toggle.
+- Enabled seller TOTP 2FA: `CustomerTotpService` now allows SELLER role (session + enrolment + approval check); reused shared bridges `/api/auth/password/customer/totp/*`.
+- Added `/seller/security` page + nav link reusing the shared Security Center (TOTP setup/confirm/disable/recovery codes, password, sessions).
+- Checks: API `tsc --noEmit` 0; Web `tsc --noEmit` 0; `next build` exit 0; `seller-application-password.spec.ts` 7/7 PASS.
+- Not verified: browser click-through of the new seller security page; live TOTP enrolment by a seller account.
+
+## 2026-12-20 — Seller application status page + sub-pages + test
+- Added `GET /seller-applications/status?email=` and web proxy `GET /api/seller-applications`.
+- Added `/seller/application-status` page (email lookup, status display).
+- Added `/seller/security/2fa` and `/seller/security/sessions` redirect pages.
+- Added `seller-application-status.spec.ts` (3 tests PASS).
+- Checks: API + Web `tsc --noEmit` 0.
+
+## 2026-12-20 — Seller authorization: access-denied page, permission catalog, staff tables, ownership guard
+- Added `/seller/access-denied` page.
+- Added permission catalog + default role matrix in `authorization/permission-catalog.ts`.
+- Added `AuthorizationService` with store ownership guard + 3 tests PASS.
+- Added migration `20261220000000_seller_authorization` + schema models: SellerRole, SellerPermission, SellerRolePermission, SellerStaff, SellerStaffPermission, SellerAuthorizationAudit (Prisma validate PASS).
+- Checks: API + Web `tsc --noEmit` 0.
+
+## 2026-12-20 — Seller permissions/me API + service test
+- Added `SellerPermissionsService` + `SellerPermissionsController` (`GET /seller/permissions/me`).
+- Added `seller-permissions.service.spec.ts` (3 tests PASS).
+- Checks: API `tsc --noEmit` 0.
+
+## 2026-12-20 — Customer authorization: permission catalog, ownership guard, tests
+- Added `customer-permission-catalog.ts` (21 permissions, account status types).
+- Added `CustomerOwnershipService` + 3 tests PASS.
+- Checks: API `tsc --noEmit` 0.
+
+## 2026-12-20 — Customer authorization: account status guard
+- Added `CustomerStatusGuard` + `CUSTOMER_STATUS_KEY` decorator key.
+- Checks: API `tsc --noEmit` 0, Web `tsc --noEmit` 0.
+
+## 2026-12-20 — Login & signup page redesign
+- Redesigned `AuthLayout` + `PasswordAuthForm` (rounded cards, modern inputs, focus rings). All features intact.
+- Preview: login + signup pages verified via browser snapshot + screenshot.
+- Checks: Web `tsc --noEmit` 0, dev server ready on port 3001.

@@ -93,6 +93,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
     { label: "Delivery", items: [{ href: "/seller/delivery", label: "Delivery details", icon: Truck, exact: true }] },
+    { label: "Account", items: [{ href: "/seller/security", label: "Security", icon: KeyRound, exact: true }] },
   ],
 };
 

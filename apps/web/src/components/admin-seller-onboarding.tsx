@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 type Settings = {
   enabled: boolean;
   phoneRequired: boolean;
-  otpEnabled: boolean;
   emailVerificationRequired: boolean;
   manualApproval: boolean;
   waitingListEnabled: boolean;
@@ -22,7 +21,6 @@ type Settings = {
 const boolFields: Array<{ key: keyof Settings; label: string }> = [
   { key: "enabled", label: "Seller onboarding enabled (master switch)" },
   { key: "phoneRequired", label: "Phone number required" },
-  { key: "otpEnabled", label: "SMS OTP verification" },
   { key: "emailVerificationRequired", label: "Email verification required" },
   { key: "manualApproval", label: "Manual admin approval" },
   { key: "waitingListEnabled", label: "Waiting list enabled" },

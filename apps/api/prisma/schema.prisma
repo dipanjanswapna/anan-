@@ -4908,3 +4908,76 @@ enum MediaAssetStatus {
   ARCHIVED
   DELETED
 }
+
+model SellerRole {
+  id          String                @id @default(cuid())
+  key         String                @unique
+  name        String
+  description String?
+  isSystem    Boolean               @default(true)
+  permissions SellerRolePermission[]
+  staff       SellerStaff[]
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+}
+
+model SellerPermission {
+  id             String                  @id @default(cuid())
+  key            String                  @unique
+  description    String?
+  roleLinks      SellerRolePermission[]
+  staffLinks     SellerStaffPermission[]
+  createdAt      DateTime                @default(now())
+}
+
+model SellerRolePermission {
+  roleId       String
+  permissionId String
+  role         SellerRole       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   SellerPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model SellerStaff {
+  id               String                  @id @default(cuid())
+  storeId          String
+  userId           String
+  roleId           String
+  status           String                  @default("ACTIVE")
+  invitedByUserId  String?
+  role             SellerRole              @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  permissions      SellerStaffPermission[]
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+
+  @@unique([storeId, userId])
+  @@index([storeId])
+  @@index([userId])
+}
+
+model SellerStaffPermission {
+  staffId      String
+  permissionId String
+  granted      Boolean          @default(true)
+  staff        SellerStaff      @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  permission   SellerPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([staffId, permissionId])
+}
+
+model SellerAuthorizationAudit {
+  id            String   @id @default(cuid())
+  actorId       String?
+  actorType     String
+  storeId       String?
+  eventType     String
+  resourceType  String?
+  resourceId    String?
+  outcome       String
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  @@index([storeId, createdAt])
+  @@index([actorId, createdAt])
+}

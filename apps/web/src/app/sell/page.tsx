@@ -26,7 +26,7 @@ const benefits = [
 
 export default async function SellOnAnanPage() {
   const [config, categories] = await Promise.all([
-    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; otpEnabled: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
+    fetchJson<{ enabled: boolean; available: boolean; phoneRequired: boolean; waitingListEnabled: boolean; message: string }>("/seller-onboarding/public-config"),
     fetchJson<Array<{ id: string; nameEn: string; slug: string }>>("/catalog/categories"),
   ]);
   return (

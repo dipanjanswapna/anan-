@@ -22,11 +22,11 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const field =
-  "h-12 w-full rounded-[4px] border border-[#D4D5D9] bg-white px-3 text-[13.5px] text-[#282C3F] outline-none transition placeholder:text-[#5F636E] focus:border-[#FF3F6C] focus:ring-2 focus:ring-[#FFF0F4]";
+  "h-12 w-full rounded-xl border border-[#D4D5D9] bg-white px-4 text-[14px] text-[#282C3F] outline-none transition placeholder:text-[#9CA3AF] focus:border-[#FF3F6C] focus:ring-4 focus:ring-[#FF3F6C]/10";
 const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[#535766]";
 const errorText = "mt-1.5 text-[11.5px] font-semibold text-[#FF5722]";
 const noticeClass = "rounded-[4px] border border-[#FFD9E2] bg-[#FFF0F4] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#282C3F]";
-const errorClass = "rounded-[4px] border border-[#FFD4C7] bg-[#FFF6F3] px-3.5 py-2.5 text-[11.5px] leading-5 text-[#FF5722]";
+const errorClass = "rounded-xl border border-[#FFD4C7] bg-[#FFF6F3] px-4 py-3 text-[12px] leading-5 text-[#FF5722]";
 
 const homeFor = (role: string, nextPath: string) => {
   if (nextPath && nextPath !== "/account" && nextPath !== "/") return nextPath;
@@ -173,7 +173,7 @@ export function PasswordAuthForm({
 
   if (mfaToken) {
     return (
-      <div className="auth-card commerce-rise rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+      <div className="auth-card commerce-rise rounded-2xl border border-[#EAEAEC] bg-white p-6 shadow-[0_10px_40px_-10px_rgba(40,44,63,0.15)] sm:p-8">
         <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.14em] text-[#C21847]">
           <ShieldCheck size={12} aria-hidden /> Two-factor verification
         </p>
@@ -198,7 +198,7 @@ export function PasswordAuthForm({
             </p>
           </div>
           {error ? <p role="alert" className={errorClass}>{error}</p> : null}
-          <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
+          <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#FF3F6C] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(255,63,108,0.35)] transition hover:bg-[#E83560] disabled:opacity-45 disabled:cursor-not-allowed">
             {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
             {busy ? "Verifying…" : "Verify and sign in"}
           </button>
@@ -215,7 +215,7 @@ export function PasswordAuthForm({
   }
 
   return (
-    <div className="auth-card commerce-rise rounded-[4px] border border-[#EAEAEC] bg-white p-5 shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)] sm:p-7">
+    <div className="auth-card commerce-rise rounded-2xl border border-[#EAEAEC] bg-white p-6 shadow-[0_10px_40px_-10px_rgba(40,44,63,0.15)] sm:p-8">
       <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[#5F636E]">{heading}</p>
       <p className="mt-2 text-[14px] font-extrabold tracking-[-.01em] text-[#282C3F]">
         {mode === "signin" ? "Sign in securely to your ANAN account." : "Sign up with your email address."}
@@ -366,7 +366,7 @@ export function PasswordAuthForm({
         {error ? <p role="alert" className={errorClass}>{error}</p> : null}
         {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
 
-        <button type="submit" disabled={busy} className="cta-primary h-12 w-full">
+        <button type="submit" disabled={busy} className="h-12 w-full rounded-xl bg-[#FF3F6C] text-[13px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(255,63,108,0.35)] transition hover:bg-[#E83560] disabled:opacity-45 disabled:cursor-not-allowed">
           {busy ? <LoaderCircle size={16} className="animate-spin" aria-hidden /> : <LockKeyhole size={16} aria-hidden />}
           {busy ? "Please wait…" : submitLabel}
         </button>

@@ -22,7 +22,7 @@ export function AuthLayout({
   return (
     <main className="auth-page min-h-screen bg-white">
       <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
-        <aside className="relative isolate hidden overflow-hidden bg-[#282C3F] lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
+        <aside className="relative isolate hidden overflow-hidden bg-[linear-gradient(160deg,#1a1d2e_0%,#282C3F_45%,#FF3F6C_100%)] lg:flex lg:flex-col lg:justify-between lg:p-14 xl:p-20">
           {/* Soft background image with a slow ken-burns drift. */}
           <img
             src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1200&q=80"
@@ -47,9 +47,9 @@ export function AuthLayout({
             <span className="text-[22px] font-extrabold uppercase leading-none tracking-[-.5px]">ANAN</span>
           </Link>
 
-          <div className="relative max-w-[430px]">
-            <p className="text-[10px] font-bold uppercase tracking-[.2em] text-[#FFD9E2] auth-rise auth-rise-1">The ANAN marketplace</p>
-            <h1 className="mt-3 text-[38px] font-extrabold leading-[1.1] tracking-[-1.4px] text-white xl:text-[44px] auth-rise auth-rise-2">
+          <div className="relative max-w-[460px]">
+            <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-[#FFD9E2] auth-rise auth-rise-1">The ANAN marketplace</p>
+            <h1 className="mt-4 text-[42px] font-black leading-[1.05] tracking-[-1.6px] text-white xl:text-[50px] auth-rise auth-rise-2">
               Everyday things,
               <br />
               beautifully found.
@@ -102,8 +102,8 @@ export function AuthLayout({
             </Link>
           </header>
 
-          <div className="flex flex-1 items-center justify-center px-4 pb-10 pt-8 sm:px-6">
-            <div className="w-full max-w-[440px] auth-rise">
+          <div className="flex flex-1 items-center justify-center px-4 pb-10 pt-8 sm:px-6 lg:px-10">
+            <div className="w-full max-w-[460px] auth-rise">
               <div className="mb-6">
                 <h2 className="text-[24px] font-bold leading-tight text-[#282C3F] sm:text-[28px]">{heading}</h2>
                 <p className="mt-1.5 text-[12.5px] leading-6 text-[#535766]">{subheading}</p>

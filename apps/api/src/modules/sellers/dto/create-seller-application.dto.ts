@@ -14,12 +14,6 @@ export class CreateSellerApplicationDto {
   @IsPhoneNumber("BD")
   phone?: string;
 
-  /** The 6-digit code sent to `phone`. Required only when SMS OTP verification is enabled. */
-  @IsOptional()
-  @IsString()
-  @Length(6, 6)
-  code?: string;
-
   @IsString()
   @MinLength(2)
   @MaxLength(120)

@@ -124,7 +124,7 @@ private adminAccess(): AdminAccessService {
         message: input.action === "APPROVED"
           ? application.passwordHash
             ? "Application approved. The seller can now sign in with the email or mobile number and the password set during application."
-            : "Application approved. Seller account is provisioned; phone OTP verification is required before seller sign-in."
+            : "Application approved. Seller account is provisioned; the seller can sign in with the email or mobile number and the password set during application."
           : input.action === "REJECTED" ? "Application rejected." : "Application moved to review.",
       };
     }, { isolationLevel: "Serializable" });
