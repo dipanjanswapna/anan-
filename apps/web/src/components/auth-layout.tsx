@@ -22,7 +22,7 @@ export function AuthLayout({
   return (
     <main className="auth-page min-h-screen bg-[var(--color-bg-page)] lg:h-dvh lg:overflow-hidden lg:grid lg:grid-cols-[1.05fr_1fr]">
       {/* Marketing panel — fixed on desktop, hidden on mobile. */}
-      <aside className="relative isolate hidden overflow-hidden bg-[linear-gradient(160deg,#1a1d2e_0%,#282C3F_45%,#FF3F6C_100%)] lg:flex lg:h-dvh lg:flex-col lg:justify-between lg:overflow-hidden lg:p-14 xl:p-20">
+      <aside className="relative isolate hidden overflow-hidden bg-[linear-gradient(160deg,#1a1d2e_0%,var(--color-text-main)_45%,var(--color-brand-600)_100%)] lg:flex lg:h-dvh lg:flex-col lg:justify-between lg:overflow-hidden lg:p-14 xl:p-20">
         <img
           src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1200&q=80"
           alt="Curated clothing in soft natural light"
@@ -37,7 +37,7 @@ export function AuthLayout({
 
         <Link href="/" className="relative flex w-fit items-center gap-2 text-white auth-rise" aria-label="ANAN home">
           <span
-            className="grid h-9 w-9 place-items-center rounded bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[18px] font-black leading-none text-white"
+            className="grid h-9 w-9 place-items-center rounded bg-[linear-gradient(135deg,var(--color-brand-600)_0%,var(--color-offer)_100%)] text-[18px] font-black leading-none text-white"
             aria-hidden
           >
             A
@@ -46,15 +46,14 @@ export function AuthLayout({
         </Link>
 
         <div className="relative max-w-[460px]">
-          <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-[#FFD9E2] auth-rise auth-rise-1">The ANAN marketplace</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[.25em] text-[var(--color-brand-tint)] auth-rise auth-rise-1">The ANAN marketplace</p>
           <h1 className="mt-4 text-[32px] font-black leading-[1.05] tracking-[-1.2px] text-white xl:text-[32px] auth-rise auth-rise-2">
             Everyday things,
             <br />
             beautifully found.
           </h1>
           <p className="mt-4 text-[13px] leading-6 text-white/70 auth-rise auth-rise-3">
-            Sign in with your mobile number to keep your cart, wishlist and delivery details together — no passwords to
-            remember.
+            Sign in to keep your cart, wishlist and delivery details together — one account for shopping and selling.
           </p>
           <ul className="mt-8 space-y-3.5">
             {benefits.map((benefit, index) => {
@@ -86,7 +85,7 @@ export function AuthLayout({
         <header className="container-shell flex items-center justify-between gap-3 border-b border-[var(--color-border)] py-4">
           <Link href="/" className="flex items-center gap-2 lg:invisible" aria-label="ANAN home">
             <span
-              className="grid h-8 w-8 place-items-center rounded bg-[linear-gradient(135deg,#FF3F6C_0%,#FF905A_100%)] text-[16px] font-black leading-none text-white"
+              className="grid h-8 w-8 place-items-center rounded bg-[linear-gradient(135deg,var(--color-brand-600)_0%,var(--color-offer)_100%)] text-[16px] font-black leading-none text-white"
               aria-hidden
             >
               A

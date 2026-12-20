@@ -168,7 +168,6 @@ export function PasswordAuthForm({
     }
   }
 
-  const heading = mode === "signin" ? "Welcome back." : "Create your account.";
   const submitLabel = mode === "signin" ? "Sign in" : "Create account";
 
   if (mfaToken) {
@@ -216,11 +215,6 @@ export function PasswordAuthForm({
 
   return (
     <div className="auth-card commerce-rise rounded border border-[var(--color-border)] bg-white p-6 shadow-[0_4px_12px_0_rgba(0,0,0,0.05)] sm:p-8">
-      <p className="text-[10px] font-bold uppercase tracking-[.14em] text-[var(--color-text-muted)]">{heading}</p>
-      <p className="mt-2 text-[14px] font-extrabold tracking-[-.01em] text-[var(--color-text-main)]">
-        {mode === "signin" ? "Sign in securely to your ANAN account." : "Sign up with your email address."}
-      </p>
-
       <form onSubmit={submit} className="mt-4 space-y-3.5" noValidate>
         {mode === "signin" ? (
           <>
