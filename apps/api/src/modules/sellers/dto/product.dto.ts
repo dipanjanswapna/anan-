@@ -279,6 +279,13 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ProductVariantInputDto)
   variants?: ProductVariantInputDto[];
+
+  /// Workspace token for pictures uploaded before the draft was saved.
+  @IsOptional()
+  @IsString()
+  @Length(8, 64)
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  mediaToken?: string;
 }
 
 export class UpdateProductDto {

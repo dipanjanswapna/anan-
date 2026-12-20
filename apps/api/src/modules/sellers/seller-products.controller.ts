@@ -16,6 +16,16 @@ export class SellerProductsController {
     return this.products.create(authorization, input);
   }
 
+  /** Case-insensitive name check so a seller can avoid a duplicate listing. */
+  @Get("duplicates")
+  duplicates(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("name") name?: string,
+    @Query("excludeId") excludeId?: string,
+  ) {
+    return this.products.findDuplicates(authorization, { name, excludeId });
+  }
+
   @Get(":productId")
   get(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
     return this.products.get(authorization, productId);

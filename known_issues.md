@@ -1535,6 +1535,16 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** web `tsc --noEmit` 0; web ESLint 0 errors on changed files (3 pre-existing `<img>` warnings); `npx vitest run src/lib/product-studio.test.ts` 10/10; `next build` 0; dev `/seller/products/new` HTTP 200 before client auth redirect. Not verified: signed-in browser visual check, real API save round-trip, mobile device.
 - **State:** Partially implemented — workspace presentation, deterministic checks and version history only.
 
+### P1 — KI-097 Media Studio staging: crop, abandoned-upload cleanup and browser/DB proof pending
+- **Area:** Product Studio Media Studio (Seller + Admin), `product-media` API routes.
+- **Evidence:** new `ProductMediaUpload` model and migration `20261222000000_product_media_staging`; `ProductImagesService` staging methods and `SellerProductsService.attachStagedMedia`; shared `media-studio.tsx` with tabs, upload-before-save, default picture, colour galleries, alt edit, reorder, replace, rotate and delete; seller/admin proxies under `/api/seller|admin/product-media`; duplicate-name endpoints and warnings; default-picture validation in seller submit and Admin review.
+- **Impact:** Abandoned staging rows and their stored files are not swept yet. Crop is not built (Rotate 90° is). Uploaded colour pictures on an edited listing must match an already saved variant colour. Migration is not applied to the local database (no PostgreSQL here).
+- **Action:** Apply `20261222000000_product_media_staging` (CI replay), add a periodic sweep for stale `ProductMediaUpload` rows/files, add crop, then signed-in browser proof of upload → default → colour gallery → save draft → publish validation.
+- **ID:** KI-097.
+- **Fix commit:** this branch.
+- **Proof:** API `prisma validate`, `tsc --noEmit`, `nest build` 0; web `tsc --noEmit`, ESLint 0 errors, `next build` 0; `product-version.spec.ts` 8/8; `product-studio.test.ts` 10/10. Not verified: empty-database migration replay, real PostgreSQL staging/attach, signed-in browser and mobile view.
+- **State:** Code complete on this branch; migration replay and browser proof pending.
+
 ### P1 — KI-096 Product version history + restore: API + tests done, migration not applied and browser path not checked
 - **Area:** Seller Centre `/seller/products/[productId]`, Admin `/admin/products/[productId]`, API `sellers` module.
 - **Evidence:** `ProductVersion` model + migration `20261221000000_product_version_history`; `SellerProductsService` version recording (`recordVersion`) on create/update/submit/archive/restore/publish/review/version-restore; seller and Admin `GET …/versions` + `POST …/versions/:version/restore`; `apps/api/src/modules/sellers/product-versions.ts` snapshot reader/diff/sanitiser; `apps/web/src/components/product-versions.tsx` panel; seller catch-all proxy rules for `changelog`, `versions`, restore; new Admin proxies under `/api/admin/products/[id]/versions`. Docs: `docs/sellers/seller-product-management.md` ("Version history").

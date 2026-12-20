@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -133,18 +133,18 @@ const STUDIO_STEPS: Array<{
     description: "Choose a Mother Category, then a Category, then a Subcategory. Required fields load from that subcategory.",
   },
   {
-    id: "media",
-    number: "03",
-    title: "Media Studio",
-    short: "Media",
-    description: "Main picture, gallery pictures and colour pictures. A listing needs at least one valid picture before publishing.",
-  },
-  {
     id: "variants",
-    number: "04",
+    number: "03",
     title: "Variants",
     short: "Variants",
     description: "Build a colour × size grid with its own SKU, barcode, price and stock. Each combination must be unique.",
+  },
+  {
+    id: "media",
+    number: "04",
+    title: "Media Studio",
+    short: "Media",
+    description: "Default picture, gallery, colour-wise pictures and product video. Upload straight away — no draft save needed.",
   },
   {
     id: "pricing",
@@ -391,6 +391,8 @@ function SmartChecks({ checks }: { checks: string[] }) {
 }
 
 export type ProductPayload = Record<string, unknown>;
+export type DuplicateMatch = { id: string; nameEn: string; productCode: string; slug?: string; status: string };
+export type MediaSlotContext = { colours: Array<{ name: string; hex: string }>; videoUrl: string; setVideoUrl: (value: string) => void };
 
 export function ProductBuilder({
   categories,
@@ -404,6 +406,7 @@ export function ProductBuilder({
   mediaCount = 0,
   mediaSlot,
   previewImageUrl,
+  duplicateLookup,
 }: {
   categories: BuilderCategory[];
   product?: BuilderProduct | null;
@@ -415,10 +418,12 @@ export function ProductBuilder({
   afterForm?: React.ReactNode;
   /** Pictures already saved for this listing. */
   mediaCount?: number;
-  /** Optional uploader rendered inside the Media Studio step. */
-  mediaSlot?: React.ReactNode;
+  /** Media Studio uploader, or a render function that receives the colour list and video URL state. */
+  mediaSlot?: React.ReactNode | ((context: MediaSlotContext) => React.ReactNode);
   /** Main picture used in the live card preview. */
   previewImageUrl?: string | null;
+  /** Optional duplicate-name lookup, run while the seller types the product name. */
+  duplicateLookup?: (nameEn: string) => Promise<DuplicateMatch[]>;
 }) {
   const editing = Boolean(product);
   const [activeStep, setActiveStep] = useState<StudioStepId>("basic");
@@ -500,6 +505,31 @@ export function ProductBuilder({
   const [customColour, setCustomColour] = useState({ name: "", hex: "#282C3F" });
   const [sizeDraft, setSizeDraft] = useState("");
   const [localError, setLocalError] = useState("");
+  const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]);
+  const duplicateLookupRef = useRef(duplicateLookup);
+  duplicateLookupRef.current = duplicateLookup;
+
+  useEffect(() => {
+    const name = nameEn.trim();
+    if (!duplicateLookupRef.current || name.length < 3) {
+      setDuplicates([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      duplicateLookupRef.current?.(name)
+        .then((rows) => {
+          if (!cancelled) setDuplicates(rows);
+        })
+        .catch(() => {
+          if (!cancelled) setDuplicates([]);
+        });
+    }, 450);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [nameEn]);
 
   function addColour(name: string, hex: string) {
     setColourList((current) =>
@@ -610,6 +640,16 @@ export function ProductBuilder({
         .map((row) => [row.colorName.trim().toLowerCase(), row.colorHex] as const),
     ).values(),
   ).slice(0, 5);
+  const variantColours = variantRows
+    .filter((row) => row.colorName.trim())
+    .map((row) => ({ name: row.colorName.trim(), hex: /^#[0-9a-fA-F]{6}$/.test(row.colorHex) ? row.colorHex : "#282C3F" }));
+  const mediaColours = Array.from(
+    new Map(
+      [...variantColours, ...colourList]
+        .filter((colour) => colour.name.trim())
+        .map((colour) => [colour.name.trim().toLowerCase(), { name: colour.name.trim(), hex: colour.hex }] as const),
+    ).values(),
+  );
 
   function selectStep(id: StudioStepId) {
     setActiveStep(id);
@@ -842,7 +882,7 @@ export function ProductBuilder({
         </div>
       </header>
 
-      <div className="grid gap-5 p-4 sm:p-6 xl:grid-cols-[216px_minmax(0,1fr)_300px] xl:items-start">
+      <div className="grid gap-5 p-4 sm:p-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start xl:grid-cols-[216px_minmax(0,1fr)_300px]">
         <nav aria-label="Product sections" className="hidden xl:sticky xl:top-4 xl:block">
           <p className="px-2 pb-2 text-[9.5px] font-extrabold uppercase tracking-[.14em] text-[var(--color-text-muted)]">Creation sections</p>
           <ol className="grid gap-1">
@@ -1030,6 +1070,19 @@ export function ProductBuilder({
                       <span className="field-hint">{descriptionBn.length}/5000</span>
                     </label>
                   </div>
+                  {duplicates.length ? (
+                    <div role="status" className="rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11px] leading-5 text-[#8A5A10]">
+                      <p className="font-extrabold">Possible duplicate product in your store</p>
+                      <ul className="mt-1 list-disc pl-4">
+                        {duplicates.map((item) => (
+                          <li key={item.id}>
+                            {item.nameEn} · code {item.productCode} · {item.status.replaceAll("_", " ")}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-1">Check the old listing before you save this one.</p>
+                    </div>
+                  ) : null}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Tags
@@ -1238,21 +1291,14 @@ export function ProductBuilder({
 
               {activeStep === "media" ? (
                 <div className="grid gap-4">
-                  {mediaSlot ? (
-                    <div className="min-w-0">{mediaSlot}</div>
-                  ) : (
-                    <div className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] bg-[var(--color-bg-subtle)] px-4 py-8 text-center">
-                      <ImageIcon size={28} className="mx-auto text-[var(--color-text-muted)]" aria-hidden />
-                      <p className="mt-3 text-[13px] font-extrabold text-[var(--color-text-main)]">
-                        {editing ? "Manage pictures in the Product pictures panel" : "Add pictures right after you save the draft"}
-                      </p>
-                      <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[var(--color-text-sub)]">
-                        {editing
-                          ? "Use the Product pictures panel on this page to upload a picture for each colour, set the default picture and remove old ones."
-                          : "Save this draft first. The picture uploader then opens on the same page. Each picture is tied to a colour, and the first picture becomes the default across the shop."}
-                      </p>
-                    </div>
-                  )}
+                  {typeof mediaSlot === "function"
+                    ? mediaSlot({ colours: mediaColours, videoUrl, setVideoUrl })
+                    : mediaSlot ?? (
+                        <div className="rounded-[4px] border border-dashed border-[var(--color-border-dark)] bg-[var(--color-bg-subtle)] px-4 py-8 text-center">
+                          <ImageIcon size={28} className="mx-auto text-[var(--color-text-muted)]" aria-hidden />
+                          <p className="mt-3 text-[13px] font-extrabold text-[var(--color-text-main)]">Media Studio is not available on this page.</p>
+                        </div>
+                      )}
                   <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 text-[11px] leading-5 text-[var(--color-text-sub)]">
                     <p className="font-bold text-[var(--color-text-main)]">
                       {mediaCount > 0
@@ -1260,7 +1306,7 @@ export function ProductBuilder({
                         : "No picture added yet."}
                     </p>
                     <p className="mt-1">
-                      You can save a draft without pictures, but a listing needs at least one valid picture, a default picture and Admin approval before it goes public.
+                      You can save a draft without pictures, but publishing needs at least one valid picture, a default picture and Admin approval.
                     </p>
                   </div>
                 </div>
@@ -1623,14 +1669,6 @@ export function ProductBuilder({
 
               {activeStep === "seo" ? (
                 <>
-                  <label className="field-label">
-                    Product video URL
-                    <input value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} maxLength={500} placeholder="https://…/product-demo.mp4" className="field-input" />
-                    <span className="field-hint">Optional direct video link. Media moderation applies.</span>
-                  </label>
-                  {videoUrl.trim() && !/^https?:\/\//i.test(videoUrl.trim()) ? (
-                    <p role="alert" className="text-[11px] font-semibold text-[#B23B1F]">Product video URL must start with http:// or https://.</p>
-                  ) : null}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       SEO title
@@ -1707,7 +1745,7 @@ export function ProductBuilder({
             </div>
           </section>
 
-          <details className="anan-panel xl:hidden">
+          <details className="anan-panel lg:hidden">
             <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-[11px] font-bold uppercase tracking-[.06em] text-[var(--color-text-main)]">
               Preview &amp; readiness
               <span className="text-[10.5px] font-extrabold text-[var(--color-brand-hover)]">{readiness.percent}%</span>
@@ -1732,7 +1770,7 @@ export function ProductBuilder({
           </details>
         </div>
 
-        <aside className="hidden xl:sticky xl:top-4 xl:grid xl:gap-4">
+        <aside className="hidden lg:sticky lg:top-4 lg:grid lg:gap-4">
           <LivePreview
             nameEn={nameEn}
             brand={brand}

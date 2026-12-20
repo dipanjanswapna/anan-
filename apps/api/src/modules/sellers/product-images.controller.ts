@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Req, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
@@ -53,13 +53,13 @@ export class ProductImagesController {
   }
 
   @Patch("sellers/me/products/:productId/images/:imageId")
-  setSellerPrimaryImage(
+  updateSellerImage(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
     @Param("imageId") imageId: string,
-    @Body() _input: UpdateProductImageDto,
+    @Body() input: UpdateProductImageDto,
   ) {
-    return this.images.setPrimaryImage(authorization, productId, imageId, false);
+    return this.images.updateImage(authorization, productId, imageId, input, false);
   }
 
   @Delete("sellers/me/products/:productId/images/:imageId")
@@ -72,13 +72,21 @@ export class ProductImagesController {
   }
 
   @Patch("admin/products/:productId/images/:imageId")
-  setAdminPrimaryImage(
+  updateAdminImage(
     @Headers("authorization") authorization: string | undefined,
     @Param("productId") productId: string,
     @Param("imageId") imageId: string,
-    @Body() _input: UpdateProductImageDto,
+    @Body() input: UpdateProductImageDto,
   ) {
-    return this.images.setPrimaryImage(authorization, productId, imageId, true);
+    return this.images.updateImage(authorization, productId, imageId, input, true);
+  }
+
+  @Get("admin/products/:productId/images")
+  listAdminImages(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+  ) {
+    return this.images.listAdminImages(authorization, productId);
   }
 
   @Delete("admin/products/:productId/images/:imageId")
@@ -96,6 +104,74 @@ export class ProductImagesController {
     @Param("productId") productId: string,
   ) {
     return this.images.listSellerImages(authorization, productId);
+  }
+
+  // ---- Media Studio staging: upload pictures before the draft is saved ----
+
+  @Get("sellers/me/product-media")
+  listSellerStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("token") token: string | undefined,
+  ) {
+    return this.images.listStagedMedia(authorization, token, false);
+  }
+
+  @Post("sellers/me/product-media/direct/stream")
+  directSellerStagedStream(
+    @Headers("authorization") authorization: string | undefined,
+    @Req() request: Request,
+  ) {
+    return this.images.directStageStream(authorization, request, false);
+  }
+
+  @Patch("sellers/me/product-media/:imageId")
+  updateSellerStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("imageId") imageId: string,
+    @Body() input: UpdateProductImageDto,
+  ) {
+    return this.images.updateStagedMedia(authorization, imageId, input, false);
+  }
+
+  @Delete("sellers/me/product-media/:imageId")
+  removeSellerStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("imageId") imageId: string,
+  ) {
+    return this.images.removeStagedMedia(authorization, imageId, false);
+  }
+
+  @Get("admin/product-media")
+  listAdminStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("token") token: string | undefined,
+  ) {
+    return this.images.listStagedMedia(authorization, token, true);
+  }
+
+  @Post("admin/product-media/direct/stream")
+  directAdminStagedStream(
+    @Headers("authorization") authorization: string | undefined,
+    @Req() request: Request,
+  ) {
+    return this.images.directStageStream(authorization, request, true);
+  }
+
+  @Patch("admin/product-media/:imageId")
+  updateAdminStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("imageId") imageId: string,
+    @Body() input: UpdateProductImageDto,
+  ) {
+    return this.images.updateStagedMedia(authorization, imageId, input, true);
+  }
+
+  @Delete("admin/product-media/:imageId")
+  removeAdminStagedMedia(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("imageId") imageId: string,
+  ) {
+    return this.images.removeStagedMedia(authorization, imageId, true);
   }
 
   /**

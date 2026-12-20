@@ -499,6 +499,14 @@ export class SellerProductsService {
           data: attributeValues.map((value) => ({ productId: created.id, ...value })),
         });
       }
+      // Media Studio uploads made before this save move onto the new draft.
+      await this.attachStagedMedia(tx, {
+        ownerUserId: actorUserId,
+        scope: options.role,
+        token: input.mediaToken,
+        productId: created.id,
+        colourNames: variants.map((variant) => variant.colorName),
+      });
       await tx.productChangeLog.create({
         data: {
           productId: created.id,
@@ -736,6 +744,70 @@ export class SellerProductsService {
     };
   }
 
+  /** True when enough detail exists to flag a possible duplicate for this seller. */
+  async findDuplicates(authorization: string | undefined, query: { name?: string; excludeId?: string }) {
+    const { seller } = await this.sellerContext(authorization);
+    return this.findDuplicatesForSeller(seller.id, query);
+  }
+
+  /** Admin duplicate check for the seller a listing belongs to. */
+  async findDuplicatesOnBehalfOf(sellerId: string, query: { name?: string; excludeId?: string }) {
+    return this.findDuplicatesForSeller(sellerId, query);
+  }
+
+  private async findDuplicatesForSeller(sellerId: string, query: { name?: string; excludeId?: string }) {
+    const name = typeof query.name === "string" ? query.name.trim() : "";
+    if (name.length < 3) return { duplicates: [] };
+    const excludeId = typeof query.excludeId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(query.excludeId) ? query.excludeId : "";
+    const rows = await this.prisma.product.findMany({
+      where: {
+        sellerId,
+        status: { not: "ARCHIVED" },
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        nameEn: { equals: name, mode: "insensitive" },
+      },
+      select: { id: true, nameEn: true, productCode: true, slug: true, status: true },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    });
+    return { duplicates: rows };
+  }
+
+  /** Moves Media Studio staging rows onto a newly created product. */
+  private async attachStagedMedia(
+    tx: Prisma.TransactionClient,
+    input: { ownerUserId?: string; scope: "SELLER" | "ADMIN"; token?: string; productId: string; colourNames: string[] },
+  ) {
+    if (!input.ownerUserId || !input.token) return;
+    const rows = await tx.productMediaUpload.findMany({
+      where: { ownerUserId: input.ownerUserId, scope: input.scope, token: input.token },
+      orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
+    });
+    if (!rows.length) return;
+    const canonical = new Map<string, string>();
+    for (const colour of input.colourNames) {
+      if (colour.trim()) canonical.set(colour.trim().toLowerCase(), colour.trim());
+    }
+    const primaryIndex = rows.findIndex((row) => row.isPrimary);
+    for (const [index, row] of rows.entries()) {
+      await tx.productImage.create({
+        data: {
+          productId: input.productId,
+          storageKey: row.storageKey,
+          contentType: row.contentType,
+          sizeBytes: row.sizeBytes,
+          altText: row.altText,
+          colorName: row.colorName ? canonical.get(row.colorName.trim().toLowerCase()) ?? null : null,
+          sortOrder: index,
+          isPrimary: (primaryIndex === -1 ? 0 : primaryIndex) === index,
+          status: "APPROVED",
+          reviewedAt: new Date(),
+        },
+      });
+    }
+    await tx.productMediaUpload.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+  }
+
   async submit(authorization: string | undefined, productId: string) {
     const { seller, userId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
@@ -748,7 +820,7 @@ export class SellerProductsService {
         seoDescription: true,
         shortDescriptionEn: true,
         descriptionEn: true,
-        images: { select: { altText: true } },
+        images: { select: { altText: true, isPrimary: true } },
         _count: { select: { images: true } },
       },
     });
@@ -757,6 +829,7 @@ export class SellerProductsService {
       throw new ConflictException("Only draft, changes-requested or rejected products can be submitted for review.");
     }
     if (product._count.images < 1) throw new ConflictException("Add at least one product image before submitting for review.");
+    if (!product.images.some((image) => image.isPrimary)) throw new ConflictException("Choose a default product picture before submitting for review.");
     // SEO + media text checks: search results and screen readers read these,
     // so a listing without them cannot be approved as-is.
     const problems = seoBlockers(product);

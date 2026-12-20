@@ -5,20 +5,21 @@ import { SellerProductCreateForm } from "@/components/seller-product-form";
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null };
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
-async function getCategories(): Promise<Category[]> {
+async function getCategories(): Promise<{ items: Category[]; failed: boolean }> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
-    if (!response.ok) return [];
-    return (await response.json()) as Category[];
+    const response = await fetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
+    if (!response.ok) return { items: [], failed: true };
+    const payload = await response.json();
+    return { items: Array.isArray(payload) ? (payload as Category[]) : [], failed: false };
   } catch {
-    return [];
+    return { items: [], failed: true };
   }
 }
 
 export const metadata = { title: "Add a product — ANAN Seller Centre", description: "Create a new ANAN product listing as a draft." };
 
 export default async function NewSellerProductPage() {
-  const categories = await getCategories();
+  const { items: categories, failed } = await getCategories();
   return (
     <div className="mx-auto w-full max-w-6xl space-y-5 sm:space-y-6">
       <header className="rounded-[4px] border border-[var(--color-border)] bg-white p-5 shadow-[0_1px_2px_rgba(40,44,63,.04)] sm:p-7">
@@ -35,7 +36,7 @@ export default async function NewSellerProductPage() {
         <div className="mt-4 flex flex-wrap gap-2">
           {[
             ["1", "Add details"],
-            ["2", "Add pictures by colour"],
+            ["2", "Pick variants, then upload pictures"],
             ["3", "Save draft"],
           ].map(([step, text]) => (
             <span key={step} className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[var(--color-text-sub)]">
@@ -43,13 +44,15 @@ export default async function NewSellerProductPage() {
               {text}
             </span>
           ))}
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[var(--color-text-sub)]"><ImageIcon size={11} aria-hidden /> 8 pictures per colour</span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[var(--color-text-sub)]"><ImageIcon size={11} aria-hidden /> Upload pictures before saving</span>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-[var(--color-text-sub)]"><ShieldCheck size={11} aria-hidden /> Saved as a private draft</span>
         </div>
       </header>
       {!categories.length && (
         <p role="alert" className="rounded-xl border border-[#FBE6C8] bg-[#FFFBF3] p-3 text-[11.5px] leading-5 text-[#8A6A2F]">
-          Categories could not be loaded. Make sure the ANAN API is running, then refresh this page.
+          {failed
+            ? "Categories could not be loaded. The catalogue API did not answer. Refresh this page in a moment."
+            : "No product categories exist yet. Ask Admin to add a Mother Category, a Category and a Subcategory in Admin → Categories, then refresh this page."}
         </p>
       )}
       <SellerProductCreateForm categories={categories} />

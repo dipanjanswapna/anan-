@@ -17,6 +17,16 @@ export class AdminProductsController {
     return this.products.sellers(authorization);
   }
 
+  /** Possible duplicate names for the seller chosen in the Admin creator. */
+  @Get("duplicates")
+  duplicates(
+    @Headers("authorization") authorization?: string,
+    @Query("sellerId") sellerId?: string,
+    @Query("name") name?: string,
+  ) {
+    return this.products.duplicates(authorization, sellerId, name);
+  }
+
   /** Any listing for the Admin editor (full product shape + images). */
   @Get(":productId")
   get(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {

@@ -6,13 +6,14 @@ type Category = { id: string; nameEn: string; nameBn: string | null; slug: strin
 type Context = { params: Promise<{ productId: string }> };
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
-async function getCategories(): Promise<Category[]> {
+async function getCategories(): Promise<{ items: Category[]; failed: boolean }> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
-    if (!response.ok) return [];
-    return (await response.json()) as Category[];
+    const response = await fetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
+    if (!response.ok) return { items: [], failed: true };
+    const payload = await response.json();
+    return { items: Array.isArray(payload) ? (payload as Category[]) : [], failed: false };
   } catch {
-    return [];
+    return { items: [], failed: true };
   }
 }
 
@@ -23,7 +24,7 @@ export default async function EditAdminProductPage({ params }: Context) {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(productId)) {
     return <p className="text-[12.5px] text-[#FF5722]">Invalid product ID.</p>;
   }
-  const categories = await getCategories();
+  const { items: categories, failed } = await getCategories();
   return (
     <div className="space-y-5">
       <div>
@@ -40,7 +41,9 @@ export default async function EditAdminProductPage({ params }: Context) {
       </div>
       {!categories.length && (
         <p role="alert" className="rounded-[4px] border border-[#FBE6C8] bg-[#FFFBF3] p-3 text-[11.5px] leading-5 text-[#8A6A2F]">
-          Categories could not be loaded. Make sure the ANAN API is running, then refresh this page.
+          {failed
+            ? "Categories could not be loaded. The catalogue API did not answer. Refresh this page in a moment."
+            : "No product categories exist yet. Add a Mother Category, a Category and a Subcategory in Admin → Categories first, then refresh this page."}
         </p>
       )}
       <AdminProductEditor productId={productId} categories={categories} />
