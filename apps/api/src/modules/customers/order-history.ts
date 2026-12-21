@@ -26,6 +26,7 @@ export const ORDER_HISTORY_ON_THE_WAY_statuses = [
   "PENDING_ADMIN_CONFIRMATION",
   "PENDING_SELLER_ACCEPTANCE",
   "PROCESSING",
+  "PARTIALLY_SHIPPED",
   "SHIPPED",
 ] as const;
 
@@ -213,7 +214,7 @@ export function orderHistoryWhere(
       and.push({ status: { in: [...ORDER_HISTORY_ON_THE_WAY_statuses] } });
       break;
     case "DELIVERED":
-      and.push({ status: "DELIVERED" });
+      and.push({ status: { in: ["DELIVERED", "PARTIALLY_COMPLETED"] } });
       break;
     case "CANCELLED":
       and.push({ status: "CANCELLED" });
@@ -248,7 +249,7 @@ export function buildOrderHistoryCounts(
   return {
     all,
     onTheWay,
-    delivered: count("DELIVERED"),
+    delivered: count("DELIVERED") + count("PARTIALLY_COMPLETED"),
     cancelled: count("CANCELLED"),
     returned: Math.max(0, returned),
   };

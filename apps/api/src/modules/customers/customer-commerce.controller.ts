@@ -3,6 +3,7 @@ import { CartItemDto } from "./dto/cart-item.dto";
 import { CustomerCommerceService } from "./customer-commerce.service";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { RequestReturnDto } from "./dto/request-return.dto";
+import { CancelOrderDto } from "./dto/cancel-order.dto";
 
 @Controller("customers")
 export class PublicDeliveryController {
@@ -36,7 +37,7 @@ export class CustomerCommerceController {
   }
 
   @Post("orders/:id/cancel")
-  cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) { return this.commerce.cancelOrder(authorization, id); }
+  cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input?: CancelOrderDto) { return this.commerce.cancelOrder(authorization, id, input); }
 
   @Post("orders/seller-orders/:sellerOrderId/returns")
   requestReturn(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: RequestReturnDto) { return this.commerce.requestReturn(authorization, sellerOrderId, input); }

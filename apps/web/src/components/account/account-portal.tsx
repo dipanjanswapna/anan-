@@ -215,7 +215,9 @@ const pinkButton =
 
 function orderBadge(status: string) {
   if (status === "DELIVERED") return { label: "Delivered", className: "border-[#03A685] text-[#03A685]" };
+  if (status === "PARTIALLY_COMPLETED") return { label: "Partly delivered", className: "border-[#03A685] text-[#03A685]" };
   if (status === "CANCELLED") return { label: "Cancelled", className: "border-[#FF5722] text-[#FF5722]" };
+  if (status === "PARTIALLY_SHIPPED") return { label: "Partly shipped", className: "border-[#FF905A] text-[#B33E00]" };
   if (status === "SHIPPED") return { label: "In transit", className: "border-[#FF905A] text-[#B33E00]" };
   if (status === "PROCESSING") return { label: "Processing", className: "border-[#FF905A] text-[#B33E00]" };
   if (status === "PENDING_ADMIN_CONFIRMATION") return { label: "Awaiting confirmation", className: "border-[#5F636E] text-[#535766]" };
@@ -1052,12 +1054,14 @@ function OrdersSection({
   );
 }
 
-const stepOrder = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED"];
+const stepOrder = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "PARTIALLY_SHIPPED", "SHIPPED", "PARTIALLY_COMPLETED", "DELIVERED"];
 const stepLabels: Record<string, string> = {
   PENDING_ADMIN_CONFIRMATION: "Order placed",
   PENDING_SELLER_ACCEPTANCE: "Seller notified",
   PROCESSING: "Processing",
+  PARTIALLY_SHIPPED: "Partly shipped",
   SHIPPED: "Shipped",
+  PARTIALLY_COMPLETED: "Partly delivered",
   DELIVERED: "Delivered",
 };
 

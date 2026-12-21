@@ -129,7 +129,11 @@ describe("late courier status", () => {
         findUnique: jest.fn(async () => ({ orderId: "order-1", items: [] })),
         findUniqueOrThrow: jest.fn(async () => ({ id: "so-1", orderId: "order-1", items: [], order: { userId: "user-1" } })),
       },
-      order: { update: jest.fn(async () => ({})) },
+      // The parent-order aggregator reads the current order row inside syncOrderStatus.
+      order: {
+        update: jest.fn(async () => ({})),
+        findUnique: jest.fn(async () => ({ status: "SHIPPED", paymentMethod: "CASH_ON_DELIVERY", paymentStatus: "UNPAID" })),
+      },
       orderEvent: { create: jest.fn(async () => ({})) },
       shipmentEvent: { create: jest.fn(async () => ({})) },
       deliveryFailureAttempt: { create: jest.fn(async () => ({})) },

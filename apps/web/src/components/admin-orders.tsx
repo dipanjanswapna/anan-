@@ -9,7 +9,7 @@ type Shipment = { courierName: string; trackingNumber: string | null; status: st
 type SellerOrder = { id: string; status: string; seller: { storeName: string; storeSlug: string }; shipment: Shipment };
 type Order = { id: string; status: string; paymentStatus: string; paymentMethod: string; totalPaisa: string; createdAt: string; customer: { id: string; name: string | null; phone: string | null }; sellerOrders: SellerOrder[] };
 type Count = { status: string; count: number };
-const filters = ["ALL", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"];
+const filters = ["ALL", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "PARTIALLY_SHIPPED", "SHIPPED", "PARTIALLY_COMPLETED", "DELIVERED", "CANCELLED"];
 const money = (paisa: string) => new Intl.NumberFormat("en-BD", { style: "currency", currency: "BDT", maximumFractionDigits: 2 }).format(Number(paisa) / 100);
 const pretty = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 const method = (value: string) => ({ CASH_ON_DELIVERY: "Cash on delivery", SSLCOMMERZ: "SSLCommerz", BKASH_MERCHANT: "bKash merchant", BKASH: "bKash", NAGAD: "Nagad", ROCKET: "Rocket", UPAY: "uPay" } as Record<string, string>)[value] ?? value;

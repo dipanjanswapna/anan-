@@ -346,7 +346,7 @@ export class AdminNotificationsService {
 
   async monitorOrders(authorization?: string, status?: string) {
     await this.authorize(authorization);
-    const allowed = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"];
+    const allowed = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE", "PROCESSING", "PARTIALLY_SHIPPED", "SHIPPED", "PARTIALLY_COMPLETED", "DELIVERED", "CANCELLED"];
     if (status && !allowed.includes(status)) throw new NotFoundException("Unsupported order status filter.");
     const where = status ? { status: status as never } : {};
     const [counts, orders] = await Promise.all([
