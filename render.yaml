@@ -55,7 +55,7 @@ services:
       - key: ANAN_VISION_PROVIDER
         value: cloudflare
       - key: ANAN_VISION_MODEL
-        value: "@cf/meta/llama-3.2-11b-vision-instruct"
+        value: "@cf/qwen/qwen3.8-27b"
       - key: ANAN_CLOUDFLARE_ACCOUNT_ID
         sync: false
       - key: ANAN_CLOUDFLARE_API_TOKEN

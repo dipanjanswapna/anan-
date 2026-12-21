@@ -50,8 +50,9 @@ memory). Queued jobs are lost on restart and the queue serves one process.
   the Cloudflare values below are set, else `openai`.
 - Cloudflare Workers AI: `ANAN_CLOUDFLARE_ACCOUNT_ID`, `ANAN_CLOUDFLARE_API_TOKEN`
   (Workers AI Read) and optional `ANAN_VISION_MODEL`
-  (default `@cf/meta/llama-3.2-11b-vision-instruct`). Image URLs are downloaded
-  and sent as a data URL, because Workers AI does not fetch remote URLs.
+  (default `@cf/qwen/qwen3.8-27b`; Meta Llama vision models need a one-time
+  license agreement before first use). Image URLs are downloaded and sent as a
+  data URL, because Workers AI does not fetch remote URLs.
 - OpenAI-compatible: `ANAN_VISION_API_KEY` (or `OPENAI_API_KEY`),
   `ANAN_VISION_API_URL`, `ANAN_VISION_MODEL` (default `gpt-4o-mini`).
 - Moderation is advisory only. It never approves or rejects a product.

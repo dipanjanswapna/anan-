@@ -270,7 +270,8 @@ launch and budget by outbound bandwidth (API responses count).
   `ANAN_ADMIN_TOOLS_URL=https://anan-admin-tools.onrender.com`.
 - AI image moderation: `ANAN_VISION_PROVIDER=cloudflare`,
   `ANAN_CLOUDFLARE_ACCOUNT_ID`, `ANAN_CLOUDFLARE_API_TOKEN` (Workers AI Read),
-  `ANAN_VISION_MODEL=@cf/meta/llama-3.2-11b-vision-instruct`. Moderation returns
+  `ANAN_VISION_MODEL=@cf/qwen/qwen3.8-27b` (Meta Llama vision models need a
+  one-time license agreement first). Moderation returns
   503 until these are set; it is advisory only and never approves a product.
 - Background image jobs: `REDIS_URL` from a Render Key Value (Redis) instance.
   Without `REDIS_URL` the service falls back to an in-memory queue that serves
