@@ -406,6 +406,7 @@ export function ProductBuilder({
   mediaSlot,
   previewImageUrl,
   duplicateLookup,
+  reviewHighlights,
 }: {
   categories: BuilderCategory[];
   product?: BuilderProduct | null;
@@ -423,8 +424,11 @@ export function ProductBuilder({
   previewImageUrl?: string | null;
   /** Optional duplicate-name lookup, run while the seller types the product name. */
   duplicateLookup?: (nameEn: string) => Promise<DuplicateMatch[]>;
+  /** Field names flagged by reviewers; matching inputs get a highlight. */
+  reviewHighlights?: Set<string>;
 }) {
   const editing = Boolean(product);
+  const isFlagged = (field: string) => (reviewHighlights ? reviewHighlights.has(field.toLowerCase().replace(/\s+/g, "")) : false);
   const [activeStep, setActiveStep] = useState<StudioStepId>("basic");
   const [nameEn, setNameEn] = useState(product?.nameEn ?? "");
   const [nameBn, setNameBn] = useState(product?.nameBn ?? "");
@@ -978,7 +982,7 @@ export function ProductBuilder({
                         maxLength={160}
                         aria-required="true"
                         placeholder="e.g. Handwoven cotton panjabi"
-                        className="field-input"
+                        className={isFlagged("nameen") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}
                       />
                       <span className="field-hint flex justify-between gap-2">
                         <span>At least 3 characters.</span>
@@ -987,7 +991,7 @@ export function ProductBuilder({
                     </label>
                     <label className="field-label">
                       Product name (বাংলা)
-                      <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className="field-input" />
+                      <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className={isFlagged("namebn") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Optional Bangla name.</span>
                         <span>{nameBn.length}/160</span>
@@ -995,12 +999,12 @@ export function ProductBuilder({
                     </label>
                     <label className="field-label">
                       Brand
-                      <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className="field-input" />
+                      <input value={brand} onChange={(event) => setBrand(event.target.value)} maxLength={80} placeholder="e.g. Aarong, ANAN Basics" className={isFlagged("brand") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Optional. Shown on the product page and used by brand filters.</span>
                     </label>
                     <label className="field-label">
                       Product type
-                      <select value={productType} onChange={(event) => setProductType(event.target.value as typeof productType)} className="field-input">
+                      <select value={productType} onChange={(event) => setProductType(event.target.value as typeof productType)} className={isFlagged("producttype") || isFlagged("type") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}>
                         {PRODUCT_TYPES.map((type) => (
                           <option key={type.value} value={type.value}>{type.label}</option>
                         ))}
@@ -1011,7 +1015,7 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Short description (English)
-                      <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className="field-input" />
+                      <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className={isFlagged("shortdescriptionen") || isFlagged("shortdescription") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Shown on cards and in search.</span>
                         <span>{shortDescriptionEn.length}/400</span>
@@ -1019,7 +1023,7 @@ export function ProductBuilder({
                     </label>
                     <label className="field-label">
                       Short description (বাংলা)
-                      <input value={shortDescriptionBn} onChange={(event) => setShortDescriptionBn(event.target.value)} maxLength={400} placeholder="ঐচ্ছিক এক লাইনের বাংলা বর্ণনা" className="field-input" />
+                      <input value={shortDescriptionBn} onChange={(event) => setShortDescriptionBn(event.target.value)} maxLength={400} placeholder="ঐচ্ছিক এক লাইনের বাংলা বর্ণনা" className={isFlagged("shortdescriptionbn") || isFlagged("shortdescription") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Optional Bangla summary.</span>
                         <span>{shortDescriptionBn.length}/400</span>
@@ -1029,12 +1033,12 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Description (English)
-                      <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className="field-input resize-y" />
+                      <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className={isFlagged("descriptionen") || isFlagged("description") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
                       <span className="field-hint">{descriptionEn.length}/5000</span>
                     </label>
                     <label className="field-label">
                       Description (বাংলা)
-                      <textarea value={descriptionBn} onChange={(event) => setDescriptionBn(event.target.value)} rows={5} maxLength={5000} placeholder="ঐচ্ছিক বাংলা বিবরণ" className="field-input resize-y" />
+                      <textarea value={descriptionBn} onChange={(event) => setDescriptionBn(event.target.value)} rows={5} maxLength={5000} placeholder="ঐচ্ছিক বাংলা বিবরণ" className={isFlagged("descriptionbn") || isFlagged("description") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
                       <span className="field-hint">{descriptionBn.length}/5000</span>
                     </label>
                   </div>
@@ -1054,12 +1058,12 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Tags
-                      <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="panjabi, cotton, eid" className="field-input" />
+                      <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="panjabi, cotton, eid" className={isFlagged("tags") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Comma separated. Used for filtering and search.</span>
                     </label>
                     <label className="field-label">
                       Search keywords
-                      <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className="field-input" />
+                      <input value={searchKeywords} onChange={(event) => setSearchKeywords(event.target.value)} maxLength={300} placeholder="words shoppers might type" className={isFlagged("searchkeywords") || isFlagged("keywords") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Optional. Keep this separate from tags.</span>
                     </label>
                   </div>
@@ -1453,17 +1457,17 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-3">
                     <label className="field-label">
                       Selling price (৳) *
-                      <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" aria-required="true" placeholder="2200" className="field-input" />
+                      <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" aria-required="true" placeholder="2200" className={isFlagged("price") || isFlagged("pricepaisa") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">What the customer pays.</span>
                     </label>
                     <label className="field-label">
                       Regular price / compare-at (৳)
-                      <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className="field-input" />
+                      <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className={isFlagged("compareat") || isFlagged("compareatprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Optional. Shown struck through; must be higher than the selling price.</span>
                     </label>
                     <label className="field-label">
                       Cost price (৳)
-                      <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className="field-input" />
+                      <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className={isFlagged("cost") || isFlagged("costprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Private to you and Admin. Never shown to shoppers.</span>
                     </label>
                   </div>
@@ -1512,12 +1516,12 @@ export function ProductBuilder({
                     </label>
                     <label className="field-label">
                       Low stock alert at
-                      <input value={lowStockAlert} onChange={(event) => setLowStockAlert(event.target.value)} inputMode="numeric" className="field-input" />
+                      <input value={lowStockAlert} onChange={(event) => setLowStockAlert(event.target.value)} inputMode="numeric" className={isFlagged("lowstockalert") || isFlagged("lowstock") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Alert when stock reaches this number.</span>
                     </label>
                     <label className="field-label">
                       Warehouse / location
-                      <input value={warehouse} onChange={(event) => setWarehouse(event.target.value)} maxLength={80} placeholder="Dhaka main warehouse" className="field-input" />
+                      <input value={warehouse} onChange={(event) => setWarehouse(event.target.value)} maxLength={80} placeholder="Dhaka main warehouse" className={isFlagged("warehouse") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Optional. Where this item ships from.</span>
                     </label>
                   </div>
@@ -1536,19 +1540,19 @@ export function ProductBuilder({
               {activeStep === "shipping" ? (
                 <>
                   <div className="grid gap-4 sm:grid-cols-4">
-                    <label className="field-label">Weight (g)<input value={weightGrams} onChange={(event) => setWeightGrams(event.target.value)} inputMode="numeric" placeholder="450" className="field-input" /></label>
-                    <label className="field-label">Length (mm)<input value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} inputMode="numeric" placeholder="300" className="field-input" /></label>
-                    <label className="field-label">Width (mm)<input value={widthMm} onChange={(event) => setWidthMm(event.target.value)} inputMode="numeric" placeholder="220" className="field-input" /></label>
-                    <label className="field-label">Height (mm)<input value={heightMm} onChange={(event) => setHeightMm(event.target.value)} inputMode="numeric" placeholder="40" className="field-input" /></label>
+                    <label className="field-label">Weight (g)<input value={weightGrams} onChange={(event) => setWeightGrams(event.target.value)} inputMode="numeric" placeholder="450" className={isFlagged("weight") || isFlagged("weightgrams") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Length (mm)<input value={lengthMm} onChange={(event) => setLengthMm(event.target.value)} inputMode="numeric" placeholder="300" className={isFlagged("length") || isFlagged("lengthmm") || isFlagged("dimensions") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Width (mm)<input value={widthMm} onChange={(event) => setWidthMm(event.target.value)} inputMode="numeric" placeholder="220" className={isFlagged("width") || isFlagged("widthmm") || isFlagged("dimensions") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Height (mm)<input value={heightMm} onChange={(event) => setHeightMm(event.target.value)} inputMode="numeric" placeholder="40" className={isFlagged("height") || isFlagged("heightmm") || isFlagged("dimensions") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-3">
-                    <label className="field-label">Shipping class<input value={shippingClass} onChange={(event) => setShippingClass(event.target.value)} maxLength={60} placeholder="Standard / Fragile" className="field-input" /></label>
-                    <label className="field-label">Manufacturer<input value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} maxLength={120} placeholder="Factory or brand" className="field-input" /></label>
-                    <label className="field-label">Country of origin<input value={countryOfOrigin} onChange={(event) => setCountryOfOrigin(event.target.value)} maxLength={80} placeholder="Bangladesh" className="field-input" /></label>
+                    <label className="field-label">Shipping class<input value={shippingClass} onChange={(event) => setShippingClass(event.target.value)} maxLength={60} placeholder="Standard / Fragile" className={isFlagged("shippingclass") || isFlagged("shipping") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Manufacturer<input value={manufacturer} onChange={(event) => setManufacturer(event.target.value)} maxLength={120} placeholder="Factory or brand" className={isFlagged("manufacturer") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Country of origin<input value={countryOfOrigin} onChange={(event) => setCountryOfOrigin(event.target.value)} maxLength={80} placeholder="Bangladesh" className={isFlagged("countryoforigin") || isFlagged("country") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-3">
-                    <label className="field-label">Warranty (days)<input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" placeholder="0" className="field-input" /></label>
-                    <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className="field-input" /></label>
+                    <label className="field-label">Warranty (days)<input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" placeholder="0" className={isFlagged("warranty") || isFlagged("warrantydays") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
+                    <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className={isFlagged("returndays") || isFlagged("returnwindow") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
                     <label className="flex items-end gap-2.5 pb-2 text-[12px] font-semibold text-[var(--color-text-sub)]">
                       <input type="checkbox" checked={returnEligible} onChange={(event) => setReturnEligible(event.target.checked)} className="h-4 w-4 accent-[var(--color-brand-primary)]" />
                       Returns and exchanges allowed
@@ -1640,7 +1644,7 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       SEO title
-                      <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className="field-input" />
+                      <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className={isFlagged("seotitle") || isFlagged("title") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Up to 70 characters.</span>
                         <span>{seoTitle.length}/70</span>
@@ -1648,7 +1652,7 @@ export function ProductBuilder({
                     </label>
                     <label className="field-label">
                       Meta description
-                      <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className="field-input resize-y" />
+                      <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className={isFlagged("seodescription") || isFlagged("metadescription") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Up to 320 characters.</span>
                         <span>{seoDescription.length}/320</span>
@@ -1668,7 +1672,7 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Visibility
-                      <select value={visibility} onChange={(event) => setVisibility(event.target.value as "PUBLIC" | "HIDDEN")} className="field-input">
+                      <select value={visibility} onChange={(event) => setVisibility(event.target.value as "PUBLIC" | "HIDDEN")} className={isFlagged("visibility") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}>
                         <option value="PUBLIC">Public — show in the catalogue once approved</option>
                         <option value="HIDDEN">Hidden — approved but not listed</option>
                       </select>

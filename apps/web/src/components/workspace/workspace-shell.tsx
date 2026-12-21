@@ -23,6 +23,8 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       items: [
         { href: "/admin/categories", label: "Category management", icon: FolderTree },
         { href: "/admin/products", label: "Product review", icon: PackageCheck },
+        { href: "/admin/products/analytics", label: "Review analytics", icon: Activity },
+        { href: "/admin/products/settings", label: "Review settings", icon: ShieldCheck },
         { href: "/admin/preorders", label: "Pre-order control", icon: CalendarClock },
         { href: "/admin/chat", label: "Chat moderation", icon: MessageSquare },
         { href: "/admin/reviews", label: "Review moderation", icon: Star },

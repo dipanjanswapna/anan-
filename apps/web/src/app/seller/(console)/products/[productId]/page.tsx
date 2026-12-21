@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SellerProductEditor } from "@/components/seller-product-form";
+import { SellerReviewFeedback } from "@/components/seller-review-feedback";
 import { SellerPreOrderPanel } from "@/components/seller-preorder-panel";
 
 type Category = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null };
@@ -38,6 +39,7 @@ export default async function EditSellerProductPage({ params, searchParams }: Co
           <p className="mt-1.5 max-w-2xl text-[12.5px] leading-5 text-[#535766]">Stock, low-stock alerts and warehouse changes apply instantly. Changing name, price, description, images, variants or other shopper-facing details on a live product pauses the listing and sends it back to Admin for review.</p>
         </header>
       </div>
+      <SellerReviewFeedback productId={productId} />
       <SellerProductEditor productId={productId} categories={categories} created={created === "1"} />
       <SellerPreOrderPanel productId={productId} />
     </div>

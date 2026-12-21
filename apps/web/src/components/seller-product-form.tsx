@@ -69,6 +69,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
   const [mediaToken] = useState(() => `med${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
   const [imageCount, setImageCount] = useState(0);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
 
   async function create(payload: ProductPayload) {
     setBusy(true);
@@ -145,7 +146,10 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [logs, setLogs] = useState<ChangeLog[]>([]);
   const [versionKey, setVersionKey] = useState(0);
   const [imageCount, setImageCount] = useState(0);
+  const [suspensionResponse, setSuspensionResponse] = useState("");
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
 
   const loadHistory = async () => {
     const data = await api(`/api/seller/products/${productId}/changelog`);
@@ -159,6 +163,14 @@ export function SellerProductEditor({ productId, categories, created = false }: 
         setProduct(loaded);
         setImageCount(loaded.images.length);
         setPreviewImageUrl(loaded.images.find((image) => image.isPrimary)?.url ?? loaded.images[0]?.url ?? null);
+        fetch(`/api/seller/products/${productId}/review-items`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : []))
+          .then((payload) => {
+            const items = Array.isArray(payload) ? payload : payload?.items ?? [];
+            const open = items.filter((i: any) => !i.resolvedAt);
+            setReviewHighlights(new Set(open.map((i: any) => String(i.field || "").toLowerCase().replace(/\s+/g, ""))));
+          })
+          .catch(() => undefined);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load this product."))
       .finally(() => setLoading(false));
@@ -206,6 +218,25 @@ export function SellerProductEditor({ productId, categories, created = false }: 
     }
   }
 
+  async function submitSuspensionResponse() {
+    if (!product || !suspensionResponse.trim()) return;
+    setSuspensionBusy(true);
+    setError("");
+    try {
+      await api(`/api/seller/products/${product.id}/suspension-response`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: suspensionResponse.trim() }),
+      });
+      toast("Response sent to Admin.");
+      setSuspensionResponse("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not send response.");
+    } finally {
+      setSuspensionBusy(false);
+    }
+  }
+
   if (loading) return <p className="py-20 text-center text-sm text-[#535766]">Loading product…</p>;
   if (!product) {
     return (
@@ -227,6 +258,14 @@ export function SellerProductEditor({ productId, categories, created = false }: 
           <div className="rounded-[4px] border border-rose-200 bg-rose-50 p-5 text-sm leading-6 text-rose-800">
             <p className="font-extrabold">This listing was suspended by ANAN Admin.</p>
             <p className="mt-1 text-xs leading-5">{product.reviewNotes || "Contact seller support to resolve the issue before editing."}</p>
+            <div className="mt-3 space-y-2">
+              <label className="block text-[11px] font-bold text-rose-900">Your response to Admin
+                <textarea value={suspensionResponse} onChange={(e) => setSuspensionResponse(e.target.value)} rows={3} maxLength={1000} className="mt-1 w-full rounded-[4px] border border-rose-200 bg-white p-2 text-[12px] text-[#282C3F]" />
+              </label>
+              <button disabled={suspensionBusy || !suspensionResponse.trim()} onClick={() => void submitSuspensionResponse()} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+                {suspensionBusy ? "Sending…" : "Send response"}
+              </button>
+            </div>
           </div>
         ) : (
           <ProductBuilder
@@ -239,6 +278,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             error={error}
             message={message}
             mediaCount={imageCount}
+            reviewHighlights={reviewHighlights}
             previewImageUrl={previewImageUrl ?? product.images.find((image) => image.isPrimary)?.url ?? product.images[0]?.url ?? null}
             mediaSlot={({ colours, videoUrl, setVideoUrl }) => (
               <MediaStudio

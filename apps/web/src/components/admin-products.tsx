@@ -27,6 +27,7 @@ type AdminProduct = {
   images: { id: string; url: string | null; altText: string; colorName: string | null; status: string; isPrimary: boolean }[];
   variants: { id: string; sku: string; colorName: string; colorHex: string; size: string; stockOnHand: number; pricePaisa: string | null }[];
   _count: { variants: number; reviews: number };
+  reviewItems?: { id: string; section: string; field: string; issue: string; createdAt: string; resolvedAt: string | null }[];
 };
 type Payload = { products: AdminProduct[]; counts: Record<string, number>; pagination: { total: number } };
 
@@ -55,6 +56,7 @@ export function AdminProducts() {
   const [error, setError] = useState("");
     const [notes, setNotes] = useState<Record<string, string>>({});
   const [openReject, setOpenReject] = useState("");
+  const [pendingAction, setPendingAction] = useState<"REQUEST_CHANGES" | "REJECT">("REJECT");
 
   const load = useCallback(async (nextStatus: ProductStatus, term: string) => {
     setLoading(true);
@@ -74,7 +76,7 @@ export function AdminProducts() {
     void load(status, search);
     }, [status, load]);
 
-  async function review(product: AdminProduct, action: "APPROVE" | "REJECT" | "SUSPEND" | "RESTORE") {
+  async function review(product: AdminProduct, action: "APPROVE" | "REQUEST_CHANGES" | "REJECT" | "SUSPEND" | "RESTORE", reviewItems?: { section: string; field: string; issue: string }[]) {
     const note = (notes[product.id] ?? "").trim();
     if (action === "REJECT" && !note) {
       setError("Add a short note so the seller knows what to fix.");
@@ -87,7 +89,7 @@ export function AdminProducts() {
       const data = await api(`/api/admin/products/${product.id}/review`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, notes: note || undefined }),
+        body: JSON.stringify({ action, notes: note || undefined, reviewItems }),
       });
       toast(data.message || "Product reviewed.");
       setOpenReject("");
@@ -178,6 +180,16 @@ export function AdminProducts() {
                         <span>Seller: <Link href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`} className="font-bold text-brand-700 underline">{product.seller.storeName}</Link></span>
                       </div>
                       <p className="mt-1 text-[11px] text-[#5F636E]">Submitted {formatDateTime(product.updatedAt)}{product.reviewNotes ? ` · Last note: ${product.reviewNotes}` : ""}</p>
+                      {product.reviewItems && product.reviewItems.filter((item) => !item.resolvedAt).length > 0 && (
+                        <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Open review items</p>
+                          <ul className="mt-1 space-y-1">
+                            {product.reviewItems.filter((item) => !item.resolvedAt).map((item) => (
+                              <li key={item.id} className="text-[11px] text-amber-800">{item.section} → {item.field}: {item.issue}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       <details className="mt-3 rounded-lg border border-[#EFEFF2] bg-[#FCFCFD] p-3">
                         <summary className="cursor-pointer text-[11.5px] font-bold text-brand-700">View details — everything in this listing</summary>
                         <dl className="mt-3 grid grid-cols-2 gap-2 text-[11.5px] text-[#535766] sm:grid-cols-4">
@@ -216,11 +228,13 @@ export function AdminProducts() {
                       </details>
                     </div>
                     <div className="flex shrink-0 flex-col gap-2 lg:w-40">
-                      <Link href={`/admin/products/${encodeURIComponent(product.id)}`} className="inline-flex items-center justify-center rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-brand-700 hover:border-brand-300">Edit listing</Link>
+                      <Link href={`/admin/products/${encodeURIComponent(product.id)}/review`} className="inline-flex items-center justify-center rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-brand-700 hover:border-brand-300">Review workspace</Link>
+                      <Link href={`/admin/products/${encodeURIComponent(product.id)}`} className="inline-flex items-center justify-center rounded-lg border border-[#EAEAEC] px-3 py-2 text-xs font-bold text-[#535766] hover:border-brand-300">Edit listing</Link>
                       {product.status === "PENDING_APPROVAL" ? (
                         <>
                           <button disabled={busy === product.id || product.images.length < 1} title={product.images.length ? undefined : "Add at least one picture first"} onClick={() => void review(product, "APPROVE")} className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy === product.id ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />} Approve</button>
-                          <button disabled={busy === product.id} onClick={() => setOpenReject(openReject === product.id ? "" : product.id)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2.5 text-xs font-bold text-rose-700 disabled:opacity-50"><X size={13} aria-hidden /> Reject</button>
+                          <button disabled={busy === product.id} onClick={() => { setPendingAction("REQUEST_CHANGES"); setOpenReject(openReject === product.id && pendingAction === "REQUEST_CHANGES" ? "" : product.id); }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-200 px-3 py-2.5 text-xs font-bold text-amber-700 disabled:opacity-50">Request changes</button>
+                          <button disabled={busy === product.id} onClick={() => { setPendingAction("REJECT"); setOpenReject(openReject === product.id && pendingAction === "REJECT" ? "" : product.id); }} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 px-3 py-2.5 text-xs font-bold text-rose-700 disabled:opacity-50"><X size={13} aria-hidden /> Reject</button>
                         </>
                       ) : null}
                       {product.status === "APPROVED" && (
@@ -239,11 +253,11 @@ export function AdminProducts() {
                   </div>
                   {openReject === product.id && product.status === "PENDING_APPROVAL" && (
                     <div className="mt-4 border-t border-[#EAEAEC] pt-4">
-                      <label className="field-label">Reason for rejection (sent to the seller)
+                      <label className="field-label">{pendingAction === "REQUEST_CHANGES" ? "Changes needed (sent to the seller)" : "Reason for rejection (sent to the seller)"}
                         <textarea value={notes[product.id] ?? ""} onChange={(event) => setNotes((current) => ({ ...current, [product.id]: event.target.value }))} rows={2} maxLength={1000} placeholder="e.g. Price is inconsistent with the description. Please correct and resubmit." className="field-input resize-y" />
                       </label>
                       <div className="mt-3 flex gap-2">
-                        <button disabled={busy === product.id} onClick={() => void review(product, "REJECT")} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50">Confirm rejection</button>
+                        <button disabled={busy === product.id} onClick={() => void review(product, pendingAction)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-50">{pendingAction === "REQUEST_CHANGES" ? "Request changes" : "Confirm rejection"}</button>
                         <button onClick={() => setOpenReject("")} className="rounded-lg px-3 py-2 text-xs font-bold text-[#535766]">Cancel</button>
                       </div>
                     </div>

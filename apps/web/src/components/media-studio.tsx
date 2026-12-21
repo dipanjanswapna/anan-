@@ -7,6 +7,7 @@ import {
   Check,
   ImagePlus,
   Images,
+  Crop,
   LoaderCircle,
   Palette,
   Pencil,
@@ -74,6 +75,7 @@ export function MediaStudio({
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState("");
   const [busyImage, setBusyImage] = useState("");
+  const [croppingImage, setCroppingImage] = useState<StudioImage | null>(null);
   const [altText, setAltText] = useState("");
   const [error, setError] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -256,6 +258,58 @@ export function MediaStudio({
       setError(reason instanceof Error ? reason.message : "Rotate failed.");
     } finally {
       setBusyImage("");
+    }
+  }
+
+  async function cropImage(image: StudioImage, ratio: number) {
+    setBusyImage(image.id);
+    setError("");
+    try {
+      const response = await fetch(image.publicUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not read the stored picture.");
+      const bitmap = await createImageBitmap(await response.blob());
+      const srcW = bitmap.width;
+      const srcH = bitmap.height;
+      let cropW = srcW;
+      let cropH = srcH;
+      if (ratio > 0) {
+        const srcRatio = srcW / srcH;
+        if (srcRatio > ratio) {
+          cropW = Math.round(srcH * ratio);
+          cropH = srcH;
+        } else {
+          cropW = srcW;
+          cropH = Math.round(srcW / ratio);
+        }
+      }
+      const sx = Math.round((srcW - cropW) / 2);
+      const sy = Math.round((srcH - cropH) / 2);
+      const canvas = document.createElement("canvas");
+      canvas.width = cropW;
+      canvas.height = cropH;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("This browser cannot crop images.");
+      context.drawImage(bitmap, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+      bitmap.close();
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((result) => (result ? resolve(result) : reject(new Error("Could not crop the picture."))), "image/jpeg", 0.9);
+      });
+      const uploaded = await postBlob({ blob, contentType: "image/jpeg", sizeBytes: blob.size }, image.altText, image.colorName);
+      if (image.isPrimary && uploaded?.id) {
+        await fetch(itemUrl(uploaded.id), {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "primary" }),
+        });
+      }
+      await fetch(itemUrl(image.id), { method: "DELETE" });
+      await load();
+      toast("Picture cropped");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Crop failed.");
+    } finally {
+      setBusyImage("");
+      setCroppingImage(null);
     }
   }
 
@@ -442,7 +496,7 @@ export function MediaStudio({
                       </span>
                     </button>
                     {rows.length ? (
-                      <ImageGrid images={rows} allImages={images} colours={colours} busyImage={busyImage} onSetDefault={(id) => void patchImage(id, { action: "primary" })} onMove={(id, direction) => void patchImage(id, { action: "move", direction })} onColour={(id, colorName) => void patchImage(id, { action: "colour", colorName: colorName || null })} onDelete={(id) => void removeImage(id)} onReplace={(image, file) => void replaceImage(image, file)} onRotate={(image) => void rotateImage(image)} onEditAlt={(image) => { setEditingAltId(image.id); setAltDraft(image.altText); }} />
+                      <ImageGrid images={rows} allImages={images} colours={colours} busyImage={busyImage} onSetDefault={(id) => void patchImage(id, { action: "primary" })} onMove={(id, direction) => void patchImage(id, { action: "move", direction })} onColour={(id, colorName) => void patchImage(id, { action: "colour", colorName: colorName || null })} onDelete={(id) => void removeImage(id)} onReplace={(image, file) => void replaceImage(image, file)} onRotate={(image) => void rotateImage(image)} onCrop={(image) => setCroppingImage(image)} onEditAlt={(image) => { setEditingAltId(image.id); setAltDraft(image.altText); }} />
                     ) : (
                       <p className="mt-2 rounded-[4px] border border-dashed border-[var(--color-border-dark)] bg-white p-3 text-center text-[10.5px] text-[var(--color-text-sub)]">
                         No {colour.name} pictures yet. Select this colour above and upload, or assign a gallery picture to it.
@@ -459,7 +513,7 @@ export function MediaStudio({
           )
         ) : (
           <div className="mt-4">
-            <ImageGrid images={images} allImages={images} colours={colours} busyImage={busyImage} onSetDefault={(id) => void patchImage(id, { action: "primary" })} onMove={(id, direction) => void patchImage(id, { action: "move", direction })} onColour={(id, colorName) => void patchImage(id, { action: "colour", colorName: colorName || null })} onDelete={(id) => void removeImage(id)} onReplace={(image, file) => void replaceImage(image, file)} onRotate={(image) => void rotateImage(image)} onEditAlt={(image) => { setEditingAltId(image.id); setAltDraft(image.altText); }} />
+            <ImageGrid images={images} allImages={images} colours={colours} busyImage={busyImage} onSetDefault={(id) => void patchImage(id, { action: "primary" })} onMove={(id, direction) => void patchImage(id, { action: "move", direction })} onColour={(id, colorName) => void patchImage(id, { action: "colour", colorName: colorName || null })} onDelete={(id) => void removeImage(id)} onReplace={(image, file) => void replaceImage(image, file)} onRotate={(image) => void rotateImage(image)} onCrop={(image) => setCroppingImage(image)} onEditAlt={(image) => { setEditingAltId(image.id); setAltDraft(image.altText); }} />
           </div>
         )
       ) : null}
@@ -490,6 +544,35 @@ export function MediaStudio({
           </button>
         </div>
       ) : null}
+
+      {croppingImage ? (
+        <div className="mt-3 rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3">
+          <p className="text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-main)]">Crop picture</p>
+          <p className="mt-1 text-[10.5px] text-[var(--color-text-sub)]">Choose an aspect ratio. The centre of the picture is kept.</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[
+              { label: "1:1", value: 1 },
+              { label: "4:3", value: 4 / 3 },
+              { label: "16:9", value: 16 / 9 },
+              { label: "3:4", value: 3 / 4 },
+              { label: "9:16", value: 9 / 16 },
+            ].map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                disabled={busyImage === croppingImage.id}
+                onClick={() => void cropImage(croppingImage, option.value)}
+                className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--color-border-dark)] bg-white px-3 text-[10.5px] font-bold uppercase tracking-[.04em] text-[var(--color-text-main)] hover:border-[var(--color-brand-primary)] disabled:opacity-40"
+              >
+                {option.label}
+              </button>
+            ))}
+            <button type="button" onClick={() => setCroppingImage(null)} className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--color-border)] px-3 text-[10.5px] font-bold uppercase tracking-[.04em] text-[var(--color-text-sub)]">
+              <X size={12} aria-hidden /> Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -505,6 +588,7 @@ function ImageGrid({
   onDelete,
   onReplace,
   onRotate,
+  onCrop,
   onEditAlt,
 }: {
   images: StudioImage[];
@@ -517,6 +601,7 @@ function ImageGrid({
   onDelete: (id: string) => void;
   onReplace: (image: StudioImage, file: File) => void;
   onRotate: (image: StudioImage) => void;
+  onCrop: (image: StudioImage) => void;
   onEditAlt: (image: StudioImage) => void;
 }) {
   return (
@@ -563,6 +648,9 @@ function ImageGrid({
                 </label>
                 <button type="button" disabled={busy} onClick={() => onRotate(image)} title="Rotate 90°" className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--color-border)] px-1.5 py-1 text-[9.5px] font-bold uppercase tracking-[.03em] text-[var(--color-text-sub)] hover:border-[var(--color-border-dark)] disabled:opacity-40">
                   <RotateCw size={10} aria-hidden /> Rotate
+                </button>
+                <button type="button" disabled={busy} onClick={() => onCrop(image)} title="Crop" className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--color-border)] px-1.5 py-1 text-[9.5px] font-bold uppercase tracking-[.03em] text-[var(--color-text-sub)] hover:border-[var(--color-border-dark)] disabled:opacity-40">
+                  <Crop size={10} aria-hidden /> Crop
                 </button>
                 <button type="button" disabled={busy} onClick={() => onDelete(image.id)} title="Delete picture" aria-label={`Delete ${image.altText}`} className="grid h-6 w-6 place-items-center rounded-[4px] border border-[var(--color-border)] text-[#B4534F] hover:border-rose-300 hover:bg-rose-50 disabled:opacity-40">
                   <Trash2 size={11} aria-hidden />

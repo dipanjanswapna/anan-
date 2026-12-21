@@ -237,6 +237,9 @@ model User {
   categoryAuditLogs       CategoryAuditLog[]
   categoryVersions        CategoryVersion[]
   productVersions         ProductVersion[]
+  productsCreated         Product[]             @relation("ProductCreatedBy")
+  productsReviewed         Product[]            @relation("ProductReviewedBy")
+  productsAssignedReview   Product[]            @relation("ProductAssignedReviewer")
   storeFollows            StoreFollower[]
   createdAt               DateTime                  @default(now())
   updatedAt               DateTime                  @updatedAt
@@ -1028,10 +1031,21 @@ model Product {
   reviewNotes          String?
   reviewedAt           DateTime?
   reviewedByUserId     String?
+  /// Admin/seller user who created the listing. Used for self-approval prevention.
+  createdByUserId      String?
+  /// Admin who is currently assigned to review this listing.
+  assignedReviewerId   String?
+  assignedAt           DateTime?
+  /// Review priority: NORMAL | HIGH | URGENT.
+  reviewPriority       String?               @default("NORMAL")
+  reviewDueAt          DateTime?
   /// Set when an already-live listing is edited and waits for re-approval.
   publishedAt          DateTime?
   seller               SellerProfile           @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   category             Category                @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy            User?                   @relation("ProductCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  reviewedBy           User?                   @relation("ProductReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  assignedReviewer     User?                   @relation("ProductAssignedReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
   createdAt            DateTime                @default(now())
   updatedAt            DateTime                @updatedAt
   cartItems            CartItem[]
@@ -1041,6 +1055,8 @@ model Product {
   variants             ProductVariant[]
   reviews              ProductReview[]
   changeLogs           ProductChangeLog[]
+  reviewItems          ProductReviewItem[]
+  suspensions          ProductSuspension[]
   versions             ProductVersion[]
   socialPosts          SocialPostProduct[]
   socialStories        SocialStory[]
@@ -1097,6 +1113,40 @@ model ProductChangeLog {
   product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@index([productId, createdAt])
+}
+
+/// Field-level review feedback. Each row points at one section+field that the
+/// reviewer wants the seller to fix. Resolved when the seller resubmits.
+model ProductReviewItem {
+  id          String    @id @default(cuid())
+  productId   String
+  section     String
+  field       String
+  issue       String
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, createdAt])
+}
+
+model ProductSuspension {
+  id                  String    @id @default(cuid())
+  productId           String
+  reason              String
+  previousStatus      String
+  suspendedByUserId   String?
+  suspendedAt         DateTime  @default(now())
+  sellerResponse      String?
+  correctiveAction    String?
+  evidence            String?
+  internalNotes       String?
+  reinstatedAt        DateTime?
+  reinstatedByUserId  String?
+  reinstatementNote   String?
+  product             Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, suspendedAt])
 }
 
 model ProductImage {

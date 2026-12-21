@@ -58,6 +58,12 @@ const productSelect = {
   status: true,
   reviewNotes: true,
   reviewedAt: true,
+  reviewedByUserId: true,
+  createdByUserId: true,
+  assignedReviewerId: true,
+  assignedAt: true,
+  reviewPriority: true,
+  reviewDueAt: true,
   publishedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -71,6 +77,7 @@ const productSelect = {
     select: { id: true, colorName: true, colorHex: true, size: true, sku: true, barcode: true, pricePaisa: true, stockOnHand: true },
   },
   _count: { select: { images: true, reviews: true } },
+  reviewItems: { orderBy: { createdAt: "asc" as const }, select: { id: true, section: true, field: true, issue: true, createdAt: true, resolvedAt: true } },
 } satisfies Prisma.ProductSelect;
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
@@ -164,6 +171,8 @@ export class SellerProductsService {
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       costPricePaisa: product.costPricePaisa?.toString() ?? null,
       reviewedAt: product.reviewedAt?.toISOString() ?? null,
+      assignedAt: product.assignedAt?.toISOString() ?? null,
+      reviewDueAt: product.reviewDueAt?.toISOString() ?? null,
       publishedAt: product.publishedAt?.toISOString() ?? null,
       createdAt: product.createdAt.toISOString(),
       updatedAt: product.updatedAt.toISOString(),
@@ -490,6 +499,7 @@ export class SellerProductsService {
           ...(attributes ? { attributes: attributes as unknown as Prisma.InputJsonValue } : {}),
           ...(sizeChart ? { sizeChart: sizeChart as unknown as Prisma.InputJsonValue } : {}),
           status: "DRAFT",
+          createdByUserId: actorUserId ?? null,
           variants: variants.length ? { create: variants } : undefined,
         },
         select: productSelect,
@@ -838,11 +848,37 @@ export class SellerProductsService {
     }
     if (problems.length) throw new ConflictException(problems.join(" "));
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Auto-assign the configured default reviewer, if any.
+      const policyRow = (tx.platformPolicy?.findUnique ? await tx.platformPolicy.findUnique({ where: { key: "product.review.settings" }, select: { value: true } }).catch(() => null) : null);
+      const defaultReviewerUserId = (policyRow?.value as any)?.defaultReviewerUserId ?? null;
       const saved = await tx.product.update({
         where: { id: productId },
-        data: { status: "PENDING_APPROVAL", reviewNotes: null, reviewedAt: null },
+        data: {
+          status: "PENDING_APPROVAL",
+          reviewNotes: null,
+          reviewedAt: null,
+          ...(defaultReviewerUserId ? { assignedReviewerId: defaultReviewerUserId, assignedAt: new Date() } : {}),
+        },
         select: productSelect,
       });
+      // Resolve all open review items on resubmit.
+      await tx.productReviewItem.updateMany({
+        where: { productId, resolvedAt: null },
+        data: { resolvedAt: new Date() },
+      });
+      // Notify Admin reviewers that a listing is awaiting review.
+      if (tx.adminNotification?.create) {
+        await tx.adminNotification.create({
+          data: {
+            type: "PRODUCT_SUBMITTED",
+            title: "Product submitted for review",
+            message: `${product.nameEn} was submitted for approval.`,
+            targetType: "PRODUCT",
+            targetId: productId,
+            dedupeKey: `product-submitted:${productId}:${Date.now()}`,
+          },
+        }).catch(() => undefined);
+      }
       await tx.productChangeLog.create({
         data: { productId, actorUserId: userId, actorRole: "SELLER", action: "SUBMITTED", summary: "Submitted for Admin approval." },
       });
@@ -1189,5 +1225,32 @@ export class SellerProductsService {
       select: { id: true, actorRole: true, action: true, summary: true, createdAt: true },
     });
     return { logs: logs.map((log) => ({ ...log, createdAt: log.createdAt.toISOString() })) };
+  }
+
+  async reviewItems(authorization: string | undefined, productId: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    const items = await this.prisma.productReviewItem.findMany({
+      where: { productId },
+      orderBy: { createdAt: "asc" },
+    });
+    return { items };
+  }
+
+  async suspensionResponse(authorization: string | undefined, productId: string, message: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
+    if (!product) throw new NotFoundException("Product not found in your store.");
+    const suspension = await this.prisma.productSuspension.findFirst({
+      where: { productId, reinstatedAt: null },
+      orderBy: { suspendedAt: "desc" },
+    });
+    if (!suspension) throw new NotFoundException("No active suspension for this product.");
+    const updated = await this.prisma.productSuspension.update({
+      where: { id: suspension.id },
+      data: { sellerResponse: message },
+    });
+    return updated;
   }
 }
