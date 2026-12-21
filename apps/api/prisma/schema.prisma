@@ -1073,6 +1073,9 @@ model Product {
   @@index([sellerId, updatedAt, id])
   @@index([sellerId, status, updatedAt, id])
   @@index([brand])
+  @@index([createdByUserId])
+  @@index([assignedReviewerId])
+  @@index([reviewPriority, reviewDueAt])
 }
 
 /// A genuine buyer review. `orderId` is the delivered order that proves the
