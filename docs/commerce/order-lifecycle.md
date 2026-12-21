@@ -9,11 +9,11 @@ Read it together with `docs/commerce/cart-checkout-and-delivery.md` and `docs/se
 |---|---|---|
 | Parent order status | `apps/api/src/database/order-lifecycle.ts` | `aggregateParentOrderStatus` (pure) and `syncParentOrderStatus(tx, orderId, { codPaid })` |
 | Shipment transitions | `apps/api/src/modules/delivery/shipment-lifecycle.ts` | `canTransitionShipment`, `shipmentTransition`, `sellerManualMaySetStatus` |
-| Partial cancel / return money | `apps/api/src/modules/customers/order-money.ts` | `computePartialCancelTotals`, `computeReturnLineRefund` |
+| Partial cancel / return money | `apps/api/src/modules/customers/order-money.ts` | `computePartialCancelTotals`, `computeItemCancelLine`, `reduceSellerOrderMoney`, `computeReturnLineRefund` |
 | Seller order actions | `apps/api/src/modules/sellers/seller-orders.service.ts` | accept, reject, cancel, pack, shipment status |
 | Delivery / courier / rider | `apps/api/src/modules/delivery/delivery.service.ts` | verified delivery effects, Admin override |
 | Customer cancel / return | `apps/api/src/modules/customers/customer-commerce.service.ts` | partial seller-order cancel, item-wise return |
-| Schema | `apps/api/prisma/schema.prisma`, migration `20261228000000_order_lifecycle_returns` | `OrderStatus`, `SellerOrder.deliveryVerifiedAt`, `ReturnRequest`, `ReturnItem` |
+| Schema | `apps/api/prisma/schema.prisma`, migrations `20261228000000_order_lifecycle_returns`, `20261229000000_item_quantity_cancel` | `OrderStatus`, `SellerOrder.deliveryVerifiedAt`, `ReturnRequest`, `ReturnItem`, `OrderItem.cancelledQuantity` |
 
 ## Parent order aggregation
 
@@ -55,14 +55,16 @@ Same-status events are idempotent no-ops. Courier webhooks keep forward progress
 
 ## Partial cancellation (customer)
 
-`POST /api/v1/customers/me/orders/:id/cancel` accepts an optional body `{ sellerOrderIds: string[] }`.
+`POST /api/v1/customers/me/orders/:id/cancel` accepts an optional body `{ sellerOrderIds?: string[], items?: [{ orderItemId, quantity }] }`. The two fields cannot be combined.
 
 - Without the body, the whole order is cancelled only while every seller order waits for acceptance.
 - With `sellerOrderIds` (a strict subset), each selected seller order must be waiting for acceptance. Only those lines restore stock, the parent totals are re-priced from snapshotted line amounts (`computePartialCancelTotals`), and the parent status is re-derived.
+- With `items`, each quantity is cancelled from a seller order that still waits for acceptance. `computeItemCancelLine` splits the line: `quantity`, `lineTotalPaisa` and `discountPaisa` keep only the active units, `cancelledQuantity` records the cancelled units. Only the cancelled units restore stock. `reduceSellerOrderMoney` reduces the seller order net subtotal, its platform-funded share pro-rata and, only when every unit under it is cancelled, its delivery fee. A seller order closes when its active quantity reaches zero; when no active seller order remains, the order is cancelled and the coupon/loyalty release runs.
 - Paid online orders are refused here; they need the refund workflow.
-- Every claim is conditional on the observed status, so a concurrent acceptance fails the cancel instead of overwriting it.
+- Every claim is conditional on the observed status and quantity, so a concurrent acceptance fails the cancel instead of overwriting it.
+- A whole-order cancel keeps the original totals snapshot; a partial cancel re-prices the remaining parcels.
 
-Not implemented: item-quantity cancellation inside one seller order; seller/admin-reviewed cancellation after acceptance.
+Not implemented: item-level cancel UI (API only); seller/admin-reviewed cancellation after acceptance; multiple open return requests.
 
 ## Item-wise returns
 
@@ -78,4 +80,4 @@ Not implemented: multiple open return requests per seller order, pickup/inspecti
 
 ## Known gaps
 
-See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply, item-quantity cancellation, courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin order workspace refactor.
+See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply (including `20261229000000_item_quantity_cancel`), courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin override UI, Admin order workspace refactor.

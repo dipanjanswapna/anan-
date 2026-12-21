@@ -42,6 +42,58 @@ export function computePartialCancelTotals(current: OrderMoney, targets: Readonl
 }
 
 /**
+ * Split one order line when the customer cancels some of its units before
+ * acceptance. The cancelled money is pro-rated from the line snapshot and
+ * rounded down; the remainder stays on the line, so the line total never
+ * grows and the cancelled part can never exceed the ordered part.
+ */
+export function computeItemCancelLine(
+  line: { quantity: number; lineTotalPaisa: bigint; discountPaisa: bigint },
+  cancelQuantity: number,
+) {
+  if (!Number.isInteger(cancelQuantity) || cancelQuantity <= 0 || cancelQuantity > line.quantity) {
+    throw new RangeError("Cancel quantity must be between 1 and the remaining ordered quantity.");
+  }
+  if (cancelQuantity === line.quantity) {
+    return {
+      cancelledLineTotalPaisa: line.lineTotalPaisa,
+      cancelledDiscountPaisa: line.discountPaisa,
+      remainingQuantity: 0,
+      remainingLineTotalPaisa: 0n,
+      remainingDiscountPaisa: 0n,
+    };
+  }
+  const cancelledLineTotalPaisa = (line.lineTotalPaisa * BigInt(cancelQuantity)) / BigInt(line.quantity);
+  const cancelledDiscountPaisa = (line.discountPaisa * BigInt(cancelQuantity)) / BigInt(line.quantity);
+  return {
+    cancelledLineTotalPaisa,
+    cancelledDiscountPaisa,
+    remainingQuantity: line.quantity - cancelQuantity,
+    remainingLineTotalPaisa: line.lineTotalPaisa - cancelledLineTotalPaisa,
+    remainingDiscountPaisa: line.discountPaisa - cancelledDiscountPaisa,
+  };
+}
+
+/**
+ * Re-price one seller sub-order after unit cancellations. The seller order
+ * subtotal is net of line discounts; the platform-funded share follows the
+ * remaining net subtotal (rounded down) so finance never counts a cancelled
+ * discount twice. Delivery fee is removed only when the whole sub-order closes.
+ */
+export function reduceSellerOrderMoney(
+  current: { subtotalPaisa: bigint; platformFundedDiscountPaisa: bigint; deliveryFeePaisa: bigint },
+  cancelledNetPaisa: bigint,
+  cancelledDeliveryPaisa: bigint,
+) {
+  const cut = cancelledNetPaisa > 0n ? cancelledNetPaisa : 0n;
+  const subtotalPaisa = current.subtotalPaisa - cut > 0n ? current.subtotalPaisa - cut : 0n;
+  const platformFundedDiscountPaisa =
+    current.subtotalPaisa > 0n ? (current.platformFundedDiscountPaisa * subtotalPaisa) / current.subtotalPaisa : 0n;
+  const deliveryFeePaisa = current.deliveryFeePaisa - cancelledDeliveryPaisa > 0n ? current.deliveryFeePaisa - cancelledDeliveryPaisa : 0n;
+  return { subtotalPaisa, platformFundedDiscountPaisa, deliveryFeePaisa };
+}
+
+/**
  * Refund for a returned quantity of one order line, based on what the buyer
  * paid for that line (line total minus line discount), rounded down.
  */

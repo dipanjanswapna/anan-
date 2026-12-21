@@ -1,4 +1,4 @@
-import { computePartialCancelTotals, computeReturnLineRefund } from "./order-money";
+import { computeItemCancelLine, computePartialCancelTotals, computeReturnLineRefund, reduceSellerOrderMoney } from "./order-money";
 
 describe("computePartialCancelTotals", () => {
   const order = { subtotalPaisa: 100000n, discountPaisa: 10000n, deliveryFeePaisa: 6000n, loyaltyDiscountPaisa: 2000n };
@@ -16,6 +16,74 @@ describe("computePartialCancelTotals", () => {
       [{ items: [{ lineTotalPaisa: 60000n, discountPaisa: 5n }], deliveryFeePaisa: 5000n }],
     );
     expect(result).toEqual({ subtotalPaisa: 0n, discountPaisa: 0n, deliveryFeePaisa: 0n, totalPaisa: 0n });
+  });
+});
+
+describe("computeItemCancelLine", () => {
+  const line = { quantity: 3, lineTotalPaisa: 30000n, discountPaisa: 3000n };
+
+  it("pro-rates the cancelled units and keeps the remainder on the line", () => {
+    expect(computeItemCancelLine(line, 2)).toEqual({
+      cancelledLineTotalPaisa: 20000n,
+      cancelledDiscountPaisa: 2000n,
+      remainingQuantity: 1,
+      remainingLineTotalPaisa: 10000n,
+      remainingDiscountPaisa: 1000n,
+    });
+  });
+
+  it("cancels the full line cleanly and floors fractional paisa", () => {
+    expect(computeItemCancelLine(line, 3)).toEqual({
+      cancelledLineTotalPaisa: 30000n,
+      cancelledDiscountPaisa: 3000n,
+      remainingQuantity: 0,
+      remainingLineTotalPaisa: 0n,
+      remainingDiscountPaisa: 0n,
+    });
+    const odd = { quantity: 3, lineTotalPaisa: 1000n, discountPaisa: 100n };
+    expect(computeItemCancelLine(odd, 1)).toEqual({
+      cancelledLineTotalPaisa: 333n,
+      cancelledDiscountPaisa: 33n,
+      remainingQuantity: 2,
+      remainingLineTotalPaisa: 667n,
+      remainingDiscountPaisa: 67n,
+    });
+  });
+
+  it("refuses zero, negative, fractional and over-ordered quantities", () => {
+    expect(() => computeItemCancelLine(line, 0)).toThrow(RangeError);
+    expect(() => computeItemCancelLine(line, -1)).toThrow(RangeError);
+    expect(() => computeItemCancelLine(line, 1.5)).toThrow(RangeError);
+    expect(() => computeItemCancelLine(line, 4)).toThrow(RangeError);
+  });
+});
+
+describe("reduceSellerOrderMoney", () => {
+  it("reduces the net subtotal and platform-funded share pro-rata", () => {
+    expect(
+      reduceSellerOrderMoney(
+        { subtotalPaisa: 27000n, platformFundedDiscountPaisa: 3000n, deliveryFeePaisa: 6000n },
+        18000n,
+        0n,
+      ),
+    ).toEqual({ subtotalPaisa: 9000n, platformFundedDiscountPaisa: 1000n, deliveryFeePaisa: 6000n });
+  });
+
+  it("removes the delivery fee only when the whole sub-order closes and clamps at zero", () => {
+    expect(
+      reduceSellerOrderMoney(
+        { subtotalPaisa: 27000n, platformFundedDiscountPaisa: 3000n, deliveryFeePaisa: 6000n },
+        27000n,
+        6000n,
+      ),
+    ).toEqual({ subtotalPaisa: 0n, platformFundedDiscountPaisa: 0n, deliveryFeePaisa: 0n });
+    expect(
+      reduceSellerOrderMoney(
+        { subtotalPaisa: 1000n, platformFundedDiscountPaisa: 100n, deliveryFeePaisa: 500n },
+        5000n,
+        900n,
+      ),
+    ).toEqual({ subtotalPaisa: 0n, platformFundedDiscountPaisa: 0n, deliveryFeePaisa: 0n });
   });
 });
 
