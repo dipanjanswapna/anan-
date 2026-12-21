@@ -15,6 +15,7 @@
 #   AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET, AWS_REGION=auto,
 #   S3_ENDPOINT_URL (https://<ACCOUNT_ID>.r2.cloudflarestorage.com),
 #   MEDIA_PUBLIC_BASE_URL, ANAN_TRUSTED_ORIGINS, ANAN_APP_ORIGIN,
+#   ANAN_ADMIN_TOOLS_TOKEN, ANAN_ADMIN_TOOLS_URL,
 #   ALLOW_INITIAL_ADMIN_SEED (only for the one bootstrap run, then remove).
 services:
   - type: web
@@ -32,3 +33,32 @@ services:
         value: "22.11.0"
       - key: PORT
         value: "4000"
+  # Python internal admin tools service. It has no database access; only
+  # NestJS calls it with the shared token. /health/live is a public liveness
+  # probe with no product data. REDIS_URL enables the shared Redis job queue
+  # (needed for more than one worker/instance); without it jobs stay in the
+  # single process memory queue.
+  - type: web
+    name: anan-admin-tools
+    runtime: python
+    region: singapore
+    plan: free
+    rootDir: services/anan-admin-tools
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/live
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ANAN_ADMIN_TOOLS_TOKEN
+        generateValue: true
+      - key: ANAN_VISION_PROVIDER
+        value: cloudflare
+      - key: ANAN_VISION_MODEL
+        value: "@cf/meta/llama-3.2-11b-vision-instruct"
+      - key: ANAN_CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: ANAN_CLOUDFLARE_API_TOKEN
+        sync: false
+      - key: REDIS_URL
+        sync: false

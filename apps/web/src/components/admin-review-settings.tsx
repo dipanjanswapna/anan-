@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "@/components/toast";
 import { LoaderCircle } from "lucide-react";
+import { ProductReviewTabs } from "@/components/product-review-tabs";
 
 type Settings = { reviewRequired: boolean; autoPublish: boolean; selfApprovalPrevention: boolean; bulkApprovalEnabled: boolean; defaultReviewerUserId: string | null };
 
@@ -60,6 +61,9 @@ export function AdminReviewSettings() {
         <h1 className="mt-1.5 text-[26px] font-extrabold text-[#282C3F]">Review settings</h1>
         <p className="mt-1 text-[12.5px] text-[#535766]">Control the product review policy. Auto-publish still requires full validation and approval.</p>
       </header>
+      <div className="mt-4">
+        <ProductReviewTabs />
+      </div>
       {error && <p role="alert" className="rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
       <div className="space-y-3 rounded-[4px] border border-[#EAEAEC] bg-white p-5">
         <label className="flex items-center justify-between gap-3">

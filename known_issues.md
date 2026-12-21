@@ -1525,6 +1525,16 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass; Render deploy live; health check `{"status":"ready"}`.
 - **State:** Code-side gaps resolved; email provider configured and deployed. External verification (live Google sign-in, inbox delivery proof, staging E2E) pending.
 
+### P2 — KI-098 Admin tools service is not deployed; image job queue is in-process only
+- **Area:** `services/anan-admin-tools`, `apps/api/src/modules/admin-tools`, `/api/admin/tools/*`, Admin `/admin/tools`.
+- **Evidence:** Python FastAPI service provides 12 analysis endpoints plus `POST /jobs/image`, `GET /jobs/{jobId}`, `GET /jobs/stats`. `ImageJobQueue` is a single in-process worker thread (last 500 jobs in memory). `/admin/tools/system-health` now sends `X-Admin-Tools-Token` to the Python health check (it previously got 401) and reports `backgroundQueue` plus a 24-hour performance summary from `AdminToolRun`. Runs are saved in new table `AdminToolRun` (migration `20261227000000_admin_tool_runs`); Admin page `/admin/tools` integrates all tools, history and health.
+- **Impact:** The Python service has no Render service or `ANAN_ADMIN_TOOLS_URL` / `ANAN_ADMIN_TOOLS_TOKEN` on Render, so every `/admin/tools/*` call answers 503 in production. Restarting the Python process clears queued/running image jobs. AI image moderation returns 503 until `ANAN_VISION_API_KEY` (or `OPENAI_API_KEY`) is set on the Python host. Vision output is advisory only and never approves or rejects a product.
+- **Action:** Apply migration `20261227000000_admin_tool_runs`, deploy `services/anan-admin-tools` (Docker or Render Python service), set the shared token on both the Python host and NestJS, set the vision key, then run a signed-in admin check of `/admin/tools` (each tab, a product run, a bulk CSV, an image job) and the queue stats. Move the queue to Redis/RQ or Celery before running more than one Python worker.
+- **ID:** KI-098.
+- **Fix commit:** this branch.
+- **Proof:** Python pytest 11/11; API `tsc --noEmit` 0, `nest build` 0; web `tsc --noEmit` 0, `next build` 0. Not verified: live deployment, live admin calls, vision provider call, multi-worker queue.
+- **State:** Open — code complete on this branch; deployment and provider configuration pending.
+
 ### P1 — KI-095 Product Studio has the branded workspace UI and version history, but the wider AI/media/bulk feature set is not built
 - **Area:** Seller Product Studio / Admin product authoring.
 - **Evidence:** `apps/web/src/components/product-builder.tsx` renders the brand v2 eight-step workspace (Basic info, Category & attributes, Media Studio, Variants, Pricing, Inventory, Shipping & policies, SEO & publishing) with completion header, live card preview, listing readiness and deterministic smart checks. `apps/web/src/lib/product-studio.ts` + `product-studio.test.ts` cover slug, variant-row, readiness and smart-check helpers (10 tests). Product version history + restore is now built (see KI-096). Existing server DTOs, product code/SKU automation, picture upload and Admin approval flow are unchanged.
