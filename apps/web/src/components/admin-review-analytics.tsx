@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LoaderCircle } from "lucide-react";
+import { ProductReviewTabs } from "@/components/product-review-tabs";
 
 export function AdminReviewAnalytics() {
   const [data, setData] = useState<any>(null);
@@ -28,6 +29,9 @@ export function AdminReviewAnalytics() {
         <p className="text-[9px] font-bold uppercase tracking-[.2em] text-[#C21847]">ANAN Admin Console</p>
         <h1 className="mt-1.5 text-[26px] font-extrabold text-[#282C3F]">Review analytics</h1>
       </header>
+      <div className="mt-4">
+        <ProductReviewTabs />
+      </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
           <p className="text-[10px] font-bold uppercase tracking-wider text-[#535766]">Total products</p>

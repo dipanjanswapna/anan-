@@ -980,6 +980,30 @@ model ProductVersion {
   @@index([actorUserId, createdAt])
 }
 
+/// One saved result from the internal Python admin tools service. Advisory
+/// only: a run never changes product status. Evidence (service/model version
+/// and analysis time) and latency are kept for audit and system health.
+model AdminToolRun {
+  id             String    @id @default(cuid())
+  tool           String
+  productId      String?
+  adminUserId    String?
+  jobId          String?
+  serviceVersion String?
+  modelVersion   String?
+  analyzedAt     DateTime?
+  latencyMs      Int?
+  status         String    @default("SUCCESS")
+  result         Json?
+  error          String?
+  createdAt      DateTime  @default(now())
+
+  @@index([productId, tool, createdAt])
+  @@index([tool, createdAt])
+  @@index([adminUserId, createdAt])
+  @@index([jobId])
+}
+
 /// One catalogue listing. `productCode` is the customer-facing reference printed
 /// on the product page; variants carry the SKU and barcode that are physically
 /// printed on the item. Content edits to a live listing are re-reviewed, so the

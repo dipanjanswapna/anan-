@@ -108,12 +108,16 @@ export function AdminProductReviewWorkspace({ productId }: { productId: string }
     setToolsBusy(true);
     setError("");
     try {
-      const [q, pr, se] = await Promise.all([
-        api(`/api/admin/tools/quality`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ product }) }),
-        api(`/api/admin/tools/price`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ product }) }),
-        api(`/api/admin/tools/seo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ product }) }),
+      const [q, dup, pr, se, inv, sl, rec] = await Promise.all([
+        api(`/api/admin/tools/quality`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/duplicate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/price`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/seo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/inventory`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/seller-listing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
+        api(`/api/admin/tools/recommendations`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ productId: productId }) }),
       ]);
-      setToolResults({ quality: q, price: pr, seo: se });
+      setToolResults({ quality: q, duplicate: dup, price: pr, seo: se, inventory: inv, sellerListing: sl, recommendations: rec });
       toast("AI tools finished.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Tools failed.");
@@ -443,9 +447,12 @@ export function AdminProductReviewWorkspace({ productId }: { productId: string }
             <div className="space-y-3">
               <h2 className="text-[15px] font-extrabold text-[#282C3F]">AI tools (advisory)</h2>
               <p className="text-[11.5px] text-[#535766]">Results are advisory only. They never approve or reject a product.</p>
-              <button disabled={toolsBusy} onClick={() => void runTools()} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                {toolsBusy ? <LoaderCircle size={13} className="animate-spin" /> : null} Run tools
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button disabled={toolsBusy} onClick={() => void runTools()} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                  {toolsBusy ? <LoaderCircle size={13} className="animate-spin" /> : null} Run tools
+                </button>
+                <Link href={`/admin/tools?productId=${productId}`} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-3 py-2 text-[10.5px] font-bold uppercase tracking-[.06em] text-[#282C3F] hover:bg-[#F5F5F6]">Open full tools console</Link>
+              </div>
               {toolResults && (
                 <div className="space-y-3">
                   {toolResults.quality?.result && (
@@ -454,6 +461,14 @@ export function AdminProductReviewWorkspace({ productId }: { productId: string }
                       {(toolResults.quality.result.risks || []).length > 0 && (
                         <ul className="mt-1 space-y-1">{toolResults.quality.result.risks.map((r: any, i: number) => <li key={i} className="text-[11px] text-rose-700">[{r.level}] {r.message}</li>)}</ul>
                       )}
+                    </div>
+                  )}
+                  {toolResults.duplicate?.result && (
+                    <div className="rounded-md bg-[#F5F5F6] p-3">
+                      <p className="text-[11px] font-bold text-[#282C3F]">Duplicate matches: {(toolResults.duplicate.result.matches || []).length}</p>
+                      {(toolResults.duplicate.result.matches || []).slice(0, 5).map((m: any, i: number) => (
+                        <p key={i} className="text-[11px] text-amber-800">Product {String(m.candidateId).slice(0, 8)} · name {Math.round((m.nameSimilarity || 0) * 100)}% · image {m.imageOverlap ? "match" : "—"} · SKU {m.skuOverlap ? "match" : "—"}</p>
+                      ))}
                     </div>
                   )}
                   {toolResults.price?.result && (
@@ -469,6 +484,30 @@ export function AdminProductReviewWorkspace({ productId }: { productId: string }
                       <p className="text-[11px] font-bold text-[#282C3F]">SEO findings</p>
                       {(toolResults.seo.result.findings || []).length === 0 ? <p className="text-[11px] text-[#535766]">No issues.</p> : (
                         <ul className="mt-1 space-y-1">{toolResults.seo.result.findings.map((f: any, i: number) => <li key={i} className="text-[11px] text-amber-800">{f.field}: {f.issue}</li>)}</ul>
+                      )}
+                    </div>
+                  )}
+                  {toolResults.inventory?.result && (
+                    <div className="rounded-md bg-[#F5F5F6] p-3">
+                      <p className="text-[11px] font-bold text-[#282C3F]">Inventory findings</p>
+                      {(toolResults.inventory.result.inventory?.findings || []).length === 0 ? <p className="text-[11px] text-[#535766]">No issues.</p> : (
+                        <ul className="mt-1 space-y-1">{toolResults.inventory.result.inventory.findings.map((f: any, i: number) => <li key={i} className="text-[11px] text-amber-800">[{f.level}] {f.message}</li>)}</ul>
+                      )}
+                    </div>
+                  )}
+                  {toolResults.sellerListing?.result && (
+                    <div className="rounded-md bg-[#F5F5F6] p-3">
+                      <p className="text-[11px] font-bold text-[#282C3F]">Seller listing: {toolResults.sellerListing.result.sellerListing?.listingQuality} (score {toolResults.sellerListing.result.sellerListing?.qualityScore}/100)</p>
+                      {(toolResults.sellerListing.result.sellerListing?.policyComplianceIssues || []).length > 0 && (
+                        <ul className="mt-1 space-y-1">{toolResults.sellerListing.result.sellerListing.policyComplianceIssues.map((m: string, i: number) => <li key={i} className="text-[11px] text-amber-800">{m}</li>)}</ul>
+                      )}
+                    </div>
+                  )}
+                  {toolResults.recommendations?.result && (
+                    <div className="rounded-md bg-[#F5F5F6] p-3">
+                      <p className="text-[11px] font-bold text-[#282C3F]">Recommendations: {toolResults.recommendations.result.recommendations?.similarProducts?.length ?? 0} similar, {toolResults.recommendations.result.recommendations?.suggestedTags?.length ?? 0} tag suggestions</p>
+                      {(toolResults.recommendations.result.recommendations?.suggestedTags || []).length > 0 && (
+                        <p className="mt-1 text-[11px] text-[#535766]">Tags: {toolResults.recommendations.result.recommendations.suggestedTags.join(", ")}</p>
                       )}
                     </div>
                   )}

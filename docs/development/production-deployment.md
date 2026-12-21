@@ -259,6 +259,26 @@ production media must use R2.
 Free-tier request quotas are workspace-wide and change; recheck before
 launch and budget by outbound bandwidth (API responses count).
 
+### 3b. Python admin tools service (Render, Singapore)
+
+`render.yaml` also defines `anan-admin-tools` (`services/anan-admin-tools`):
+
+- Runtime `python`, plan `free`, health check `/health/live` (public, no data).
+- Build `pip install -r requirements.txt`; start `uvicorn app:app --host 0.0.0.0 --port $PORT`.
+- `ANAN_ADMIN_TOOLS_TOKEN` is a shared secret. The same value must be set as
+  `ANAN_ADMIN_TOOLS_TOKEN` on `anan-api`, and `anan-api` needs
+  `ANAN_ADMIN_TOOLS_URL=https://anan-admin-tools.onrender.com`.
+- AI image moderation: `ANAN_VISION_PROVIDER=cloudflare`,
+  `ANAN_CLOUDFLARE_ACCOUNT_ID`, `ANAN_CLOUDFLARE_API_TOKEN` (Workers AI Read),
+  `ANAN_VISION_MODEL=@cf/meta/llama-3.2-11b-vision-instruct`. Moderation returns
+  503 until these are set; it is advisory only and never approves a product.
+- Background image jobs: `REDIS_URL` from a Render Key Value (Redis) instance.
+  Without `REDIS_URL` the service falls back to an in-memory queue that serves
+  one process only and loses queued jobs on restart. `/health/live` reports
+  `queueBackend` as `redis` or `memory`.
+- The Python service never gets `DATABASE_URL`; NestJS sends product data in
+token-authenticated internal requests.
+
 ### 4. Vercel (web)
 
 `apps/web/vercel.json` pins the framework, build command and the Singapore

@@ -5,6 +5,7 @@ import { toast } from "@/components/toast";
 import Link from "next/link";
 import { AlertCircle, Check, ImageOff, LoaderCircle, Plus, RefreshCw, Search, X } from "lucide-react";
 import { formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
+import { ProductReviewTabs } from "@/components/product-review-tabs";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "SUSPENDED" | "ARCHIVED";
 type AdminProduct = {
@@ -119,6 +120,10 @@ export function AdminProducts() {
             <button onClick={() => void load(status, search)} className="inline-flex min-h-10 items-center gap-2 rounded-[4px] border border-[#D4D5D9] bg-white px-4 py-2.5 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F]"><RefreshCw size={14} aria-hidden /> Refresh</button>
           </div>
         </header>
+
+        <div className="mt-4">
+          <ProductReviewTabs />
+        </div>
 
         <section aria-label="Product totals" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {tabs.map((tab) => (
