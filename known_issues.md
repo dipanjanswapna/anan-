@@ -427,6 +427,23 @@
 - **Proof:** API + web typecheck and builds; `api.spec.ts` covers the public tree only. No Admin-category click-through proof exists.
 - **Verified:** Local (build/typecheck only). Not verified: browser click-through, Staging, Production.
 - **State:** Code closed; browser verification open.
+- **Updated (2026-12-20):** Admin list now also supports search by English/Bangla
+  name or slug, filters by parent, level and status (active/inactive/archived),
+  sorting by name, product count or sort order with direction, 20-row pagination,
+  and bulk reorder via `PATCH /admin/categories/reorder` (ids in the desired
+  order). Bulk activate/deactivate/archive (`POST /admin/categories/bulk`) and
+  the impact preview (`GET /admin/categories/:id/impact`) exist. API
+  `tsc --noEmit`, `nest build`, web `tsc --noEmit` and `next build` pass.
+  Still no dedicated Admin-category Jest/Playwright test.
+- **Updated (2026-12-20, version history):** added `CategoryVersion` model
+  (migration `20261220180000_category_version_history`), snapshot recording on
+  every category mutation, `GET /admin/categories/:id/versions`,
+  `POST /admin/categories/:id/versions/:version/restore`, and a History modal
+  with Restore. Safety: row lock on version allocation, snapshot sanitization,
+  archived/inactive cascade on restore. Tests: `categories-version.spec.ts`
+  12/12 pass with an in-memory Prisma fake. Still not verified: migration
+  replay on a real database, browser click-through, real PostgreSQL
+  concurrency.
 
 ### P2 — KI-034 Capability registry covers only part of the platform's public claims
 - **Area:** Platform policy copy.
@@ -1460,14 +1477,14 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 ### P2 — KI-093 Admin flexible 2FA is partial: step-up, device alerts and suspicious-login checks are not implemented
 - **Severity:** P2 (admin auth core is implemented; high-risk action step-up and advanced detection are not).
 - **Area:** Admin authentication / two-factor security.
-- **Evidence:** `docs/authentication/admin-auth-2fa.md` specifies new-device login alerts, suspicious-login extra verification and step-up authentication before payment refund, payout and role change. The implemented code covers email/password and Google admin sign-in, mandatory/optional TOTP policy, self-service TOTP settings, recovery codes, session revocation and security notifications. No step-up token, device alert or suspicious-login logic exists yet.
+- **Evidence:** `docs/authentication/admin-auth-2fa.md` specifies new-device login alerts, suspicious-login extra verification and step-up authentication before payment refund, payout and role change. The implemented code covers email/password and Google admin sign-in, mandatory/optional TOTP policy, self-service TOTP settings, recovery codes, session revocation and security notifications. Step-up authentication infrastructure now exists: `AdminStepUpService` issues a short-lived (10-minute) HMAC-signed step-up token after re-authentication (password for password accounts; TOTP or recovery code for Google-only accounts) via `POST /auth/admin/step-up`; `AdminStepUpGuard` verifies the `X-Admin-Step-Up` header against the current session; `admin-step-up.spec.ts` covers issue/verify round-trip and refusal paths (5 tests). Enforcement is wired into refund review and payout review. New-device alerts use a composite IP + user agent fingerprint. Suspicious-login guard adds account lockout, distributed-attack and credential-stuffing detection. AuthIdentityLog gained a `userAgent` column (migration 20261220130000).
 - **Impact:** A signed-in admin can perform refunds, payouts and role changes without a fresh second factor. New devices and suspicious logins are not separately alerted.
-- **Action:** Add a short-lived step-up challenge and guard for refund, payout and role-change endpoints; add device fingerprint/IP comparison and security notifications for new devices; add rate-limit and anomaly checks for suspicious logins.
+- **Action:** Wire `AdminStepUpGuard` into any new privileged endpoints; browser click-through and production verification of admin auth flows; live email delivery proof for new-device alerts.
 - **ID:** KI-093.
-- **Fix commit:** none — specification and core implementation only.
-- **Proof:** `docs/authentication/admin-auth-2fa.md`; code in `admin-login.service.ts`, `admin-totp.service.ts`, `admin-mfa-policy.ts`.
+- **Fix commit:** this branch (step-up infrastructure + guard + spec).
+- **Proof:** `admin-step-up.service.ts`, `admin-step-up.controller.ts`, `admin-step-up.guard.ts`, `dto/admin-step-up.dto.ts`, `admin-step-up.spec.ts` (5 tests pass); `admin-step-up.guard.spec.ts` (3 tests); `admin-login.service.ts` (new-device + suspicious-login); `admin-suspicious-login.spec.ts` (4 tests); migration 20261220130000; API `tsc --noEmit` 0; auth Jest 15 suites / 65 tests pass.
 - **Verified:** API Jest 18 suites / 78 tests pass; API and web typecheck pass; web build passes. Not verified: real Google admin sign-in, live security notifications delivery and browser click-through.
-- **State:** Open; core implemented, advanced controls pending.
+- **State:** Partially closed — step-up infrastructure implemented and unit-tested; enforcement wired into refund review and payout review with web clients (password or two-factor/recovery code for Google-only accounts). New-device login alerts (composite IP + user agent fingerprint) and suspicious-login guard (account lockout, distributed-attack and credential-stuffing detection) implemented. Guard enforcement tests (3) and recovery-code spending in Google-only step-up added. Remaining: browser/production verification and live email delivery proof.
 
 ## Resolved in the CLS layout pass
 
@@ -1507,3 +1524,33 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Note:** `NEXT_PUBLIC_GOOGLE_CLIENT_ID` is already set on Vercel (production/preview/development) to `1070487496422-or19qi9os3d63l41e0l7u0audsera5d4.apps.googleusercontent.com`. Google OAuth client "ANAN Web Client" exists in Google Cloud Console. Live verification needs a test user added to the OAuth consent screen.
 - **Proof:** API `tsc --noEmit` 0; web `tsc --noEmit` 0; web `next build` 0; auth specs 97/97 pass; google-one-tap spec 11/11 pass; Render deploy live; health check `{"status":"ready"}`.
 - **State:** Code-side gaps resolved; email provider configured and deployed. External verification (live Google sign-in, inbox delivery proof, staging E2E) pending.
+
+### P1 — KI-095 Product Studio has the branded workspace UI and version history, but the wider AI/media/bulk feature set is not built
+- **Area:** Seller Product Studio / Admin product authoring.
+- **Evidence:** `apps/web/src/components/product-builder.tsx` renders the brand v2 eight-step workspace (Basic info, Category & attributes, Media Studio, Variants, Pricing, Inventory, Shipping & policies, SEO & publishing) with completion header, live card preview, listing readiness and deterministic smart checks. `apps/web/src/lib/product-studio.ts` + `product-studio.test.ts` cover slug, variant-row, readiness and smart-check helpers (10 tests). Product version history + restore is now built (see KI-096). Existing server DTOs, product code/SKU automation, picture upload and Admin approval flow are unchanged.
+- **Impact:** Sellers and Admin get the workspace layout, honest local checks and saved-version restore, but AI description/SEO/attribute generation, background removal, image quality/duplicate detection, duplicate-product detection, scheduled publishing, bulk product import and the product approval-queue redesign from the wider brief are not implemented. The UI must not be described as having those features.
+- **Action:** Next coherent slice: duplicate-product detection with API tests, then AI enrichment behind a feature flag and provider key. Do not add fake AI output or bypass Admin review.
+- **ID:** KI-095.
+- **Fix commit:** this branch (workspace UI + pure helpers + tests; version history slice separate).
+- **Proof:** web `tsc --noEmit` 0; web ESLint 0 errors on changed files (3 pre-existing `<img>` warnings); `npx vitest run src/lib/product-studio.test.ts` 10/10; `next build` 0; dev `/seller/products/new` HTTP 200 before client auth redirect. Not verified: signed-in browser visual check, real API save round-trip, mobile device.
+- **State:** Partially implemented — workspace presentation, deterministic checks and version history only.
+
+### P1 — KI-097 Media Studio staging: crop, abandoned-upload cleanup and browser/DB proof pending
+- **Area:** Product Studio Media Studio (Seller + Admin), `product-media` API routes.
+- **Evidence:** new `ProductMediaUpload` model and migration `20261222000000_product_media_staging`; `ProductImagesService` staging methods and `SellerProductsService.attachStagedMedia`; shared `media-studio.tsx` with tabs, upload-before-save, default picture, colour galleries, alt edit, reorder, replace, rotate and delete; seller/admin proxies under `/api/seller|admin/product-media`; duplicate-name endpoints and warnings; default-picture validation in seller submit and Admin review.
+- **Impact:** Crop is not built (Rotate 90° is). Uploaded colour pictures on an edited listing must match an already saved variant colour. Migration is not applied to the local database (no PostgreSQL here), but CI empty-database replay passed and the Render production deploy applied it.
+- **Action:** Add crop, then signed-in browser proof of upload → default → colour gallery → save draft → publish validation. Stale staging rows/files are now swept (`referencedKeys` includes staged keys; rows older than 7 days are dropped on apply).
+- **ID:** KI-097.
+- **Fix commit:** this branch.
+- **Proof:** API `prisma validate`, `tsc --noEmit`, `nest build` 0; web `tsc --noEmit`, ESLint 0 errors, `next build` 0; `product-version.spec.ts` 11/11 (duplicate detection, staged-media attach, default-picture validation); `product-studio.test.ts` 10/10. CI empty-database migration replay passed on PR #90; Render production deploy `dep-dck49e56e07s73epku00` is live. Not verified: signed-in browser and mobile view, real upload/staging round-trip.
+- **State:** Code complete on this branch; migration replay and browser proof pending.
+
+### P1 — KI-096 Product version history + restore: API + tests done, migration not applied and browser path not checked
+- **Area:** Seller Centre `/seller/products/[productId]`, Admin `/admin/products/[productId]`, API `sellers` module.
+- **Evidence:** `ProductVersion` model + migration `20261221000000_product_version_history`; `SellerProductsService` version recording (`recordVersion`) on create/update/submit/archive/restore/publish/review/version-restore; seller and Admin `GET …/versions` + `POST …/versions/:version/restore`; `apps/api/src/modules/sellers/product-versions.ts` snapshot reader/diff/sanitiser; `apps/web/src/components/product-versions.tsx` panel; seller catch-all proxy rules for `changelog`, `versions`, restore; new Admin proxies under `/api/admin/products/[id]/versions`. Docs: `docs/sellers/seller-product-management.md` ("Version history").
+- **Impact:** Without the migration applied, the API throws on the new table. The restore path was proven only against fake-Prisma unit tests, not a real PostgreSQL run or a signed-in browser.
+- **Action:** Apply the migration, then signed-in check of seller/Admin save → version list → restore (live listing goes back to `PENDING_APPROVAL`), and run the migration replay on an empty database.
+- **ID:** KI-096.
+- **Fix commit:** this branch (uncommitted).
+- **Proof:** `product-version.spec.ts` 8/8; API `tsc --noEmit` 0; `nest build` 0; web `tsc --noEmit` 0; web ESLint 0 errors on changed files; `next build` 0. Not verified: migration replay on a real database, real API save/restore round-trip, concurrent saves against real PostgreSQL, signed-in browser click-through, mobile view.
+- **State:** Code complete on this branch; migration unapplied; browser verification pending.

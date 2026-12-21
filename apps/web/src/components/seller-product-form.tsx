@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
 import { formatDateTime, prettyStatus } from "@/lib/format";
-import { ProductBuilder, type BuilderCategory, type BuilderProduct, type ProductPayload } from "@/components/product-builder";
+import { ProductBuilder, type BuilderCategory, type BuilderProduct, type DuplicateMatch, type ProductPayload } from "@/components/product-builder";
 import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
-import { SellerProductImages } from "@/components/seller-product-images";
+import { MediaStudio, type StudioImage } from "@/components/media-studio";
+import { ProductVersions } from "@/components/product-versions";
 import { toast } from "@/components/toast";
 
 type ProductStatus = "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "CHANGES_REQUESTED" | "REJECTED" | "ARCHIVED" | "SUSPENDED";
@@ -48,12 +49,27 @@ function toBuilderProduct(product: SellerProduct): BuilderProduct {
   return { ...product, categoryId: product.category.id };
 }
 
+async function lookupDuplicates(url: string) {
+  try {
+    const response = await fetch(url, { cache: "no-store" });
+    if (!response.ok) return [];
+    const payload = await response.json();
+    return (payload.duplicates ?? []) as DuplicateMatch[];
+  } catch {
+    return [];
+  }
+}
+
 export function SellerProductCreateForm({ categories }: { categories: BuilderCategory[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [preOrder, setPreOrder] = useState<PreOrderDraft>(emptyPreOrderDraft());
-  const [createdId, setCreatedId] = useState("");
+  // Draft-first Media Studio: pictures stage under this token before the draft exists.
+  const [mediaToken] = useState(() => `med${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
+  const [imageCount, setImageCount] = useState(0);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
 
   async function create(payload: ProductPayload) {
     setBusy(true);
@@ -62,7 +78,7 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
       const data = await api("/api/seller/products", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, mediaToken }),
       });
       if (preOrder.enabled) {
         // The product now exists, so the pre-order settings can attach to it.
@@ -77,9 +93,8 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
           setError(reason instanceof Error ? `Draft saved, but pre-order was not set up: ${reason.message}` : "Draft saved, but pre-order was not set up.");
         }
       }
-      // Stay on this page so the seller can add pictures straight away.
-      setCreatedId(data.product.id as string);
       toast("Product saved as draft");
+      router.push(`/seller/products/${data.product.id as string}`);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create the product.");
@@ -90,26 +105,32 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
 
   return (
     <div className="mt-1">
-      {createdId ? (
-        <div className="space-y-4">
-          <div className="rounded-[4px] border border-[#DDEEDF] bg-[#F6FBF7] p-4 sm:p-5">
-            <p className="text-[13px] font-extrabold text-[#2E7D5B]">Draft saved</p>
-            <p className="mt-1 text-[11.5px] leading-5 text-[#5F6F66]">Add a picture for every colour, then submit the listing for Admin review. Admin looks at the whole listing once — never at single pictures.</p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              <Link href={`/seller/products/${createdId}`} className="inline-flex h-9 items-center rounded-xl bg-[#2E7D5B] px-3 text-[11.5px] font-bold text-white">Open the listing</Link>
-              <Link href="/seller/products" className="inline-flex h-9 items-center rounded-xl border border-[#DDEEDF] px-3 text-[11.5px] font-bold text-[#3C6B54]">All products</Link>
-            </div>
-          </div>
-          <SellerProductImages productId={createdId} embedded />
-        </div>
-      ) : (
-        <>
-          <ProductBuilder categories={categories} submitLabel="Save draft" onSubmit={create} busy={busy} error={error} />
-          {busy && <p className="mt-2 text-[11px] text-[#5F636E]">Saving the draft and its pre-order settings…</p>}
-          <p className="mt-4 rounded-xl border border-dashed border-[#E5E8EF] bg-[#FCFCFD] px-4 py-3 text-[11.5px] leading-5 text-[#8C92A0]">After you save the draft, the picture uploader opens here. Each picture is matched to a colour and its SKU — no separate page.</p>
-          <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
-        </>
-      )}
+      <ProductBuilder
+        categories={categories}
+        submitLabel="Save draft"
+        onSubmit={create}
+        busy={busy}
+        error={error}
+        mediaCount={imageCount}
+        previewImageUrl={previewImageUrl}
+        mediaSlot={({ colours, videoUrl, setVideoUrl }) => (
+          <MediaStudio
+            scope="seller"
+            token={mediaToken}
+            embedded
+            colours={colours}
+            videoUrl={videoUrl}
+            onVideoUrlChange={setVideoUrl}
+            onChange={(rows: StudioImage[], defaultUrl) => {
+              setImageCount(rows.length);
+              setPreviewImageUrl(defaultUrl);
+            }}
+          />
+        )}
+        duplicateLookup={(name) => lookupDuplicates(`/api/seller/products/duplicates?name=${encodeURIComponent(name)}`)}
+      />
+      {busy && <p className="mt-2 text-[11px] text-[#5F636E]">Saving the draft, its pictures and pre-order settings…</p>}
+      <PreOrderQuickSetup draft={preOrder} onChange={setPreOrder} />
     </div>
   );
 }
@@ -123,6 +144,12 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [error, setError] = useState("");
   const [message, setMessage] = useState(created ? "Draft created. Add at least one image, then submit it for review." : "");
   const [logs, setLogs] = useState<ChangeLog[]>([]);
+  const [versionKey, setVersionKey] = useState(0);
+  const [imageCount, setImageCount] = useState(0);
+  const [suspensionResponse, setSuspensionResponse] = useState("");
+  const [suspensionBusy, setSuspensionBusy] = useState(false);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+  const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
 
   const loadHistory = async () => {
     const data = await api(`/api/seller/products/${productId}/changelog`);
@@ -131,7 +158,20 @@ export function SellerProductEditor({ productId, categories, created = false }: 
 
   useEffect(() => {
     void api(`/api/seller/products/${productId}`)
-      .then((data) => setProduct(data.product as SellerProduct))
+      .then((data) => {
+        const loaded = data.product as SellerProduct;
+        setProduct(loaded);
+        setImageCount(loaded.images.length);
+        setPreviewImageUrl(loaded.images.find((image) => image.isPrimary)?.url ?? loaded.images[0]?.url ?? null);
+        fetch(`/api/seller/products/${productId}/review-items`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : []))
+          .then((payload) => {
+            const items = Array.isArray(payload) ? payload : payload?.items ?? [];
+            const open = items.filter((i: any) => !i.resolvedAt);
+            setReviewHighlights(new Set(open.map((i: any) => String(i.field || "").toLowerCase().replace(/\s+/g, ""))));
+          })
+          .catch(() => undefined);
+      })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Unable to load this product."))
       .finally(() => setLoading(false));
     void loadHistory().catch(() => undefined);
@@ -150,6 +190,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       });
       setProduct(data.product as SellerProduct);
       toast(data.message || "Product saved");
+      setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
@@ -167,12 +208,32 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
       setProduct(data.product as SellerProduct);
       toast(data.message || "Product updated");
+      setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Action failed.");
     } finally {
       setLifecycleBusy("");
+    }
+  }
+
+  async function submitSuspensionResponse() {
+    if (!product || !suspensionResponse.trim()) return;
+    setSuspensionBusy(true);
+    setError("");
+    try {
+      await api(`/api/seller/products/${product.id}/suspension-response`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message: suspensionResponse.trim() }),
+      });
+      toast("Response sent to Admin.");
+      setSuspensionResponse("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not send response.");
+    } finally {
+      setSuspensionBusy(false);
     }
   }
 
@@ -187,17 +248,24 @@ export function SellerProductEditor({ productId, categories, created = false }: 
     );
   }
 
-  const imageCount = product.images.length;
   const canSubmit = product.status === "DRAFT" || product.status === "REJECTED" || product.status === "CHANGES_REQUESTED";
   const locked = product.status === "SUSPENDED";
 
   return (
-    <div className="mt-6 grid gap-5 lg:grid-cols-[1.75fr_.85fr]">
+    <div className="mt-6 grid gap-5">
       <div className="min-w-0">
         {locked ? (
           <div className="rounded-[4px] border border-rose-200 bg-rose-50 p-5 text-sm leading-6 text-rose-800">
             <p className="font-extrabold">This listing was suspended by ANAN Admin.</p>
             <p className="mt-1 text-xs leading-5">{product.reviewNotes || "Contact seller support to resolve the issue before editing."}</p>
+            <div className="mt-3 space-y-2">
+              <label className="block text-[11px] font-bold text-rose-900">Your response to Admin
+                <textarea value={suspensionResponse} onChange={(e) => setSuspensionResponse(e.target.value)} rows={3} maxLength={1000} className="mt-1 w-full rounded-[4px] border border-rose-200 bg-white p-2 text-[12px] text-[#282C3F]" />
+              </label>
+              <button disabled={suspensionBusy || !suspensionResponse.trim()} onClick={() => void submitSuspensionResponse()} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">
+                {suspensionBusy ? "Sending…" : "Send response"}
+              </button>
+            </div>
           </div>
         ) : (
           <ProductBuilder
@@ -209,13 +277,30 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             busy={busy}
             error={error}
             message={message}
+            mediaCount={imageCount}
+            reviewHighlights={reviewHighlights}
+            previewImageUrl={previewImageUrl ?? product.images.find((image) => image.isPrimary)?.url ?? product.images[0]?.url ?? null}
+            mediaSlot={({ colours, videoUrl, setVideoUrl }) => (
+              <MediaStudio
+                scope="seller"
+                productId={product.id}
+                embedded
+                colours={colours}
+                videoUrl={videoUrl}
+                onVideoUrlChange={setVideoUrl}
+                onChange={(rows) => {
+                  setImageCount(rows.length);
+                  setPreviewImageUrl(rows.find((image) => image.isPrimary)?.publicUrl ?? rows[0]?.publicUrl ?? null);
+                }}
+              />
+            )}
+            duplicateLookup={(name) => lookupDuplicates(`/api/seller/products/duplicates?name=${encodeURIComponent(name)}&excludeId=${product.id}`)}
           />
         )}
         {locked && error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-        {!locked ? <SellerProductImages productId={product.id} /> : null}
       </div>
 
-      <aside className="space-y-4">
+      <aside className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#282C3F]">Listing status</h2>
@@ -302,6 +387,19 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             <p className="mt-2 text-[11px] text-[#535766]">No saved changes yet.</p>
           )}
         </section>
+
+        <ProductVersions
+          productId={product.id}
+          basePath="/api/seller/products"
+          refreshKey={versionKey}
+          onRestored={(restored, restoredMessage) => {
+            setProduct(restored as SellerProduct);
+            toast(restoredMessage);
+            setVersionKey((key) => key + 1);
+            void loadHistory().catch(() => undefined);
+            router.refresh();
+          }}
+        />
 
         <section className="rounded-[4px] bg-[#f4effb] p-5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-[#7a5fa0]">Public link</p>

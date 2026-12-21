@@ -123,7 +123,9 @@ export function ProductVariantShop({
 
   const colourPhotos = colour ? images.filter((image) => image.colorName === colour) : [];
   const hasColourPhotos = colourPhotos.length > 0;
-  const galleryImages = hasColourPhotos ? colourPhotos : images;
+  const defaultImage = images.find((image) => image.isPrimary) ?? images[0];
+  // A colour without its own photos falls back to the product's default picture.
+  const galleryImages = hasColourPhotos ? colourPhotos : defaultImage ? [defaultImage] : [];
   const taggedColours = new Set(images.map((image) => image.colorName).filter(Boolean)).size;
   const totalStock = variants.reduce((sum, variant) => sum + variant.stockOnHand, 0);
 
@@ -140,7 +142,7 @@ export function ProductVariantShop({
           <p className="mt-2 text-center text-[11px] text-[#5F636E]" aria-live="polite">
             {hasColourPhotos
               ? `${colour} photos · ${galleryImages.length} of ${images.length}`
-              : `No ${colour} photo yet — showing the product photos we have`}
+              : `No ${colour} photo yet — showing the default product picture`}
           </p>
         ) : null}
       </div>

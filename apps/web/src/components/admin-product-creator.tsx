@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, ImagePlus, LoaderCircle, PackagePlus, Rocket } from "lucide-react";
-import { ProductBuilder, type BuilderCategory, type ProductPayload } from "@/components/product-builder";
+import { ProductBuilder, type BuilderCategory, type DuplicateMatch, type ProductPayload } from "@/components/product-builder";
+import { MediaStudio, type StudioImage } from "@/components/media-studio";
 import { prepareImageBlob } from "@/lib/prepare-image";
 
 type Seller = { id: string; storeName: string; storeSlug: string; _count: { products: number } };
@@ -31,6 +32,9 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
   const [uploading, setUploading] = useState(false);
   const [colour, setColour] = useState("");
   const [colours, setColours] = useState<string[]>([]);
+  const [mediaToken] = useState(() => `med${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`);
+  const [imageCount, setImageCount] = useState(0);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   useEffect(() => {
     void api("/api/admin/products/sellers")
@@ -54,12 +58,14 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
       const data = await api("/api/admin/products", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...payload, sellerId, publishNow }),
+        body: JSON.stringify({ ...payload, sellerId, publishNow, mediaToken }),
       });
       const rows = Array.isArray(payload.variants) ? payload.variants : [];
       const names = Array.from(new Set(rows.map((variant) => variant.colorName).filter(Boolean)));
       setColours(names);
       setColour(names[0] ?? "");
+      const savedImages = (data.product?.images ?? []) as Array<{ id: string; url?: string | null; publicUrl?: string | null; altText: string }>;
+      setImages(savedImages.map((image) => ({ id: image.id, publicUrl: image.url ?? image.publicUrl ?? null, altText: image.altText })));
       setCreated(data.product as CreatedProduct);
       setMessage(data.message || "Product created.");
     } catch (reason) {
@@ -153,7 +159,7 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
                 {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Rocket size={14} aria-hidden />} Approve & publish
               </button>
             )}
-            <button onClick={() => { setCreated(null); setImages([]); setMessage(""); setError(""); }} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300">
+            <button onClick={() => {       setCreated(null); setImages([]); setImageCount(0); setPreviewImageUrl(null); setMessage(""); setError(""); }} className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300">
               <PackagePlus size={14} aria-hidden /> Create another
             </button>
             <Link href="/admin/products" className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] px-4 py-2.5 text-xs font-bold text-[#535766] hover:border-brand-300">Back to review queue</Link>
@@ -218,7 +224,41 @@ export function AdminProductCreator({ categories }: { categories: BuilderCategor
           </label>
         </div>
       </section>
-      <ProductBuilder categories={categories} submitLabel="Create product" onSubmit={create} busy={busy} error={error} message={message} />
+      <ProductBuilder
+        categories={categories}
+        submitLabel="Create product"
+        onSubmit={create}
+        busy={busy}
+        error={error}
+        message={message}
+        mediaCount={imageCount}
+        previewImageUrl={previewImageUrl}
+        mediaSlot={({ colours: studioColours, videoUrl, setVideoUrl }) => (
+          <MediaStudio
+            scope="admin"
+            token={mediaToken}
+            embedded
+            colours={studioColours}
+            videoUrl={videoUrl}
+            onVideoUrlChange={setVideoUrl}
+            onChange={(studioImages: StudioImage[], defaultUrl) => {
+              setImageCount(studioImages.length);
+              setPreviewImageUrl(defaultUrl);
+            }}
+          />
+        )}
+        duplicateLookup={async (name) => {
+          if (!sellerId) return [];
+          try {
+            const response = await fetch(`/api/admin/products/duplicates?sellerId=${encodeURIComponent(sellerId)}&name=${encodeURIComponent(name)}`, { cache: "no-store" });
+            if (!response.ok) return [];
+            const payload = await response.json();
+            return (payload.duplicates ?? []) as DuplicateMatch[];
+          } catch {
+            return [];
+          }
+        }}
+      />
     </div>
   );
 }

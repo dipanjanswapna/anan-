@@ -1,9 +1,11 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post } from "@nestjs/common";
 import { CategoriesService } from "./categories.service";
 import {
+  BulkCategoryActionDto,
   CreateCategoryAttributeDto,
   CreateCategoryDto,
   MoveCategoryDto,
+  ReorderCategoryDto,
   UpdateCategoryAttributeDto,
   UpdateCategoryDto,
 } from "./dto/category.dto";
@@ -17,9 +19,41 @@ export class CategoriesController {
     return this.categories.overview(authorization);
   }
 
+  @Get(":id/impact")
+  impact(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.categories.impact(authorization, id);
+  }
+
+  @Get(":id/versions")
+  versions(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.categories.versions(authorization, id);
+  }
+
+  @Post(":id/versions/:version/restore")
+  restoreVersion(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Param("version") version: string,
+  ) {
+    return this.categories.restoreVersion(authorization, id, Number(version));
+  }
+
+  @Post("bulk")
+  bulk(@Headers("authorization") authorization: string | undefined, @Body() input: BulkCategoryActionDto) {
+    return this.categories.bulk(authorization, input);
+  }
+
   @Post()
   create(@Headers("authorization") authorization: string | undefined, @Body() input: CreateCategoryDto) {
     return this.categories.create(authorization, input);
+  }
+
+  @Patch("reorder")
+  reorder(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: ReorderCategoryDto,
+  ) {
+    return this.categories.reorder(authorization, input);
   }
 
   @Patch(":id")

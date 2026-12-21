@@ -131,33 +131,50 @@ export function ProductGallery({
         ) : null}
       </div>
 
-      {/* Desktop: two-column 3:4 grid */}
-      <div className="hidden gap-2.5 sm:grid sm:grid-cols-2">
-        {usable.slice(0, 4).map((image, index) => (
-          <button
-            key={`grid-${image.url}-${index}`}
-            type="button"
-            onClick={() => {
-              setActive(index);
-              setLightbox(true);
-            }}
-            aria-label={`Open ${name} photo ${index + 1} full screen`}
-                          className="group relative aspect-[3/4] overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6]"
-            >
-              {/* intentionally: next/image rule suppressed */}
-              <img
-                src={image.url}
-                alt={image.altText || `${name} photo ${index + 1}`}
-                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.05]"
-                loading={index < 2 ? "eager" : "lazy"}
-              />
-              {showColourLabel && image.colorName ? (
-                <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.06em] text-[#282C3F] shadow-sm">
-                  {image.colorName}
-                </span>
-              ) : null}
-            </button>
-        ))}
+      {/* Desktop: default picture first, thumbnail strip selects the main image */}
+      <div className="hidden gap-2.5 sm:grid sm:grid-cols-[68px_minmax(0,1fr)] sm:items-start">
+        {usable.length > 1 ? (
+          <div className="soft-scrollbar grid max-h-[520px] gap-2 overflow-y-auto pr-0.5" role="tablist" aria-label={`${name} photo thumbnails`}>
+            {usable.map((image, index) => (
+              <button
+                key={`thumb-${image.url}-${index}`}
+                type="button"
+                role="tab"
+                aria-selected={index === active}
+                aria-label={`Show photo ${index + 1} of ${usable.length}`}
+                onClick={() => setActive(index)}
+                className={`overflow-hidden rounded-[4px] border bg-[#F5F5F6] transition ${
+                  index === active ? "border-[#FF3F6C] ring-1 ring-[#FF3F6C]" : "border-[#EAEAEC] hover:border-[#282C3F]"
+                }`}
+              >
+                {/* intentionally: next/image rule suppressed */}
+                <img src={image.url} alt={image.altText || `${name} thumbnail ${index + 1}`} className="aspect-[3/4] w-full object-cover" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setLightbox(true)}
+          aria-label={`Open ${name} photo ${active + 1} full screen`}
+          className={`group relative aspect-[3/4] overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-[#F5F5F6] ${usable.length > 1 ? "" : "sm:col-span-2"}`}
+        >
+          {/* intentionally: next/image rule suppressed */}
+          <img
+            src={usable[Math.min(active, usable.length - 1)]?.url}
+            alt={usable[Math.min(active, usable.length - 1)]?.altText || `${name} photo ${active + 1}`}
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-110"
+            loading="eager"
+          />
+          {showColourLabel && usable[Math.min(active, usable.length - 1)]?.colorName ? (
+            <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.06em] text-[#282C3F] shadow-sm">
+              {usable[Math.min(active, usable.length - 1)]?.colorName}
+            </span>
+          ) : null}
+          <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-white/90 px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[.05em] text-[#282C3F] shadow-sm">
+            {active + 1} / {usable.length} · Click to zoom
+          </span>
+        </button>
       </div>
 
       {mounted && lightbox

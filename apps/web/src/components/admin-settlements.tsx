@@ -97,12 +97,24 @@ export function AdminSettlements() {
 
   useEffect(() => { void loadBusiness(); }, []);
 
+  async function getStepUpToken(): Promise<string | null> {
+    const secret = window.prompt("Re-enter your admin password, or a current two-factor / recovery code if you sign in with Google:");
+    if (!secret) return null;
+    try {
+      const response = await fetch("/api/auth/admin/step-up", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: secret, code: secret }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.stepUpToken !== "string") { setError(payload.message || "Step-up authentication failed."); return null; }
+      return payload.stepUpToken;
+    } catch { setError("Step-up authentication service unavailable."); return null; }
+  }
   async function act(action: "APPROVE" | "REJECT" | "PAID") {
     if (!selected) return;
+    const stepUpToken = await getStepUpToken();
+    if (!stepUpToken) return;
     setBusy(action); setError(""); try {
       const response = await fetch(`/api/admin/settlements/${selected.id}`, {
         method: "PATCH",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-admin-step-up": stepUpToken },
         body: JSON.stringify({ action, note, ...(action === "REJECT" ? { rejectionReason } : {}), ...(action === "PAID" ? { payoutReference } : {}) }),
         cache: "no-store",
       });

@@ -19,6 +19,7 @@ module.exports = [
       "react/prop-types": "off",
       "react/jsx-no-target-blank": "off",
       "react/no-unknown-property": "off",
+      "@next/next/no-img-element": "off",
       "jsx-a11y/alt-text": ["warn", { elements: ["img"], img: ["Image"] }],
       "jsx-a11y/aria-props": "warn",
       "jsx-a11y/aria-proptypes": "warn",

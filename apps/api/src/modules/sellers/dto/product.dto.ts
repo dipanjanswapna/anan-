@@ -279,6 +279,13 @@ export class CreateProductDto {
   @ValidateNested({ each: true })
   @Type(() => ProductVariantInputDto)
   variants?: ProductVariantInputDto[];
+
+  /// Workspace token for pictures uploaded before the draft was saved.
+  @IsOptional()
+  @IsString()
+  @Length(8, 64)
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  mediaToken?: string;
 }
 
 export class UpdateProductDto {
@@ -484,7 +491,7 @@ export class AdminCreateProductDto extends CreateProductDto {
   publishNow?: boolean;
 }
 
-export const REVIEW_ACTIONS = ["APPROVE", "REQUEST_CHANGES", "REJECT", "SUSPEND", "RESTORE"] as const;
+export const REVIEW_ACTIONS = ["APPROVE", "REQUEST_CHANGES", "REJECT", "SUSPEND", "RESTORE", "ARCHIVE"] as const;
 
 export class ReviewProductDto {
   @IsIn(REVIEW_ACTIONS)
@@ -494,12 +501,75 @@ export class ReviewProductDto {
   @IsString()
   @MaxLength(1000)
   notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ReviewProductItemDto)
+  reviewItems?: ReviewProductItemDto[];
+}
+
+export class AssignReviewerDto {
+  @IsString()
+  @Length(1, 64)
+  reviewerUserId!: string;
+
+  @IsOptional()
+  @IsIn(["NORMAL", "HIGH", "URGENT"])
+  priority?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  dueInDays?: number;
+}
+
+export class ReviewProductItemDto {
+  @IsString()
+  @MaxLength(64)
+  section!: string;
+
+  @IsString()
+  @MaxLength(64)
+  field!: string;
+
+  @IsString()
+  @MaxLength(500)
+  issue!: string;
 }
 
 export class AdminProductQueryDto extends SellerProductQueryDto {
   @IsOptional()
   @IsIn(PRODUCT_STATUSES)
   declare status?: (typeof PRODUCT_STATUSES)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  sellerId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  categoryId?: string;
+
+  @IsOptional()
+  @IsIn(["latest", "oldest", "price_asc", "price_desc"])
+  sortBy?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  minPricePaisa?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  maxPricePaisa?: number;
 }
 
 export class CreateProductReviewDto {

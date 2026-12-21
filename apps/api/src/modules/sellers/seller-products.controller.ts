@@ -16,6 +16,16 @@ export class SellerProductsController {
     return this.products.create(authorization, input);
   }
 
+  /** Case-insensitive name check so a seller can avoid a duplicate listing. */
+  @Get("duplicates")
+  duplicates(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("name") name?: string,
+    @Query("excludeId") excludeId?: string,
+  ) {
+    return this.products.findDuplicates(authorization, { name, excludeId });
+  }
+
   @Get(":productId")
   get(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
     return this.products.get(authorization, productId);
@@ -24,6 +34,20 @@ export class SellerProductsController {
   @Get(":productId/changelog")
   changeLog(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
     return this.products.changeLog(authorization, productId);
+  }
+
+  @Get(":productId/review-items")
+  reviewItems(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.reviewItems(authorization, productId);
+  }
+
+  @Post(":productId/suspension-response")
+  suspensionResponse(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Body() input: { message?: string },
+  ) {
+    return this.products.suspensionResponse(authorization, productId, (input?.message ?? "").trim());
   }
 
   @Patch(":productId")
@@ -53,5 +77,19 @@ export class SellerProductsController {
   @Delete(":productId")
   remove(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
     return this.products.remove(authorization, productId);
+  }
+
+  @Get(":productId/versions")
+  versions(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.versions(authorization, productId);
+  }
+
+  @Post(":productId/versions/:version/restore")
+  restoreVersion(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Param("version") version: string,
+  ) {
+    return this.products.restoreVersion(authorization, productId, Number(version));
   }
 }
