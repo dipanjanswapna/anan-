@@ -162,6 +162,8 @@ describe("order cancel vs payment callback: cancel transitions", () => {
     await expect(service.cancelOrder(AUTH, "o1")).resolves.toEqual({
       cancelled: true,
       replayed: false,
+      partial: false,
+      cancelledSellerOrderIds: ["so1"],
       message: "Order cancelled and reserved stock restored.",
     });
     expect(state.order.status).toBe("CANCELLED");
