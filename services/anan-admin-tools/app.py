@@ -1090,7 +1090,7 @@ VISION_PROVIDER = (os.environ.get("ANAN_VISION_PROVIDER") or ("cloudflare" if CF
 VISION_API_URL = os.environ.get("ANAN_VISION_API_URL", "https://api.openai.com/v1/chat/completions")
 VISION_API_KEY = os.environ.get("ANAN_VISION_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
 VISION_MODEL = os.environ.get("ANAN_VISION_MODEL") or (
-    "@cf/meta/llama-3.2-11b-vision-instruct" if VISION_PROVIDER == "cloudflare" else "gpt-4o-mini"
+    "@cf/qwen/qwen3.8-27b" if VISION_PROVIDER == "cloudflare" else "gpt-4o-mini"
 )
 
 
@@ -1201,7 +1201,7 @@ def _image_data_url(image_url: str | None, image_b64: str | None) -> str:
 def _cloudflare_vision_text(image_url: str | None, image_b64: str | None) -> str:
     data_url = _image_data_url(image_url, image_b64)
     url = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT_ID}/ai/run/{VISION_MODEL}"
-    payload = {
+    payload: dict[str, Any] = {
         "messages": [
             {
                 "role": "user",
@@ -1213,8 +1213,10 @@ def _cloudflare_vision_text(image_url: str | None, image_b64: str | None) -> str
         ],
         "max_tokens": 300,
     }
+    if VISION_MODEL.startswith("@cf/qwen/"):
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
     try:
-        resp = requests.post(url, headers={"Authorization": f"Bearer {CF_API_TOKEN}", "Content-Type": "application/json"}, json=payload, timeout=45)
+        resp = requests.post(url, headers={"Authorization": f"Bearer {CF_API_TOKEN}", "Content-Type": "application/json"}, json=payload, timeout=60)
         resp.raise_for_status()
         data = resp.json()
     except HTTPException:
