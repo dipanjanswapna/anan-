@@ -318,6 +318,11 @@ function makeFake() {
         return data;
       },
     },
+    productReviewItem: {
+      findMany: async ({ where, select }: any) => [],
+      createMany: async ({ data }: any) => ({ count: data?.length ?? 0 }),
+      updateMany: async ({ where, data }: any) => ({ count: 0 }),
+    },
     productVersion: {
       findFirst: async ({ where, orderBy, select }: any) => {
         const rows = versions.filter((version) => matches(version, where ?? {}));

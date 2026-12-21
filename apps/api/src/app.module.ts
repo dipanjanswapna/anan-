@@ -5,6 +5,7 @@ import { PrismaModule } from "./database/prisma.module";
 import { HealthModule } from "./modules/health/health.module";
 import { CustomersModule } from "./modules/customers/customers.module";
 import { SellersModule } from "./modules/sellers/sellers.module";
+import { AdminToolsModule } from "./modules/admin-tools/admin-tools.module";
 import { ReviewsModule } from "./modules/reviews/reviews.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { CategoriesModule } from "./modules/categories/categories.module";
@@ -131,6 +132,8 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         SUPABASE_MEDIA_BUCKET: Joi.string().allow("").optional(),
         SOCIAL_MEDIA_WORKER_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         SOCIAL_MEDIA_WORKER_TOKEN: Joi.string().allow("").optional(),
+        ANAN_ADMIN_TOOLS_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        ANAN_ADMIN_TOOLS_TOKEN: Joi.string().allow("").optional(),
         OUTBOX_DISPATCHER_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
         OUTBOX_POLL_INTERVAL_MS: Joi.number().integer().min(1000).max(3600000).default(5000),
         OUTBOX_BATCH_SIZE: Joi.number().integer().min(1).max(500).default(25),
@@ -223,6 +226,7 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
     HealthModule,
     CustomersModule,
     SellersModule,
+    AdminToolsModule,
     ReviewsModule,
     CatalogModule,
     CategoriesModule,

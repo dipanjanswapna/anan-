@@ -36,6 +36,20 @@ export class SellerProductsController {
     return this.products.changeLog(authorization, productId);
   }
 
+  @Get(":productId/review-items")
+  reviewItems(@Headers("authorization") authorization: string | undefined, @Param("productId") productId: string) {
+    return this.products.reviewItems(authorization, productId);
+  }
+
+  @Post(":productId/suspension-response")
+  suspensionResponse(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("productId") productId: string,
+    @Body() input: { message?: string },
+  ) {
+    return this.products.suspensionResponse(authorization, productId, (input?.message ?? "").trim());
+  }
+
   @Patch(":productId")
   update(
     @Headers("authorization") authorization: string | undefined,
