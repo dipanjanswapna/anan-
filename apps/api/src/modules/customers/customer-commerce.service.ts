@@ -1354,11 +1354,16 @@ export class CustomerCommerceService {
   async requestReturn(
     authorization: string | undefined,
     sellerOrderId: string,
-    input: { reason: string; details?: string; items?: Array<{ orderItemId: string; quantity: number }> },
+    input: { reason: string; details?: string; customerDescription?: string; evidenceUrls?: string[]; items?: Array<{ orderItemId: string; quantity: number }> },
   ) {
     const userId = await this.customerId(authorization);
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     const details = typeof input.details === "string" ? input.details.trim() : "";
+    const customerDescription = typeof input.customerDescription === "string" ? input.customerDescription.trim() : "";
+    const evidenceUrls = Array.isArray(input.evidenceUrls)
+      ? input.evidenceUrls.filter((value): value is string => typeof value === "string" && /^https?:\/\//i.test(value.trim())).map((value) => value.trim()).slice(0, 10)
+      : [];
+    if (customerDescription.length > 1500) throw new BadRequestException("Customer description must be 1,500 characters or fewer.");
     const allowedReasons = ["DAMAGED", "WRONG_ITEM", "MISSING_PARTS", "NOT_AS_DESCRIBED", "OTHER"];
     if (!allowedReasons.includes(reason)) throw new BadRequestException("Choose a valid return reason.");
     if (details.length > 1500) throw new BadRequestException("Return details must be 1,500 characters or fewer.");
@@ -1439,6 +1444,8 @@ export class CustomerCommerceService {
           customerId: userId,
           reason,
           details: details || null,
+          customerDescription: customerDescription || null,
+          evidenceUrls,
           estimatedRefundPaisa,
           items: { create: returnLines },
         },

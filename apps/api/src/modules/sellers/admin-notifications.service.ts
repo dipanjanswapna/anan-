@@ -7,6 +7,7 @@ import { PromotionsService } from "../promotions/promotions.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { PaymentsService } from "../payments/payments.service";
+import { canTransitionReturnStatus } from "./return-lifecycle";
 
 @Injectable()
 export class AdminNotificationsService {
@@ -63,7 +64,7 @@ export class AdminNotificationsService {
 
   async listReturns(authorization?: string, status?: string) {
     await this.returnAdminContext(authorization);
-    const allowed = ["REQUESTED", "APPROVED", "REJECTED", "ITEM_RECEIVED", "REFUNDED"];
+    const allowed = ["REQUESTED", "UNDER_REVIEW", "APPROVED", "REJECTED", "PICKUP_SCHEDULED", "PICKED_UP", "RETURNED", "ITEM_RECEIVED", "INSPECTED", "REFUND_PROCESSING", "REFUNDED", "DISPUTED", "CANCELLED"];
     if (status && !allowed.includes(status)) throw new ConflictException("Invalid return status filter.");
     const requests = await this.prisma.returnRequest.findMany({
       where: status ? { status: status as never } : {},
@@ -111,13 +112,14 @@ export class AdminNotificationsService {
   async reviewReturn(
     authorization: string | undefined,
     id: string,
-    input: { action: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED" | "GATEWAY_REFUND"; notes?: string; refundReference?: string; refundMethod?: string; refundAmountPaisa?: string; confirmManualRefund?: boolean; refundProvider?: string },
+    input: { action: "APPROVE" | "REJECT" | "UNDER_REVIEW" | "ITEM_RECEIVED" | "SCHEDULE_PICKUP" | "MARK_PICKED_UP" | "MARK_RETURNED" | "INSPECT" | "START_REFUND_PROCESSING" | "REFUNDED" | "GATEWAY_REFUND" | "OPEN_DISPUTE" | "RESOLVE_DISPUTE"; notes?: string; refundReference?: string; refundMethod?: string; refundAmountPaisa?: string; confirmManualRefund?: boolean; refundProvider?: string; inspectionNote?: string; inspectionResult?: string; disputeReason?: string },
   ) {
     const actor = await this.returnAdminContext(authorization);
     const notes = typeof input.notes === "string" ? input.notes.trim() : "";
     if (notes.length > 1500) throw new ConflictException("Admin notes must be 1,500 characters or fewer.");
     const action = input.action;
-    if (!["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED", "GATEWAY_REFUND"].includes(action)) throw new ConflictException("Unsupported return action.");
+    const ALLOWED_ACTIONS = ["APPROVE", "REJECT", "UNDER_REVIEW", "ITEM_RECEIVED", "SCHEDULE_PICKUP", "MARK_PICKED_UP", "MARK_RETURNED", "INSPECT", "START_REFUND_PROCESSING", "REFUNDED", "GATEWAY_REFUND", "OPEN_DISPUTE", "RESOLVE_DISPUTE"];
+    if (!ALLOWED_ACTIONS.includes(action)) throw new ConflictException("Unsupported return action.");
     if (action === "GATEWAY_REFUND") {
       if (!this.payments) throw new ConflictException("Gateway refund is not available right now. Use the manual path.");
       if (!input.refundAmountPaisa || !/^\d+$/.test(input.refundAmountPaisa) || BigInt(input.refundAmountPaisa) <= 0n) throw new ConflictException("Refund amount must be a positive paisa value.");
@@ -138,7 +140,7 @@ export class AdminNotificationsService {
         select: { status: true, sellerOrder: { select: { id: true, orderId: true } } },
       });
       if (!preview) throw new NotFoundException("Return request not found.");
-      if (preview.status !== "ITEM_RECEIVED") throw new ConflictException("The returned item must be received before a gateway refund.");
+      if (!["ITEM_RECEIVED", "INSPECTED", "REFUND_PROCESSING"].includes(preview.status)) throw new ConflictException("The returned item must be received before a gateway refund.");
       const amount = BigInt(input.refundAmountPaisa!);
       const eligibility = await this.payments!.gatewayRefundEligibilityForOrder(preview.sellerOrder.orderId);
       if (!eligibility.eligible) {
@@ -180,15 +182,36 @@ export class AdminNotificationsService {
         include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true, totalPaisa: true, deliveryFeePaisa: true } } } } },
       });
       if (!request) throw new NotFoundException("Return request not found.");
-      let status: "APPROVED" | "REJECTED" | "ITEM_RECEIVED" | "REFUNDED";
+      let status: string;
       if (action === "APPROVE" || action === "REJECT") {
-        if (!["REQUESTED", "APPROVED", "REJECTED"].includes(request.status)) throw new ConflictException("This return is already in fulfilment or refund processing.");
+        if (!["REQUESTED", "APPROVED", "REJECTED", "UNDER_REVIEW"].includes(request.status)) throw new ConflictException("This return is already in fulfilment or refund processing.");
         status = action === "APPROVE" ? "APPROVED" : "REJECTED";
-      } else if (action === "ITEM_RECEIVED") {
-        if (request.status !== "APPROVED") throw new ConflictException("Only an approved return can be marked as received.");
+      } else if (action === "UNDER_REVIEW") {
+        if (!canTransitionReturnStatus(request.status, "UNDER_REVIEW")) throw new ConflictException("This return cannot move to review now.");
+        status = "UNDER_REVIEW";
+      } else if (action === "ITEM_RECEIVED" || action === "MARK_RETURNED") {
+        if (!canTransitionReturnStatus(request.status, "ITEM_RECEIVED")) throw new ConflictException("Only an approved or in-transit return can be marked as received.");
         status = "ITEM_RECEIVED";
+      } else if (action === "SCHEDULE_PICKUP") {
+        if (!canTransitionReturnStatus(request.status, "PICKUP_SCHEDULED")) throw new ConflictException("Pickup can only be scheduled for an approved return.");
+        status = "PICKUP_SCHEDULED";
+      } else if (action === "MARK_PICKED_UP") {
+        if (!canTransitionReturnStatus(request.status, "PICKED_UP")) throw new ConflictException("This return cannot be marked as picked up now.");
+        status = "PICKED_UP";
+      } else if (action === "INSPECT") {
+        if (!canTransitionReturnStatus(request.status, "INSPECTED")) throw new ConflictException("The item must be received before inspection.");
+        status = "INSPECTED";
+      } else if (action === "START_REFUND_PROCESSING") {
+        if (!canTransitionReturnStatus(request.status, "REFUND_PROCESSING")) throw new ConflictException("Refund processing can only start after inspection or receipt.");
+        status = "REFUND_PROCESSING";
+      } else if (action === "OPEN_DISPUTE") {
+        if (!canTransitionReturnStatus(request.status, "DISPUTED")) throw new ConflictException("This return cannot be disputed now.");
+        status = "DISPUTED";
+      } else if (action === "RESOLVE_DISPUTE") {
+        if (request.status !== "DISPUTED") throw new ConflictException("Only a disputed return can be resolved.");
+        status = "UNDER_REVIEW";
       } else {
-        if (request.status !== "ITEM_RECEIVED") throw new ConflictException("The returned item must be received before recording a refund.");
+        if (!["ITEM_RECEIVED", "INSPECTED", "REFUND_PROCESSING"].includes(request.status)) throw new ConflictException("The returned item must be received before recording a refund.");
         const amount = BigInt(input.refundAmountPaisa!);
         // Item refund cap = net subtotal + platform-funded share (the amount
         // the sale ledger will reverse). Delivery fee is refundable too, so
@@ -280,7 +303,12 @@ export class AdminNotificationsService {
       const updated = await tx.returnRequest.update({
         where: { id },
         data: {
-          status, adminNotes: notes || request.adminNotes, adminReviewedAt: new Date(), adminReviewedByUserId: actor.userId,
+          status: status as never, adminNotes: notes || request.adminNotes, adminReviewedAt: new Date(), adminReviewedByUserId: actor.userId,
+          ...(action === "SCHEDULE_PICKUP" ? { pickupScheduledAt: new Date() } : {}),
+          ...(action === "MARK_PICKED_UP" ? { pickedUpAt: new Date() } : {}),
+          ...(action === "MARK_RETURNED" || action === "ITEM_RECEIVED" ? { returnedAt: new Date() } : {}),
+          ...(action === "INSPECT" ? { inspectedAt: new Date(), inspectionNote: input.inspectionNote?.trim() || request.adminNotes, inspectionResult: input.inspectionResult || null } : {}),
+          ...(action === "OPEN_DISPUTE" ? { disputeReason: input.disputeReason?.trim() || notes || null, disputeOpenedAt: new Date() } : {}),
           ...(action === "REFUNDED" ? { refundReference: input.refundReference!.trim(), refundMethod: input.refundMethod, refundAmountPaisa: BigInt(input.refundAmountPaisa!) } : {}),
         },
       });

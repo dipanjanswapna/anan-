@@ -93,10 +93,18 @@ enum PaymentMethod {
 
 enum ReturnRequestStatus {
   REQUESTED
+  UNDER_REVIEW
   APPROVED
   REJECTED
+  PICKUP_SCHEDULED
+  PICKED_UP
+  RETURNED
   ITEM_RECEIVED
+  INSPECTED
+  REFUND_PROCESSING
   REFUNDED
+  DISPUTED
+  CANCELLED
 }
 
 enum PaymentStatus {
@@ -1867,6 +1875,20 @@ model ReturnRequest {
   refundAmountPaisa         BigInt?
   /// Server-computed refund estimate for the returned lines (before finance review).
   estimatedRefundPaisa      BigInt?
+  /// Evidence uploaded by the customer (image/document URLs). URLs only;
+  /// files are stored via the media service and validated before save.
+  evidenceUrls              String[]                 @default([])
+  /// Customer-facing description of the problem (kept separate from internal notes).
+  customerDescription       String?
+  /// Pickup/inspection/dispute lifecycle timestamps.
+  pickupScheduledAt         DateTime?
+  pickedUpAt                DateTime?
+  returnedAt                DateTime?
+  inspectedAt               DateTime?
+  inspectionNote            String?
+  inspectionResult          String?
+  disputeReason             String?
+  disputeOpenedAt           DateTime?
   subsidyReversalPaisa      BigInt?
   subsidySellerSharePaisa   BigInt?
   subsidyPlatformSharePaisa BigInt?
