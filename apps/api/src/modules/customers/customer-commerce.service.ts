@@ -1365,16 +1365,10 @@ export class CustomerCommerceService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const sellerOrder = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, order: { userId } },
-        include: { order: { select: { id: true } }, items: true, returnRequest: { include: { items: true } } },
+        include: { order: { select: { id: true } }, items: true, returnRequests: { include: { items: true }, orderBy: { createdAt: "desc" } } },
       });
       if (!sellerOrder) throw new NotFoundException("Order item not found.");
       if (sellerOrder.status !== "DELIVERED") throw new BadRequestException("Returns can only be requested for delivered seller orders.");
-      const existing = sellerOrder.returnRequest;
-      // One return request per seller order. An open or completed request is
-      // replayed as-is; a rejected request can be reopened once with new lines.
-      if (existing && existing.status !== "REJECTED") {
-        return { returnRequest: this.serializeReturnRequest(existing), replayed: true };
-      }
       const windowDays = Number(process.env.RETURN_REQUEST_WINDOW_DAYS ?? 7);
       const shipment = await tx.courierShipment.findUnique({ where: { sellerOrderId }, select: { deliveredAt: true } });
       const deliveredOn = shipment?.deliveredAt ?? sellerOrder.updatedAt;
@@ -1391,60 +1385,65 @@ export class CustomerCommerceService {
       }
       const requestedLines = input.items ?? sellerOrder.items.map((line) => ({ orderItemId: line.id, quantity: line.quantity }));
       const seen = new Set<string>();
-      const returnLines = requestedLines.map((row) => {
+      // Rejected requests do not reserve quantity; every other request does,
+      // so several partial returns cannot claim more units than were bought.
+      const claimedQuantity = new Map<string, number>();
+      const liveRequests = sellerOrder.returnRequests.filter((request) => request.status !== "REJECTED");
+      for (const request of liveRequests) {
+        for (const item of request.items) {
+          claimedQuantity.set(item.orderItemId, (claimedQuantity.get(item.orderItemId) ?? 0) + item.quantity);
+        }
+      }
+      const basicLines = requestedLines.map((row) => {
         if (!row || typeof row.orderItemId !== "string" || !Number.isInteger(row.quantity)) {
           throw new BadRequestException("Each return line needs an item and a whole quantity.");
         }
         if (seen.has(row.orderItemId)) throw new BadRequestException("Each item can appear only once in a return request.");
         seen.add(row.orderItemId);
-        const line = lineById.get(row.orderItemId);
-        if (!line) throw new BadRequestException("A selected item does not belong to this seller order.");
-        if (row.quantity <= 0 || row.quantity > line.quantity) {
-          throw new BadRequestException("Return quantity must be between 1 and the ordered quantity.");
+        if (!lineById.has(row.orderItemId)) throw new BadRequestException("A selected item does not belong to this seller order.");
+        return { orderItemId: row.orderItemId, quantity: row.quantity };
+      });
+      // Idempotency: an identical active request is replayed instead of
+      // creating a duplicate open request for the same units. Checked before
+      // the remaining-quantity cap because that request itself holds the units.
+      const signature = (items: Array<{ orderItemId: string; quantity: number }>) =>
+        items.map((item) => `${item.orderItemId}:${item.quantity}`).sort().join("|");
+      const wanted = signature(basicLines);
+      const replay = liveRequests.find(
+        (request) => request.status !== "REFUNDED" && signature(request.items) === wanted,
+      );
+      if (replay) {
+        return { returnRequest: this.serializeReturnRequest(replay), replayed: true };
+      }
+      const returnLines = basicLines.map((row) => {
+        const line = lineById.get(row.orderItemId)!;
+        const remaining = line.quantity - (claimedQuantity.get(line.id) ?? 0);
+        if (remaining <= 0) {
+          throw new BadRequestException("This item has already been returned or has an open return request.");
+        }
+        if (row.quantity <= 0 || row.quantity > remaining) {
+          throw new BadRequestException(
+            remaining < line.quantity
+              ? `Return quantity must be between 1 and the remaining ${remaining} for this item.`
+              : "Return quantity must be between 1 and the ordered quantity.",
+          );
         }
         // Buyer paid for the line = line total minus the line discount.
         const refundAmountPaisa = computeReturnLineRefund(line, row.quantity);
         return { orderItemId: line.id, quantity: row.quantity, refundAmountPaisa };
       });
       const estimatedRefundPaisa = returnLines.reduce((sum, row) => sum + row.refundAmountPaisa, 0n);
-
-      let request;
-      if (existing) {
-        // Reopen the rejected request: old lines are replaced so the same item
-        // can never be counted twice.
-        await tx.returnItem.deleteMany({ where: { returnRequestId: existing.id } });
-        request = await tx.returnRequest.update({
-          where: { id: existing.id },
-          data: {
-            status: "REQUESTED",
-            reason,
-            details: details || null,
-            estimatedRefundPaisa,
-            sellerNotes: null,
-            reviewedAt: null,
-            adminNotes: null,
-            adminReviewedAt: null,
-            adminReviewedByUserId: null,
-            refundReference: null,
-            refundMethod: null,
-            refundAmountPaisa: null,
-            items: { create: returnLines },
-          },
-          include: { items: true },
-        });
-      } else {
-        request = await tx.returnRequest.create({
-          data: {
-            sellerOrderId,
-            customerId: userId,
-            reason,
-            details: details || null,
-            estimatedRefundPaisa,
-            items: { create: returnLines },
-          },
-          include: { items: true },
-        });
-      }
+      const request = await tx.returnRequest.create({
+        data: {
+          sellerOrderId,
+          customerId: userId,
+          reason,
+          details: details || null,
+          estimatedRefundPaisa,
+          items: { create: returnLines },
+        },
+        include: { items: true },
+      });
       await tx.orderEvent.create({
         data: { orderId: sellerOrder.order.id, actorUserId: userId, actorRole: "CUSTOMER",
           eventType: "CUSTOMER_RETURN_REQUESTED", note: "Customer submitted a return request.",
@@ -1488,7 +1487,7 @@ export class CustomerCommerceService {
         sellerOrders: {
           include: {
             seller: { select: { storeName: true, storeSlug: true } },
-            returnRequest: { select: { status: true } },
+            returnRequests: { select: { status: true }, orderBy: { createdAt: "desc" } },
             items: {
               include: {
                 product: {
@@ -1511,7 +1510,7 @@ export class CustomerCommerceService {
       this.prisma.order.count({ where }),
       this.prisma.order.groupBy({ by: ["status"], where: countsWhere, _count: { _all: true } }),
       this.prisma.order.count({
-        where: { AND: [countsWhere, { sellerOrders: { some: { returnRequest: { isNot: null } } } }] },
+        where: { AND: [countsWhere, { sellerOrders: { some: { returnRequests: { some: {} } } } }] },
       }),
     ]);
     // Order items keep a product snapshot for the name and price, but the
@@ -1527,7 +1526,9 @@ export class CustomerCommerceService {
           subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
           deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
           acceptanceDeadlineAt: sellerOrder.acceptanceDeadlineAt,
-          returnStatus: sellerOrder.returnRequest?.status ?? null,
+          // Legacy single-value field kept: the newest return request status.
+          returnStatus: sellerOrder.returnRequests[0]?.status ?? null,
+          returnStatuses: sellerOrder.returnRequests.map((request) => request.status),
           items: sellerOrder.items.map((item) => ({
             id: item.id,
             productId: item.productId,
@@ -1571,7 +1572,7 @@ export class CustomerCommerceService {
             items: true,
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
-            returnRequest: { include: { items: true } },
+            returnRequests: { include: { items: true }, orderBy: { createdAt: "desc" } },
           },
         },
         events: {
@@ -1590,7 +1591,7 @@ export class CustomerCommerceService {
     const history = buildOrderHistory(rawEvents ?? [], { id: order.id, createdAt: order.createdAt });
     // Customer-safe gateway refund step per return. Money status only;
     // provider IDs and internal references never leave the server.
-    const returnIds = order.sellerOrders.map((row) => row.returnRequest?.id).filter(Boolean) as string[];
+    const returnIds = order.sellerOrders.flatMap((row) => row.returnRequests.map((request) => request.id));
     const gatewayRefunds = returnIds.length
       ? await this.prisma.gatewayRefund.findMany({ where: { returnRequestId: { in: returnIds } }, orderBy: { createdAt: "desc" } })
       : [];
@@ -1605,16 +1606,29 @@ export class CustomerCommerceService {
         // inside the nested relation too so the response keeps string money.
         sellerOrders: serialized.sellerOrders.map((sellerOrder, index) => {
           const detail = order.sellerOrders[index];
-          const source = detail?.returnRequest ?? null;
+          const sources = detail?.returnRequests ?? [];
+          const source = sources[0] ?? null;
+          const serializeWithGateway = (request: (typeof sources)[number]) => {
+            const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === request.id);
+            return {
+              ...request,
+              ...this.serializeReturnRequest(request),
+              refundAmountPaisa: request.refundAmountPaisa?.toString() ?? null,
+              subsidyReversalPaisa: request.subsidyReversalPaisa?.toString() ?? null,
+              subsidySellerSharePaisa: request.subsidySellerSharePaisa?.toString() ?? null,
+              subsidyPlatformSharePaisa: request.subsidyPlatformSharePaisa?.toString() ?? null,
+              gatewayRefund: row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null,
+            };
+          };
           return {
             ...sellerOrder,
             storeName: detail?.seller.storeName ?? null,
             storeSlug: detail?.seller.storeSlug ?? null,
             deliveryMode: detail?.deliveryMode ?? null,
             rider: detail?.deliveryAssignments?.[0] ? { name: detail.deliveryAssignments[0].rider.name, status: detail.deliveryAssignments[0].status } : null,
-                        returnRequest: source
-              ? { ...source, ...this.serializeReturnRequest(source), refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null, gatewayRefund: (() => { const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === source.id); return row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null; })() }
-              : null,
+            // Legacy single-value field = newest request; full list included too.
+            returnRequest: source ? serializeWithGateway(source) : null,
+            returnRequests: sources.map(serializeWithGateway),
             paymentProof: (() => {
               const proof = proofs.get(detail.id);
               if (!proof) return null;

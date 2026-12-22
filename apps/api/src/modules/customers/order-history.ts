@@ -220,7 +220,7 @@ export function orderHistoryWhere(
       and.push({ status: "CANCELLED" });
       break;
     case "RETURNED":
-      and.push({ sellerOrders: { some: { returnRequest: { isNot: null } } } });
+      and.push({ sellerOrders: { some: { returnRequests: { some: {} } } } });
       break;
     default:
       break;

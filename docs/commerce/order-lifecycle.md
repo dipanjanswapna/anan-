@@ -13,7 +13,7 @@ Read it together with `docs/commerce/cart-checkout-and-delivery.md` and `docs/se
 | Seller order actions | `apps/api/src/modules/sellers/seller-orders.service.ts` | accept, reject, cancel, pack, shipment status |
 | Delivery / courier / rider | `apps/api/src/modules/delivery/delivery.service.ts` | verified delivery effects, Admin override |
 | Customer cancel / return | `apps/api/src/modules/customers/customer-commerce.service.ts` | partial seller-order cancel, item-wise return |
-| Schema | `apps/api/prisma/schema.prisma`, migrations `20261228000000_order_lifecycle_returns`, `20261229000000_item_quantity_cancel` | `OrderStatus`, `SellerOrder.deliveryVerifiedAt`, `ReturnRequest`, `ReturnItem`, `OrderItem.cancelledQuantity` |
+| Schema | `apps/api/prisma/schema.prisma`, migrations `20261228000000_order_lifecycle_returns`, `20261229000000_item_quantity_cancel`, `20261230000000_multiple_return_requests` | `OrderStatus`, `SellerOrder.deliveryVerifiedAt`, `ReturnRequest`, `ReturnItem`, `OrderItem.cancelledQuantity` |
 
 ## Parent order aggregation
 
@@ -73,11 +73,14 @@ Customer order list UI has a per-item cancel control (quantity input when the li
 - Without `items`, the whole seller order is returned (old payload).
 - Each `orderItemId` must belong to the seller order; quantity must be 1 to the ordered quantity. One row per item per request.
 - `ReturnItem` stores quantity and `refundAmountPaisa`; `ReturnRequest.estimatedRefundPaisa` stores the sum. Refund is computed on the server as `(lineTotal - lineDiscount) * quantity / orderedQuantity` (`computeReturnLineRefund`, rounded down).
-- One return request per seller order: an open/completed request is replayed; a `REJECTED` request can be reopened once, replacing its lines.
-- Admin refund confirmation still runs through the existing return review flow. Gateway refund remains a separate, audited action.
+- A seller order can have several return requests over time (migration `20261230000000_multiple_return_requests` drops the old one-to-one unique index).
+- Units already claimed by a non-rejected request (`REQUESTED`, `APPROVED`, `ITEM_RECEIVED`, `REFUNDED`) cannot be claimed again. A new request must ask for 1 to the remaining quantity of each line. A `REJECTED` request frees its units.
+- An identical open request (same item ids and quantities) is replayed instead of creating a duplicate.
+- The customer order detail returns both `returnRequests` (all requests, newest first) and the legacy `returnRequest` field (newest request) so older screens keep working.
+- Admin refund confirmation still runs through the existing return review flow. The refund cap sums earlier refunded requests for the same seller order. Gateway refund remains a separate, audited action.
 
-Not implemented: multiple open return requests per seller order, pickup/inspection sub-states, return evidence upload, dispute states.
+Not implemented: pickup/inspection sub-states on the return request itself (the separate `ReturnShipment` row tracks pickup and receipt), return evidence upload, dispute states, automated gateway refund confirmation.
 
 ## Known gaps
 
-See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply (including `20261229000000_item_quantity_cancel`), courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin order workspace refactor.
+See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply (including `20261229000000_item_quantity_cancel` and `20261230000000_multiple_return_requests`), courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin order workspace refactor.

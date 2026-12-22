@@ -492,7 +492,7 @@ export class DeliveryService {
         deliverySubsidies: { orderBy: { createdAt: "desc" } },
         subsidyReversals: { orderBy: { createdAt: "desc" } },
         deliveryAssignments: { orderBy: { createdAt: "desc" }, include: { rider: { select: { name: true, phone: true } } } },
-        returnRequest: true,
+        returnRequests: { orderBy: { createdAt: "desc" } },
         order: { select: { id: true, status: true, paymentMethod: true, paymentStatus: true, totalPaisa: true, subtotalPaisa: true, deliveryFeePaisa: true, discountPaisa: true, createdAt: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
       },
     });
@@ -521,7 +521,9 @@ export class DeliveryService {
         subsidies: row.deliverySubsidies.map((s) => ({ id: s.id, source: s.source, amountPaisa: s.amountPaisa.toString(), funding: s.funding, sellerSharePaisa: s.sellerSharePaisa.toString(), platformSharePaisa: s.platformSharePaisa.toString(), baseFeePaisa: s.baseFeePaisa.toString(), finalFeePaisa: s.finalFeePaisa.toString(), billableWeightGrams: s.billableWeightGrams, createdAt: s.createdAt.toISOString() })),
         reversals: row.subsidyReversals.map((r) => ({ id: r.id, reversalPaisa: r.reversalPaisa.toString(), sellerSharePaisa: r.sellerSharePaisa.toString(), platformSharePaisa: r.platformSharePaisa.toString(), refundAmountPaisa: r.refundAmountPaisa.toString(), createdAt: r.createdAt.toISOString() })),
         assignments: row.deliveryAssignments.map((a) => this.serializeAssignment(a)),
-        returnRequest: row.returnRequest ? { id: row.returnRequest.id, status: row.returnRequest.status, refundAmountPaisa: row.returnRequest.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: row.returnRequest.subsidyReversalPaisa?.toString() ?? null } : null,
+        // Legacy field = newest return; the full list keeps earlier partial returns visible.
+        returnRequest: row.returnRequests[0] ? { id: row.returnRequests[0].id, status: row.returnRequests[0].status, refundAmountPaisa: row.returnRequests[0].refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: row.returnRequests[0].subsidyReversalPaisa?.toString() ?? null } : null,
+        returnRequests: row.returnRequests.map((r) => ({ id: r.id, status: r.status, reason: r.reason, refundAmountPaisa: r.refundAmountPaisa?.toString() ?? null, estimatedRefundPaisa: r.estimatedRefundPaisa?.toString() ?? null, createdAt: r.createdAt.toISOString() })),
         siblings: siblings.map((s) => ({ sellerOrderId: s.id, storeName: s.seller.storeName, status: s.status, deliveryMode: s.deliveryMode, subtotalPaisa: s.subtotalPaisa.toString(), deliveryFeePaisa: s.deliveryFeePaisa.toString(), baseFeePaisa: s.deliveryBaseFeePaisa?.toString() ?? null, subsidyPaisa: s.deliverySubsidyPaisa?.toString() ?? null, billableWeightGrams: s.billableWeightGrams, courier: s.shipment ? { courierName: s.shipment.courierName, trackingNumber: s.shipment.trackingNumber, status: s.shipment.status, provider: s.shipment.provider } : null, rider: s.deliveryAssignments[0] ? { name: s.deliveryAssignments[0].rider.name, status: s.deliveryAssignments[0].status } : null })),
       },
     };
@@ -1813,7 +1815,7 @@ export class DeliveryService {
             seller: { select: { storeName: true } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } }, codSettlement: true, failureAttempts: { orderBy: { occurredAt: "asc" }, take: 20 } } },
-            returnRequest: { include: { returnShipment: { include: { events: { orderBy: { occurredAt: "asc" } } } } } },
+            returnRequests: { include: { returnShipment: { include: { events: { orderBy: { occurredAt: "asc" } } } } }, orderBy: { createdAt: "desc" } },
             codSettlement: true,
           },
           orderBy: { createdAt: "asc" },
@@ -1860,7 +1862,10 @@ export class DeliveryService {
               codSettlement: sellerOrder.shipment.codSettlement ? this.serializeCod(sellerOrder.shipment.codSettlement) : null,
             }
           : null,
-        returnShipment: sellerOrder.returnRequest?.returnShipment ? this.serializeReturnShipment(sellerOrder.returnRequest.returnShipment) : null,
+        returnShipment: (() => {
+          const withShipment = sellerOrder.returnRequests.find((request) => request.returnShipment);
+          return withShipment?.returnShipment ? this.serializeReturnShipment(withShipment.returnShipment) : null;
+        })(),
         codSettlement: sellerOrder.codSettlement ? this.serializeCod(sellerOrder.codSettlement) : null,
       })),
     };
@@ -2423,7 +2428,7 @@ export class DeliveryService {
       this.prisma.codSettlement.findMany({
         where: { status: { in: ["DISPUTED", "RECONCILIATION_REQUIRED"] } },
         orderBy: { updatedAt: "desc" }, take: 100,
-        include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequest: { select: { id: true, status: true } } } } },
+        include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequests: { select: { id: true, status: true }, orderBy: { createdAt: "desc" } } } } },
       }),
     ]);
     return {
@@ -2448,7 +2453,8 @@ export class DeliveryService {
         expectedAmountPaisa: c.expectedAmountPaisa.toString(),
         collectedAmountPaisa: c.collectedAmountPaisa?.toString() ?? null,
         sellerPayablePaisa: c.sellerPayablePaisa?.toString() ?? null,
-        returnRequest: c.sellerOrder.returnRequest ? { id: c.sellerOrder.returnRequest.id, status: c.sellerOrder.returnRequest.status } : null,
+        returnRequest: c.sellerOrder.returnRequests[0] ? { id: c.sellerOrder.returnRequests[0].id, status: c.sellerOrder.returnRequests[0].status } : null,
+        returnRequests: c.sellerOrder.returnRequests.map((r) => ({ id: r.id, status: r.status })),
         updatedAt: c.updatedAt.toISOString(),
       })),
       returnShipments: returns.map((r) => ({

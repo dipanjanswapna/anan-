@@ -327,10 +327,10 @@ export class AdminNotificationsService {
         // partial refund cannot be used to recycle the same promotion.
         const siblings = await tx.sellerOrder.findMany({
           where: { orderId: request.sellerOrder.orderId },
-          select: { id: true, status: true, returnRequest: { select: { status: true } } },
+          select: { id: true, status: true, returnRequests: { select: { status: true } } },
         });
         const fullyRefunded = siblings.every(
-          (row) => row.id === request.sellerOrder.id || row.status === "CANCELLED" || row.returnRequest?.status === "REFUNDED",
+          (row) => row.id === request.sellerOrder.id || row.status === "CANCELLED" || row.returnRequests.some((r) => r.status === "REFUNDED"),
         );
         if (fullyRefunded) {
           await this.promotions.release(tx, `PHYSICAL:${request.sellerOrder.orderId}`, { reason: "ORDER_REFUNDED", refund: true });

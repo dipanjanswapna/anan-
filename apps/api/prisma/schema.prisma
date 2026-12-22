@@ -1397,7 +1397,7 @@ model SellerOrder {
   deliverySubsidies           DeliverySubsidy[]
   deliveryAssignments         DeliveryAssignment[]
   subsidyReversals            DeliverySubsidyReversal[]
-  returnRequest               ReturnRequest?
+  returnRequests              ReturnRequest[]
   codSettlement               CodSettlement?
   ledgerEntries               SellerLedgerEntry[]
 
@@ -1852,7 +1852,7 @@ model ShipmentEvent {
 
 model ReturnRequest {
   id                        String                   @id @default(cuid())
-  sellerOrderId             String                   @unique
+  sellerOrderId             String
   customerId                String
   reason                    String
   details                   String?
@@ -1880,6 +1880,7 @@ model ReturnRequest {
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+  @@index([sellerOrderId, createdAt])
 }
 
 /// One returned line inside a ReturnRequest. Quantity is limited to the
