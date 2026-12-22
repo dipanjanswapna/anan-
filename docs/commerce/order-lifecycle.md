@@ -51,7 +51,7 @@ Same-status events are idempotent no-ops. Courier webhooks keep forward progress
 - Verified delivery sources are `COURIER_WEBHOOK`, `COURIER_STATUS_REFRESHED`, `RIDER_CONFIRMED` and `ADMIN_OVERRIDE`. They set `SellerOrder.deliveryVerifiedAt` and `deliveryProofSource` before finance and loyalty effects run.
 - Finance ledger (`SellerFinanceService.recordDelivered`) and loyalty credit (`LoyaltyService.creditDelivered`) run only on verified paths. Both are idempotent per seller order.
 - COD is marked `PAID` only when every seller order is delivered and cash collection is verified (rider amount matches the amount due). A courier webhook or Admin override confirms delivery, not cash; COD stays unpaid with a `CodSettlement` row until Admin reconciliation.
-- Admin override endpoint: `POST /api/v1/admin/delivery/shipments/override` with `{ sellerOrderId, status, reason }`. It needs `PLATFORM_MANAGE`, writes `OrderEvent` and `AdminAuditLog`, and never settles COD. Correcting a `DELIVERED` shipment raises an Admin notification for Finance review; ledger and loyalty are not reversed automatically.
+- Admin override endpoint: `POST /api/v1/admin/delivery/shipments/override` with `{ sellerOrderId, status, reason }`. It needs `PLATFORM_MANAGE`, writes `OrderEvent` and `AdminAuditLog`, and never settles COD. Correcting a `DELIVERED` shipment raises an Admin notification for Finance review; ledger and loyalty are not reversed automatically. Admin UI: Delivery → Finance report → Multi-vendor shipment detail → **Admin status override** (web proxy `/api/admin/delivery/shipments/override`). Refused paths are covered by `apps/api/src/modules/delivery/admin-override-security.spec.ts` (no token, customer session, STAFF without `PLATFORM_MANAGE`).
 
 ## Partial cancellation (customer)
 
@@ -64,7 +64,7 @@ Same-status events are idempotent no-ops. Courier webhooks keep forward progress
 - Every claim is conditional on the observed status and quantity, so a concurrent acceptance fails the cancel instead of overwriting it.
 - A whole-order cancel keeps the original totals snapshot; a partial cancel re-prices the remaining parcels.
 
-Not implemented: item-level cancel UI (API only); seller/admin-reviewed cancellation after acceptance; multiple open return requests.
+Customer order list UI has a per-item cancel control (quantity input when the line has more than one unit) for seller orders still waiting for acceptance, next to the per-store cancel button.
 
 ## Item-wise returns
 
@@ -80,4 +80,4 @@ Not implemented: multiple open return requests per seller order, pickup/inspecti
 
 ## Known gaps
 
-See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply (including `20261229000000_item_quantity_cancel`), courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin override UI, Admin order workspace refactor.
+See KI-099 in `known_issues.md`: real PostgreSQL regression run, migration apply (including `20261229000000_item_quantity_cancel`), courier booking webhook end-to-end tests, automated gateway refund/reconciliation, Admin order workspace refactor.

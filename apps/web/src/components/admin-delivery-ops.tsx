@@ -45,6 +45,8 @@ export function AdminDeliveryOps() {
   const [riderVehicle, setRiderVehicle] = useState("");
   const [riderVehicleNo, setRiderVehicleNo] = useState("");
   const [assignRiderId, setAssignRiderId] = useState("");
+  const [overrideStatus, setOverrideStatus] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
 
   const loadReport = useCallback(async () => {
     const res = await fetch("/api/admin/delivery/finance-report", { cache: "no-store" });
@@ -135,6 +137,21 @@ export function AdminDeliveryOps() {
       if (!res.ok) throw new Error(payload.message || "Shipment not found.");
       setDetail(payload.shipment);
       setDetailId(target);
+    });
+  }
+
+  async function overrideShipment() {
+    const shipment = detail as { sellerOrderId?: string } | null;
+    if (!shipment?.sellerOrderId) { setError("Open a shipment before overriding its status."); return; }
+    if (!overrideStatus) { setError("Choose the corrected shipment status."); return; }
+    if (overrideReason.trim().length < 5) { setError("Write a reason (at least 5 characters) for the override."); return; }
+    await act("override", async () => {
+      const res = await fetch("/api/admin/delivery/shipments/override", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sellerOrderId: shipment.sellerOrderId, status: overrideStatus, reason: overrideReason.trim() }) });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.message || "Shipment status was not overridden.");
+      toast(payload.message || "Shipment status overridden.");
+      setOverrideReason("");
+      await loadDetail(shipment.sellerOrderId ?? "");
     });
   }
 
@@ -255,6 +272,22 @@ export function AdminDeliveryOps() {
                     ))}
                   </div>
                 )}
+                <div className="border-t border-[#EAEAEC] pt-3">
+                  <p className="text-[12px] font-bold text-[#282C3F]">Admin status override</p>
+                  <p className="mt-1 text-[11.5px] text-[#535766]">For a wrong or stuck parcel only. The reason is stored in the order timeline and the audit log. This never settles COD.</p>
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <label className={labelClass}>Corrected status
+                      <select value={overrideStatus} onChange={(e) => setOverrideStatus(e.target.value)} className={field}>
+                        <option value="">Choose status…</option>
+                        {["LABEL_CREATED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_FAILED", "RETURNED"].map((s) => <option key={s} value={s}>{label(s)}</option>)}
+                      </select>
+                    </label>
+                    <label className={`${labelClass} min-w-[220px] flex-1`}>Reason
+                      <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} maxLength={500} placeholder="Why is this correction needed?" className={field} />
+                    </label>
+                    <button type="button" disabled={busy === "override" || !overrideStatus || overrideReason.trim().length < 5} onClick={() => void overrideShipment()} className="inline-flex h-10 items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-4 text-[12px] font-bold text-amber-800 disabled:opacity-50"><AlertTriangle size={14} /> {busy === "override" ? "Overriding…" : "Override status"}</button>
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-end gap-2 border-t border-[#EAEAEC] pt-3">
                   <label className={labelClass}>Assign own rider
                     <select value={assignRiderId} onChange={(e) => setAssignRiderId(e.target.value)} className={field}>
