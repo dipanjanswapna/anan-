@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { WorkerRunner } from "../../database/background-worker";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { syncParentOrderStatus } from "../../database/order-lifecycle";
 
 const EXPIRY_WORKER_LOCK_ID = 71420261129n;
 const EXPIRY_BATCH_SIZE = 100;
@@ -83,17 +84,8 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    const siblings = await tx.sellerOrder.findMany({
-      where: { orderId: item.order.id },
-      select: { status: true },
-    });
-    if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-      const hasAcceptedWork = siblings.some((row) => ["ACCEPTED", "PROCESSING", "SHIPPED", "DELIVERED"].includes(row.status));
-      await tx.order.update({
-        where: { id: item.order.id },
-        data: { status: hasAcceptedWork ? "PROCESSING" : "CANCELLED" },
-      });
-    }
+    // Parent status always comes from the central aggregator (partial statuses included).
+    await syncParentOrderStatus(tx, item.order.id);
 
     await tx.adminNotification.create({
       data: {
