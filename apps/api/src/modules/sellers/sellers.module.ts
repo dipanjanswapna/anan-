@@ -28,8 +28,6 @@ import { AdminProductsController } from "./admin-products.controller";
 import { AdminProductsService } from "./admin-products.service";
 import { AdminMembershipController } from "./admin-membership.controller";
 import { AdminMembershipService } from "./admin-membership.service";
-import { SellerPermissionsController } from "../authorization/seller-permissions.controller";
-import { SellerPermissionsService } from "../authorization/seller-permissions.service";
 
 @Module({
   imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, MediaModule, forwardRef(() => DeliveryModule)],
@@ -46,7 +44,6 @@ import { SellerPermissionsService } from "../authorization/seller-permissions.se
     SellerProductsController,
     AdminProductsController,
     AdminMembershipController,
-    SellerPermissionsController,
   ],
   providers: [
     SellerApplicationsService,
@@ -60,7 +57,6 @@ import { SellerPermissionsService } from "../authorization/seller-permissions.se
     SellerProductsService,
     AdminProductsService,
     AdminMembershipService,
-    SellerPermissionsService,
   ],
 })
 export class SellersModule {}

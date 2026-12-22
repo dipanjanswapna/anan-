@@ -63,7 +63,9 @@ enum OrderStatus {
   PENDING_ADMIN_CONFIRMATION
   PENDING_SELLER_ACCEPTANCE
   PROCESSING
+  PARTIALLY_SHIPPED
   SHIPPED
+  PARTIALLY_COMPLETED
   DELIVERED
   CANCELLED
 }
@@ -91,10 +93,18 @@ enum PaymentMethod {
 
 enum ReturnRequestStatus {
   REQUESTED
+  UNDER_REVIEW
   APPROVED
   REJECTED
+  PICKUP_SCHEDULED
+  PICKED_UP
+  RETURNED
   ITEM_RECEIVED
+  INSPECTED
+  REFUND_PROCESSING
   REFUNDED
+  DISPUTED
+  CANCELLED
 }
 
 enum PaymentStatus {
@@ -1366,6 +1376,11 @@ model SellerOrder {
   billableWeightGrams         Int?
   acceptanceDeadlineAt        DateTime?
   loyaltyCreditedAt           DateTime?
+  /// When delivery was confirmed by a verified source (courier webhook, rider
+  /// or Admin override). Delivery finance and loyalty credit require this.
+  deliveryVerifiedAt          DateTime?
+  /// Source that confirmed the delivery (COURIER_WEBHOOK, RIDER_CONFIRMED, ...).
+  deliveryProofSource         String?
   /// Seller-controlled fulfillment: parcel packed and ready for pickup.
   parcelReadyAt               DateTime?
   parcelWeightGrams           Int?
@@ -1390,7 +1405,7 @@ model SellerOrder {
   deliverySubsidies           DeliverySubsidy[]
   deliveryAssignments         DeliveryAssignment[]
   subsidyReversals            DeliverySubsidyReversal[]
-  returnRequest               ReturnRequest?
+  returnRequests              ReturnRequest[]
   codSettlement               CodSettlement?
   ledgerEntries               SellerLedgerEntry[]
 
@@ -1414,6 +1429,10 @@ model OrderItem {
   productNameEn    String
   productNameBn    String?
   quantity         Int
+  /// Units the customer cancelled before acceptance. `quantity`,
+  /// `lineTotalPaisa` and `discountPaisa` hold only the active (not cancelled)
+  /// part, so packing, returns and money always use the live line.
+  cancelledQuantity Int            @default(0)
   unitPricePaisa   BigInt
   lineTotalPaisa   BigInt
   discountPaisa    BigInt          @default(0)
@@ -1422,6 +1441,7 @@ model OrderItem {
   sellerOrder      SellerOrder     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   product          Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  returnItems      ReturnItem[]
 
   @@index([orderId])
   @@index([sellerOrderId])
@@ -1840,7 +1860,7 @@ model ShipmentEvent {
 
 model ReturnRequest {
   id                        String                   @id @default(cuid())
-  sellerOrderId             String                   @unique
+  sellerOrderId             String
   customerId                String
   reason                    String
   details                   String?
@@ -1853,6 +1873,22 @@ model ReturnRequest {
   refundReference           String?
   refundMethod              String?
   refundAmountPaisa         BigInt?
+  /// Server-computed refund estimate for the returned lines (before finance review).
+  estimatedRefundPaisa      BigInt?
+  /// Evidence uploaded by the customer (image/document URLs). URLs only;
+  /// files are stored via the media service and validated before save.
+  evidenceUrls              String[]                 @default([])
+  /// Customer-facing description of the problem (kept separate from internal notes).
+  customerDescription       String?
+  /// Pickup/inspection/dispute lifecycle timestamps.
+  pickupScheduledAt         DateTime?
+  pickedUpAt                DateTime?
+  returnedAt                DateTime?
+  inspectedAt               DateTime?
+  inspectionNote            String?
+  inspectionResult          String?
+  disputeReason             String?
+  disputeOpenedAt           DateTime?
   subsidyReversalPaisa      BigInt?
   subsidySellerSharePaisa   BigInt?
   subsidyPlatformSharePaisa BigInt?
@@ -1862,9 +1898,27 @@ model ReturnRequest {
   customer                  User                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
   subsidyReversal           DeliverySubsidyReversal?
   returnShipment            ReturnShipment?
+  items                     ReturnItem[]
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+  @@index([sellerOrderId, createdAt])
+}
+
+/// One returned line inside a ReturnRequest. Quantity is limited to the
+/// ordered quantity and at most one row per OrderItem per request.
+model ReturnItem {
+  id                String        @id @default(cuid())
+  returnRequestId   String
+  orderItemId       String
+  quantity          Int
+  refundAmountPaisa BigInt
+  createdAt         DateTime      @default(now())
+  returnRequest     ReturnRequest @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  orderItem         OrderItem     @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([returnRequestId, orderItemId])
+  @@index([orderItemId])
 }
 
 /// One row per courier delivery attempt that failed. Reason, time and the

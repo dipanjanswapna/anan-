@@ -31,6 +31,8 @@ import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
+import { syncParentOrderStatus } from "../../database/order-lifecycle";
+import { isShipmentStatus, shipmentTransition } from "./shipment-lifecycle";
 import { SellerCouriersService } from "./seller-couriers.service";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import {
@@ -180,20 +182,11 @@ export class DeliveryService {
     return { id: row.id, sellerOrderId: row.sellerOrderId, riderId: row.riderId, riderName: row.rider?.name ?? null, riderPhone: row.rider?.phone ?? null, status: row.status, note: row.note, pickedUpAt: row.pickedUpAt?.toISOString() ?? null, outForDeliveryAt: row.outForDeliveryAt?.toISOString() ?? null, deliveredAt: row.deliveredAt?.toISOString() ?? null, failedAt: row.failedAt?.toISOString() ?? null, cancelledAt: row.cancelledAt?.toISOString() ?? null, failureReason: row.failureReason, codCollectedPaisa: row.codCollectedPaisa?.toString() ?? null, codReceivedAt: row.codReceivedAt?.toISOString() ?? null, deliveryProofNote: row.deliveryProofNote ?? null, deliveryProofAt: row.deliveryProofAt?.toISOString() ?? null, attemptNumber: row.attemptNumber ?? 1, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
   }
 
-  private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
-    const siblings = await tx.sellerOrder.findMany({ where: { orderId }, select: { status: true } });
-    if (!siblings.length) return;
-    if (siblings.every((s) => s.status === "DELIVERED")) {
-      // Cash on delivery is collected at the door. With every parcel
-      // delivered the buyer has paid, so the order must not stay "unpaid".
-      const order = await tx.order.findUnique({ where: { id: orderId }, select: { paymentMethod: true } });
-      await tx.order.update({
-        where: { id: orderId },
-        data: { status: "DELIVERED", ...(order?.paymentMethod === "CASH_ON_DELIVERY" ? { paymentStatus: "PAID" as const } : {}) },
-      });
-    } else if (siblings.some((s) => ["SHIPPED", "DELIVERED"].includes(s.status))) {
-      await tx.order.update({ where: { id: orderId }, data: { status: "SHIPPED" } });
-    }
+  private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string, options: { codPaid?: boolean } = {}) {
+    // Central aggregator derives the parent status (including partial states).
+    // COD is marked PAID only when the verified path confirms every parcel was
+    // delivered and the collected cash matched the amount due.
+    await syncParentOrderStatus(tx, orderId, { codPaid: options.codPaid === true });
   }
 
   // ---------------------------------------------------- rider network
@@ -327,10 +320,16 @@ export class DeliveryService {
         }
       }
       const updated = await tx.deliveryAssignment.update({ where: { id: assignmentId }, data, include: { rider: { select: { name: true, phone: true } } } });
+      // Rider confirmation is a verified delivery source; COD is only fully
+      // paid when the collected amount matched what was due.
+      let codPaid = true;
       if (statusInput === "PICKED_UP" || statusInput === "OUT_FOR_DELIVERY") {
         await tx.sellerOrder.updateMany({ where: { id: assignment.sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING", "PENDING_ACCEPTANCE"] } }, data: { status: "SHIPPED" } });
       } else if (statusInput === "DELIVERED") {
-        await tx.sellerOrder.update({ where: { id: assignment.sellerOrderId }, data: { status: "DELIVERED" } });
+        await tx.sellerOrder.update({
+          where: { id: assignment.sellerOrderId },
+          data: { status: "DELIVERED", deliveryVerifiedAt: now, deliveryProofSource: "RIDER_CONFIRMED" },
+        });
         await this.recordDeliveredEffects(tx, assignment.sellerOrderId, assignment.sellerOrder.subtotalPaisa);
         // The rider collected cash in person, so the COD row moves to
         // COLLECTED with the verified rider amount. It is still not SETTLED
@@ -346,6 +345,7 @@ export class DeliveryService {
           const expectedAmount = await this.codExpectedAmountForSellerOrder(tx, so);
           const collectedAmount = typed ?? expectedAmount;
           const mismatch = typed !== null && typed !== expectedAmount;
+          if (mismatch) codPaid = false;
           if (mismatch) {
             // Alert: record the mismatch on the order timeline too.
             await tx.orderEvent.create({
@@ -390,8 +390,92 @@ export class DeliveryService {
         if (!open) await tx.rider.update({ where: { id: rider.id }, data: { status: "AVAILABLE" } });
       }
       await tx.orderEvent.create({ data: { orderId: assignment.sellerOrder.orderId, actorUserId: userId, actorRole: "STAFF", eventType: `RIDER_${statusInput}`, note: statusInput === "FAILED" ? `Rider delivery failed: ${data.failureReason}` : `Rider updated delivery to ${statusInput.replaceAll("_", " ")}.`, metadata: { sellerOrderId: assignment.sellerOrderId, assignmentId, riderId: rider.id } } });
-      await this.syncOrderStatus(tx, assignment.sellerOrder.orderId);
+      await this.syncOrderStatus(tx, assignment.sellerOrder.orderId, { codPaid });
       return { assignment: this.serializeAssignment(updated), message: "Delivery updated." };
+    });
+  }
+
+  /**
+   * Authorised Admin correction of a shipment status. Not a normal action:
+   * it needs PLATFORM_MANAGE, a written reason, writes an AdminAuditLog and
+   * an OrderEvent, and never settles COD. Financial corrections after a
+   * wrong DELIVERED mark are flagged for Finance review instead of reversed
+   * automatically.
+   */
+  async adminOverrideShipmentStatus(
+    authorization: string | undefined,
+    input: { sellerOrderId: string; status: "LABEL_CREATED" | "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"; reason: string },
+  ) {
+    const actor = await this.staffContext(authorization);
+    const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
+    if (reason.length < 5) throw new BadRequestException("Write a reason (at least 5 characters) for the shipment override.");
+    if (!isShipmentStatus(input.status)) throw new BadRequestException("Unsupported shipment status.");
+    const sellerOrderId = input.sellerOrderId.trim();
+    return withSerializableRetry(this.prisma, async (tx) => {
+      const order = await tx.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { id: true, orderId: true, subtotalPaisa: true } });
+      if (!order) throw new NotFoundException("Seller order not found.");
+      const shipment = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
+      if (!shipment) throw new NotFoundException("Shipment not found for this seller order.");
+      const transition = shipmentTransition(shipment.status, input.status, { override: true });
+      if (!transition.allowed) throw new ConflictException(transition.reason ?? "Invalid shipment status transition.");
+      const now = new Date();
+      const previouslyDelivered = shipment.status === "DELIVERED";
+      await tx.courierShipment.update({
+        where: { id: shipment.id },
+        data: {
+          status: input.status,
+          ...(input.status === "PICKED_UP" && !shipment.shippedAt ? { shippedAt: now } : {}),
+          ...(input.status === "DELIVERED" ? { deliveredAt: now } : {}),
+          events: { create: { status: input.status, description: `Admin override: ${reason}`, occurredAt: now, source: "ADMIN_OVERRIDE" } },
+        },
+      });
+      if (input.status === "PICKED_UP" || input.status === "IN_TRANSIT" || input.status === "OUT_FOR_DELIVERY") {
+        await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING"] } }, data: { status: "SHIPPED" } });
+      } else if (input.status === "DELIVERED" && !previouslyDelivered) {
+        await tx.sellerOrder.update({
+          where: { id: sellerOrderId },
+          data: { status: "DELIVERED", deliveryVerifiedAt: now, deliveryProofSource: "ADMIN_OVERRIDE" },
+        });
+        await this.recordDeliveredEffects(tx, sellerOrderId, order.subtotalPaisa);
+      }
+      if (previouslyDelivered && input.status !== "DELIVERED") {
+        // Never auto-reverse ledger or loyalty here: Finance reviews the case.
+        await tx.adminNotification.create({
+          data: {
+            type: "SHIPMENT_OVERRIDE_AFTER_DELIVERY",
+            title: "Delivered shipment corrected by Admin",
+            message: `Shipment for seller order ${sellerOrderId} changed from DELIVERED to ${input.status}. Finance and loyalty records need review. Reason: ${reason}`,
+            targetType: "SELLER_ORDER",
+            targetId: sellerOrderId,
+            dedupeKey: `shipment-override-after-delivery:${sellerOrderId}:${shipment.id}:${now.getTime()}`,
+          },
+        });
+      }
+      await tx.orderEvent.create({
+        data: {
+          orderId: order.orderId,
+          actorUserId: actor.userId,
+          actorRole: "ADMIN",
+          eventType: "ADMIN_SHIPMENT_STATUS_OVERRIDE",
+          note: `Shipment status changed from ${shipment.status} to ${input.status}: ${reason}`,
+          metadata: { sellerOrderId, shipmentId: shipment.id, from: shipment.status, to: input.status, reason },
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "SHIPMENT_STATUS_OVERRIDE",
+          targetType: "CourierShipment",
+          targetId: shipment.id,
+          metadata: { sellerOrderId, orderId: order.orderId, from: shipment.status, to: input.status, reason },
+        },
+      });
+      // Admin override confirms fulfilment, never cash: COD stays unpaid until reconciled.
+      await this.syncOrderStatus(tx, order.orderId, { codPaid: false });
+      return {
+        shipment: { id: shipment.id, sellerOrderId, from: shipment.status, to: input.status, reason },
+        message: "Shipment status overridden. The change is recorded in the audit log.",
+      };
     });
   }
 
@@ -408,7 +492,7 @@ export class DeliveryService {
         deliverySubsidies: { orderBy: { createdAt: "desc" } },
         subsidyReversals: { orderBy: { createdAt: "desc" } },
         deliveryAssignments: { orderBy: { createdAt: "desc" }, include: { rider: { select: { name: true, phone: true } } } },
-        returnRequest: true,
+        returnRequests: { orderBy: { createdAt: "desc" } },
         order: { select: { id: true, status: true, paymentMethod: true, paymentStatus: true, totalPaisa: true, subtotalPaisa: true, deliveryFeePaisa: true, discountPaisa: true, createdAt: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } },
       },
     });
@@ -437,7 +521,9 @@ export class DeliveryService {
         subsidies: row.deliverySubsidies.map((s) => ({ id: s.id, source: s.source, amountPaisa: s.amountPaisa.toString(), funding: s.funding, sellerSharePaisa: s.sellerSharePaisa.toString(), platformSharePaisa: s.platformSharePaisa.toString(), baseFeePaisa: s.baseFeePaisa.toString(), finalFeePaisa: s.finalFeePaisa.toString(), billableWeightGrams: s.billableWeightGrams, createdAt: s.createdAt.toISOString() })),
         reversals: row.subsidyReversals.map((r) => ({ id: r.id, reversalPaisa: r.reversalPaisa.toString(), sellerSharePaisa: r.sellerSharePaisa.toString(), platformSharePaisa: r.platformSharePaisa.toString(), refundAmountPaisa: r.refundAmountPaisa.toString(), createdAt: r.createdAt.toISOString() })),
         assignments: row.deliveryAssignments.map((a) => this.serializeAssignment(a)),
-        returnRequest: row.returnRequest ? { id: row.returnRequest.id, status: row.returnRequest.status, refundAmountPaisa: row.returnRequest.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: row.returnRequest.subsidyReversalPaisa?.toString() ?? null } : null,
+        // Legacy field = newest return; the full list keeps earlier partial returns visible.
+        returnRequest: row.returnRequests[0] ? { id: row.returnRequests[0].id, status: row.returnRequests[0].status, refundAmountPaisa: row.returnRequests[0].refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: row.returnRequests[0].subsidyReversalPaisa?.toString() ?? null } : null,
+        returnRequests: row.returnRequests.map((r) => ({ id: r.id, status: r.status, reason: r.reason, refundAmountPaisa: r.refundAmountPaisa?.toString() ?? null, estimatedRefundPaisa: r.estimatedRefundPaisa?.toString() ?? null, createdAt: r.createdAt.toISOString() })),
         siblings: siblings.map((s) => ({ sellerOrderId: s.id, storeName: s.seller.storeName, status: s.status, deliveryMode: s.deliveryMode, subtotalPaisa: s.subtotalPaisa.toString(), deliveryFeePaisa: s.deliveryFeePaisa.toString(), baseFeePaisa: s.deliveryBaseFeePaisa?.toString() ?? null, subsidyPaisa: s.deliverySubsidyPaisa?.toString() ?? null, billableWeightGrams: s.billableWeightGrams, courier: s.shipment ? { courierName: s.shipment.courierName, trackingNumber: s.shipment.trackingNumber, status: s.shipment.status, provider: s.shipment.provider } : null, rider: s.deliveryAssignments[0] ? { name: s.deliveryAssignments[0].rider.name, status: s.deliveryAssignments[0].status } : null })),
       },
     };
@@ -1729,7 +1815,7 @@ export class DeliveryService {
             seller: { select: { storeName: true } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } }, codSettlement: true, failureAttempts: { orderBy: { occurredAt: "asc" }, take: 20 } } },
-            returnRequest: { include: { returnShipment: { include: { events: { orderBy: { occurredAt: "asc" } } } } } },
+            returnRequests: { include: { returnShipment: { include: { events: { orderBy: { occurredAt: "asc" } } } } }, orderBy: { createdAt: "desc" } },
             codSettlement: true,
           },
           orderBy: { createdAt: "asc" },
@@ -1776,7 +1862,10 @@ export class DeliveryService {
               codSettlement: sellerOrder.shipment.codSettlement ? this.serializeCod(sellerOrder.shipment.codSettlement) : null,
             }
           : null,
-        returnShipment: sellerOrder.returnRequest?.returnShipment ? this.serializeReturnShipment(sellerOrder.returnRequest.returnShipment) : null,
+        returnShipment: (() => {
+          const withShipment = sellerOrder.returnRequests.find((request) => request.returnShipment);
+          return withShipment?.returnShipment ? this.serializeReturnShipment(withShipment.returnShipment) : null;
+        })(),
         codSettlement: sellerOrder.codSettlement ? this.serializeCod(sellerOrder.codSettlement) : null,
       })),
     };
@@ -1929,7 +2018,15 @@ export class DeliveryService {
       const incomingRank = rank[mapped] ?? 0;
       const isRegression = incomingRank > 0 && currentRank >= 5 && mapped !== "RETURNED";
       const isStaleStep = incomingRank > 0 && incomingRank < currentRank;
-      const effectiveMapped = isRegression || isStaleStep ? shipment.status : mapped;
+      // Transition engine guards: terminal states never move again, and a
+      // failed delivery must be re-attempted (OUT_FOR_DELIVERY) before it can
+      // become DELIVERED. Earlier skipped steps are still accepted from a
+      // courier so a missing intermediate webhook cannot block delivery.
+      const blockedByEngine =
+        mapped !== "UNKNOWN" &&
+        mapped !== shipment.status &&
+        (alreadyDelivered || (shipment.status === "DELIVERY_FAILED" && mapped === "DELIVERED") || !isShipmentStatus(mapped));
+      const effectiveMapped = isRegression || isStaleStep || blockedByEngine ? shipment.status : mapped;
       const appliesDelivery = mapped === "DELIVERED" && effectiveMapped === "DELIVERED" && !alreadyDelivered;
       const data: Record<string, unknown> = { providerStatus: update.providerStatus.slice(0, 120) || null };
       if (appliesDelivery) data.deliveredAt = now;
@@ -1942,14 +2039,14 @@ export class DeliveryService {
         data.failedAttemptCount = { increment: 1 };
       }
 
-      const isStaleEvent = isRegression || isStaleStep;
+      const isStaleEvent = isRegression || isStaleStep || blockedByEngine;
       const shouldRecordEvent =
         !isStaleEvent &&
         (shipment.providerStatus !== update.providerStatus || ["DELIVERED", "RETURNED", "DELIVERY_FAILED"].includes(mapped));
-      if (shouldRecordEvent && mapped !== "UNKNOWN") {
+      if (shouldRecordEvent) {
         data.events = {
           create: {
-            status: mapped === "UNKNOWN" ? shipment.status : mapped,
+            status: isShipmentStatus(mapped) ? mapped : shipment.status,
             description: update.description?.slice(0, 500) || `Courier status: ${update.providerStatus}`,
             occurredAt: now,
             source: source === "SELLER_MANUAL" ? "SELLER_MANUAL" : "COURIER",
@@ -1980,8 +2077,18 @@ export class DeliveryService {
       if (mapped === "PICKED_UP" || mapped === "IN_TRANSIT" || mapped === "OUT_FOR_DELIVERY") {
         await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING"] } }, data: { status: "SHIPPED" } });
       } else if (appliesDelivery) {
-        await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
-        await this.recordDeliveredEffects(tx, sellerOrderId, shipment.sellerOrder.subtotalPaisa);
+        // Only a verified courier/refresh source credits delivery effects.
+        const verified = source !== "SELLER_MANUAL";
+        await tx.sellerOrder.update({
+          where: { id: sellerOrderId },
+          data: {
+            status: "DELIVERED",
+            ...(verified
+              ? { deliveryVerifiedAt: now, deliveryProofSource: source === "COURIER_WEBHOOK" ? "COURIER_WEBHOOK" : "COURIER_STATUS_REFRESHED" }
+              : {}),
+          },
+        });
+        if (verified) await this.recordDeliveredEffects(tx, sellerOrderId, shipment.sellerOrder.subtotalPaisa);
       }
       if (shouldRecordEvent) {
         await tx.orderEvent.create({
@@ -1993,13 +2100,11 @@ export class DeliveryService {
             metadata: { sellerOrderId, shipmentId, provider: shipment.provider, providerStatus: update.providerStatus, mapped },
           },
         });
-        const siblings = await tx.sellerOrder.findMany({ where: { orderId: shipment.sellerOrder.orderId }, select: { status: true } });
-        if (siblings.length && siblings.every((s) => s.status === "DELIVERED")) {
-          await tx.order.update({ where: { id: shipment.sellerOrder.orderId }, data: { status: "DELIVERED" } });
-        } else if (siblings.some((s) => s.status === "SHIPPED" || s.status === "DELIVERED")) {
-          await tx.order.update({ where: { id: shipment.sellerOrder.orderId }, data: { status: "SHIPPED" } });
-        }
       }
+      // Parent status always comes from the central aggregator. A courier
+      // webhook confirms delivery, not cash collection: COD stays unpaid until
+      // the collection is verified.
+      await this.syncOrderStatus(tx, shipment.sellerOrder.orderId, { codPaid: false });
       return updated;
     });
   }
@@ -2323,7 +2428,7 @@ export class DeliveryService {
       this.prisma.codSettlement.findMany({
         where: { status: { in: ["DISPUTED", "RECONCILIATION_REQUIRED"] } },
         orderBy: { updatedAt: "desc" }, take: 100,
-        include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequest: { select: { id: true, status: true } } } } },
+        include: { sellerOrder: { select: { seller: { select: { storeName: true } }, returnRequests: { select: { id: true, status: true }, orderBy: { createdAt: "desc" } } } } },
       }),
     ]);
     return {
@@ -2348,7 +2453,8 @@ export class DeliveryService {
         expectedAmountPaisa: c.expectedAmountPaisa.toString(),
         collectedAmountPaisa: c.collectedAmountPaisa?.toString() ?? null,
         sellerPayablePaisa: c.sellerPayablePaisa?.toString() ?? null,
-        returnRequest: c.sellerOrder.returnRequest ? { id: c.sellerOrder.returnRequest.id, status: c.sellerOrder.returnRequest.status } : null,
+        returnRequest: c.sellerOrder.returnRequests[0] ? { id: c.sellerOrder.returnRequests[0].id, status: c.sellerOrder.returnRequests[0].status } : null,
+        returnRequests: c.sellerOrder.returnRequests.map((r) => ({ id: r.id, status: r.status })),
         updatedAt: c.updatedAt.toISOString(),
       })),
       returnShipments: returns.map((r) => ({

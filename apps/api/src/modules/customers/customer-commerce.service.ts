@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { syncParentOrderStatus } from "../../database/order-lifecycle";
+import { computeItemCancelLine, computePartialCancelTotals, computeReturnLineRefund, reduceSellerOrderMoney } from "./order-money";
 import { reserveCartStock } from "../../database/cart-stock";
 import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
@@ -1058,8 +1060,22 @@ export class CustomerCommerceService {
   }
 
 
-  async cancelOrder(authorization: string | undefined, id: string) {
+  async cancelOrder(
+    authorization: string | undefined,
+    id: string,
+    input?: { sellerOrderIds?: string[]; items?: Array<{ orderItemId: string; quantity: number }> },
+  ) {
     const userId = await this.customerId(authorization);
+    const requestedIds = Array.isArray(input?.sellerOrderIds)
+      ? Array.from(new Set(input.sellerOrderIds.filter((value): value is string => typeof value === "string" && value.trim().length > 0)))
+      : [];
+    const requestedItems = Array.isArray(input?.items) ? input.items : [];
+    if (requestedIds.length > 0 && requestedItems.length > 0) {
+      throw new BadRequestException("Cancel either whole seller orders or item quantities, not both.");
+    }
+    if (input?.items !== undefined && requestedItems.length === 0) {
+      throw new BadRequestException("Select at least one item to cancel.");
+    }
     return withSerializableRetry(this.prisma, async (tx) => {
       const order = await tx.order.findFirst({
         where: { id, userId },
@@ -1073,89 +1089,384 @@ export class CustomerCommerceService {
       if (order.paymentStatus === "PAID") {
         throw new BadRequestException("This order is already paid online. Please contact support to cancel and refund it.");
       }
-      // The shopper may cancel only while every seller order still waits for
-      // the seller. Once a seller accepts, cancelling belongs to that seller,
-      // so the customer cannot take stock back after packing has started.
       const cancellableStatuses: OrderStatus[] = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
       const cancellableSellerStatuses = ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"];
-      const sellerAccepted = order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status));
-      if (sellerAccepted) {
-        throw new BadRequestException(
-          "The seller has accepted this order, so you cannot cancel it. Ask the seller to cancel it for you.",
-        );
-      }
-      if (!cancellableStatuses.includes(order.status)) {
-        throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
-      }
+      type OrderRow = (typeof order.sellerOrders)[number];
+      type LineRow = OrderRow["items"][number];
+      type LineCancel = {
+        sellerOrder: OrderRow;
+        item: LineRow;
+        cancelQuantity: number;
+        cancelledLineTotalPaisa: bigint;
+        cancelledDiscountPaisa: bigint;
+        remainingQuantity: number;
+        remainingLineTotalPaisa: bigint;
+        remainingDiscountPaisa: bigint;
+      };
+      const lineCancels: LineCancel[] = [];
+      const itemMode = requestedItems.length > 0;
+      let selectedSellerOrders: OrderRow[] = [];
 
-      for (const sellerOrder of order.sellerOrders) {
-        for (const item of sellerOrder.items) {
-          await restoreOrderItemStock(tx, item);
+      if (itemMode) {
+        // Item-quantity cancellation: only seller orders that still wait for
+        // acceptance can lose individual units. Each line keeps the remaining
+        // active units and records the cancelled count for history.
+        const lineIndex = new Map<string, { sellerOrder: OrderRow; item: LineRow }>();
+        for (const sellerOrder of order.sellerOrders) {
+          for (const item of sellerOrder.items) lineIndex.set(item.id, { sellerOrder, item });
+        }
+        const seen = new Set<string>();
+        for (const row of requestedItems) {
+          if (!row || typeof row.orderItemId !== "string" || !Number.isInteger(row.quantity)) {
+            throw new BadRequestException("Each cancelled item needs an item and a whole quantity.");
+          }
+          if (seen.has(row.orderItemId)) throw new BadRequestException("Each item can appear only once in a cancellation request.");
+          seen.add(row.orderItemId);
+          const found = lineIndex.get(row.orderItemId);
+          if (!found) throw new BadRequestException("A selected item does not belong to this order.");
+          if (!cancellableSellerStatuses.includes(found.sellerOrder.status)) {
+            throw new BadRequestException("One or more selected items belong to a seller order that is already accepted or closed and cannot be cancelled.");
+          }
+          let amounts;
+          try {
+            amounts = computeItemCancelLine(
+              { quantity: found.item.quantity, lineTotalPaisa: found.item.lineTotalPaisa, discountPaisa: found.item.discountPaisa ?? 0n },
+              row.quantity,
+            );
+          } catch {
+            throw new BadRequestException("Cancel quantity must be between 1 and the remaining ordered quantity.");
+          }
+          lineCancels.push({ sellerOrder: found.sellerOrder, item: found.item, cancelQuantity: row.quantity, ...amounts });
+        }
+      } else {
+        const hasSelection = requestedIds.length > 0;
+        const targets = hasSelection ? order.sellerOrders.filter((item) => requestedIds.includes(item.id)) : order.sellerOrders;
+        if (hasSelection) {
+          if (targets.length !== requestedIds.length) {
+            throw new BadRequestException("One or more selected seller orders do not belong to this order.");
+          }
+          if (targets.some((item) => !cancellableSellerStatuses.includes(item.status))) {
+            throw new BadRequestException("One or more selected seller orders are already accepted or closed and cannot be cancelled.");
+          }
+        } else {
+          // Full cancellation stays available only while every seller order waits.
+          const sellerAccepted = order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status));
+          if (sellerAccepted) {
+            throw new BadRequestException(
+              "A seller has accepted this order, so the whole order cannot be cancelled. Cancel only the seller orders that are still waiting.",
+            );
+          }
+          if (!cancellableStatuses.includes(order.status)) {
+            throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
+          }
+        }
+        selectedSellerOrders = targets;
+        for (const sellerOrder of targets) {
+          for (const item of sellerOrder.items) {
+            const amounts = computeItemCancelLine(
+              { quantity: item.quantity, lineTotalPaisa: item.lineTotalPaisa, discountPaisa: item.discountPaisa ?? 0n },
+              item.quantity,
+            );
+            lineCancels.push({ sellerOrder, item, cancelQuantity: item.quantity, ...amounts });
+          }
         }
       }
-      // Both transitions are conditional on the state the checks above
-      // observed. If a concurrent payment callback or seller acceptance
-      // moved the order or its seller orders meanwhile, the cancel fails
-      // instead of overwriting the newer state.
-      const claimedSellerOrders = await tx.sellerOrder.updateMany({
-        where: { orderId: order.id, status: { in: ["PENDING_ACCEPTANCE", "AWAITING_ADMIN_CONFIRMATION"] } },
-        data: { status: "CANCELLED" },
+
+      // Group the cancelled units per seller order and decide which seller
+      // orders close completely: a seller order closes when every active unit
+      // under it is cancelled.
+      const cancelsBySellerOrder = new Map<string, LineCancel[]>();
+      for (const cancel of lineCancels) {
+        const list = cancelsBySellerOrder.get(cancel.sellerOrder.id) ?? [];
+        list.push(cancel);
+        cancelsBySellerOrder.set(cancel.sellerOrder.id, list);
+      }
+      type SellerOrderCancel = { sellerOrder: OrderRow; cancels: LineCancel[]; full: boolean };
+      const sellerOrderCancels = new Map<string, SellerOrderCancel>();
+      if (itemMode) {
+        for (const sellerOrder of order.sellerOrders) {
+          const cancels = cancelsBySellerOrder.get(sellerOrder.id);
+          if (!cancels?.length) continue;
+          const remainingActiveQuantity = sellerOrder.items.reduce((sum, item) => {
+            const cancel = cancels.find((row) => row.item.id === item.id);
+            return sum + (cancel ? cancel.remainingQuantity : item.quantity);
+          }, 0);
+          sellerOrderCancels.set(sellerOrder.id, { sellerOrder, cancels, full: remainingActiveQuantity === 0 });
+        }
+      } else {
+        // A selected seller order is cancelled as a whole, even when it has no
+        // active lines left from an earlier item cancellation.
+        for (const sellerOrder of selectedSellerOrders) {
+          sellerOrderCancels.set(sellerOrder.id, {
+            sellerOrder,
+            cancels: cancelsBySellerOrder.get(sellerOrder.id) ?? [],
+            full: true,
+          });
+        }
+      }
+      const activeRemaining = order.sellerOrders.some((sellerOrder) => {
+        const entry = sellerOrderCancels.get(sellerOrder.id);
+        if (entry) return !entry.full;
+        return !["REJECTED", "CANCELLED"].includes(sellerOrder.status);
       });
-      if (claimedSellerOrders.count !== order.sellerOrders.length) {
-        throw new ConflictException("Seller order state changed while cancelling.");
+      // Whole-order cancellation keeps the original totals snapshot; a partial
+      // cancel re-prices the remaining parcels below.
+      const wholeOrderCloses = !activeRemaining;
+      const partial = !wholeOrderCloses;
+
+      for (const entry of sellerOrderCancels.values()) {
+        for (const cancel of entry.cancels) {
+          // Restore exactly the cancelled units of stock. The line snapshot
+          // stays untouched until the conditional writes below succeed.
+          await restoreOrderItemStock(tx, {
+            productId: cancel.item.productId,
+            variantId: cancel.item.variantId,
+            quantity: cancel.cancelQuantity,
+          });
+        }
+        const cancelledNetPaisa = entry.cancels.reduce(
+          (sum, cancel) => sum + (cancel.cancelledLineTotalPaisa - cancel.cancelledDiscountPaisa),
+          0n,
+        );
+        const cancelledDeliveryPaisa = entry.full ? entry.sellerOrder.deliveryFeePaisa : 0n;
+        const money = reduceSellerOrderMoney(
+          {
+            subtotalPaisa: entry.sellerOrder.subtotalPaisa,
+            platformFundedDiscountPaisa: entry.sellerOrder.platformFundedDiscountPaisa ?? 0n,
+            deliveryFeePaisa: entry.sellerOrder.deliveryFeePaisa,
+          },
+          cancelledNetPaisa,
+          cancelledDeliveryPaisa,
+        );
+        // Conditional on the waiting status observed above: a concurrent
+        // seller acceptance or payment callback fails here instead of being
+        // overwritten.
+        const claimedSellerOrder = await tx.sellerOrder.updateMany({
+          where: { orderId: order.id, id: entry.sellerOrder.id, status: { in: ["PENDING_ACCEPTANCE", "AWAITING_ADMIN_CONFIRMATION"] } },
+          data: { status: entry.full ? "CANCELLED" : entry.sellerOrder.status, ...money },
+        });
+        if (claimedSellerOrder.count !== 1) {
+          throw new ConflictException("Seller order state changed while cancelling.");
+        }
+        for (const cancel of entry.cancels) {
+          const updatedLine = await tx.orderItem.updateMany({
+            where: { id: cancel.item.id, sellerOrderId: entry.sellerOrder.id, quantity: cancel.item.quantity },
+            data: {
+              quantity: cancel.remainingQuantity,
+              lineTotalPaisa: cancel.remainingLineTotalPaisa,
+              discountPaisa: cancel.remainingDiscountPaisa,
+              cancelledQuantity: { increment: cancel.cancelQuantity },
+            },
+          });
+          if (updatedLine.count !== 1) {
+            throw new ConflictException("Order item state changed while cancelling.");
+          }
+        }
       }
-      const claimedOrder = await tx.order.updateMany({
-        where: { id: order.id, status: { in: cancellableStatuses } },
-        data: { status: "CANCELLED" },
-      });
-      if (claimedOrder.count !== 1) {
-        throw new ConflictException("Order state changed while cancelling.");
+      const targetIds = Array.from(sellerOrderCancels.values())
+        .filter((entry) => entry.full)
+        .map((entry) => entry.sellerOrder.id);
+
+      if (!wholeOrderCloses) {
+        // Re-price the remaining parcels from the snapshotted line amounts.
+        // Loyalty spend stays on the order; the refund path handles money
+        // already captured by a gateway.
+        const totals = computePartialCancelTotals(
+          {
+            subtotalPaisa: order.subtotalPaisa,
+            discountPaisa: order.discountPaisa,
+            deliveryFeePaisa: order.deliveryFeePaisa,
+            loyaltyDiscountPaisa: order.loyaltyDiscountPaisa ?? 0n,
+          },
+          Array.from(sellerOrderCancels.values()).map((entry) => ({
+            items: entry.cancels.map((cancel) => ({ lineTotalPaisa: cancel.cancelledLineTotalPaisa, discountPaisa: cancel.cancelledDiscountPaisa })),
+            deliveryFeePaisa: entry.full ? entry.sellerOrder.deliveryFeePaisa : 0n,
+          })),
+        );
+        await tx.order.update({ where: { id: order.id }, data: totals });
+        // Remaining seller orders may now all be accepted: derive the parent.
+        await syncParentOrderStatus(tx, order.id);
+      } else {
+        const claimedOrder = await tx.order.updateMany({
+          where: { id: order.id, status: { in: cancellableStatuses } },
+          data: { status: "CANCELLED" },
+        });
+        if (claimedOrder.count !== 1) {
+          throw new ConflictException("Order state changed while cancelling.");
+        }
+        await this.promotions.release(tx, `PHYSICAL:${order.id}`, { reason: "ORDER_CANCELLED" });
+        if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
+          await this.loyalty.refundSpend(tx, userId, order.id, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);
+        }
       }
-      await this.promotions.release(tx, `PHYSICAL:${order.id}`, { reason: "ORDER_CANCELLED" });
-      if ((order as { loyaltyPointsSpent?: number }).loyaltyPointsSpent) {
-        await this.loyalty.refundSpend(tx, userId, order.id, (order as { loyaltyPointsSpent: number }).loyaltyPointsSpent);
-      }
+      const cancelledItemLines = lineCancels.map((cancel) => ({ orderItemId: cancel.item.id, quantity: cancel.cancelQuantity }));
       await tx.orderEvent.create({
         data: {
           orderId: order.id,
           actorUserId: userId,
           actorRole: "CUSTOMER",
-          eventType: "CUSTOMER_CANCELLED",
-          note: "Customer cancelled before seller acceptance.",
-          metadata: { restoredStockLines: order.sellerOrders.reduce((n, sellerOrder) => n + sellerOrder.items.length, 0) },
+          eventType: partial ? "CUSTOMER_PARTIAL_CANCELLED" : "CUSTOMER_CANCELLED",
+          note: partial
+            ? itemMode
+              ? `Customer cancelled ${cancelledItemLines.length} item lines before acceptance.`
+              : `Customer cancelled ${targetIds.length} of ${order.sellerOrders.length} seller orders before acceptance.`
+            : "Customer cancelled before seller acceptance.",
+          metadata: {
+            restoredStockLines: lineCancels.length,
+            cancelledQuantity: lineCancels.reduce((sum, cancel) => sum + cancel.cancelQuantity, 0),
+            cancelledSellerOrderIds: targetIds,
+            ...(itemMode ? { cancelledItems: cancelledItemLines } : {}),
+            partial,
+          },
         },
       });
-      return { cancelled: true, replayed: false, message: "Order cancelled and reserved stock restored." };
+      return {
+        cancelled: true,
+        replayed: false,
+        partial,
+        cancelledSellerOrderIds: targetIds,
+        ...(itemMode ? { cancelledItems: cancelledItemLines } : {}),
+        message: partial
+          ? itemMode
+            ? "Selected items were cancelled and their reserved stock restored."
+            : "Selected seller orders cancelled and their reserved stock restored."
+          : "Order cancelled and reserved stock restored.",
+      };
     });
   }
 
-  async requestReturn(authorization: string | undefined, sellerOrderId: string, input: { reason: string; details?: string }) {
+  /** Convert BigInt money fields (request, estimate, line refunds) to strings. */
+  private serializeReturnRequest<
+    T extends {
+      refundAmountPaisa?: bigint | null;
+      estimatedRefundPaisa?: bigint | null;
+      items?: Array<{ refundAmountPaisa: bigint }>;
+    },
+  >(request: T) {
+    return {
+      ...request,
+      refundAmountPaisa: request.refundAmountPaisa?.toString() ?? null,
+      estimatedRefundPaisa: request.estimatedRefundPaisa?.toString() ?? null,
+      items: (request.items ?? []).map((item) => ({ ...item, refundAmountPaisa: item.refundAmountPaisa.toString() })),
+    };
+  }
+
+  async requestReturn(
+    authorization: string | undefined,
+    sellerOrderId: string,
+    input: { reason: string; details?: string; customerDescription?: string; evidenceUrls?: string[]; items?: Array<{ orderItemId: string; quantity: number }> },
+  ) {
     const userId = await this.customerId(authorization);
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     const details = typeof input.details === "string" ? input.details.trim() : "";
+    const customerDescription = typeof input.customerDescription === "string" ? input.customerDescription.trim() : "";
+    const evidenceUrls = Array.isArray(input.evidenceUrls)
+      ? input.evidenceUrls.filter((value): value is string => typeof value === "string" && /^https?:\/\//i.test(value.trim())).map((value) => value.trim()).slice(0, 10)
+      : [];
+    if (customerDescription.length > 1500) throw new BadRequestException("Customer description must be 1,500 characters or fewer.");
     const allowedReasons = ["DAMAGED", "WRONG_ITEM", "MISSING_PARTS", "NOT_AS_DESCRIBED", "OTHER"];
     if (!allowedReasons.includes(reason)) throw new BadRequestException("Choose a valid return reason.");
     if (details.length > 1500) throw new BadRequestException("Return details must be 1,500 characters or fewer.");
     return withSerializableRetry(this.prisma, async (tx) => {
       const sellerOrder = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, order: { userId } },
-        include: { order: { select: { id: true } }, returnRequest: true },
+        include: { order: { select: { id: true } }, items: true, returnRequests: { include: { items: true }, orderBy: { createdAt: "desc" } } },
       });
       if (!sellerOrder) throw new NotFoundException("Order item not found.");
       if (sellerOrder.status !== "DELIVERED") throw new BadRequestException("Returns can only be requested for delivered seller orders.");
-      if (sellerOrder.returnRequest) return { returnRequest: sellerOrder.returnRequest, replayed: true };
       const windowDays = Number(process.env.RETURN_REQUEST_WINDOW_DAYS ?? 7);
       const shipment = await tx.courierShipment.findUnique({ where: { sellerOrderId }, select: { deliveredAt: true } });
       const deliveredOn = shipment?.deliveredAt ?? sellerOrder.updatedAt;
       const deadline = new Date(deliveredOn.getTime() + windowDays * 24 * 60 * 60 * 1000);
       if (new Date() > deadline) throw new BadRequestException("The return request window has expired.");
-      const request = await tx.returnRequest.create({ data: { sellerOrderId, customerId: userId, reason, details: details || null } });
+
+      // Item-wise return: each line needs a product line and a quantity from 1
+      // to the ordered quantity. Without lines the whole parcel is returned
+      // (backwards compatible with the old payload). Refund amount is always
+      // computed here from the purchase snapshot, never sent by the browser.
+      const lineById = new Map(sellerOrder.items.map((line) => [line.id, line]));
+      if (input.items !== undefined && (!Array.isArray(input.items) || input.items.length === 0)) {
+        throw new BadRequestException("Select at least one item to return.");
+      }
+      const requestedLines = input.items ?? sellerOrder.items.map((line) => ({ orderItemId: line.id, quantity: line.quantity }));
+      const seen = new Set<string>();
+      // Rejected requests do not reserve quantity; every other request does,
+      // so several partial returns cannot claim more units than were bought.
+      const claimedQuantity = new Map<string, number>();
+      const liveRequests = sellerOrder.returnRequests.filter((request) => request.status !== "REJECTED");
+      for (const request of liveRequests) {
+        for (const item of request.items) {
+          claimedQuantity.set(item.orderItemId, (claimedQuantity.get(item.orderItemId) ?? 0) + item.quantity);
+        }
+      }
+      const basicLines = requestedLines.map((row) => {
+        if (!row || typeof row.orderItemId !== "string" || !Number.isInteger(row.quantity)) {
+          throw new BadRequestException("Each return line needs an item and a whole quantity.");
+        }
+        if (seen.has(row.orderItemId)) throw new BadRequestException("Each item can appear only once in a return request.");
+        seen.add(row.orderItemId);
+        if (!lineById.has(row.orderItemId)) throw new BadRequestException("A selected item does not belong to this seller order.");
+        return { orderItemId: row.orderItemId, quantity: row.quantity };
+      });
+      // Idempotency: an identical active request is replayed instead of
+      // creating a duplicate open request for the same units. Checked before
+      // the remaining-quantity cap because that request itself holds the units.
+      const signature = (items: Array<{ orderItemId: string; quantity: number }>) =>
+        items.map((item) => `${item.orderItemId}:${item.quantity}`).sort().join("|");
+      const wanted = signature(basicLines);
+      const replay = liveRequests.find(
+        (request) => request.status !== "REFUNDED" && signature(request.items) === wanted,
+      );
+      if (replay) {
+        return { returnRequest: this.serializeReturnRequest(replay), replayed: true };
+      }
+      const returnLines = basicLines.map((row) => {
+        const line = lineById.get(row.orderItemId)!;
+        const remaining = line.quantity - (claimedQuantity.get(line.id) ?? 0);
+        if (remaining <= 0) {
+          throw new BadRequestException("This item has already been returned or has an open return request.");
+        }
+        if (row.quantity <= 0 || row.quantity > remaining) {
+          throw new BadRequestException(
+            remaining < line.quantity
+              ? `Return quantity must be between 1 and the remaining ${remaining} for this item.`
+              : "Return quantity must be between 1 and the ordered quantity.",
+          );
+        }
+        // Buyer paid for the line = line total minus the line discount.
+        const refundAmountPaisa = computeReturnLineRefund(line, row.quantity);
+        return { orderItemId: line.id, quantity: row.quantity, refundAmountPaisa };
+      });
+      const estimatedRefundPaisa = returnLines.reduce((sum, row) => sum + row.refundAmountPaisa, 0n);
+      const request = await tx.returnRequest.create({
+        data: {
+          sellerOrderId,
+          customerId: userId,
+          reason,
+          details: details || null,
+          customerDescription: customerDescription || null,
+          evidenceUrls,
+          estimatedRefundPaisa,
+          items: { create: returnLines },
+        },
+        include: { items: true },
+      });
       await tx.orderEvent.create({
         data: { orderId: sellerOrder.order.id, actorUserId: userId, actorRole: "CUSTOMER",
           eventType: "CUSTOMER_RETURN_REQUESTED", note: "Customer submitted a return request.",
-          metadata: { sellerOrderId, returnRequestId: request.id, reason } },
+          metadata: {
+            sellerOrderId,
+            returnRequestId: request.id,
+            reason,
+            itemCount: returnLines.length,
+            estimatedRefundPaisa: estimatedRefundPaisa.toString(),
+          } },
       });
-      return { returnRequest: request, replayed: false, message: "Return request submitted for seller review." };
+      return {
+        returnRequest: this.serializeReturnRequest(request),
+        replayed: false,
+        message: "Return request submitted for seller review.",
+      };
     });
   }
 
@@ -1183,7 +1494,7 @@ export class CustomerCommerceService {
         sellerOrders: {
           include: {
             seller: { select: { storeName: true, storeSlug: true } },
-            returnRequest: { select: { status: true } },
+            returnRequests: { select: { status: true }, orderBy: { createdAt: "desc" } },
             items: {
               include: {
                 product: {
@@ -1206,7 +1517,7 @@ export class CustomerCommerceService {
       this.prisma.order.count({ where }),
       this.prisma.order.groupBy({ by: ["status"], where: countsWhere, _count: { _all: true } }),
       this.prisma.order.count({
-        where: { AND: [countsWhere, { sellerOrders: { some: { returnRequest: { isNot: null } } } }] },
+        where: { AND: [countsWhere, { sellerOrders: { some: { returnRequests: { some: {} } } } }] },
       }),
     ]);
     // Order items keep a product snapshot for the name and price, but the
@@ -1222,7 +1533,9 @@ export class CustomerCommerceService {
           subtotalPaisa: sellerOrder.subtotalPaisa.toString(),
           deliveryFeePaisa: sellerOrder.deliveryFeePaisa.toString(),
           acceptanceDeadlineAt: sellerOrder.acceptanceDeadlineAt,
-          returnStatus: sellerOrder.returnRequest?.status ?? null,
+          // Legacy single-value field kept: the newest return request status.
+          returnStatus: sellerOrder.returnRequests[0]?.status ?? null,
+          returnStatuses: sellerOrder.returnRequests.map((request) => request.status),
           items: sellerOrder.items.map((item) => ({
             id: item.id,
             productId: item.productId,
@@ -1266,7 +1579,7 @@ export class CustomerCommerceService {
             items: true,
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
-            returnRequest: true,
+            returnRequests: { include: { items: true }, orderBy: { createdAt: "desc" } },
           },
         },
         events: {
@@ -1285,7 +1598,7 @@ export class CustomerCommerceService {
     const history = buildOrderHistory(rawEvents ?? [], { id: order.id, createdAt: order.createdAt });
     // Customer-safe gateway refund step per return. Money status only;
     // provider IDs and internal references never leave the server.
-    const returnIds = order.sellerOrders.map((row) => row.returnRequest?.id).filter(Boolean) as string[];
+    const returnIds = order.sellerOrders.flatMap((row) => row.returnRequests.map((request) => request.id));
     const gatewayRefunds = returnIds.length
       ? await this.prisma.gatewayRefund.findMany({ where: { returnRequestId: { in: returnIds } }, orderBy: { createdAt: "desc" } })
       : [];
@@ -1300,16 +1613,29 @@ export class CustomerCommerceService {
         // inside the nested relation too so the response keeps string money.
         sellerOrders: serialized.sellerOrders.map((sellerOrder, index) => {
           const detail = order.sellerOrders[index];
-          const source = detail?.returnRequest ?? null;
+          const sources = detail?.returnRequests ?? [];
+          const source = sources[0] ?? null;
+          const serializeWithGateway = (request: (typeof sources)[number]) => {
+            const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === request.id);
+            return {
+              ...request,
+              ...this.serializeReturnRequest(request),
+              refundAmountPaisa: request.refundAmountPaisa?.toString() ?? null,
+              subsidyReversalPaisa: request.subsidyReversalPaisa?.toString() ?? null,
+              subsidySellerSharePaisa: request.subsidySellerSharePaisa?.toString() ?? null,
+              subsidyPlatformSharePaisa: request.subsidyPlatformSharePaisa?.toString() ?? null,
+              gatewayRefund: row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null,
+            };
+          };
           return {
             ...sellerOrder,
             storeName: detail?.seller.storeName ?? null,
             storeSlug: detail?.seller.storeSlug ?? null,
             deliveryMode: detail?.deliveryMode ?? null,
             rider: detail?.deliveryAssignments?.[0] ? { name: detail.deliveryAssignments[0].rider.name, status: detail.deliveryAssignments[0].status } : null,
-                        returnRequest: source
-              ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null, gatewayRefund: (() => { const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === source.id); return row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null; })() }
-              : null,
+            // Legacy single-value field = newest request; full list included too.
+            returnRequest: source ? serializeWithGateway(source) : null,
+            returnRequests: sources.map(serializeWithGateway),
             paymentProof: (() => {
               const proof = proofs.get(detail.id);
               if (!proof) return null;

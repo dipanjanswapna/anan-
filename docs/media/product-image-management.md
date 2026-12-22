@@ -30,7 +30,7 @@ When `AWS_S3_BUCKET` is missing, the API switches to a local driver instead of f
 - `DELETE /api/v1/sellers/me/products/:productId/images/:imageId` and `DELETE /api/v1/admin/products/:productId/images/:imageId` — removes the picture from the product. A live (`APPROVED`) or submitted (`PENDING_APPROVAL`) listing keeps at least one picture. If the default picture is removed, the next picture becomes default. The stored file is removed later by the orphan media sweep once no database row points at it.
 - The web proxy routes are `/api/seller/products/:productId/images/:imageId` and `/api/admin/products/:id/images/:imageId` (`PATCH` and `DELETE`).
 
-The uploader and picture controls are inside the Add-a-product form, the seller product editor (`SellerProductImages`) and the Admin product editor (`AdminProductEditor`). There is no separate images page and no Admin image queue.
+The uploader and picture controls are inside the Add-a-product form, the seller product editor (`MediaStudio` inside `seller-product-form.tsx`) and the Admin product editor (`AdminProductEditor`). There is no separate images page and no Admin image queue.
 
 ## Required configuration
 

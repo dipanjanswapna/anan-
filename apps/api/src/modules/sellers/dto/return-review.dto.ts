@@ -15,8 +15,8 @@ export class ReviewSellerReturnDto {
 export const GATEWAY_REFUND_PROVIDERS = ["SSLCOMMERZ", "BKASH"] as const;
 
 export class ReviewAdminReturnDto {
-  @IsIn(["APPROVE", "REJECT", "ITEM_RECEIVED", "REFUNDED", "GATEWAY_REFUND"])
-  action!: "APPROVE" | "REJECT" | "ITEM_RECEIVED" | "REFUNDED" | "GATEWAY_REFUND";
+  @IsIn(["APPROVE", "REJECT", "UNDER_REVIEW", "ITEM_RECEIVED", "SCHEDULE_PICKUP", "MARK_PICKED_UP", "MARK_RETURNED", "INSPECT", "START_REFUND_PROCESSING", "REFUNDED", "GATEWAY_REFUND", "OPEN_DISPUTE", "RESOLVE_DISPUTE"])
+  action!: "APPROVE" | "REJECT" | "UNDER_REVIEW" | "ITEM_RECEIVED" | "SCHEDULE_PICKUP" | "MARK_PICKED_UP" | "MARK_RETURNED" | "INSPECT" | "START_REFUND_PROCESSING" | "REFUNDED" | "GATEWAY_REFUND" | "OPEN_DISPUTE" | "RESOLVE_DISPUTE";
 
   @IsOptional()
   @IsString()
@@ -44,4 +44,19 @@ export class ReviewAdminReturnDto {
   @IsOptional()
   @IsIn(GATEWAY_REFUND_PROVIDERS)
   refundProvider?: (typeof GATEWAY_REFUND_PROVIDERS)[number];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  inspectionNote?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  inspectionResult?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  disputeReason?: string;
 }

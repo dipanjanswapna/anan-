@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { syncParentOrderStatus } from "../../database/order-lifecycle";
+import { sellerManualMaySetStatus, shipmentTransition } from "../delivery/shipment-lifecycle";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { DeliveryService } from "../delivery/delivery.service";
@@ -34,10 +36,14 @@ export class SellerOrdersService {
 
   async dashboard(authorization?: string) {
     const { seller } = await this.sellerContext(authorization);
-    const [pending, active, completed, recent] = await Promise.all([
-      this.prisma.sellerOrder.count({ where: { sellerId: seller.id, status: "PENDING_ACCEPTANCE" } }),
-      this.prisma.sellerOrder.count({ where: { sellerId: seller.id, status: { in: ["ACCEPTED", "PROCESSING", "SHIPPED"] } } }),
-      this.prisma.sellerOrder.count({ where: { sellerId: seller.id, status: "DELIVERED" } }),
+    const now = new Date();
+    const [grouped, readyToShip, returnRequests, delayed, recent] = await Promise.all([
+      this.prisma.sellerOrder.groupBy({ by: ["status"], where: { sellerId: seller.id }, _count: { _all: true } }),
+      // Packed parcels waiting for pickup: a separate bucket from unpacked processing.
+      this.prisma.sellerOrder.count({ where: { sellerId: seller.id, status: { in: ["ACCEPTED", "PROCESSING"] }, parcelReadyAt: { not: null } } }),
+      this.prisma.returnRequest.count({ where: { sellerOrder: { sellerId: seller.id }, status: { in: ["REQUESTED", "APPROVED"] } } }),
+      // Past the acceptance deadline and still waiting: needs seller attention.
+      this.prisma.sellerOrder.count({ where: { sellerId: seller.id, status: "PENDING_ACCEPTANCE", acceptanceDeadlineAt: { lt: now } } }),
       this.prisma.sellerOrder.findMany({
         where: { sellerId: seller.id },
         orderBy: { createdAt: "desc" },
@@ -45,9 +51,27 @@ export class SellerOrdersService {
         include: { order: { select: { id: true, createdAt: true, addressSnapshot: true, user: { select: { name: true, phone: true } } } }, items: true },
       }),
     ]);
+    const count = (status: string) => grouped.find((row) => row.status === status)?._count._all ?? 0;
+    const pending = count("PENDING_ACCEPTANCE");
+    const completed = count("DELIVERED");
+    const active = count("ACCEPTED") + count("PROCESSING") + count("SHIPPED");
     return {
       seller,
-      stats: { pending, active, completed },
+      stats: {
+        pending,
+        active,
+        completed,
+        awaitingAdminConfirmation: count("AWAITING_ADMIN_CONFIRMATION"),
+        accepted: count("ACCEPTED"),
+        processing: count("PROCESSING"),
+        readyToShip,
+        shipped: count("SHIPPED"),
+        delivered: completed,
+        rejected: count("REJECTED"),
+        cancelled: count("CANCELLED"),
+        returnRequests,
+        delayed,
+      },
       orders: recent.map((item) => ({
         id: item.id, status: item.status, subtotalPaisa: item.subtotalPaisa.toString(),
         parcelReadyAt: (item as { parcelReadyAt?: Date | null }).parcelReadyAt?.toISOString() ?? null,
@@ -191,14 +215,8 @@ export class SellerOrdersService {
           metadata: { sellerOrderId: item.id, sellerId: seller.id, reason },
         },
       });
-      const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
-      if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-        const allClosed = siblings.every((row) => ["REJECTED", "CANCELLED"].includes(row.status));
-        await tx.order.update({
-          where: { id: item.order.id },
-          data: { status: allClosed ? "CANCELLED" : "PROCESSING" },
-        });
-      }
+      // Parent status is derived from every seller order, never from this one action.
+      await syncParentOrderStatus(tx, item.order.id);
       return { id: item.id, status: "CANCELLED" as const };
     });
     return { sellerOrder: result, message: "Order cancelled and stock restored." };
@@ -237,11 +255,8 @@ export class SellerOrdersService {
           metadata: { sellerOrderId: item.id, sellerId: seller.id, ...(rejectReason ? { rejectionReason: rejectReason } : {}) },
         },
       });
-      const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
-      if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-        const allRejected = siblings.every((row) => row.status === "REJECTED" || row.status === "CANCELLED");
-        await tx.order.update({ where: { id: item.order.id }, data: { status: allRejected ? "CANCELLED" : "PROCESSING" } });
-      }
+      // Parent status is derived from every seller order, never from this one action.
+      await syncParentOrderStatus(tx, item.order.id);
       return { id: item.id, status: nextStatus, expired };
     });
     return {
@@ -300,54 +315,55 @@ export class SellerOrdersService {
 
   async updateShipmentStatus(authorization: string | undefined, sellerOrderId: string, input: { status: "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"; description?: string }) {
     const { seller, userId } = await this.sellerContext(authorization);
-    const order = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true, orderId: true, order: { select: { paymentMethod: true } } } });
+    // Delivery confirmation is proof-based: a seller's word is not proof.
+    // Verified delivery (courier webhook, authenticated rider, Admin override)
+    // is the only path that credits finance and loyalty points.
+    if (!sellerManualMaySetStatus(input.status)) {
+      throw new ConflictException(
+        input.status === "DELIVERED"
+          ? "Delivery is confirmed by the courier webhook, an authenticated rider, or an Admin override. The seller cannot mark the parcel delivered by hand."
+          : "Unsupported shipment status.",
+      );
+    }
+    const order = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true, orderId: true } });
     if (!order) throw new NotFoundException("Seller order not found.");
     const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId } });
     if (!shipment) throw new NotFoundException("Create courier tracking details before updating shipment status.");
     // The seller must mark the parcel ready before any courier hand-over
-    // status. Without this, accept -> shipment -> DELIVERED skips packing.
+    // status. Without this, accept -> shipment -> delivered skips packing.
     const readyOrder = await this.prisma.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { parcelReadyAt: true } });
     if (!readyOrder?.parcelReadyAt) throw new ConflictException("Mark the parcel ready for pickup before updating courier status.");
+    // Central transition engine: LABEL_CREATED -> PICKED_UP -> IN_TRANSIT ->
+    // OUT_FOR_DELIVERY -> DELIVERED / DELIVERY_FAILED -> reattempt / RETURNED.
+    const transition = shipmentTransition(shipment.status, input.status);
+    if (!transition.allowed) throw new ConflictException(transition.reason ?? "Invalid shipment status transition.");
+    if (shipment.status === input.status) throw new ConflictException(`Shipment is already ${input.status}.`);
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const now = new Date();
+      const current = await tx.courierShipment.findUnique({ where: { id: shipment.id }, select: { status: true, shippedAt: true } });
+      if (!current || current.status !== shipment.status) throw new ConflictException("Shipment status changed while updating.");
       const updated = await tx.courierShipment.update({
         where: { id: shipment.id },
         data: {
           status: input.status,
-          ...(input.status === "PICKED_UP" && !shipment.shippedAt ? { shippedAt: now } : {}),
-          ...(input.status === "DELIVERED" ? { deliveredAt: now } : {}),
+          ...(input.status === "PICKED_UP" && !current.shippedAt ? { shippedAt: now } : {}),
+          ...(input.status === "DELIVERY_FAILED"
+            ? { failureReason: "OTHER" as const, lastFailedAttemptAt: now, failedAttemptCount: { increment: 1 } }
+            : {}),
           events: { create: { status: input.status, description: input.description?.trim() || null, occurredAt: now, source: "SELLER_MANUAL" } },
         },
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
       if (input.status === "PICKED_UP" || input.status === "IN_TRANSIT" || input.status === "OUT_FOR_DELIVERY") {
-        await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "SHIPPED" } });
-      } else if (input.status === "DELIVERED") {
-        await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
-        await this.finance.recordDelivered(tx, sellerOrderId);
-        const deliveredOrder = await tx.sellerOrder.findUniqueOrThrow({
-          where: { id: sellerOrderId },
-          select: { subtotalPaisa: true, order: { select: { userId: true } } },
-        });
-        await this.loyalty.creditDelivered(tx, sellerOrderId, deliveredOrder.order.userId, deliveredOrder.subtotalPaisa);
+        await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING"] } }, data: { status: "SHIPPED" } });
       }
       await tx.orderEvent.create({
         data: { orderId: order.orderId, actorUserId: userId, actorRole: "SELLER", eventType: "COURIER_SHIPMENT_STATUS_UPDATED",
           note: input.description?.trim() || `Courier shipment status changed to ${input.status}.`,
-          metadata: { sellerOrderId, shipmentId: shipment.id, status: input.status } },
+          metadata: { sellerOrderId, shipmentId: shipment.id, status: input.status, source: "SELLER_MANUAL" } },
       });
-      const siblingStatuses = await tx.sellerOrder.findMany({ where: { orderId: order.orderId }, select: { status: true } });
-      if (siblingStatuses.length && siblingStatuses.every((item) => item.status === "DELIVERED")) {
-        // Cash on delivery is collected at the door. Once every parcel of this
-        // order is delivered the buyer has paid in full, so the order must not
-        // stay "unpaid": refunds, receipts and the payment proof read this.
-        await tx.order.update({
-          where: { id: order.orderId },
-          data: { status: "DELIVERED", ...(order.order.paymentMethod === "CASH_ON_DELIVERY" ? { paymentStatus: "PAID" as const } : {}) },
-        });
-      } else if (siblingStatuses.some((item) => item.status === "SHIPPED" || item.status === "DELIVERED")) {
-        await tx.order.update({ where: { id: order.orderId }, data: { status: "SHIPPED" } });
-      }
+      // Parent status always comes from the central aggregator (partial statuses included).
+      await syncParentOrderStatus(tx, order.orderId);
       return updated;
     });
     return { shipment: result };
@@ -510,6 +526,7 @@ export class SellerOrdersService {
       take: 100,
       include: {
         customer: { select: { name: true, phone: true } },
+        items: true,
         sellerOrder: {
           select: {
             id: true, status: true, orderId: true,
@@ -523,6 +540,8 @@ export class SellerOrdersService {
       requests: requests.map((request) => ({
         ...request,
         refundAmountPaisa: request.refundAmountPaisa?.toString() ?? null,
+        estimatedRefundPaisa: request.estimatedRefundPaisa?.toString() ?? null,
+        items: request.items.map((item) => ({ ...item, refundAmountPaisa: item.refundAmountPaisa.toString() })),
       })),
     };
   }
@@ -576,7 +595,7 @@ export class SellerOrdersService {
         });
       }
       return {
-        returnRequest: { ...updated, refundAmountPaisa: updated.refundAmountPaisa?.toString() ?? null },
+        returnRequest: { ...updated, refundAmountPaisa: updated.refundAmountPaisa?.toString() ?? null, estimatedRefundPaisa: updated.estimatedRefundPaisa?.toString() ?? null },
         message: input.decision === "APPROVED" ? "Return request approved. Refund and pickup are not initiated." : "Return request rejected and flagged for admin oversight.",
       };
     });

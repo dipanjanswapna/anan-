@@ -45,7 +45,10 @@ function harness({ claimCount }: { claimCount: number }) {
       findMany: jest.fn(async () => []),
     },
     product: { update: jest.fn(async () => ({})) },
-    order: { update: jest.fn(async () => ({})) },
+    order: {
+      findUnique: jest.fn(async () => ({ status: "PROCESSING", paymentMethod: "CASH_ON_DELIVERY", paymentStatus: "UNPAID" })),
+      update: jest.fn(async () => ({})),
+    },
     orderEvent: { create: jest.fn(async () => ({})) },
   };
   const prisma = {

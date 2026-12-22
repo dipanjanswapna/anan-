@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, P
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
 import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, ReconcileCodDto, RecordDeliveryFailureDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateReturnShipmentDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto , RedxChargeDto , CreateRedxPickupStoreDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
+import { AdminOverrideShipmentDto } from "./dto/admin-override-shipment.dto";
 import { SellerCouriersService } from "./seller-couriers.service";
 
 /**
@@ -79,6 +80,15 @@ export class AdminDeliveryController {
   @Get("shipments/detail")
   shipmentDetail(@Headers("authorization") authorization?: string, @Query("sellerOrderId") sellerOrderId?: string) {
     return this.delivery.adminShipmentDetail(authorization, sellerOrderId ?? "");
+  }
+
+  /** Authorised Admin shipment status correction with mandatory reason + audit. */
+  @Post("shipments/override")
+  overrideShipment(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: AdminOverrideShipmentDto,
+  ) {
+    return this.delivery.adminOverrideShipmentStatus(authorization, input);
   }
 
   @Get("finance-report")

@@ -139,7 +139,17 @@ const PENDING_ORDER_SNAPSHOT = {
   userId: "u1",
   status: "PENDING_SELLER_ACCEPTANCE",
   paymentStatus: "UNPAID",
-  sellerOrders: [{ orderId: "o1", id: "so1", status: "PENDING_ACCEPTANCE", items: [] }],
+  sellerOrders: [
+    {
+      orderId: "o1",
+      id: "so1",
+      status: "PENDING_ACCEPTANCE",
+      subtotalPaisa: 10000n,
+      platformFundedDiscountPaisa: 0n,
+      deliveryFeePaisa: 1000n,
+      items: [],
+    },
+  ],
 };
 
 describe("order cancel vs payment callback: cancel transitions", () => {
@@ -162,6 +172,8 @@ describe("order cancel vs payment callback: cancel transitions", () => {
     await expect(service.cancelOrder(AUTH, "o1")).resolves.toEqual({
       cancelled: true,
       replayed: false,
+      partial: false,
+      cancelledSellerOrderIds: ["so1"],
       message: "Order cancelled and reserved stock restored.",
     });
     expect(state.order.status).toBe("CANCELLED");

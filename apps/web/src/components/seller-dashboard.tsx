@@ -16,7 +16,18 @@ type SellerOrder = {
 };
 type Payload = {
   seller: { storeName: string; storeSlug: string };
-  stats: { pending: number; active: number; completed: number };
+  stats: {
+    pending: number;
+    active: number;
+    completed: number;
+    accepted?: number;
+    processing?: number;
+    readyToShip?: number;
+    shipped?: number;
+    cancelled?: number;
+    returnRequests?: number;
+    delayed?: number;
+  };
   orders: SellerOrder[];
 };
 type PreOrderSummary = {
@@ -139,9 +150,13 @@ export function SellerDashboard() {
   }
 
   const stats = [
-    { label: "Awaiting you", value: data.stats.pending, detail: "Accept within 24 hours", tone: "text-[#A4680A]", ring: "from-[#FFF6E5] to-[#FFFCF5]", href: "/seller/orders" },
-    { label: "In progress", value: data.stats.active, detail: "Accepted, packing, shipping", tone: "text-[#1C64A8]", ring: "from-[#EAF4FF] to-[#F7FBFF]", href: "/seller/orders" },
+    { label: "Awaiting you", value: data.stats.pending, detail: data.stats.delayed ? `${data.stats.delayed} past the deadline` : "Accept within 24 hours", tone: "text-[#A4680A]", ring: "from-[#FFF6E5] to-[#FFFCF5]", href: "/seller/orders" },
+    { label: "Processing", value: (data.stats.accepted ?? 0) + (data.stats.processing ?? 0) - (data.stats.readyToShip ?? 0), detail: "Accepted, not packed yet", tone: "text-[#1C64A8]", ring: "from-[#EAF4FF] to-[#F7FBFF]", href: "/seller/orders" },
+    { label: "Ready to ship", value: data.stats.readyToShip ?? 0, detail: "Packed for courier pickup", tone: "text-[#1C64A8]", ring: "from-[#EAF4FF] to-[#F7FBFF]", href: "/seller/orders" },
+    { label: "Shipped", value: data.stats.shipped ?? 0, detail: "In transit with courier or rider", tone: "text-[#1C64A8]", ring: "from-[#EAF4FF] to-[#F7FBFF]", href: "/seller/orders" },
     { label: "Delivered", value: data.stats.completed, detail: "Completed seller orders", tone: "text-[#1F7A46]", ring: "from-[#E8F8EE] to-[#F7FCF9]", href: "/seller/orders" },
+    { label: "Cancelled", value: data.stats.cancelled ?? 0, detail: "Closed without delivery", tone: "text-[#B42318]", ring: "from-[#FDECEC] to-[#FFF8F8]", href: "/seller/orders" },
+    { label: "Return requests", value: data.stats.returnRequests ?? 0, detail: "Open or approved returns", tone: "text-[#A4680A]", ring: "from-[#FFF6E5] to-[#FFFCF5]", href: "/seller/returns" },
   ];
   const recent = data.orders.slice(0, 4);
 

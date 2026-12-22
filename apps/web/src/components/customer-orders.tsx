@@ -56,9 +56,9 @@ type OrdersResponse = {
 };
 
 const tone = (status: string) => {
-  if (status === "DELIVERED") return "bg-emerald-50 text-emerald-700";
+  if (status === "DELIVERED" || status === "PARTIALLY_COMPLETED") return "bg-emerald-50 text-emerald-700";
   if (status === "CANCELLED") return "bg-rose-50 text-rose-700";
-  if (status === "SHIPPED") return "bg-sky-50 text-sky-700";
+  if (status === "SHIPPED" || status === "PARTIALLY_SHIPPED") return "bg-sky-50 text-sky-700";
   if (status === "PROCESSING" || status === "PENDING_SELLER_ACCEPTANCE") return "bg-[#fff4e8] text-[#b35c1e]";
   if (status === "PENDING_ADMIN_CONFIRMATION") return "bg-[#f0f0f2] text-[#535766]";
   return "bg-[#f3eefb] text-brand-700";
@@ -78,6 +78,7 @@ export function CustomerOrders() {
   const [data, setData] = useState<OrdersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyOrder, setBusyOrder] = useState("");
+  const [cancelQty, setCancelQty] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
 
   // Debounce typing so each keystroke does not hit the API.
@@ -128,20 +129,56 @@ export function CustomerOrders() {
     };
   }, [status, search, period, sort, page, reload]);
 
-  async function cancelOrder(orderId: string) {
-    if (!(await confirmAction({ title: "Cancel this order?", message: "Reserved stock will be released.", confirmLabel: "Cancel order", danger: true }))) return;
-    setBusyOrder(orderId);
+  async function cancelOrder(orderId: string, sellerOrderId?: string) {
+    const partial = Boolean(sellerOrderId);
+    if (!(await confirmAction({ title: partial ? "Cancel this store's items?" : "Cancel this order?", message: partial ? "Only this seller's items are cancelled. Other stores in the order stay unchanged and reserved stock is released." : "Reserved stock will be released.", confirmLabel: partial ? "Cancel store items" : "Cancel order", danger: true }))) return;
+    const busyKey = sellerOrderId ? `${orderId}:${sellerOrderId}` : orderId;
+    setBusyOrder(busyKey);
     setError("");
     try {
-      const response = await fetch(`/api/account/me/orders/${encodeURIComponent(orderId)}`, { method: "POST" });
+      const response = await fetch(`/api/account/me/orders/${encodeURIComponent(orderId)}`, {
+        method: "POST",
+        ...(sellerOrderId ? { headers: { "content-type": "application/json" }, body: JSON.stringify({ sellerOrderIds: [sellerOrderId] }) } : {}),
+      });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Unable to cancel this order.");
-      toast("Order cancelled");
+      toast(partial ? "Store items cancelled" : "Order cancelled");
       const lastOnPage = data?.orders.length === 1;
       if (lastOnPage && page > 1) setPage((current) => current - 1);
       else setReload((value) => value + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to cancel this order.");
+    } finally {
+      setBusyOrder("");
+    }
+  }
+
+  async function cancelItem(orderId: string, item: { id: string; quantity: number; productNameEn: string }) {
+    const raw = (cancelQty[item.id] ?? "1").trim();
+    const quantity = Number.parseInt(raw, 10);
+    if (!/^\d+$/.test(raw) || quantity < 1 || quantity > item.quantity) {
+      setError(`Choose a quantity from 1 to ${item.quantity} for ${item.productNameEn}.`);
+      return;
+    }
+    if (!(await confirmAction({ title: quantity === item.quantity ? "Cancel this item?" : `Cancel ${quantity} of ${item.quantity}?`, message: `${item.productNameEn} is removed from the order and its reserved stock is released. The rest of the order stays unchanged.`, confirmLabel: "Cancel item", danger: true }))) return;
+    const busyKey = `${orderId}:${item.id}`;
+    setBusyOrder(busyKey);
+    setError("");
+    try {
+      const response = await fetch(`/api/account/me/orders/${encodeURIComponent(orderId)}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ items: [{ orderItemId: item.id, quantity }] }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Unable to cancel this item.");
+      toast(quantity === item.quantity ? "Item cancelled" : `${quantity} item${quantity === 1 ? "" : "s"} cancelled`);
+      setCancelQty((current) => ({ ...current, [item.id]: "" }));
+      const lastOnPage = data?.orders.length === 1;
+      if (lastOnPage && page > 1) setPage((current) => current - 1);
+      else setReload((value) => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to cancel this item.");
     } finally {
       setBusyOrder("");
     }
@@ -353,6 +390,16 @@ export function CustomerOrders() {
                       <p className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-[.06em] text-[#8b7f9b]">
                         {seller.status === "DELIVERED" ? <PackageCheck size={12} aria-hidden /> : <Truck size={12} aria-hidden />}
                         {seller.storeName ?? "ANAN seller"} · {prettyStatus(seller.status)}
+                        {order.sellerOrders.length > 1 && ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"].includes(seller.status) ? (
+                          <button
+                            type="button"
+                            onClick={() => void cancelOrder(order.id, seller.id)}
+                            disabled={busyOrder === `${order.id}:${seller.id}`}
+                            className="ml-1 rounded-full border border-[#f0d6de] px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            {busyOrder === `${order.id}:${seller.id}` ? "Cancelling…" : "Cancel this store only"}
+                          </button>
+                        ) : null}
                       </p>
                       <ul className="mt-1.5 space-y-1.5">
                         {seller.items.map((item) => (
@@ -374,6 +421,28 @@ export function CustomerOrders() {
                               ) : null}
                               <span className="text-[#8b8f9c]"> × {item.quantity}</span>
                             </span>
+                            {["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"].includes(seller.status) ? (
+                              <span className="flex shrink-0 items-center gap-1">
+                                {item.quantity > 1 ? (
+                                  <input
+                                    aria-label={`Quantity of ${item.productNameEn} to cancel`}
+                                    value={cancelQty[item.id] ?? "1"}
+                                    onChange={(event) => setCancelQty((current) => ({ ...current, [item.id]: event.target.value.replace(/[^0-9]/g, "") }))}
+                                    inputMode="numeric"
+                                    maxLength={3}
+                                    className="h-6 w-10 rounded-[4px] border border-[#D4D5D9] px-1.5 text-[10px] text-[#282C3F] focus:border-[#FF3F6C] focus:outline-none"
+                                  />
+                                ) : null}
+                                <button
+                                  type="button"
+                                  onClick={() => void cancelItem(order.id, item)}
+                                  disabled={busyOrder === `${order.id}:${item.id}`}
+                                  className="rounded-full border border-[#f0d6de] px-2 py-0.5 text-[9px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  {busyOrder === `${order.id}:${item.id}` ? "Cancelling…" : item.quantity > 1 ? "Cancel qty" : "Cancel item"}
+                                </button>
+                              </span>
+                            ) : null}
                             <Link
                               href={`/chat?product=${encodeURIComponent(item.productId)}&order=${encodeURIComponent(order.id)}`}
                               className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#EAEAEC] px-2 py-1 text-[9.5px] font-bold text-[#655873] transition hover:border-[#FF3F6C] hover:text-[#C21847]"
@@ -405,9 +474,11 @@ export function CustomerOrders() {
                       {busyOrder === order.id ? "Cancelling…" : "Cancel order"}
                     </button>
                   ) : null}
-                  {!canCancel && ["PENDING_SELLER_ACCEPTANCE", "PROCESSING"].includes(order.status) ? (
+                  {!canCancel && ["PENDING_SELLER_ACCEPTANCE", "PROCESSING", "PARTIALLY_SHIPPED", "PARTIALLY_COMPLETED"].includes(order.status) ? (
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#f6f2fa] px-3 py-2 text-[10.5px] font-semibold text-[#655873]">
-                      The seller accepted this order. Only the seller can cancel it now.
+                      {order.sellerOrders.some((seller) => ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"].includes(seller.status))
+                        ? "One store already accepted. You can still cancel a store that has not accepted yet."
+                        : "The seller accepted this order. Only the seller can cancel it now."}
                     </span>
                   ) : null}
                   <Link href="/help#returns" className="ml-auto text-[10.5px] font-bold text-[#8b7f9b] hover:text-brand-700">
