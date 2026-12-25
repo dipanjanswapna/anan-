@@ -1462,6 +1462,71 @@ export class DeliveryService {
     return this.sellerCouriers.deletePickup(seller, id);
   }
 
+  // ------------------------------------------ bulk pickup request + handover
+  async createPickupBatch(authorization: string | undefined, input: { shipmentIds: string[]; pickupAddressId?: string; note?: string }) {
+    const { seller, userId } = await this.sellerContext(authorization);
+    const ids = Array.from(new Set((input.shipmentIds ?? []).filter((id) => typeof id === "string" && id.trim())));
+    if (!ids.length) throw new BadRequestException("Select at least one parcel for pickup.");
+    if (ids.length > 100) throw new BadRequestException("A pickup batch can hold at most 100 parcels.");
+    if (input.pickupAddressId) {
+      const address = await this.prisma.sellerPickupAddress.findFirst({ where: { id: input.pickupAddressId, sellerId: seller.id }, select: { id: true } });
+      if (!address) throw new BadRequestException("Pickup address not found for this seller.");
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const eligible = await tx.courierShipment.findMany({
+        where: {
+          id: { in: ids },
+          pickupBatchId: null,
+          status: "LABEL_CREATED",
+          sellerOrder: { sellerId: seller.id },
+        },
+        select: { id: true },
+      });
+      if (eligible.length !== ids.length) {
+        throw new BadRequestException("Some parcels cannot join a pickup batch. Only LABEL_CREATED parcels with no batch are allowed.");
+      }
+      const batch = await tx.pickupBatch.create({
+        data: {
+          sellerProfileId: seller.id,
+          pickupAddressId: input.pickupAddressId || null,
+          note: input.note?.trim().slice(0, 300) || null,
+          shipmentCount: eligible.length,
+          createdByUserId: userId,
+        },
+      });
+      await tx.courierShipment.updateMany({
+        where: { id: { in: ids } },
+        data: { pickupBatchId: batch.id, status: "PICKUP_REQUESTED" },
+      });
+      return { ...batch, shipmentIds: eligible.map((row) => row.id) };
+    });
+  }
+
+  async listPickupBatches(authorization: string | undefined) {
+    const { seller } = await this.sellerContext(authorization);
+    const rows = await this.prisma.pickupBatch.findMany({
+      where: { sellerProfileId: seller.id },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+      include: {
+        pickupAddress: { select: { id: true, label: true, contactName: true, phone: true, addressLine: true, area: true, district: true } },
+        shipments: { select: { id: true, courierName: true, trackingNumber: true, status: true } },
+      },
+    });
+    return { batches: rows };
+  }
+
+  async handoverPickupBatch(authorization: string | undefined, id: string, note?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const batch = await this.prisma.pickupBatch.findFirst({ where: { id, sellerProfileId: seller.id }, select: { id: true, status: true } });
+    if (!batch) throw new NotFoundException("Pickup batch not found.");
+    if (batch.status !== "REQUESTED") throw new BadRequestException("This pickup batch is already handed over.");
+    return this.prisma.pickupBatch.update({
+      where: { id: batch.id },
+      data: { status: "HANDED_OVER", handedOverAt: new Date(), handoverNote: note?.trim().slice(0, 300) || null },
+    });
+  }
+
   async sellerCourierPreferences(authorization?: string) {
     const { seller } = await this.sellerContext(authorization);
     return this.sellerCouriers.preferences(seller);
@@ -2447,11 +2512,11 @@ export class DeliveryService {
       // status only moves forward. DELIVERY_FAILED also never overrides a
       // confirmed delivery.
       const rank: Record<string, number> = {
-        LABEL_CREATED: 1, PICKED_UP: 2, IN_TRANSIT: 3, OUT_FOR_DELIVERY: 4, DELIVERED: 5, RETURNED: 5,
+        LABEL_CREATED: 1, PICKUP_REQUESTED: 2, PICKED_UP: 3, IN_TRANSIT: 4, OUT_FOR_DELIVERY: 5, DELIVERED: 6, RETURNED: 6,
       };
       const currentRank = rank[shipment.status] ?? 0;
       const incomingRank = rank[mapped] ?? 0;
-      const isRegression = incomingRank > 0 && currentRank >= 5 && mapped !== "RETURNED";
+      const isRegression = incomingRank > 0 && (shipment.status === "DELIVERED" || shipment.status === "RETURNED") && mapped !== "RETURNED";
       const isStaleStep = incomingRank > 0 && incomingRank < currentRank;
       const effectiveMapped = isRegression || isStaleStep ? shipment.status : mapped;
       const appliesDelivery = mapped === "DELIVERED" && effectiveMapped === "DELIVERED" && !alreadyDelivered;

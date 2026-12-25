@@ -380,6 +380,29 @@ export class SellerDeliveryController {
     return this.delivery.deleteSellerPickup(authorization, id);
   }
 
+  // ------------------------------------------ bulk pickup request + handover
+  @Get("pickup-batches")
+  pickupBatches(@Headers("authorization") authorization?: string) {
+    return this.delivery.listPickupBatches(authorization);
+  }
+
+  @Post("pickup-batches")
+  createPickupBatch(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { shipmentIds: string[]; pickupAddressId?: string; note?: string },
+  ) {
+    return this.delivery.createPickupBatch(authorization, input);
+  }
+
+  @Patch("pickup-batches/:id/handover")
+  handoverPickupBatch(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: { note?: string },
+  ) {
+    return this.delivery.handoverPickupBatch(authorization, id, input?.note);
+  }
+
   // ------------------------------------------------------------ preferences
   @Get("courier-preferences")
   courierPreferences(@Headers("authorization") authorization?: string) {

@@ -742,6 +742,7 @@ model SellerProfile {
   updatedAt           DateTime                  @updatedAt
 
   @@index([status, createdAt])
+  pickupBatches     PickupBatch[]
 }
 
 model SellerApplication {
@@ -1576,6 +1577,8 @@ model AdminNotification {
 
 enum ShipmentStatus {
   LABEL_CREATED
+  /// Seller asked the courier to collect the parcel. No courier scan yet.
+  PICKUP_REQUESTED
   PICKED_UP
   IN_TRANSIT
   OUT_FOR_DELIVERY
@@ -1651,6 +1654,8 @@ model CourierShipment {
   consignmentId               String?
   merchantOrderId             String?
   providerStatus              String?
+  /// Pickup batch the seller put this parcel in for handover.
+  pickupBatchId               String?
   /// SELLER or CENTRAL: which kind of account booked this parcel. Stored as a
   /// snapshot at booking time, so a later permission change never alters what
   /// an existing shipment means.
@@ -1691,12 +1696,34 @@ model CourierShipment {
   sellerOrder                 SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   sellerCourierAccount        SellerCourierAccount?    @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
   pickupAddress               SellerPickupAddress?     @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
+  pickupBatch                 PickupBatch?             @relation(fields: [pickupBatchId], references: [id], onDelete: SetNull)
   events                      ShipmentEvent[]
 
   @@index([status, updatedAt])
   @@index([courierName, trackingNumber])
   @@index([provider, consignmentId])
   @@index([provider, trackingNumber])
+  @@index([pickupBatchId])
+}
+
+/// Seller bulk pickup request and handover record. The courier pickup API is
+/// not wired yet, so this holds the seller's own request and handover proof.
+model PickupBatch {
+  id              String              @id @default(cuid())
+  sellerProfileId String
+  pickupAddressId String?
+  status          String              @default("REQUESTED")
+  note            String?
+  handoverNote    String?
+  shipmentCount   Int                 @default(0)
+  createdByUserId String?
+  createdAt       DateTime            @default(now())
+  handedOverAt    DateTime?
+  shipments       CourierShipment[]
+  seller          SellerProfile       @relation(fields: [sellerProfileId], references: [id], onDelete: Restrict)
+  pickupAddress   SellerPickupAddress? @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
+
+  @@index([sellerProfileId, status, createdAt])
 }
 
 /// One row per courier. `enabled` is the Admin switch the owner asked for: a
@@ -1831,6 +1858,7 @@ model SellerPickupAddress {
 
   @@index([sellerId])
   @@index([verificationStatus])
+  pickupBatches     PickupBatch[]
 }
 
 /// Admin verification state of a seller pickup address. Only an Admin review
