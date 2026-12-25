@@ -9,6 +9,7 @@ import {
   missingPathaoFields,
   pathaoBaseUrl,
   pathaoBookingScope,
+  pathaoEventMapping,
   pathaoOrderWeightKg,
   pathaoWeightValid,
   verifyPathaoWebhook,
@@ -295,6 +296,28 @@ describe("store id guard and store creation payload", () => {
     expect(body).not.toHaveProperty("store_secondary_contact");
     expect(() => buildPathaoStorePayload({ name: " ", contactName: "Rahim", contactNumber: "01700000000", address: "A long enough address", cityId: 1, zoneId: 2, areaId: 3 })).toThrow();
     expect(() => buildPathaoStorePayload({ name: "Store", contactName: "Rahim", contactNumber: "01700000000", address: "A long enough address", cityId: 0, zoneId: 2, areaId: 3 })).toThrow();
+  });
+});
+
+describe("webhook event map", () => {
+  it("maps the documented events and leaves unknown names UNKNOWN", () => {
+    expect(pathaoEventMapping("order.picked")).toBe("PICKED_UP");
+    expect(pathaoEventMapping("order.in_transit")).toBe("IN_TRANSIT");
+    expect(pathaoEventMapping("order.out_for_delivery")).toBe("OUT_FOR_DELIVERY");
+    expect(pathaoEventMapping("order.delivered")).toBe("DELIVERED");
+    expect(pathaoEventMapping("order.returned")).toBe("RETURNED");
+    expect(pathaoEventMapping("order.cancelled")).toBe("DELIVERY_FAILED");
+    expect(pathaoEventMapping("order.pickup_failed")).toBe("DELIVERY_FAILED");
+    expect(pathaoEventMapping("order.something_new")).toBe("UNKNOWN");
+    expect(pathaoEventMapping("")).toBe("UNKNOWN");
+  });
+
+  it("checks the webhook secret header and HMAC signature in constant time", () => {
+    const body = JSON.stringify({ event: "order.picked", consignment_id: "DL1" });
+    const signature = createHmac("sha256", "s3cret").update(body).digest("hex");
+    expect(verifyPathaoWebhook({ body, headers: { "x-pathao-signature": signature }, secret: "s3cret" })).toEqual({ valid: true });
+    expect(verifyPathaoWebhook({ body, headers: { "x-pathao-signature": "bad" }, secret: "s3cret" }).valid).toBe(false);
+    expect(verifyPathaoWebhook({ body, headers: { "x-pathao-merchant-webhook-integration-secret": "s3cret" }, secret: "s3cret" })).toEqual({ valid: true });
   });
 });
 

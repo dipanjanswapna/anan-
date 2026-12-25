@@ -448,7 +448,9 @@ export class PathaoAccountsService {
     const createdId = String(data.store_id ?? "").trim();
     const now = new Date();
     if (createdId) {
-      const isActiveFlag = data.is_active === true || Number(data.is_active) === 1;
+      // Creating a store returns "wait for approval". Only the provider store
+      // list is evidence of activation, so a new row is never APPROVED here,
+      // even when the creation reply carries an is_active flag.
       await this.prisma.pathaoStore.upsert({
         where: { accountId_storeId: { accountId: row.id, storeId: createdId } },
         create: {
@@ -458,11 +460,10 @@ export class PathaoAccountsService {
           address: String(data.store_address ?? input.address).trim(),
           cityId: input.cityId,
           zoneId: input.zoneId,
-          isActive: isActiveFlag,
+          isActive: false,
           isDefaultStore: input.isDefaultStore === true,
-          // Only provider evidence may approve a store; creation is never proof.
-          approvalState: isActiveFlag ? "APPROVED" : "PENDING_PROVIDER_APPROVAL",
-          approvedEvidenceAt: isActiveFlag ? now : null,
+          approvalState: "PENDING_PROVIDER_APPROVAL",
+          approvedEvidenceAt: null,
           lastSyncedAt: now,
         },
         update: { lastSyncedAt: now },
@@ -483,6 +484,69 @@ export class PathaoAccountsService {
         ? `Pathao store ${createdId} submitted. It stays pending until Pathao reports it active.${syncNote}`
         : `Pathao accepted the store request. It stays pending until Pathao reports it active.${syncNote}`,
     };
+  }
+
+  /** Cached Pathao city/zone/area rows for pickers. `kind` and `parentId` filter. */
+  async locations(kind?: string, parentId?: number) {
+    const k = String(kind ?? "").trim().toUpperCase();
+    const rows = await this.prisma.pathaoLocationCache.findMany({
+      where: {
+        ...(k ? { kind: k } : {}),
+        ...(parentId != null && Number.isInteger(parentId) ? { parentId } : {}),
+      },
+      orderBy: [{ kind: "asc" }, { name: "asc" }],
+      take: 2000,
+    });
+    return {
+      locations: rows.map((row) => ({ id: row.id, kind: row.kind, providerId: row.providerId, parentId: row.parentId, name: row.name })),
+    };
+  }
+
+  /**
+   * Refresh the Pathao city → zone → area cache from the resolved provider.
+   * Bounded: at most 100 cities, 30 zones per city, 100 areas per zone. A
+   * provider failure stops that branch and keeps existing cached rows.
+   */
+  async syncLocations(actorUserId: string, id: string) {
+    const row = await this.requireRow(id);
+    const { token } = await this.tokens.accessToken(this.scope(row));
+    const baseUrl = pathaoBaseUrl(row.environment);
+    const started = Date.now();
+    const cities = await this.http.cities(baseUrl, token);
+    if (!cities.ok || !cities.data) {
+      await this.logHealth({ accountId: row.id, action: "LOCATION_SYNC", ok: false, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: "PATHAO_LOCATION_SYNC_FAILED", message: cities.message });
+      throw new BadRequestException(`Pathao did not return the city list: ${cities.message ?? "no reason given"}`);
+    }
+    const now = new Date();
+    const save = async (kind: string, providerId: number, parentId: number | null, name: string) => {
+      await this.prisma.pathaoLocationCache.upsert({
+        where: { kind_providerId: { kind, providerId } },
+        create: { kind, providerId, parentId, name },
+        update: { parentId, name },
+      });
+    };
+    let zonesSaved = 0;
+    let areasSaved = 0;
+    for (const city of cities.data.slice(0, 100)) {
+      await save("CITY", city.id, null, city.name);
+      const zones = await this.http.zones(baseUrl, token, city.id);
+      if (!zones.ok || !zones.data) continue;
+      for (const zone of zones.data.slice(0, 30)) {
+        await save("ZONE", zone.id, city.id, zone.name);
+        zonesSaved += 1;
+        const areas = await this.http.areas(baseUrl, token, zone.id);
+        if (!areas.ok || !areas.data) continue;
+        for (const area of areas.data.slice(0, 100)) {
+          await save("AREA", area.id, zone.id, area.name);
+          areasSaved += 1;
+        }
+      }
+    }
+    await this.logHealth({ accountId: row.id, action: "LOCATION_SYNC", ok: true, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: null, message: `${cities.data.length} cities, ${zonesSaved} zones, ${areasSaved} areas` });
+    await this.prisma.adminAuditLog.create({
+      data: { actorUserId, action: "PATHAO_LOCATIONS_SYNCED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "PATHAO", cities: cities.data.length, zones: zonesSaved, areas: areasSaved } },
+    });
+    return { ...(await this.locations()), syncedAt: now.toISOString(), message: `Pathao locations synced: ${cities.data.length} cities, ${zonesSaved} zones, ${areasSaved} areas.` };
   }
 
   /** Recent provider calls: a status, a duration and a short sentence only. */

@@ -323,6 +323,24 @@ function constantTimeEqual(a: string, b: string): boolean {
  * documented HMAC-SHA256 signature over the raw body. Both compares are
  * constant-time. The caller must already have rejected an empty secret.
  */
+/**
+ * Pathao webhook event name → ANAN status. Unknown names stay UNKNOWN and never
+ * move a shipment to delivered. Cancelled / failed events are failures;
+ * returned / returned_to_merchant events are RETURNED.
+ */
+export function pathaoEventMapping(event: unknown): "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED" | "LABEL_CREATED" | "UNKNOWN" {
+  const text = String(event ?? "").trim().toLowerCase();
+  if (!text) return "UNKNOWN";
+  if (text.includes("cancel") || text.includes("failed")) return "DELIVERY_FAILED";
+  if (text.includes("return")) return "RETURNED";
+  if (text.includes("delivered")) return "DELIVERED";
+  if (text.includes("out_for_delivery")) return "OUT_FOR_DELIVERY";
+  if (text.includes("in_transit") || text.includes("assigned") || text.includes("pickup_requested")) return "IN_TRANSIT";
+  if (text.includes("picked")) return "PICKED_UP";
+  if (text.includes("created")) return "LABEL_CREATED";
+  return "UNKNOWN";
+}
+
 export function verifyPathaoWebhook(input: {
   body: string | object;
   headers: Record<string, string | undefined>;

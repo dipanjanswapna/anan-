@@ -9,7 +9,7 @@ import RouteXpress, {
 } from "routexpress-bd";
 import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
 import { PathaoHttp } from "./pathao/pathao-http";
-import { buildPathaoOrderPayload, pathaoBaseUrl, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
+import { buildPathaoOrderPayload, pathaoBaseUrl, pathaoEventMapping, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
 import {
   buildPaperflyOrderPayload,
   paperflyAmbiguousFailure,
@@ -836,7 +836,7 @@ export class CourierClient {
         return {
           consignment: String(payload.consignment_id ?? ""),
           merchantOrderId: String(payload.merchant_order_id ?? "") || null,
-          update: mapProviderStatus(provider, String(payload.event ?? "")),
+          update: { providerStatus: String(payload.event ?? ""), mapping: pathaoEventMapping(payload.event), description: String((payload as { message?: unknown }).message ?? "") || null },
         };
       }
       case "REDX": {

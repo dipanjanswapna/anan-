@@ -2241,6 +2241,21 @@ model CodSettlement {
   @@index([status, createdAt])
 }
 
+/// Cached Pathao location list (city, zone, area) for the seller address picker.
+/// Refreshed from Pathao; never edited by hand.
+model PathaoLocationCache {
+  id         String   @id @default(cuid())
+  kind       String
+  providerId Int
+  parentId   Int?
+  name       String
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  @@unique([kind, providerId])
+  @@index([kind, parentId])
+}
+
 /// Append-only audit of customer delivery-address changes. No foreign key to
 /// CustomerAddress, so the history stays after an address is deleted.
 model CustomerAddressAudit {

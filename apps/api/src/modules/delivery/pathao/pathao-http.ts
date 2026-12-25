@@ -130,6 +130,38 @@ export class PathaoHttp {
     return { ...result, data: null };
   }
 
+  /** Documented city list for the location cache. */
+  async cities(baseUrl: string, token: string) {
+    return this.locationList(baseUrl, token, "/aladdin/api/v1/city-list");
+  }
+
+  /** Documented zone list for one Pathao city. */
+  async zones(baseUrl: string, token: string, cityId: number) {
+    return this.locationList(baseUrl, token, `/aladdin/api/v1/zone-list/${encodeURIComponent(String(cityId))}`);
+  }
+
+  /** Documented area list for one Pathao zone. */
+  async areas(baseUrl: string, token: string, zoneId: number) {
+    return this.locationList(baseUrl, token, `/aladdin/api/v1/area-list/${encodeURIComponent(String(zoneId))}`);
+  }
+
+  private async locationList(baseUrl: string, token: string, path: string): Promise<PathaoCallResult<Array<{ id: number; name: string }>>> {
+    const result = await this.call<{ data?: unknown }>(baseUrl, "GET", path, { token });
+    if (!result.ok || !result.data) return { ...result, data: null };
+    const root = (result.data as { data?: unknown }).data;
+    const wrap = root && typeof root === "object" ? (root as { data?: unknown }).data : root;
+    const list = Array.isArray(wrap) ? wrap : [];
+    const rows = list
+      .map((row) => {
+        const r = row as { id?: unknown; name?: unknown };
+        const id = Number(r.id);
+        const name = String(r.name ?? "").trim();
+        return Number.isInteger(id) && id > 0 && name ? { id, name } : null;
+      })
+      .filter((row): row is { id: number; name: string } => Boolean(row));
+    return { ...result, data: rows };
+  }
+
   /** Merchant login (password grant). The token service is the only caller. */
   issueToken(baseUrl: string, credentials: Record<string, string>): Promise<PathaoCallResult<PathaoTokenIssue>> {
     return this.call<PathaoTokenIssue>(baseUrl, "POST", "/aladdin/api/v1/issue-token", {

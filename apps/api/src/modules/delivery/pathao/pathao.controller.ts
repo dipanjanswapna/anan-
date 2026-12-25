@@ -79,6 +79,19 @@ export class AdminPathaoController {
     return this.accounts.syncStores(actorUserId, id);
   }
 
+  @Get("locations")
+  async locations(@Headers("authorization") authorization?: string, @Query("kind") kind?: string, @Query("parentId") parentId?: string) {
+    await this.actor(authorization);
+    const parent = parentId != null && parentId !== "" ? Number(parentId) : undefined;
+    return this.accounts.locations(kind, Number.isFinite(parent) ? parent : undefined);
+  }
+
+  @Post("accounts/:id/locations/sync")
+  async syncLocations(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    const actorUserId = await this.actor(authorization);
+    return this.accounts.syncLocations(actorUserId, id);
+  }
+
   @Get("health")
   async health(@Headers("authorization") authorization: string | undefined, @Query("accountId") accountId?: string) {
     await this.actor(authorization);

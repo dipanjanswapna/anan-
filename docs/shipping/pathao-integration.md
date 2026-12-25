@@ -168,3 +168,28 @@ login through the same single client that books nothing.
 - Web `tsc --noEmit` 0, ESLint 0 on changed files.
 - Not verified: browser run of `/admin/delivery/pathao`, live API with database,
   migration replay, any Pathao response.
+
+
+## 11. Pathao partial follow-up (2026-12-26)
+
+- Store approval rule fixed: `POST /v2/stores` creation now always stores the
+  row as `PENDING_PROVIDER_APPROVAL` with `approvedEvidenceAt = null`, even if
+  the creation reply carries `is_active`. Only `GET /v2/stores` evidence can
+  mark a store `APPROVED`.
+- Location cache: new model `PathaoLocationCache` (migration
+  `20270104000000_pathao_location_cache`, unapplied here). `PathaoHttp` has
+  documented city/zone/area list calls; Admin routes
+  `POST admin/delivery/pathao/accounts/:id/locations/sync` and
+  `GET admin/delivery/pathao/locations?kind=&parentId=` fill and read the cache
+  (bounded: 100 cities, 30 zones per city, 100 areas per zone, audited).
+- Webhook event map: `pathaoEventMapping` maps picked, in_transit,
+  out_for_delivery, delivered, returned, cancelled/failed; unknown stays
+  UNKNOWN and never moves a shipment to delivered. Webhook route already
+  verifies the shared secret header or HMAC-SHA256 over the raw body.
+- Still open: price-plan quote snapshot, bulk booking, reverse pickup, batch
+  tracking, seller Pathao screen UI, Admin UI for the location cache, live
+  Pathao verification.
+
+Follow-ups worth doing next: seller Pathao city/zone/area picker powered by
+the cache; quote snapshot stored on the shipment before booking; bulk booking
+with per-parcel results; reverse pickup request; batch tracking worker.
