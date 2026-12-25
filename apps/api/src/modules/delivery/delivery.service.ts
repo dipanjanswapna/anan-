@@ -2615,7 +2615,7 @@ export class DeliveryService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const shipment = await tx.courierShipment.findUnique({
         where: { id: shipmentId },
-        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true } } },
+        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true, order: { select: { id: true, userId: true, user: { select: { phone: true } } } } } } },
       });
       if (!shipment) throw new NotFoundException("Shipment not found.");
       if (shipment.cancelledAt) return shipment;
@@ -2723,6 +2723,29 @@ export class DeliveryService {
             message: `Order ${shipment.sellerOrder.orderId.slice(-10).toUpperCase()} with ${label} is now ${mapped.toLowerCase().replace(/_/g, " ")}.${update.description ? ` ${update.description.slice(0, 200)}` : ""}`,
           },
         });
+        // Customer SMS rows for the stages a buyer acts on. The dispatcher owns
+        // sending; this only queues a row. No phone means no row, never a fake
+        // recipient. dedupeKey + skipDuplicates stops a webhook retry from
+        // queueing the same message twice.
+        const customerPhone = shipment.sellerOrder.order?.user?.phone?.trim() ?? "";
+        const customerOrderId = shipment.sellerOrder.order?.id ?? null;
+        const customerUserId = shipment.sellerOrder.order?.userId ?? null;
+        if (customerPhone && customerUserId && ["OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_FAILED", "RETURNED"].includes(mapped)) {
+          const statusWords = mapped.toLowerCase().replace(/_/g, " ");
+          await tx.customerNotification.createMany({
+            data: [{
+              userId: customerUserId,
+              orderId: customerOrderId,
+              channel: "SMS",
+              status: "PENDING",
+              dedupeKey: `shipment:${shipment.id}:${mapped}:${update.providerStatus.slice(0, 80)}`,
+              recipient: customerPhone,
+              subject: `Your order is ${statusWords}`,
+              body: `Order ${shipment.sellerOrder.orderId.slice(-10).toUpperCase()}: ${label} says your parcel is ${statusWords}.${update.description ? ` ${update.description.slice(0, 160)}` : ""}`,
+            }],
+            skipDuplicates: true,
+          });
+        }
       }
       return updated;
     });

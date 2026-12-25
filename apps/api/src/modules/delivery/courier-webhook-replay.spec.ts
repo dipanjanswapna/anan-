@@ -134,6 +134,7 @@ describe("late courier status", () => {
       shipmentEvent: { create: jest.fn(async () => ({})) },
       deliveryFailureAttempt: { create: jest.fn(async () => ({})) },
       sellerNotification: { create: jest.fn(async () => ({})) },
+      customerNotification: { createMany: jest.fn(async () => ({ count: 1 })) },
     };
     const prisma: any = {
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),

@@ -1642,3 +1642,16 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Proof:** Phase 1 audit `docs/shipping/delivery-system-audit-2026-12-25.md`; Phase 2/3 `docs/shipping/courier-permissions.md` with `courier-account-resolver.spec.ts` 21/21, `courier-account-queue.spec.ts` 12/12, Jest `src/modules/delivery` + `cod-payout-recon.spec.ts` 4 suites / 40 tests, API `tsc --noEmit` 0, `nest build` 0, web `tsc --noEmit` 0, web ESLint 0 on changed files, Vitest `courier-permissions-ui.test.ts` 26/26, `prisma validate` 0. `next build` compiled but was OOM-killed during its type-check step on this 4 GB VM (`--no-lint` and a 1024 MB heap also failed), so a full production web build is not verified here.
 - **Verified:** Local typecheck, API build and unit tests only. Not verified: migration `20261228000000_courier_permissions_and_approval` on a real database, any live provider call, signed-in browser run of `/admin/delivery/permissions` or `/admin/delivery/approvals`, a completed web production build in this environment.
 - **State:** Open — engine, approval API, Admin permission page, Admin approval queue and seller approval display shipped on this branch; migration replay, browser/live proof, seller-override UI and the resolver's pickup/serviceability inputs still missing.
+
+## KI-106: Shipment-status customer SMS rows have no dispatcher
+
+- Evidence: `DeliveryService.applyStatusUpdate` writes a `CustomerNotification`
+  row with `status = PENDING` for OUT_FOR_DELIVERY, DELIVERED,
+  DELIVERY_FAILED and RETURNED. The only existing sender,
+  `CustomerNotificationHandler.notifyOrderPlaced`, handles the order-placed
+  message. No worker reads PENDING shipment-status rows.
+- Effect: the rows are an accurate queue record, but no SMS leaves the server
+  for a shipment status until a dispatcher exists.
+- Next action: add `notifyShipmentStatus` to `CustomerNotificationHandler` and
+  call it after the status transaction, with the same SKIPPED/SENT/FAILED
+  rules as the order-placed message.

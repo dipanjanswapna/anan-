@@ -1,5 +1,7 @@
 # ANAN — Feature status ledger
 
+- Shipment-status customer notification rows (2026-12-26, this branch): `applyStatusUpdate` now queues a `CustomerNotification` SMS row (PENDING, channel SMS, unique `dedupeKey`, `createMany skipDuplicates`) for OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED and RETURNED. Recipient is the buyer phone from the order user; no phone or user means no row, never a fake recipient. Proof: API tsc 0, nest build 0, Jest delivery + COD 24 suites / 179 tests. NOT sent yet: no dispatcher reads PENDING shipment rows (KI-106).
+
 - Steadfast Phase 2 direct single booking (2026-12-26, this branch): single Steadfast booking now uses `SteadfastHttp.createOrder` with `buildSteadfastOrderPayload`; credentials come from the resolved seller STEADFAST account or the active central account, never env keys; missing/unreadable credentials refuse before the call. `parseSteadfastBooking` accepts the documented nested reply and flat reply, refuses an id-less reply. Test `steadfast-booking.spec.ts`. Proof: API tsc 0, nest build 0, Jest delivery + COD 24 suites / 179 tests. Not verified: live booking (no valid keys), webhook HMAC, migration not needed.
 - Pathao Admin location cache UI (2026-12-26, this branch): `admin-pathao-locations.tsx` on `/admin/delivery/pathao` shows CITY/ZONE/AREA counts from the cache and a Sync button that calls the existing sync route. Web tsc 0, ESLint 0. Browser not viewed. Still open: Pathao bulk booking, reverse pickup, batch tracking worker.
 

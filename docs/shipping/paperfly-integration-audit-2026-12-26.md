@@ -315,3 +315,12 @@ database with the checklist below.
 - [ ] One remittance row with a real payment reference
 - [ ] Signed-in browser check of `/admin/delivery/paperfly`
 - [ ] Limited rollout to a few sellers
+
+## 12. Customer notifications and follow-ups (2026-12-26)
+
+- Shipment status changes queue one `CustomerNotification` SMS row (PENDING) for
+  OUT_FOR_DELIVERY, DELIVERED, DELIVERY_FAILED and RETURNED. Duplicate webhook
+  text cannot queue twice. KI-106: no dispatcher sends these rows yet.
+- Follow-ups: dispatcher for shipment-status SMS; Admin screen for the
+  notification queue; per-event opt-out; Bangla message template; delivery
+  failure reason shown to the buyer.
