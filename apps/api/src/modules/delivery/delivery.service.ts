@@ -36,6 +36,7 @@ import { SellerCouriersService } from "./seller-couriers.service";
 import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermissionInput } from "./courier-permissions.service";
 import { databaseApprovalFilter, matchesQueueFilter, parseQueueStatus } from "./courier-account-queue";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
+import { matchesAnySecret, redxCredentialValues } from "./webhook-auth";
 import { PathaoTokenService } from "./pathao/pathao-token.service";
 import { pathaoBaseUrl, pathaoBookingScope } from "./pathao/pathao-rules";
 import {
@@ -46,7 +47,6 @@ import {
   isUniqueViolation,
   normalizeBdPhone,
   parseProvider,
-  secretMatches,
   shortHash,
   type CourierProvider,
 } from "./courier-providers";
@@ -532,7 +532,10 @@ export class DeliveryService {
       storeId: row.storeId,
       storeName: row.storeName,
       hasCredentials: creds[row.provider],
-      webhookConfigured: Boolean((process.env[COURIER_WEBHOOK_SECRET_ENV[row.provider]] ?? "").trim()),
+      // True when an env secret OR an Admin-saved secret exists; the webhook
+      // route accepts either, so the screen must not say "not configured"
+      // while a saved secret is in force.
+      webhookConfigured: Boolean((process.env[COURIER_WEBHOOK_SECRET_ENV[row.provider]] ?? "").trim() || row.webhookSecret.trim()),
       webhookPath: row.provider === "ECOURIER" ? null : `/api/v1/delivery/webhooks/${COURIER_SLUGS[row.provider]}`,
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -2187,7 +2190,12 @@ export class DeliveryService {
    * for that courier (falling back to the env secret of the same name), then
    * the parsed status moves the shipment. A repeated delivery is a no-op.
    */
-  async handleWebhook(providerInput: string, body: unknown, headers: Record<string, string | undefined>) {
+  async handleWebhook(
+    providerInput: string,
+    body: unknown,
+    headers: Record<string, string | undefined>,
+    query: Record<string, unknown> = {},
+  ) {
     const provider = parseProvider(providerInput);
     if (!provider) throw new NotFoundException("Unknown delivery partner.");
     if (provider === "ECOURIER") throw new BadRequestException("EcoCourier does not send webhooks. Use Refresh status instead.");
@@ -2196,19 +2204,37 @@ export class DeliveryService {
     const headerBag: Record<string, string | undefined> = {};
     for (const [key, value] of Object.entries(headers)) headerBag[key.toLowerCase()] = value;
 
-    // The library verifies with the credentials it was built with, so build
-    // with the env secret first; a per-courier saved secret is checked too.
+    // One effective secret per courier: the Admin-saved one wins, else the env
+    // one. No secret at all means the route stays closed, not open.
     const envSecret = (process.env[COURIER_WEBHOOK_SECRET_ENV[provider]] ?? "").trim();
-    let verification = await this.client.verifyWebhook(provider, body as string | object, headerBag);
-
-    if (!verification.valid) {
-      const rows = await this.settings();
-      const saved = (rows.find((row) => row.provider === provider)?.webhookSecret ?? "").trim();
-      if (saved && secretMatches(headerBag.authorization?.replace(/^Bearer\\s+/i, "") ?? headerBag["api-access-token"] ?? headerBag["x-pathao-merchant-webhook-integration-secret"] ?? headerBag["x-carrybee-webhook-signature"] ?? headerBag["x-paperfly-webhook-secret"], saved)) {
-        verification = { valid: true };
+    const rows = await this.settings();
+    const saved = (rows.find((row) => row.provider === provider)?.webhookSecret ?? "").trim();
+    const expectedSecret = saved || envSecret;
+    let verification: { valid: boolean; error?: string };
+    if (provider === "REDX") {
+      // The RedX document sends the credential in the callback URL query
+      // string (`?token=`). The API-ACCESS-TOKEN header is still accepted.
+      // The query value is never logged or stored; only the body is kept.
+      if (!expectedSecret) {
+        throw new ServiceUnavailableException(`Set ${COURIER_WEBHOOK_SECRET_ENV[provider]} (or save the webhook secret in Admin → Delivery) to accept ${COURIER_LABELS[provider]} webhooks.`);
+      }
+      verification = matchesAnySecret(redxCredentialValues(headerBag, query), expectedSecret)
+        ? { valid: true }
+        : { valid: false, error: "Invalid RedX webhook token." };
+    } else {
+      verification = await this.client.verifyWebhook(provider, body as string | object, headerBag);
+      if (!verification.valid && saved) {
+        const candidates = [
+          headerBag.authorization?.replace(/^Bearer\s+/i, ""),
+          headerBag["api-access-token"],
+          headerBag["x-pathao-merchant-webhook-integration-secret"],
+          headerBag["x-carrybee-webhook-signature"],
+          headerBag["x-paperfly-webhook-secret"],
+        ].filter((value): value is string => typeof value === "string" && value.length > 0);
+        if (matchesAnySecret(candidates, saved)) verification = { valid: true };
       }
     }
-    if (!envSecret && !verification.valid) {
+    if (!envSecret && !saved) {
       // No secret at all: the route stays closed rather than trusting anyone.
       throw new ServiceUnavailableException(`Set ${COURIER_WEBHOOK_SECRET_ENV[provider]} (or save the webhook secret in Admin → Delivery) to accept ${COURIER_LABELS[provider]} webhooks.`);
     }

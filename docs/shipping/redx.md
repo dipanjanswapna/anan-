@@ -60,9 +60,17 @@ unreachable` there even for real parcels (`2026-12-12` test), so a failure
 falls back to `GET /parcel/track/{id}` history instead of failing the
 seller's refresh. Track sentences are mapped dynamically (a sentence only
 proves a status when it clearly says the event; unknown sentences stay
-`UNKNOWN` with the raw sentence saved for display). Webhook `POST /api/v1/delivery/webhooks/REDX` (library
-`RedXWebhookHandler`, verified by `API-ACCESS-TOKEN` against
-`REDX_WEBHOOK_ACCESS_TOKEN` or the admin-saved secret).
+`UNKNOWN` with the raw sentence saved for display). Webhook `POST /api/v1/delivery/webhooks/REDX`: verified in
+`delivery.service.handleWebhook` against the documented `?token=` query value
+(and still the `API-ACCESS-TOKEN` header) using the admin-saved secret or
+`REDX_WEBHOOK_ACCESS_TOKEN`, constant-time. No secret means 503. The query
+value is never logged or stored.
+
+Central account (R2): Admin → Delivery → RedX account
+(`/admin/delivery/redx`) stores the ANAN-owned RedX token encrypted, tests it
+with `GET /pickup/stores`, syncs pickup stores into `RedxStore` and shows API
+health. Booking still uses the seller or server credentials until the booking
+phase.
 
 | RedX word | ANAN mapping | meaning |
 |---|---|---|

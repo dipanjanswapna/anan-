@@ -204,3 +204,36 @@ health, COD reconciliation view.
 - No live RedX call; no sandbox token was used.
 - No browser run.
 - The audit is based on source reading and the supplied API text.
+
+## 9. R2 result and webhook fix (2026-12-26)
+
+R2 built on the existing `CourierAccount` model (no second account table):
+
+- `RedxAccountsService` + `AdminRedxController` under `admin/delivery/redx` with
+  `PLATFORM_MANAGE`: `GET/POST accounts`, `PATCH accounts/:id`,
+  `POST accounts/:id/test`, `POST accounts/:id/stores/sync`, `GET stores`,
+  `GET health`. One central row is allowed. The token is encrypted with
+  AES-256-GCM and never appears in a reply, log or health row.
+- Test calls `GET /pickup/stores` (books nothing). Token health is
+  `MISSING` / `UNTESTED` / `OK` / `FAILED`; a saved token is never `OK` without
+  a real provider test. There is no refresh call because the RedX document
+  has none.
+- New `RedxStore` table (migration `20261230000000_redx_central_account`,
+  unapplied here) stores what `GET /pickup/stores` returned.
+- Admin page `/admin/delivery/redx` (proxy allow list extended) with create
+  form, token health, test, store sync/table, API health list. No credential
+  value is returned to the browser.
+- Webhook: `handleWebhook` now takes the request query map. REDX is verified
+  against the documented `?token=` query value and still accepts the
+  `API-ACCESS-TOKEN` header. Constant-time compare; effective secret is the
+  Admin-saved `CourierSetting.webhookSecret` else env
+  `REDX_WEBHOOK_ACCESS_TOKEN`; no secret means 503 (closed). The query value is
+  never logged or stored; only the body is kept. No HMAC claim is made.
+  `adminOverview.webhookConfigured` now reflects env OR saved secret.
+- R2 still does not switch booking to the central row: `bookDelivery` keeps
+  the resolved seller or env credentials until the booking phase.
+
+Checks for R2: `prisma validate`, `prisma generate`, API `tsc --noEmit`,
+`nest build`, delivery + COD recon Jest suites, web `tsc --noEmit` and ESLint
+on changed files. Not verified: migration replay on PostgreSQL, live RedX
+call, signed-in browser run.

@@ -13,12 +13,15 @@ import { PathaoHttp } from "./pathao/pathao-http";
 import { PathaoTokenService } from "./pathao/pathao-token.service";
 import { PathaoAccountsService } from "./pathao/pathao-accounts.service";
 import { AdminPathaoController } from "./pathao/pathao.controller";
+import { RedxAccountsService } from "./redx/redx-accounts.service";
+import { AdminRedxController } from "./redx/redx.controller";
 
 @Module({
   imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
   controllers: [
     AdminDeliveryController,
     AdminPathaoController,
+    AdminRedxController,
     DeliveryController,
     SellerDeliveryController,
     BuyerDeliveryController,
@@ -32,6 +35,7 @@ import { AdminPathaoController } from "./pathao/pathao.controller";
     PathaoHttp,
     PathaoTokenService,
     PathaoAccountsService,
+    RedxAccountsService,
   ],
   exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
 })

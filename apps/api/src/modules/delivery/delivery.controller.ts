@@ -231,8 +231,15 @@ export class DeliveryController {
 
   @Post("webhooks/:provider")
   @HttpCode(200)
-  webhook(@Param("provider") provider: string, @Body() body: unknown, @Headers() headers: Record<string, string>) {
-    return this.delivery.handleWebhook(provider, body, headers);
+  webhook(
+    @Param("provider") provider: string,
+    @Body() body: unknown,
+    @Headers() headers: Record<string, string>,
+    @Query() query: Record<string, unknown>,
+  ) {
+    // Query carries the documented RedX `?token=` value; it is verified, never
+    // logged or stored.
+    return this.delivery.handleWebhook(provider, body, headers, query);
   }
 }
 

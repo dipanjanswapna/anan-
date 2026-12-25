@@ -28,6 +28,8 @@ const allowed = (path: string[], method: string) => {
   // Phase 4: ANAN central Pathao account, token health and stores. The API
   // still enforces the Admin permission on every call.
   if (path[0] === "pathao" && path.length >= 2) return method === "GET" || method === "POST" || method === "PATCH";
+  // R2: ANAN central RedX account, pickup stores and health.
+  if (path[0] === "redx" && path.length >= 2) return method === "GET" || method === "POST" || method === "PATCH";
   if (path.length === 1 && path[0] === "cod-settlements") return method === "GET";
   if (path.length === 3 && path[0] === "cod-settlements" && path[2] === "reconcile") return method === "POST";
   if (path.length === 1 && path[0] === "exceptions") return method === "GET";

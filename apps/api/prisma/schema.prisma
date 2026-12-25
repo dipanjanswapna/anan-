@@ -1890,6 +1890,7 @@ model CourierAccount {
   updatedAt            DateTime             @updatedAt
   tokens               PathaoToken[]
   stores               PathaoStore[]
+  redxStores           RedxStore[]
   healthLogs           CourierApiHealthLog[]
 
   @@unique([provider, isCentral])
@@ -1944,6 +1945,27 @@ model PathaoStore {
 
   @@unique([accountId, storeId])
   @@index([accountId, approvalState])
+}
+
+/// A RedX pickup store that belongs to one central RedX courier account. The
+/// list comes from the provider (`GET /pickup/stores`); ANAN never invents a
+/// store row or marks one active on its own.
+model RedxStore {
+  id           String         @id @default(cuid())
+  accountId    String
+  storeId      String         @default("")
+  name         String
+  address      String         @default("")
+  areaName     String?
+  areaId       Int?
+  phone        String?
+  lastSyncedAt DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  account      CourierAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, storeId])
+  @@index([accountId])
 }
 
 /// One line per provider call that matters: test, token refresh, store sync.

@@ -17,6 +17,7 @@ const ITEMS: DeliveryNavItem[] = [
   { label: "Delivery dashboard", href: "/admin/delivery", detail: "Courier switches and parcel counts" },
   { label: "Courier providers", href: "/admin/delivery", detail: "API keys, mode and pickup store" },
   { label: "Central accounts", href: "/admin/delivery/pathao", detail: "ANAN-owned Pathao account and stores" },
+  { label: "RedX account", href: "/admin/delivery/redx", detail: "ANAN-owned RedX account and pickup stores" },
   { label: "Courier permissions", href: "/admin/delivery/permissions", detail: "Global and provider switches" },
   { label: "Seller account approvals", href: "/admin/delivery/approvals", detail: "Review seller courier accounts" },
   { label: "Seller courier accounts", href: "/admin/delivery", detail: "Connected status in the operations panel" },
