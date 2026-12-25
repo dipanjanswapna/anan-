@@ -10,6 +10,7 @@ or Docker, and sudo is blocked), so no migration was replayed.
 | `20270104000000_pathao_location_cache` | `PathaoLocationCache` table, unique `(kind, providerId)`, `(kind, parentId)` index | yes |
 | `20270105000000_pickup_batch_status` | `PICKUP_REQUESTED` enum value, `CourierShipment.pickupBatchId`, `PickupBatch` table and FKs | yes |
 | `20270106000000_quote_snapshot` | `CourierShipment.quoteSnapshot` JSONB, `quoteSnapshotAt` | yes |
+| `20270107000000_sms_sending_claim` | `CustomerNotificationStatus` value `SENDING` | yes |
 
 Checks run: `prisma validate` 0, `prisma migrate diff --from-empty
 --to-schema-datamodel` 0, object names compared against `schema.prisma` by hand,

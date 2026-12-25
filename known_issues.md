@@ -1671,12 +1671,15 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   courier, add a pure payload builder plus mocked HTTP test, then call it from
   a new `requestPickup` step. Never guess the endpoint.
 
-## KI-108: SMS dispatcher can resend after a state-update failure
+## KI-108: RESOLVED — SMS dispatcher claims a row before send (2026-12-26)
 
 - Evidence: `CustomerSmsDispatcher` sends the SMS, then updates the row to SENT.
   If that update fails, the error is logged and the row stays PENDING, so the
   next tick sends the same text again. Two API instances can also pick the same
   PENDING row because there is no claim step.
 - Effect: a rare duplicate SMS. No wrong recipient and no money impact.
-- Next action: add a `SENDING` claim (status enum value plus migration) with a
-  lease time, or an `attempts` column and a unique send lock.
+- Fix: `CustomerNotificationStatus.SENDING` plus an atomic `updateMany` claim
+  (`PENDING` → `SENDING`, count must be 1). A claim older than
+  `CUSTOMER_SMS_CLAIM_LEASE_MINUTES` (default 10) returns to `PENDING`.
+  Migration: `20270107000000_sms_sending_claim`. Tests: 5 in
+  `customer-sms-dispatcher.spec.ts`. Not applied to a database here.

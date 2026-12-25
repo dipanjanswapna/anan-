@@ -62,6 +62,17 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce(): Promise<{ checked: number; sent: number; skipped: number; failed: number }> {
+    // A claim older than the lease is stale (the process died mid-send). Return
+    // it to PENDING so one later tick can retry it. The lease is longer than a
+    // provider timeout, so a live send is never stolen.
+    const leaseMinutes = Math.min(60, Math.max(2, Number(process.env.CUSTOMER_SMS_CLAIM_LEASE_MINUTES ?? 10) || 10));
+    const cutoff = new Date(Date.now() - leaseMinutes * 60_000);
+    await this.prisma.customerNotification.updateMany({
+      where: { status: "SENDING", updatedAt: { lt: cutoff }, dedupeKey: { startsWith: "shipment:" } },
+      data: { status: "PENDING", error: "SMS claim expired before the provider answered. Retrying." },
+    }).catch((error) => {
+      this.logger.warn(`SMS claim cleanup failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    });
     const batch = Math.min(50, Math.max(1, Number(process.env.CUSTOMER_SMS_DISPATCH_BATCH ?? 20) || 20));
     const rows = await this.prisma.customerNotification.findMany({
       where: {
@@ -79,6 +90,16 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
     let failed = 0;
     for (const row of rows) {
       if (this.stopping) break;
+      // Claim the row atomically. Only the caller whose update flips exactly
+      // one PENDING row may send; a second instance sees count 0 and skips it.
+      const claim = await this.prisma.customerNotification.updateMany({
+        where: { id: row.id, status: "PENDING" },
+        data: { status: "SENDING", error: null },
+      }).catch((error) => {
+        this.logger.warn(`SMS claim failed for ${row.id}: ${error instanceof Error ? error.message : "unknown error"}`);
+        return { count: 0 };
+      });
+      if (claim.count !== 1) continue;
       if (!row.recipient?.trim()) {
         await this.mark(row.id, { status: "SKIPPED", error: "No phone number on the notification row." });
         skipped += 1;

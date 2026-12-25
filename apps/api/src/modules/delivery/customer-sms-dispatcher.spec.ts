@@ -5,6 +5,10 @@ function build(rows: Array<{ id: string; recipient: string; body: string }>, sms
   const prisma = {
     customerNotification: {
       findMany: jest.fn(async () => rows),
+      updateMany: jest.fn(async (args: { where: { status?: string }; data: Record<string, unknown> }) => {
+        if (args.where.status === "SENDING") return { count: 0 };
+        return { count: 1 };
+      }),
       update: jest.fn(async (args: { where: { id: string }; data: Record<string, unknown> }) => {
         updates.push({ id: args.where.id, data: args.data });
         return {};
@@ -18,10 +22,19 @@ function build(rows: Array<{ id: string; recipient: string; body: string }>, sms
       if (sms.fail) throw new Error("gateway refused");
     }),
   };
-  return { service: new CustomerSmsDispatcher(prisma as never, delivery as never), updates, delivery };
+  return { service: new CustomerSmsDispatcher(prisma as never, delivery as never), updates, delivery, prisma };
 }
 
 describe("CustomerSmsDispatcher", () => {
+  it("claims the row before sending and marks it SENT", async () => {
+    const { service, updates, delivery, prisma } = build([{ id: "n1", recipient: "01712345678", body: "Out for delivery" }], { configured: true });
+    const result = await service.runOnce();
+    expect(result).toEqual({ checked: 1, sent: 1, skipped: 0, failed: 0 });
+    expect(prisma.customerNotification.updateMany).toHaveBeenCalledWith({ where: { id: "n1", status: "PENDING" }, data: { status: "SENDING", error: null } });
+    expect(delivery.sendText).toHaveBeenCalledWith("01712345678", "Out for delivery");
+    expect(updates[0].data).toMatchObject({ status: "SENT" });
+  });
+
   it("marks a row SENT and records the provider when the gateway accepts", async () => {
     const { service, updates, delivery } = build([{ id: "n1", recipient: "01712345678", body: "Out for delivery" }], { configured: true });
     const result = await service.runOnce();

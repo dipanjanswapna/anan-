@@ -3704,6 +3704,8 @@ enum CustomerNotificationChannel {
 
 enum CustomerNotificationStatus {
   PENDING
+  /// Claimed by one dispatcher run; a stale claim returns to PENDING.
+  SENDING
   SENT
   FAILED
   SKIPPED
