@@ -3,6 +3,12 @@ import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identif
 import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, ReconcileCodDto, RecordDeliveryFailureDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateReturnShipmentDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto , RedxChargeDto , CreateRedxPickupStoreDto } from "./dto/delivery.dto";
 import { DeliveryService } from "./delivery.service";
 import { SellerCouriersService } from "./seller-couriers.service";
+import {
+  ReviewSellerCourierAccountDto,
+  UpdateGlobalCourierPermissionDto,
+  UpdateProviderCourierPermissionDto,
+  UpdateSellerCourierPermissionDto,
+} from "./dto/courier-permissions.dto";
 
 /**
  * Courier delivery routes.
@@ -69,6 +75,58 @@ export class AdminDeliveryController {
   @Get("seller-couriers")
   sellerCouriers(@Headers("authorization") authorization?: string) {
     return this.delivery.adminSellerCouriers(authorization);
+  }
+
+  // ------------------------------------------------ permission engine
+
+  @Get("permissions")
+  permissions(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminPermissions(authorization);
+  }
+
+  @Patch("permissions/global")
+  updateGlobalPermissions(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: UpdateGlobalCourierPermissionDto,
+  ) {
+    return this.delivery.updateGlobalPermissions(authorization, input);
+  }
+
+  @Patch("permissions/providers/:provider")
+  updateProviderPermission(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("provider") provider: string,
+    @Body() input: UpdateProviderCourierPermissionDto,
+  ) {
+    return this.delivery.updateProviderPermission(authorization, provider, input);
+  }
+
+  @Put("permissions/sellers/:sellerId")
+  updateSellerPermission(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("sellerId") sellerId: string,
+    @Body() input: UpdateSellerCourierPermissionDto,
+  ) {
+    return this.delivery.updateSellerPermission(authorization, sellerId, input);
+  }
+
+  /** Seller courier accounts with approval state, plus the review queue. */
+  @Get("seller-accounts")
+  sellerAccounts(
+    @Headers("authorization") authorization?: string,
+    @Query("status") status?: string,
+    @Query("q") q?: string,
+  ) {
+    return this.delivery.adminSellerCourierAccounts(authorization, { status, q });
+  }
+
+  @Post("seller-accounts/:id/review")
+  reviewSellerAccount(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: ReviewSellerCourierAccountDto,
+  ) {
+    return this.delivery.reviewSellerCourierAccount(authorization, id, input);
   }
 
   @Get("shipments")

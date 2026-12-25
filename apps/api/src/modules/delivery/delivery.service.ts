@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -32,7 +33,11 @@ import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
 import { SellerCouriersService } from "./seller-couriers.service";
+import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermissionInput } from "./courier-permissions.service";
+import { databaseApprovalFilter, matchesQueueFilter, parseQueueStatus } from "./courier-account-queue";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
+import { PathaoTokenService } from "./pathao/pathao-token.service";
+import { pathaoBaseUrl, pathaoBookingScope } from "./pathao/pathao-rules";
 import {
   COURIER_LABELS,
   COURIER_PROVIDERS,
@@ -103,6 +108,8 @@ export class DeliveryService {
     private readonly client: CourierClient,
     private readonly finance: SellerFinanceService,
     private readonly sellerCouriers: SellerCouriersService,
+    private readonly courierPermissions: CourierPermissionsService,
+    private readonly pathaoTokens: PathaoTokenService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
     @Optional() private readonly metaConversions?: MetaConversionsService,
     @Optional() private readonly access?: AdminAccessService,
@@ -821,6 +828,326 @@ export class DeliveryService {
     };
   }
 
+  // --------------------------------------------- courier permission engine
+
+  /** Admin view: global switches, provider switches, seller overrides. */
+  async adminPermissions(authorization?: string) {
+    await this.staffContext(authorization);
+    const [policy, sellers] = await Promise.all([
+      this.courierPermissions.adminPolicyView(),
+      this.courierPermissions.sellerPolicyView(),
+    ]);
+    // Who changed a switch, when that was recorded. A name is never a secret.
+    const ids = [
+      policy.globalUpdatedByUserId,
+      ...policy.providers.map((row) => row.updatedByUserId),
+    ].filter((id): id is string => Boolean(id));
+    const actors = ids.length
+      ? await this.prisma.user.findMany({ where: { id: { in: [...new Set(ids)] } }, select: { id: true, name: true } })
+      : [];
+    const names = new Map(actors.map((actor) => [actor.id, actor.name]));
+    const { globalUpdatedByUserId, ...globalRest } = policy;
+    const providers = policy.providers.map(({ updatedByUserId, ...row }) => ({
+      ...row,
+      updatedByName: updatedByUserId ? names.get(updatedByUserId) ?? null : null,
+    }));
+    return {
+      ...globalRest,
+      globalUpdatedByName: globalUpdatedByUserId ? names.get(globalUpdatedByUserId) ?? null : null,
+      providers,
+      sellerOverrides: sellers.sellers,
+    };
+  }
+
+  async updateGlobalPermissions(authorization: string | undefined, input: GlobalPermissionInput) {
+    const actor = await this.staffContext(authorization);
+    const result = await this.courierPermissions.updateGlobal(input, actor.userId);
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "COURIER_GLOBAL_PERMISSION_UPDATED",
+        targetType: "CourierPermission",
+        targetId: "GLOBAL",
+        metadata: { ...result.global },
+      },
+    });
+    return { ...result, message: "Global delivery permission saved." };
+  }
+
+  async updateProviderPermission(
+    authorization: string | undefined,
+    providerInput: string,
+    input: { allowSellerOwnCredentials: boolean; note?: string | null },
+  ) {
+    const actor = await this.staffContext(authorization);
+    const provider = parseProvider(providerInput);
+    if (!provider) throw new BadRequestException("Choose a supported courier partner.");
+    const result = await this.courierPermissions.updateProviderOwnCredentials(
+      provider,
+      input.allowSellerOwnCredentials,
+      actor.userId,
+      input.note,
+    );
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "COURIER_PROVIDER_PERMISSION_UPDATED",
+        targetType: "CourierPermission",
+        targetId: `PROVIDER:${provider}`,
+        metadata: { provider, allowSellerOwnCredentials: result.allowSellerOwnCredentials },
+      },
+    });
+    return {
+      ...result,
+      message: result.allowSellerOwnCredentials
+        ? `Sellers may connect their own ${COURIER_LABELS[provider]} account.`
+        : `Sellers may not connect their own ${COURIER_LABELS[provider]} account.`,
+    };
+  }
+
+  async updateSellerPermission(authorization: string | undefined, sellerId: string, input: SellerPermissionInput) {
+    const actor = await this.staffContext(authorization);
+    if (!sellerId?.trim()) throw new BadRequestException("Choose a seller.");
+    const result = await this.courierPermissions.updateSellerOverride(sellerId, input, actor.userId);
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "COURIER_SELLER_PERMISSION_UPDATED",
+        targetType: "CourierPermission",
+        targetId: `SELLER:${sellerId}`,
+        metadata: {
+          sellerId,
+          allowOwnCredentials: input.allowOwnCredentials ?? null,
+          allowCentralFallback: input.allowCentralFallback ?? null,
+          allowedProviders: input.allowedProviders ?? null,
+          dailyShipmentLimit: input.dailyShipmentLimit ?? null,
+          cleared: "cleared" in result,
+        },
+      },
+    });
+    return result;
+  }
+
+  /**
+   * Seller courier accounts with approval state, the review history, the
+   * pickup location and the reviewer name. `status` and `q` narrow the list;
+   * the rules for the "correction requested" tab and for search live in
+   * `courier-account-queue.ts` so they are unit tested.
+   *
+   * The list is bounded to 200 rows. No credential value or token is ever
+   * selected, so nothing secret can reach the browser from here.
+   */
+  async adminSellerCourierAccounts(authorization?: string, query: { status?: string; q?: string } = {}) {
+    await this.staffContext(authorization);
+    const status = parseQueueStatus(query.status);
+    const dbStatus = databaseApprovalFilter(status);
+    const [rows, pendingCount] = await Promise.all([
+      this.prisma.sellerCourierAccount.findMany({
+        where: dbStatus ? { approvalStatus: dbStatus } : {},
+        include: {
+          seller: { select: { id: true, storeName: true } },
+          approvals: { orderBy: { createdAt: "desc" }, take: 20 },
+          _count: { select: { shipments: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: 200,
+      }),
+      this.prisma.sellerCourierAccount.count({ where: { approvalStatus: "PENDING" } }),
+    ]);
+
+    const sellerIds = [...new Set(rows.map((row) => row.sellerId))];
+    const actorIds = [
+      ...new Set(rows.flatMap((row) => row.approvals.map((entry) => entry.actorUserId)).filter((id): id is string => Boolean(id))),
+    ];
+    const [actors, pickups, preferences] = await Promise.all([
+      actorIds.length
+        ? this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })
+        : Promise.resolve([] as Array<{ id: string; name: string }>),
+      sellerIds.length
+        ? this.prisma.sellerPickupAddress.findMany({
+            where: { sellerId: { in: sellerIds } },
+            orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+            select: { id: true, sellerId: true, label: true, addressLine: true, area: true, district: true, division: true, isDefault: true },
+          })
+        : Promise.resolve(
+            [] as Array<{
+              id: string;
+              sellerId: string;
+              label: string;
+              addressLine: string;
+              area: string | null;
+              district: string | null;
+              division: string | null;
+              isDefault: boolean;
+            }>,
+          ),
+      sellerIds.length
+        ? this.prisma.sellerCourierPreferences.findMany({
+            where: { sellerId: { in: sellerIds } },
+            select: { sellerId: true, defaultPickupAddressId: true },
+          })
+        : Promise.resolve([] as Array<{ sellerId: string; defaultPickupAddressId: string | null }>),
+    ]);
+    const actorNames = new Map(actors.map((actor) => [actor.id, actor.name]));
+    const preferredPickup = new Map(
+      preferences.filter((row) => row.defaultPickupAddressId).map((row) => [row.sellerId, row.defaultPickupAddressId as string]),
+    );
+
+    const accounts = rows
+      .map((row) => {
+        const label = row.label || COURIER_LABELS[row.provider as CourierProvider];
+        const history = row.approvals.map((entry) => ({
+          id: entry.id,
+          action: entry.action,
+          actorRole: entry.actorRole,
+          actorName: entry.actorUserId ? actorNames.get(entry.actorUserId) ?? null : null,
+          note: entry.note,
+          createdAt: entry.createdAt.toISOString(),
+        }));
+        const preferredId = preferredPickup.get(row.sellerId);
+        const pickupRow =
+          (preferredId ? pickups.find((pickup) => pickup.id === preferredId) : null) ??
+          pickups.find((pickup) => pickup.sellerId === row.sellerId) ??
+          null;
+        const lastAdminReview = history.find((entry) => entry.actorRole === "ADMIN") ?? null;
+        return {
+          id: row.id,
+          sellerId: row.sellerId,
+          storeName: row.seller.storeName,
+          provider: row.provider,
+          label,
+          approvalStatus: row.approvalStatus,
+          connectionStatus: row.connectionStatus,
+          isActive: row.isActive,
+          hasCredentials: Boolean(row.credentialsEncrypted),
+          configuredFields: row.encryptedFields ? row.encryptedFields.split(",").filter(Boolean) : [],
+          lastTestedAt: row.lastTestedAt?.toISOString() ?? null,
+          lastTestError: row.lastTestError,
+          submittedAt: row.submittedAt?.toISOString() ?? null,
+          approvedAt: row.approvedAt?.toISOString() ?? null,
+          suspendedAt: row.suspendedAt?.toISOString() ?? null,
+          reviewNote: row.reviewNote,
+          lastReviewedAt: lastAdminReview?.createdAt ?? null,
+          reviewerName: lastAdminReview?.actorName ?? null,
+          pickup: pickupRow
+            ? {
+                id: pickupRow.id,
+                label: pickupRow.label,
+                addressLine: pickupRow.addressLine,
+                area: pickupRow.area,
+                district: pickupRow.district,
+                division: pickupRow.division,
+              }
+            : null,
+          shipmentCount: row._count.shipments,
+          history,
+        };
+      })
+      .filter((row) =>
+        matchesQueueFilter(
+          {
+            sellerId: row.sellerId,
+            storeName: row.storeName,
+            provider: row.provider,
+            label: row.label,
+            approvalStatus: row.approvalStatus,
+            history: row.history,
+          },
+          { status, q: query.q },
+        ),
+      );
+
+    return { pendingCount, total: accounts.length, accounts };
+  }
+
+  /**
+   * Approve, reject, suspend, reinstate or ask for a correction on one seller
+   * courier account. Every decision writes an immutable history row and an
+   * Admin audit entry. A rejection, suspension or correction needs a reason.
+   */
+  async reviewSellerCourierAccount(
+    authorization: string | undefined,
+    accountId: string,
+    input: { action: string; note?: string },
+  ) {
+    const actor = await this.staffContext(authorization);
+    const account = await this.prisma.sellerCourierAccount.findUnique({
+      where: { id: accountId },
+      include: { seller: { select: { storeName: true } } },
+    });
+    if (!account) throw new NotFoundException("That courier account does not exist.");
+
+    const action = String(input.action ?? "").trim().toUpperCase();
+    const note = input.note?.trim().slice(0, 500) || "";
+    if (["REJECT", "SUSPEND", "REQUEST_CORRECTION"].includes(action) && !note) {
+      throw new BadRequestException("Write a reason so the seller knows what to change.");
+    }
+    const now = new Date();
+    let data: Prisma.SellerCourierAccountUpdateInput;
+    let historyAction: "APPROVED" | "REJECTED" | "CORRECTION_REQUESTED" | "SUSPENDED";
+    let message: string;
+
+    switch (action) {
+      case "APPROVE":
+        data = { approvalStatus: "APPROVED", approvedAt: now, approvedByUserId: actor.userId, reviewNote: note || null, suspendedAt: null, isActive: true };
+        historyAction = "APPROVED";
+        message = `${COURIER_LABELS[account.provider]} account approved for ${account.seller.storeName}.`;
+        break;
+      case "REJECT":
+        data = { approvalStatus: "REJECTED", approvedAt: null, approvedByUserId: actor.userId, reviewNote: note };
+        historyAction = "REJECTED";
+        message = `${COURIER_LABELS[account.provider]} account rejected. The seller can correct and submit it again.`;
+        break;
+      case "SUSPEND":
+        data = { approvalStatus: "SUSPENDED", suspendedAt: now, approvedByUserId: actor.userId, reviewNote: note };
+        historyAction = "SUSPENDED";
+        message = `${COURIER_LABELS[account.provider]} account suspended. Existing parcels keep tracking.`;
+        break;
+      case "REINSTATE":
+        data = { approvalStatus: "APPROVED", approvedAt: now, approvedByUserId: actor.userId, suspendedAt: null, reviewNote: note || null };
+        historyAction = "APPROVED";
+        message = `${COURIER_LABELS[account.provider]} account reinstated.`;
+        break;
+      case "REQUEST_CORRECTION":
+        data = { approvalStatus: "PENDING", approvedAt: null, approvedByUserId: actor.userId, reviewNote: note };
+        historyAction = "CORRECTION_REQUESTED";
+        message = `Correction requested on the ${COURIER_LABELS[account.provider]} account.`;
+        break;
+      default:
+        throw new BadRequestException("Choose approve, reject, suspend, reinstate or request correction.");
+    }
+
+    const updated = await withSerializableRetry(this.prisma, async (tx) => {
+      const row = await tx.sellerCourierAccount.update({ where: { id: accountId }, data });
+      await tx.courierAccountApproval.create({
+        data: { accountId, action: historyAction, actorUserId: actor.userId, actorRole: "ADMIN", note: note || null },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: `COURIER_ACCOUNT_${historyAction}`,
+          targetType: "SellerCourierAccount",
+          targetId: accountId,
+          metadata: { sellerId: account.sellerId, provider: account.provider, note: note || null },
+        },
+      });
+      return row;
+    });
+
+    return {
+      account: {
+        id: updated.id,
+        sellerId: updated.sellerId,
+        provider: updated.provider,
+        approvalStatus: updated.approvalStatus,
+        reviewNote: updated.reviewNote,
+        approvedAt: updated.approvedAt?.toISOString() ?? null,
+        suspendedAt: updated.suspendedAt?.toISOString() ?? null,
+      },
+      message,
+    };
+  }
+
   async adminShipments(authorization?: string) {
     await this.staffContext(authorization);
     const rows = await this.prisma.courierShipment.findMany({
@@ -1232,6 +1559,67 @@ export class DeliveryService {
     return { identifiers: next, message: "Delivery details saved." };
   }
 
+  /**
+   * Token + base URL for the Pathao account the resolver chose. A seller
+   * account and the central account never share a token scope. A refusal is a
+   * typed 503 with no secret in the message, and no booking request is sent.
+   */
+  private async pathaoBookingAccount(
+    accountType: "SELLER" | "CENTRAL",
+    sellerAccount: { id: string; credentialsEncrypted: string } | null,
+    sellerCredentials?: Record<string, string> | null,
+  ): Promise<{ accountType: "SELLER" | "CENTRAL"; accountId: string | null; baseUrl: string; token: string }> {
+    const central =
+      accountType === "CENTRAL"
+        ? await this.prisma.courierAccount.findFirst({
+            where: { provider: "PATHAO", isCentral: true },
+            select: { id: true, environment: true, isActive: true, credentialsEncrypted: true },
+          })
+        : null;
+    const resolved = pathaoBookingScope({
+      accountType,
+      sellerAccount: sellerAccount ? { id: sellerAccount.id, credentialsEncrypted: sellerAccount.credentialsEncrypted } : null,
+      sellerCredentials: sellerCredentials ?? null,
+      centralAccount: central,
+    });
+    if (!resolved.ok) throw new ServiceUnavailableException({ code: resolved.code, message: resolved.message });
+    let token: string;
+    try {
+      token = (await this.pathaoTokens.accessToken(resolved.scope)).token;
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
+    }
+    return {
+      accountType: resolved.accountType,
+      accountId: resolved.accountId,
+      baseUrl: pathaoBaseUrl(resolved.scope.environment),
+      token,
+    };
+  }
+
+  /**
+   * Store ID for a Pathao booking. A central booking uses the central
+   * account's approved store from `PathaoStore`; a seller booking uses the
+   * seller's own store setting. A seller's store ID is never sent with the
+   * central account.
+   */
+  private async pathaoStoreIdFor(
+    accountType: "SELLER" | "CENTRAL",
+    centralAccountId: string | null,
+    sellerStoreId: string | undefined,
+    settingStoreId: string | undefined,
+  ): Promise<string> {
+    if (accountType === "SELLER") return sellerStoreId ?? settingStoreId ?? "";
+    if (!centralAccountId) return "";
+    const store = await this.prisma.pathaoStore.findFirst({
+      where: { accountId: centralAccountId, approvalState: "APPROVED", isActive: true },
+      orderBy: [{ isDefaultStore: "desc" }, { name: "asc" }],
+      select: { storeId: true },
+    });
+    return store?.storeId ?? settingStoreId ?? "";
+  }
+
   private recipientOf(snapshot: unknown) {
     const s = (snapshot ?? {}) as Record<string, unknown>;
     const str = (v: unknown, fallback = "") => (typeof v === "string" && v.trim() ? v.trim() : fallback);
@@ -1416,19 +1804,15 @@ export class DeliveryService {
     // comes first. The platform courier is only a fallback when the Admin
     // enabled it and server keys exist. A seller who connected this courier
     // books with their own credentials — never another seller's.
-    const access = await this.sellerCouriers.bookingAccess(seller.id, provider);
-    const sellerAccount = access.account;
-    const sellerCreds = access.credentials;
+    // Permission engine and account resolver. The seller's own account is used
+    // only when every policy and approval check passes; otherwise the ANAN
+    // central account is used when policy allows it. A refusal throws with a
+    // typed code, and no booking attempt is written.
+    const resolved = await this.courierPermissions.resolveBookingAccount(seller.id, provider);
+    const sellerAccount = resolved.account;
+    const sellerCreds = this.sellerCouriers.accountCredentials(sellerAccount);
     const rows = await this.settings();
     const setting = rows.find((row) => row.provider === provider);
-    if (!sellerCreds) {
-      if (!setting?.enabled) {
-        throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} is switched off and you have not connected your own account. Connect it in My Courier Partners, or ask the Admin to turn on the platform courier.`);
-      }
-      if (!credentialStatus()[provider]) {
-        throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} has no server keys yet. Connect your own ${COURIER_LABELS[provider]} account in My Courier Partners, or book a manual shipment.`);
-      }
-    }
     const credentialOverrides = sellerCreds
       ? ({ [provider]: sellerCreds } as Partial<Record<CourierProvider, Record<string, string>>>)
       : undefined;
@@ -1453,46 +1837,48 @@ export class DeliveryService {
         : 0n;
     const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + i.quantity, 0);
 
-    let pathaoAuthToken: string | null = null;
-    if (provider === "PATHAO") {
-      try {
-        pathaoAuthToken = await this.client.createPathaoToken("PATHAO", credentialOverrides);
-      } catch (error) {
-        throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
-      }
-    }
+    // Pathao books with the resolved account of record (seller account or the
+    // ANAN central CourierAccount), never with server env credentials. The
+    // token comes from the shared Pathao token service for that scope only.
+    const pathaoContext =
+      provider === "PATHAO"
+        ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds)
+        : null;
 
     const storeId =
-      provider === "PATHAO" ? (ids.pathaoStoreId ?? setting?.storeId ?? "") :
-      provider === "REDX" ? (ids.redxStoreId ?? setting?.storeId ?? "") :
-      provider === "CARRYBEE" ? (ids.carrybeeStoreId ?? setting?.storeId ?? "") :
-      (setting?.storeId ?? "");
+      provider === "PATHAO"
+        ? await this.pathaoStoreIdFor(pathaoContext!.accountType, pathaoContext!.accountId, ids.pathaoStoreId, setting?.storeId)
+        : provider === "REDX" ? (ids.redxStoreId ?? setting?.storeId ?? "") :
+          provider === "CARRYBEE" ? (ids.carrybeeStoreId ?? setting?.storeId ?? "") :
+            (setting?.storeId ?? "");
 
     const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
+    const bookingInput = {
+      merchantOrderId,
+      recipientName: recipient.name || sellerOrder.order.user.name || "Customer",
+      recipientPhone: phone,
+      recipientAddress: recipient.address,
+      codAmountPaisa,
+      itemDescription,
+      itemQuantity,
+      storeId,
+      storeName: pickup?.label || setting?.storeName || seller.storeName,
+      cityId: ids.pathaoCityId ?? ids.carrybeeStoreId ? ids.pathaoCityId : undefined,
+      zoneId: ids.pathaoZoneId,
+      areaId: ids.pathaoAreaId ?? ids.redxDeliveryAreaId,
+      deliveryAreaId: ids.redxDeliveryAreaId,
+      deliveryAreaName: recipient.district || recipient.division || recipient.city,
+      recipientCity: ids.ecourierCity ?? recipient.city,
+      recipientThana: ids.ecourierThana ?? recipient.thana,
+      recipientArea: ids.ecourierArea ?? recipient.area,
+      recipientZip: ids.ecourierZip ?? recipient.zip,
+      parcelWeightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
+    };
     let booking;
     try {
-      booking = await this.client.book(provider, {
-        merchantOrderId,
-        recipientName: recipient.name || sellerOrder.order.user.name || "Customer",
-        recipientPhone: phone,
-        recipientAddress: recipient.address,
-        codAmountPaisa,
-        itemDescription,
-        itemQuantity,
-        storeId,
-        storeName: pickup?.label || setting?.storeName || seller.storeName,
-        cityId: ids.pathaoCityId ?? ids.carrybeeStoreId ? ids.pathaoCityId : undefined,
-        zoneId: ids.pathaoZoneId,
-        areaId: ids.pathaoAreaId ?? ids.redxDeliveryAreaId,
-        deliveryAreaId: ids.redxDeliveryAreaId,
-        deliveryAreaName: recipient.district || recipient.division || recipient.city,
-        recipientCity: ids.ecourierCity ?? recipient.city,
-        recipientThana: ids.ecourierThana ?? recipient.thana,
-        recipientArea: ids.ecourierArea ?? recipient.area,
-        recipientZip: ids.ecourierZip ?? recipient.zip,
-        pathaoAuthToken,
-        parcelWeightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
-      }, credentialOverrides);
+      booking = pathaoContext
+        ? await this.client.bookPathao(bookingInput, pathaoContext)
+        : await this.client.book(provider, bookingInput, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
@@ -1536,6 +1922,7 @@ export class DeliveryService {
           consignmentId: booking.consignmentId || null,
           merchantOrderId,
           providerStatus: booking.providerStatus,
+          accountType: resolved.choice.accountType,
           codAmountPaisa: booking.codAmountPaisa,
           deliveryChargePaisa: effectiveCharge,
           actualCourierChargePaisa: effectiveCharge,
@@ -1567,6 +1954,7 @@ export class DeliveryService {
           consignmentId: booking.consignmentId || null,
           merchantOrderId,
           providerStatus: booking.providerStatus,
+          accountType: resolved.choice.accountType,
           codAmountPaisa: booking.codAmountPaisa,
           deliveryChargePaisa: effectiveCharge,
           actualCourierChargePaisa: effectiveCharge,
@@ -1693,26 +2081,36 @@ export class DeliveryService {
     if (!shipment) throw new NotFoundException("No shipment for this order yet.");
     if (!shipment.provider) throw new ConflictException("This shipment was entered by hand, so there is no courier status to refresh.");
 
-    let pathaoAuthToken: string | null = null;
-    const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
-    if (shipment.provider === "PATHAO") {
-      try {
-        pathaoAuthToken = await this.client.createPathaoToken("PATHAO", overrides);
-      } catch (error) {
-        throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
-      }
-    }
     let update;
-    try {
-      update = await this.client.fetchStatus(
-        shipment.provider,
-        shipment.consignmentId ?? shipment.trackingNumber,
-        shipment.merchantOrderId ?? undefined,
-        pathaoAuthToken,
-        overrides,
-      );
-    } catch (error) {
-      throw new ServiceUnavailableException(error instanceof Error ? error.message : "The courier status could not be read.");
+    if (shipment.provider === "PATHAO") {
+      // The account that booked the shipment stays its account of record.
+      const accountType = shipment.accountType === "CENTRAL" ? "CENTRAL" : shipment.sellerCourierAccountId ? "SELLER" : "CENTRAL";
+      const sellerAccount =
+        accountType === "SELLER" && shipment.sellerCourierAccountId
+          ? await this.prisma.sellerCourierAccount.findFirst({
+              where: { id: shipment.sellerCourierAccountId },
+              select: { id: true, credentialsEncrypted: true },
+            })
+          : null;
+      try {
+        const context = await this.pathaoBookingAccount(accountType, sellerAccount, this.sellerCouriers.accountCredentials(sellerAccount));
+        update = await this.client.fetchPathaoStatus(shipment.consignmentId ?? shipment.trackingNumber, context);
+      } catch (error) {
+        if (error instanceof HttpException) throw error;
+        throw new ServiceUnavailableException(error instanceof Error ? error.message : "The courier status could not be read.");
+      }
+    } else {
+      const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
+      try {
+        update = await this.client.fetchStatus(
+          shipment.provider,
+          shipment.consignmentId ?? shipment.trackingNumber,
+          shipment.merchantOrderId ?? undefined,
+          overrides,
+        );
+      } catch (error) {
+        throw new ServiceUnavailableException(error instanceof Error ? error.message : "The courier status could not be read.");
+      }
     }
     const applied = await this.applyStatusUpdate(shipment.id, update, "COURIER_STATUS_REFRESHED");
     return { shipment: applied, providerStatus: update.providerStatus, message: "Delivery status refreshed." };

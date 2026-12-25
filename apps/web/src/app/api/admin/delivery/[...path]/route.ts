@@ -18,6 +18,16 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 2 && path[0] === "shipments" && path[1] === "assign") return method === "POST";
   if (path.length === 1 && path[0] === "finance-report") return method === "GET";
   if (path.length === 1 && path[0] === "seller-couriers") return method === "GET";
+  // Delivery permission engine and seller account approval.
+  if (path.length === 1 && path[0] === "permissions") return method === "GET";
+  if (path.length === 2 && path[0] === "permissions" && path[1] === "global") return method === "PATCH";
+  if (path.length === 3 && path[0] === "permissions" && path[1] === "providers") return method === "PATCH";
+  if (path.length === 3 && path[0] === "permissions" && path[1] === "sellers") return method === "PUT";
+  if (path.length === 1 && path[0] === "seller-accounts") return method === "GET";
+  if (path.length === 3 && path[0] === "seller-accounts" && path[2] === "review") return method === "POST";
+  // Phase 4: ANAN central Pathao account, token health and stores. The API
+  // still enforces the Admin permission on every call.
+  if (path[0] === "pathao" && path.length >= 2) return method === "GET" || method === "POST" || method === "PATCH";
   if (path.length === 1 && path[0] === "cod-settlements") return method === "GET";
   if (path.length === 3 && path[0] === "cod-settlements" && path[2] === "reconcile") return method === "POST";
   if (path.length === 1 && path[0] === "exceptions") return method === "GET";

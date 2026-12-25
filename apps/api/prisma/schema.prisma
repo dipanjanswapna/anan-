@@ -726,6 +726,7 @@ model SellerProfile {
   discountCampaigns   DiscountCampaign[]
   deliveryFreeRules   DeliveryFreeRule[]
   courierAccounts     SellerCourierAccount[]
+  courierPermissions  CourierPermission[]
   metaAdAccounts      MetaAdAccount[]
   metaAdCampaigns     MetaAdCampaign[]
   metaCatalogSyncLogs MetaCatalogSyncLog[]
@@ -1644,6 +1645,10 @@ model CourierShipment {
   consignmentId               String?
   merchantOrderId             String?
   providerStatus              String?
+  /// SELLER or CENTRAL: which kind of account booked this parcel. Stored as a
+  /// snapshot at booking time, so a later permission change never alters what
+  /// an existing shipment means.
+  accountType                 String?
   codAmountPaisa              BigInt?
   deliveryChargePaisa         BigInt?
   bookedAt                    DateTime?
@@ -1711,6 +1716,16 @@ model SellerCourierAccount {
   connectionStatus     String                     @default("UNTESTED")
   lastTestedAt         DateTime?
   lastTestError        String?
+  /// Admin approval of this account. A technical connection test sets
+  /// connectionStatus; only an Admin decision (or an allowed auto-approval
+  /// after a good test) sets APPROVED. Booking needs APPROVED.
+  approvalStatus       CourierAccountApprovalStatus @default(PENDING)
+  submittedAt          DateTime?
+  approvedAt           DateTime?
+  approvedByUserId     String?
+  reviewNote           String?
+  suspendedAt          DateTime?
+  approvals            CourierAccountApproval[]
   createdAt            DateTime                   @default(now())
   updatedAt            DateTime                   @updatedAt
   seller               SellerProfile              @relation(fields: [sellerId], references: [id], onDelete: Cascade)
@@ -1791,6 +1806,181 @@ model SellerCourierPreferences {
   seller                  SellerProfile         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   defaultCourierAccount   SellerCourierAccount? @relation(fields: [defaultCourierAccountId], references: [id], onDelete: SetNull)
   defaultPickupAddress    SellerPickupAddress?  @relation(fields: [defaultPickupAddressId], references: [id], onDelete: SetNull)
+}
+
+/// Which courier scopes a permission row applies to.
+enum CourierPermissionScope {
+  GLOBAL
+  PROVIDER
+  SELLER
+}
+
+/// Admin approval state of one seller's courier account.
+enum CourierAccountApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+/// One entry in the immutable review history of a seller courier account.
+enum CourierAccountApprovalAction {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CORRECTION_REQUESTED
+  SUSPENDED
+  REVOKED
+}
+
+/// One delivery policy row. `key` is a fixed string so the scope is unique:
+/// `GLOBAL`, `PROVIDER:<provider>` or `SELLER:<sellerId>`. A null boolean
+/// means "not set at this level", so the global value applies. Selling
+/// credentials are off until an Admin turns them on.
+model CourierPermission {
+  id                         String                  @id @default(cuid())
+  key                        String                  @unique
+  scope                      CourierPermissionScope
+  provider                   CourierProvider?
+  sellerId                   String?
+  allowSellerOwnCredentials  Boolean?
+  allowSellerCourierConnection Boolean?
+  requireAdminApproval       Boolean?
+  allowAutoApproval          Boolean?
+  allowSellerDisconnect      Boolean?
+  allowSellerSwitching       Boolean?
+  allowCentralFallback       Boolean?
+  allowSellerBulkBooking     Boolean?
+  /// Comma-separated provider list for a seller scope. Empty = no restriction.
+  allowedProviders           String                  @default("")
+  /// Bookings allowed per Dhaka day for this seller. Null = no limit.
+  dailyShipmentLimit         Int?
+  note                       String?
+  updatedByUserId            String?
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
+  seller                     SellerProfile?          @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([scope])
+  @@index([sellerId])
+  @@index([provider])
+}
+
+/// An ANAN-owned (central) courier merchant account. Credentials are stored as
+/// one AES-256-GCM blob, exactly like a seller account, and are never returned
+/// by any route. Phase 4 creates the row and its token lifecycle; booking still
+/// reads the server env credentials until the booking switch lands.
+model CourierAccount {
+  id                   String               @id @default(cuid())
+  provider             CourierProvider
+  name                 String
+  /// true = ANAN central account. Seller accounts live in SellerCourierAccount.
+  isCentral            Boolean              @default(true)
+  isActive             Boolean              @default(true)
+  isDefault            Boolean              @default(false)
+  /// production | sandbox
+  environment          String               @default("production")
+  credentialsEncrypted String               @default("")
+  /// Field names that were saved, e.g. ["PATHAO_API_KEY"]. Never the values.
+  encryptedFields      String               @default("")
+  lastTestedAt         DateTime?
+  lastTestError        String?
+  createdByUserId      String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  tokens               PathaoToken[]
+  stores               PathaoStore[]
+  healthLogs           CourierApiHealthLog[]
+
+  @@unique([provider, isCentral])
+}
+
+/// One Pathao token pair per account scope. The refresh token is single-use, so
+/// this row is the only place a rotation is recorded; `version` makes a stale
+/// writer fail instead of overwriting a newer token pair.
+model PathaoToken {
+  id                    String         @id @default(cuid())
+  /// CENTRAL:<accountId> | SELLER:<sellerCourierAccountId>
+  accountKey            String         @unique
+  accountId             String?
+  accessTokenEncrypted  String         @default("")
+  refreshTokenEncrypted String         @default("")
+  expiresAt             DateTime?
+  refreshExpiresAt      DateTime?
+  lastRefreshedAt       DateTime?
+  lastFailedAt          DateTime?
+  failureReason         String?
+  version               Int            @default(0)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+  account               CourierAccount? @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+/// A Pathao store that belongs to one ANAN courier account. Provider approval
+/// is kept separate from ANAN approval: `approvalState` only moves to APPROVED
+/// on provider evidence (the store list reports it active).
+model PathaoStore {
+  id                     String         @id @default(cuid())
+  accountId              String
+  /// Empty until the provider returns the store in its list.
+  storeId                String         @default("")
+  name                   String
+  address                String         @default("")
+  cityId                 Int?
+  zoneId                 Int?
+  hubId                  Int?
+  isActive               Boolean        @default(false)
+  isDefaultStore         Boolean        @default(false)
+  isDefaultReturnStore   Boolean        @default(false)
+  /// SUBMITTED | PENDING_PROVIDER_APPROVAL | APPROVED | INACTIVE | UNKNOWN
+  approvalState          String         @default("UNKNOWN")
+  approvedEvidenceAt     DateTime?
+  lastSyncedAt           DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+  account                CourierAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, storeId])
+  @@index([accountId, approvalState])
+}
+
+/// One line per provider call that matters: test, token refresh, store sync.
+/// No request body, header or credential is ever written here.
+model CourierApiHealthLog {
+  id         String          @id @default(cuid())
+  provider   CourierProvider
+  action     String
+  ok         Boolean
+  statusCode Int?
+  latencyMs  Int?
+  errorCode  String?
+  message    String?
+  accountId  String?
+  createdAt  DateTime        @default(now())
+  account    CourierAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@index([provider, createdAt])
+  @@index([accountId, createdAt])
+}
+
+/// Append-only review history for a seller courier account. A row is never
+/// edited or deleted: a new decision adds a new row, so the Admin decision
+/// trail stays readable after later changes.
+model CourierAccountApproval {
+  id          String                      @id @default(cuid())
+  accountId   String
+  action      CourierAccountApprovalAction
+  actorUserId String?
+  /// ADMIN | SELLER | SYSTEM
+  actorRole   String
+  note        String?
+  metadata    Json?
+  createdAt   DateTime                    @default(now())
+  account     SellerCourierAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId, createdAt])
 }
 
 model CourierSetting {

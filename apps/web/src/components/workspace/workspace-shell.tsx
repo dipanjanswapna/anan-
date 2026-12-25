@@ -60,7 +60,9 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
       items: [
         { href: "/admin/payments", label: "Payment settings", icon: CreditCard },
         { href: "/admin/payments-review", label: "Payment review", icon: ShieldAlert },
-        { href: "/admin/delivery", label: "Delivery settings", icon: Truck },
+        { href: "/admin/delivery", label: "Delivery dashboard", icon: Truck },
+        { href: "/admin/delivery/permissions", label: "Courier permissions", icon: ShieldCheck },
+        { href: "/admin/delivery/approvals", label: "Seller account approvals", icon: PackageCheck },
         { href: "/admin/meta-ads", label: "Meta Ads Center", icon: Megaphone },
         { href: "/admin/analytics", label: "Performance & analytics", icon: Activity },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },

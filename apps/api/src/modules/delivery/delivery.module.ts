@@ -7,12 +7,32 @@ import { CourierClient } from "./courier-client";
 import { AdminDeliveryController, BuyerDeliveryController, DeliveryController, RiderController, SellerDeliveryController } from "./delivery.controller";
 import { DeliveryService } from "./delivery.service";
 import { SellerCouriersService } from "./seller-couriers.service";
+import { CourierPermissionsService } from "./courier-permissions.service";
 import { MetaAdsModule } from "../meta-ads/meta.module";
+import { PathaoHttp } from "./pathao/pathao-http";
+import { PathaoTokenService } from "./pathao/pathao-token.service";
+import { PathaoAccountsService } from "./pathao/pathao-accounts.service";
+import { AdminPathaoController } from "./pathao/pathao.controller";
 
 @Module({
   imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
-  controllers: [AdminDeliveryController, DeliveryController, SellerDeliveryController, BuyerDeliveryController, RiderController],
-  providers: [DeliveryService, CourierClient, SellerCouriersService],
-  exports: [DeliveryService, SellerCouriersService],
+  controllers: [
+    AdminDeliveryController,
+    AdminPathaoController,
+    DeliveryController,
+    SellerDeliveryController,
+    BuyerDeliveryController,
+    RiderController,
+  ],
+  providers: [
+    DeliveryService,
+    CourierClient,
+    SellerCouriersService,
+    CourierPermissionsService,
+    PathaoHttp,
+    PathaoTokenService,
+    PathaoAccountsService,
+  ],
+  exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
 })
 export class DeliveryModule {}

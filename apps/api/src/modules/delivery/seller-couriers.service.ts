@@ -14,6 +14,8 @@ import {
   type CourierCredentials,
 } from "./courier-providers";
 import { decryptCredentials, encryptCredentials } from "./seller-courier-crypto";
+import { CourierPermissionsService } from "./courier-permissions.service";
+import { resolveCourierAccount, type CourierAccountStatus } from "./courier-account-resolver";
 
 /**
  * Seller-controlled courier fulfillment.
@@ -39,6 +41,7 @@ function accountView(row: {
   id: string; provider: string; label: string; isActive: boolean; isDefault: boolean;
   connectionStatus: string; lastTestedAt: Date | null; lastTestError: string | null;
   encryptedFields: string; apiBaseUrl: string | null; createdAt: Date; updatedAt: Date;
+  approvalStatus: string; reviewNote: string | null; approvedAt: Date | null; suspendedAt: Date | null;
 }) {
   const fields = row.encryptedFields ? row.encryptedFields.split(",").filter(Boolean) : [];
   return {
@@ -48,6 +51,10 @@ function accountView(row: {
     isActive: row.isActive,
     isDefault: row.isDefault,
     connectionStatus: row.connectionStatus,
+    approvalStatus: row.approvalStatus,
+    reviewNote: row.reviewNote,
+    approvedAt: row.approvedAt?.toISOString() ?? null,
+    suspendedAt: row.suspendedAt?.toISOString() ?? null,
     lastTestedAt: row.lastTestedAt?.toISOString() ?? null,
     lastTestError: row.lastTestError,
     configuredFields: fields,
@@ -78,7 +85,13 @@ export class SellerCouriersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly client: CourierClient,
+    private readonly permissions: CourierPermissionsService,
   ) {}
+
+  /** Decrypted credentials for one account row. Internal callers only. */
+  accountCredentials(account: { credentialsEncrypted: string } | null) {
+    return this.sellerCredentials(account);
+  }
 
   /** Resolve the seller's decrypted credentials for one provider, if connected. */
   private sellerCredentials(account: { credentialsEncrypted: string } | null): CourierCredentials | null {
@@ -146,6 +159,8 @@ export class SellerCouriersService {
   /** Connect (or update) the seller's own courier account. */
   async connectCourier(seller: SellerRow, providerInput: string, credentials: Record<string, string>, label?: string) {
     const provider = parseProviderOrThrow(providerInput);
+    // Admin policy first: a switched-off policy refuses before anything is saved.
+    await this.permissions.assertSellerAction(seller.id, provider, "CONNECT");
     const required = COURIER_ENV_VARS[provider];
     const provided: Record<string, string> = {};
     for (const field of required) {
@@ -169,6 +184,11 @@ export class SellerCouriersService {
     const merged = { ...(prior ?? {}), ...provided };
     const { encrypted, fields } = encryptCredentials(merged);
 
+    // New or re-saved credentials go back through Admin review when the policy
+    // requires approval. A grandfathered account is only re-opened when the
+    // seller actually changes its credentials.
+    const approvalStatus = await this.permissions.initialApproval(seller.id, provider);
+    const now = new Date();
     const row = await this.prisma.sellerCourierAccount.upsert({
       where: { sellerId_provider: { sellerId: seller.id, provider } },
       create: {
@@ -179,6 +199,9 @@ export class SellerCouriersService {
         encryptedFields: fields.join(","),
         isActive: true,
         connectionStatus: "UNTESTED",
+        approvalStatus,
+        submittedAt: now,
+        approvedAt: approvalStatus === "APPROVED" ? now : null,
       },
       update: {
         label: (label ?? "").trim().slice(0, 80) || existing?.label || "",
@@ -186,10 +209,30 @@ export class SellerCouriersService {
         encryptedFields: fields.join(","),
         isActive: true,
         connectionStatus: "UNTESTED",
+        approvalStatus,
+        submittedAt: now,
+        approvedAt: approvalStatus === "APPROVED" ? now : null,
+        approvedByUserId: null,
+        suspendedAt: null,
+        reviewNote: null,
         lastTestError: null,
       },
     });
-    return { account: accountView(row), message: `${COURIER_LABELS[provider]} account saved. Test the connection before booking.` };
+    await this.prisma.courierAccountApproval.create({
+      data: {
+        accountId: row.id,
+        action: approvalStatus === "APPROVED" ? "APPROVED" : "SUBMITTED",
+        actorRole: "SELLER",
+        note: approvalStatus === "APPROVED" ? "Approval is not required by current policy." : "Account submitted for Admin approval.",
+      },
+    });
+    return {
+      account: accountView(row),
+      message:
+        approvalStatus === "APPROVED"
+          ? `${COURIER_LABELS[provider]} account saved. Test the connection before booking.`
+          : `${COURIER_LABELS[provider]} account saved and sent for Admin approval. Test the connection now; booking starts after approval.`,
+    };
   }
 
   /** Test a seller's courier connection without booking anything. */
@@ -203,7 +246,7 @@ export class SellerCouriersService {
     const now = new Date();
     try {
       if (provider === "PATHAO") {
-        await this.client.createPathaoToken("PATHAO", this.overridesFor(creds, provider));
+        await this.client.testPathaoCredentials(creds);
       } else if (provider === "REDX") {
         await this.client.probeConnection(provider, this.overridesFor(creds, provider));
       } else if (provider === "PAPERFLY" || provider === "STEADFAST") {
@@ -212,11 +255,44 @@ export class SellerCouriersService {
       // Other providers have no cheap ping in RouteXpress; a connected,
       // well-formed credential set is accepted as tested. The first real
       // booking still reports the provider's own error if the keys are bad.
+      // A good test records the technical result. It only changes the approval
+      // state when the Admin allowed automatic approval after verification.
+      const nextApproval = await this.permissions.approvalAfterSuccessfulTest(
+        seller.id,
+        provider,
+        account.approvalStatus as CourierAccountStatus,
+      );
       await this.prisma.sellerCourierAccount.update({
         where: { id: account.id },
-        data: { connectionStatus: "CONNECTED", lastTestedAt: now, lastTestError: null },
+        data: {
+          connectionStatus: "CONNECTED",
+          lastTestedAt: now,
+          lastTestError: null,
+          ...(nextApproval !== account.approvalStatus
+            ? { approvalStatus: nextApproval, approvedAt: now }
+            : {}),
+        },
       });
-      return { provider, status: "CONNECTED", testedAt: now.toISOString(), message: `${COURIER_LABELS[provider]} connection works.` };
+      if (nextApproval !== account.approvalStatus) {
+        await this.prisma.courierAccountApproval.create({
+          data: {
+            accountId: account.id,
+            action: "APPROVED",
+            actorRole: "SYSTEM",
+            note: "Auto-approved after a successful connection test (policy allows automatic approval).",
+          },
+        });
+      }
+      return {
+        provider,
+        status: "CONNECTED",
+        approvalStatus: nextApproval,
+        testedAt: now.toISOString(),
+        message:
+          nextApproval === "APPROVED"
+            ? `${COURIER_LABELS[provider]} connection works.`
+            : `${COURIER_LABELS[provider]} connection works. The account is waiting for Admin approval before booking.`,
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not be reached.";
       await this.prisma.sellerCourierAccount.update({
@@ -229,6 +305,7 @@ export class SellerCouriersService {
 
   async disconnectCourier(seller: SellerRow, providerInput: string) {
     const provider = parseProviderOrThrow(providerInput);
+    await this.permissions.assertSellerAction(seller.id, provider, "DISCONNECT");
     const account = await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: seller.id, provider } });
     if (!account) throw new NotFoundException("That courier account is not connected.");
     await this.prisma.$transaction(async (tx) => {
@@ -387,6 +464,16 @@ export class SellerCouriersService {
     }
     const serviceType = input.serviceType?.trim().toUpperCase().slice(0, 40);
 
+    if (accountId) {
+      const current = await this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } });
+      if (current?.defaultCourierAccountId !== accountId) {
+        const target = await this.prisma.sellerCourierAccount.findUnique({ where: { id: accountId } });
+        if (target) {
+          await this.permissions.assertSellerAction(seller.id, target.provider, "SWITCH");
+        }
+      }
+    }
+
     const row = await this.prisma.sellerCourierPreferences.upsert({
       where: { sellerId: seller.id },
       create: {
@@ -426,29 +513,46 @@ export class SellerCouriersService {
    * then platform-enabled couriers. Never includes another seller's account.
    */
   async courierOptions(seller: SellerRow, _sellerOrderId: string) {
-    const [accounts, prefs, settingRows] = await Promise.all([
-      this.prisma.sellerCourierAccount.findMany({ where: { sellerId: seller.id, isActive: true } }),
+    const [accounts, prefs] = await Promise.all([
+      this.prisma.sellerCourierAccount.findMany({ where: { sellerId: seller.id } }),
       this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } }),
-      this.prisma.courierSetting.findMany(),
     ]);
-    const enabled = new Set(settingRows.filter((row) => row.enabled).map((row) => row.provider));
-    const platform = credentialStatus();
     const byProvider = new Map(accounts.map((row) => [row.provider, row]));
     const defaultAccount = prefs?.defaultCourierAccountId
       ? accounts.find((row) => row.id === prefs.defaultCourierAccountId)
       : accounts.find((row) => row.isDefault);
+    // The same resolver the booking uses decides what is offered, so the list
+    // never shows a courier that booking would then refuse.
+    const options = [];
+    for (const provider of COURIER_PROVIDERS) {
+      const policy = await this.permissions.policyFor(seller.id, provider);
+      const account = byProvider.get(provider) ?? null;
+      const choice = resolveCourierAccount({
+        provider,
+        policy,
+        serviceable: null,
+        pickupAllowed: null,
+        account: account
+          ? {
+              id: account.id,
+              approvalStatus: account.approvalStatus as CourierAccountStatus,
+              isActive: account.isActive,
+              hasCredentials: Boolean(account.credentialsEncrypted),
+            }
+          : null,
+      });
+      if (!choice.ok) continue;
+      options.push({
+        provider,
+        label: COURIER_LABELS[provider],
+        source: choice.accountType === "SELLER" ? "SELLER_ACCOUNT" : "PLATFORM",
+        isDefault: defaultAccount ? defaultAccount.id === account?.id : false,
+        connectionStatus: account?.connectionStatus ?? null,
+        approvalStatus: account?.approvalStatus ?? null,
+      });
+    }
     return {
-      options: COURIER_PROVIDERS.filter((provider) => byProvider.has(provider) || (enabled.has(provider) && platform[provider])).map((provider) => {
-        const account = byProvider.get(provider);
-        const sellerOwned = Boolean(account && this.sellerCredentials(account));
-        return {
-          provider,
-          label: COURIER_LABELS[provider],
-          source: sellerOwned ? "SELLER_ACCOUNT" : "PLATFORM",
-          isDefault: defaultAccount ? defaultAccount.id === account?.id : false,
-          connectionStatus: account?.connectionStatus ?? null,
-        };
-      }),
+      options,
       bookingMode: prefs?.bookingMode ?? "MANUAL",
       serviceType: prefs?.serviceType ?? "STANDARD",
     };

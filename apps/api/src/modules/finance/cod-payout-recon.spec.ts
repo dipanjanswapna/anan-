@@ -255,7 +255,7 @@ describe("race: COD collected vs seller payout reconciliation", () => {
       },
       adminPermission: { findUnique: jest.fn(async () => ({ id: "perm-1" })) },
     };
-    const service = new DeliveryService(prisma as never, {} as never, {} as never, {} as never);
+    const service = new DeliveryService(prisma as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 
     await expect(service.reconcileCod("Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "cod-1", { action: "SETTLE" }))
       .rejects.toBeInstanceOf(ConflictException);

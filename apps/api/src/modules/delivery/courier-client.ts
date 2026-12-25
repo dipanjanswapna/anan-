@@ -8,6 +8,8 @@ import RouteXpress, {
   type SteadfastWebhookPayload,
 } from "routexpress-bd";
 import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
+import { PathaoHttp } from "./pathao/pathao-http";
+import { buildPathaoOrderPayload, pathaoBaseUrl, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
 
 /**
  * Thin wrapper over the RouteXpress unified client.
@@ -46,7 +48,10 @@ export class CourierClient {
   private readonly logger = new Logger(CourierClient.name);
   private modulePromise: Promise<{ default: typeof RouteXpress }> | null = null;
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly pathao: PathaoHttp,
+  ) {}
 
   private loadModule() {
     if (!this.modulePromise) {
@@ -72,15 +77,8 @@ export class CourierClient {
       const c = creds("STEADFAST");
       config.steadfast = { apiKey: c["STEADFAST_API_KEY"]!, apiSecret: c["STEADFAST_API_SECRET"]! };
     }
-    if (wanted.has("PATHAO")) {
-      const c = creds("PATHAO");
-      config.pathao = {
-        apiKey: c["PATHAO_API_KEY"]!,
-        apiSecret: c["PATHAO_API_SECRET"]!,
-        username: c["PATHAO_USERNAME"]!,
-        password: c["PATHAO_PASSWORD"]!,
-      };
-    }
+    // Pathao is not configured here: it has one client, `PathaoHttp`, used by
+    // the token service and by `bookPathao` / `fetchPathaoStatus` below.
     if (wanted.has("REDX")) {
       const c = creds("REDX");
       // A seller's own token decides the environment: a sandbox token must
@@ -127,11 +125,6 @@ export class CourierClient {
           enabled: wanted.has("STEADFAST"),
           webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/steadfast`,
           apiSecret: process.env.STEADFAST_WEBHOOK_SECRET ?? "",
-        },
-        pathao: {
-          enabled: wanted.has("PATHAO"),
-          webhookUrl: `${webhookBase}/api/v1/delivery/webhooks/pathao`,
-          integrationSecret: process.env.PATHAO_WEBHOOK_INTEGRATION_SECRET ?? "",
         },
         redx: {
           enabled: wanted.has("REDX"),
@@ -197,7 +190,6 @@ export class CourierClient {
       recipientThana?: string | null;
       recipientArea?: string | null;
       recipientZip?: string | null;
-      pathaoAuthToken?: string | null;
       /** Seller-declared parcel weight in grams. Paperfly books kg, so the
        * PAPERFLY case converts it; null keeps the provider default of 1kg. */
       parcelWeightGrams?: number | null;
@@ -222,7 +214,6 @@ export class CourierClient {
           item_description: input.itemDescription.slice(0, 250),
           total_lot: input.itemQuantity,
           delivery_type: 0,
-          ...(input.pathaoAuthToken ? {} : {}),
           // Steadfast truncates long fields itself; the slices above keep
           // our payload inside the documented limits (invoice 100,
           // address 250 in the validator, 490 on the server).
@@ -250,42 +241,10 @@ export class CourierClient {
           raw: result,
         };
       }
-      case "PATHAO": {
-        if (!input.pathaoAuthToken) throw new Error("Pathao needs a merchant access token. Create one in Seller settings first (Pathao token).");
-        if (!input.storeId) throw new Error("Pathao needs a store. Save your Pathao store ID in Seller settings first.");
-        if (!input.cityId || !input.zoneId) throw new Error("Pathao needs the recipient city and zone IDs. Add them in Seller settings (Pathao city / zone) first.");
-        const result = this.unwrap(
-          await client.createOrder("pathao", {
-            authToken: input.pathaoAuthToken,
-            store_id: Number(input.storeId),
-            merchant_order_id: input.merchantOrderId,
-            recipient_name: input.recipientName,
-            recipient_phone: input.recipientPhone,
-            recipient_address: input.recipientAddress,
-            recipient_city: input.cityId,
-            recipient_zone: input.zoneId,
-            ...(input.areaId ? { recipient_area: input.areaId } : {}),
-            delivery_type: 48,
-            item_type: 2,
-            item_quantity: input.itemQuantity,
-            item_weight: 0.5,
-            item_description: input.itemDescription,
-            amount_to_collect: codTaka,
-          } as never),
-          provider,
-        );
-        const row = result as { data?: { consignment_id?: string; delivery_fee?: number; order_status?: string } };
-        const consignment = String(row.data?.consignment_id ?? "");
-        return {
-          consignmentId: consignment,
-          trackingNumber: consignment,
-          trackingUrl: consignment ? `https://pathao.com/track/${consignment}` : null,
-          codAmountPaisa: input.codAmountPaisa,
-          deliveryChargePaisa: row.data?.delivery_fee != null ? BigInt(Math.round(Number(row.data.delivery_fee) * 100)) : null,
-          providerStatus: row.data?.order_status ?? null,
-          raw: result,
-        };
-      }
+      case "PATHAO":
+        // Pathao booking needs the resolved account's token, which only
+        // `bookPathao` has. Never book here with env credentials.
+        throw new Error("Pathao booking is handled by bookPathao with the resolved Pathao account.");
       case "REDX": {
         if (!input.deliveryAreaId) throw new Error("REDX needs a delivery area ID. Add your REDX delivery area ID in Seller settings first, or pick the area from the area list in Seller settings.");
         // RedX parcel_weight is in GRAMS (500 = 0.5kg in their examples), so
@@ -495,7 +454,7 @@ export class CourierClient {
   }
 
   /** Live status for one booked parcel, mapped to ANAN shipment statuses. */
-  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, pathaoAuthToken?: string | null, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<CourierStatusUpdate> {
+  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<CourierStatusUpdate> {
     const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
@@ -514,16 +473,8 @@ export class CourierClient {
         }
         return mapProviderStatus(provider, statusText);
       }
-      case "PATHAO": {
-        if (!pathaoAuthToken) throw new Error("Pathao status needs the merchant access token.");
-        const result = this.unwrap(
-          await client.getOrderStatus({ provider: "pathao", data: { consignment_id: consignmentId, authToken: pathaoAuthToken } }),
-          provider,
-        );
-        const row = result as Record<string, unknown>;
-        const status = String(row.order_status ?? row.status ?? row.delivery_status ?? "");
-        return mapProviderStatus(provider, status);
-      }
+      case "PATHAO":
+        throw new Error("Pathao status is read through fetchPathaoStatus with the resolved Pathao account.");
       case "REDX": {
         // parcel/info shape comes as top-level { charge, status, pickup_location }
         // or, in some responses, wrapped as { parcel: { charge, status, ... } }.
@@ -714,13 +665,51 @@ export class CourierClient {
     return { deliveryChargePaisa: delivery, codChargePaisa: cod, totalPaisa: delivery + cod };
   }
 
-  /** Pathao merchant token, used to book and to read status. Never stored. */
-  async createPathaoToken(provider: CourierProvider = "PATHAO", credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<string> {
-    const client = await this.buildClient([provider], credentialOverrides);
-    const result = this.unwrap(await client.createPathaoToken(), provider);
-    const row = result as { access_token?: string };
-    if (!row.access_token) throw new Error("Pathao did not return an access token.");
-    return row.access_token;
+  /**
+   * Book one Pathao parcel through the single Pathao client with the token of
+   * the resolved account (seller or central). Missing store/city/zone throws
+   * before any network call.
+   */
+  async bookPathao(
+    input: PathaoOrderInput,
+    context: { baseUrl: string; token: string },
+  ): Promise<CourierBooking> {
+    if (!context.token) throw new Error("Pathao needs a merchant access token. The resolved account has none.");
+    const payload = buildPathaoOrderPayload(input);
+    const result = await this.pathao.createOrder(context.baseUrl, context.token, payload);
+    if (!result.ok || !result.data) {
+      throw new Error(result.message ?? "Pathao rejected the booking.");
+    }
+    const row = result.data;
+    const consignment = String(row.consignment_id ?? "");
+    return {
+      consignmentId: consignment,
+      trackingNumber: consignment,
+      trackingUrl: consignment ? `https://pathao.com/track/${consignment}` : null,
+      codAmountPaisa: input.codAmountPaisa,
+      deliveryChargePaisa: row.delivery_fee != null ? BigInt(Math.round(Number(row.delivery_fee) * 100)) : null,
+      providerStatus: row.order_status ?? null,
+      raw: row,
+    };
+  }
+
+  /** Live Pathao status through the single Pathao client. */
+  async fetchPathaoStatus(consignmentId: string, context: { baseUrl: string; token: string }): Promise<CourierStatusUpdate> {
+    if (!context.token) throw new Error("Pathao status needs the merchant access token.");
+    const result = await this.pathao.orderInfo(context.baseUrl, context.token, consignmentId);
+    if (!result.ok || !result.data) throw new Error(result.message ?? "Pathao did not return the order.");
+    const row = result.data;
+    const status = String(row.order_status ?? row.status ?? row.delivery_status ?? "");
+    return mapProviderStatus("PATHAO", status);
+  }
+
+  /** Seller connection test: a real Pathao login that books nothing. */
+  async testPathaoCredentials(credentials: Record<string, string>): Promise<void> {
+    const environment = String(credentials.PATHAO_ENVIRONMENT ?? "").trim().toLowerCase() === "sandbox" ? "sandbox" : "production";
+    const result = await this.pathao.issueToken(pathaoBaseUrl(environment), credentials);
+    if (!result.ok || !result.data?.access_token) {
+      throw new Error(result.message ?? "Pathao did not return an access token.");
+    }
   }
 
   // ------------------------------------------------------------ webhooks
@@ -742,12 +731,10 @@ export class CourierClient {
           const result = handler.verify(body, headers);
           return result;
         }
-        case "PATHAO": {
-          const handler = client.getPathaoWebhook();
-          const bySecret = handler.verify(body, headers);
-          if (bySecret.valid) return bySecret;
-          return handler.verifySignature(body, headers);
-        }
+        case "PATHAO":
+          // Verified locally with constant-time compare; no RouteXpress
+          // Pathao client is built for this.
+          return verifyPathaoWebhook({ body, headers, secret: expected });
         case "REDX": {
           const handler = client.getRedXWebhook();
           return handler.verify(body, headers);

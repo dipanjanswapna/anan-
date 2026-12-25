@@ -50,7 +50,7 @@ function webhookService(options: { apply: jest.Mock }) {
       update: { providerStatus: "delivered", mapping: "DELIVERED", description: null },
     }),
   };
-  const service = new DeliveryService(prisma, client, {} as never, {} as never);
+  const service = new DeliveryService(prisma, client, {} as never, {} as never, {} as never, {} as never);
   (service as any).settings = async () => [];
   jest.spyOn(service, "applyStatusUpdate").mockImplementation(options.apply as never);
   return { service, rows };
@@ -138,7 +138,7 @@ describe("late courier status", () => {
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),
     };
     const finance = { recordDelivered: jest.fn(async () => ({ posted: true })) };
-    const service = new DeliveryService(prisma, {} as never, finance as never, {} as never);
+    const service = new DeliveryService(prisma, {} as never, finance as never, {} as never, {} as never, {} as never);
     return { service, shipment, updates, tx, finance };
   }
 

@@ -19,6 +19,10 @@ type Courier = {
     lastTestError: string | null;
     configuredFields: string[];
     hasCredentials: boolean;
+    approvalStatus?: string;
+    reviewNote?: string | null;
+    approvedAt?: string | null;
+    suspendedAt?: string | null;
   } | null;
   platformReady: boolean;
 };
@@ -87,6 +91,18 @@ const PROVIDER_NOTES: Record<string, string> = {
 
 function fieldLabel(fieldName: string): string {
   return FIELD_LABELS[fieldName] ?? fieldName.replace(/_/g, " ").toLowerCase();
+}
+
+/**
+ * The Admin decision on a saved account, shown next to the technical
+ * connection state. A good connection test is not an approval.
+ */
+function approvalBadge(account: { approvalStatus?: string }) {
+  const status = account.approvalStatus ?? "PENDING";
+  if (status === "APPROVED") return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">Approved by Admin</span>;
+  if (status === "REJECTED") return <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">Rejected by Admin</span>;
+  if (status === "SUSPENDED") return <span className="rounded-full bg-[#F5F5F6] px-2 py-0.5 text-[10px] font-bold text-[#535766]">Suspended by Admin</span>;
+  return <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Waiting for Admin approval</span>;
 }
 
 function statusBadge(status: string) {
@@ -182,10 +198,18 @@ export function SellerCouriers() {
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-[13px] font-extrabold text-[#282C3F]">{courier.label}</p>
                   {account ? statusBadge(account.connectionStatus) : <span className="rounded-full bg-[#F5F5F6] px-2 py-0.5 text-[10px] font-bold text-[#535766]">Not connected</span>}
+                  {account ? approvalBadge(account) : null}
                   {isDefault && <span className="flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-bold text-brand-700"><Star size={10} /> Default</span>}
                   {!account && courier.platformReady && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">ANAN platform account available</span>}
                 </div>
                 {account?.lastTestError && <p className="mt-1 text-[11px] text-rose-600">{account.lastTestError}</p>}
+                {account && account.approvalStatus !== "APPROVED" ? (
+                  <p className="mt-1 text-[11px] leading-5 text-[#535766]">
+                    {account.reviewNote
+                      ? `Admin note: ${account.reviewNote}`
+                      : "The Admin reviews this account before it can book. You can still test the connection."}
+                  </p>
+                ) : null}
                 {PROVIDER_NOTES[courier.provider] && <p className="mt-1.5 text-[11px] leading-relaxed text-[#535766]">{PROVIDER_NOTES[courier.provider]}</p>}
                 <div className="mt-3 grid gap-2 sm:grid-cols-2">
                   <label className="block">
