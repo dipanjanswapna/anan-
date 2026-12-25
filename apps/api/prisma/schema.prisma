@@ -1656,6 +1656,9 @@ model CourierShipment {
   providerStatus              String?
   /// Pickup batch the seller put this parcel in for handover.
   pickupBatchId               String?
+  /// Immutable quote the seller agreed to at booking time (see quote-snapshot.ts).
+  quoteSnapshot               Json?
+  quoteSnapshotAt             DateTime?
   /// SELLER or CENTRAL: which kind of account booked this parcel. Stored as a
   /// snapshot at booking time, so a later permission change never alters what
   /// an existing shipment means.

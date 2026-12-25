@@ -6,6 +6,7 @@ import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-
 import { toast } from "@/components/toast";
 import { SellerFreeDelivery } from "@/components/seller-free-delivery";
 import { SellerCouriers } from "@/components/seller-couriers";
+import { SellerPathaoLocations } from "@/components/seller-pathao-locations";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
 
 type Identifiers = {
@@ -206,6 +207,7 @@ try {
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
 
       <SellerCouriers />
+      <SellerPathaoLocations />
       <SellerFreeDelivery />
       <SellerDeliveryOps />
 

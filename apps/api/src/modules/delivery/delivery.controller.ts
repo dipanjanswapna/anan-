@@ -380,6 +380,16 @@ export class SellerDeliveryController {
     return this.delivery.deleteSellerPickup(authorization, id);
   }
 
+  @Get("pathao-locations")
+  pathaoLocations(
+    @Headers("authorization") authorization: string | undefined,
+    @Query("kind") kind?: string,
+    @Query("parentId") parentId?: string,
+  ) {
+    const parent = parentId != null && parentId !== "" ? Number(parentId) : undefined;
+    return this.delivery.sellerPathaoLocations(authorization, kind, Number.isFinite(parent) ? parent : undefined);
+  }
+
   // ------------------------------------------ bulk pickup request + handover
   @Get("pickup-batches")
   pickupBatches(@Headers("authorization") authorization?: string) {

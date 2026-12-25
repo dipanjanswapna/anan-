@@ -27,6 +27,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { resolveDeliveryRate } from "../customers/delivery-pricing";
 import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
+import { buildQuoteSnapshot } from "./quote-snapshot";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
@@ -1462,6 +1463,24 @@ export class DeliveryService {
     return this.sellerCouriers.deletePickup(seller, id);
   }
 
+  /** Cached Pathao city/zone/area rows for the seller picker. Read-only. */
+  async sellerPathaoLocations(authorization: string | undefined, kind?: string, parentId?: number) {
+    await this.sellerContext(authorization);
+    const k = String(kind ?? "").trim().toUpperCase();
+    const allowed = ["CITY", "ZONE", "AREA"];
+    if (!allowed.includes(k)) throw new BadRequestException("Choose CITY, ZONE or AREA for the Pathao location list.");
+    if (k !== "CITY" && (parentId == null || !Number.isInteger(parentId) || parentId <= 0)) {
+      throw new BadRequestException("Choose a parent location before loading zones or areas.");
+    }
+    const rows = await this.prisma.pathaoLocationCache.findMany({
+      where: { kind: k, ...(k === "CITY" ? {} : { parentId }) },
+      orderBy: { name: "asc" },
+      take: 500,
+      select: { providerId: true, parentId: true, name: true },
+    });
+    return { kind: k, parentId: k === "CITY" ? null : parentId, locations: rows };
+  }
+
   // ------------------------------------------ bulk pickup request + handover
   async createPickupBatch(authorization: string | undefined, input: { shipmentIds: string[]; pickupAddressId?: string; note?: string }) {
     const { seller, userId } = await this.sellerContext(authorization);
@@ -2001,6 +2020,19 @@ export class DeliveryService {
       recipientAltPhone: recipient.altPhone ?? undefined,
       specialInstruction: recipient.note ?? undefined,
     };
+    const quoteCapturedAt = new Date();
+    const quoteSnapshot = buildQuoteSnapshot({
+      provider,
+      weightGrams,
+      codAmountPaisa,
+      customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
+      pickupDistrict: pickup?.district ?? null,
+      pickupDivision: pickup?.division ?? null,
+      recipientDistrict: recipient.district || null,
+      recipientDivision: recipient.division || null,
+      location,
+      capturedAt: quoteCapturedAt,
+    });
     let booking;
     try {
       booking = pathaoContext
@@ -2058,6 +2090,8 @@ export class DeliveryService {
           sellerCourierAccountId: sellerAccount?.id ?? null,
           pickupAddressId: pickup.id,
           pickupSnapshot: pickupSnapshotOf(pickup) as never,
+          quoteSnapshot: quoteSnapshot as never,
+          quoteSnapshotAt: quoteCapturedAt,
           addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,
@@ -2092,6 +2126,8 @@ export class DeliveryService {
           sellerCourierAccountId: sellerAccount?.id ?? null,
           pickupAddressId: pickup.id,
           pickupSnapshot: pickupSnapshotOf(pickup) as never,
+          quoteSnapshot: quoteSnapshot as never,
+          quoteSnapshotAt: quoteCapturedAt,
           addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,

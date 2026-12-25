@@ -193,3 +193,18 @@ login through the same single client that books nothing.
 Follow-ups worth doing next: seller Pathao city/zone/area picker powered by
 the cache; quote snapshot stored on the shipment before booking; bulk booking
 with per-parcel results; reverse pickup request; batch tracking worker.
+
+## 12. Pathao launch follow-ups (2026-12-26)
+
+### Shipped in this branch
+- Cached Pathao city/zone/area picker for sellers: `GET /sellers/me/delivery/pathao-locations?kind=CITY|ZONE|AREA&parentId=` reads `PathaoLocationCache` only. Seller screen: `seller-pathao-locations.tsx` inside Seller → Delivery.
+- Immutable booking quote snapshot: `buildQuoteSnapshot` stores provider, weight, COD, customer delivery fee, pickup and recipient district/division and the provider location IDs on `CourierShipment.quoteSnapshot` / `quoteSnapshotAt`. Migration `20270106000000_quote_snapshot`.
+- Location cache unit tests (`pathao-locations.spec.ts`) and snapshot tests (`quote-snapshot.spec.ts`).
+
+### Follow-up ideas, in order
+1. **Bulk booking** with a per-parcel result row (booked / refused / already booked) and one idempotency key per order.
+2. **Reverse pickup** request for return parcels, with a Pathao reverse-order payload checked against the provider docs first.
+3. **Batch tracking worker** that polls Pathao order info for open shipments in bounded pages, with backoff and no duplicate events.
+4. **Admin location cache screen** showing cached counts, last sync time and a Sync button.
+5. **Seller Pathao store form** that uses the new picker to fill `cityId`/`zoneId`/`areaId` and submits through the existing store route.
+6. Show `quoteSnapshot` on the Admin shipment detail so support can answer "what was quoted".
