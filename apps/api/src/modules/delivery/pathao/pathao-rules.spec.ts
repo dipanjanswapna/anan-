@@ -2,6 +2,9 @@ import { createHmac } from "node:crypto";
 import {
   PATHAO_CREDENTIAL_FIELDS,
   buildPathaoOrderPayload,
+  buildPathaoStorePayload,
+  pathaoBookingStoreId,
+  pathaoStoreIdValid,
   expiresInSeconds,
   missingPathaoFields,
   pathaoBaseUrl,
@@ -249,6 +252,49 @@ describe("order payload", () => {
     expect(pathaoOrderWeightKg(100)).toBe(0.5);
     expect(pathaoOrderWeightKg(25000)).toBe(10);
     expect(pathaoOrderWeightKg(null)).toBe(0.5);
+  });
+});
+
+describe("store id guard and store creation payload", () => {
+  it("refuses an empty, blank or non-numeric store id", () => {
+    expect(pathaoStoreIdValid("")).toBe(false);
+    expect(pathaoStoreIdValid("   ")).toBe(false);
+    expect(pathaoStoreIdValid(null)).toBe(false);
+    expect(pathaoStoreIdValid("abc")).toBe(false);
+    expect(pathaoStoreIdValid("0")).toBe(false);
+    expect(pathaoStoreIdValid("12345")).toBe(true);
+  });
+
+  it("uses only an approved central store for a central booking and never the seller store", () => {
+    expect(pathaoBookingStoreId({ accountType: "CENTRAL", centralStoreId: null, sellerStoreIds: ["777"] })).toBe("");
+    expect(pathaoBookingStoreId({ accountType: "CENTRAL", centralStoreId: "555", sellerStoreIds: ["777"] })).toBe("555");
+    expect(pathaoBookingStoreId({ accountType: "SELLER", sellerStoreIds: ["", null, "777"] })).toBe("777");
+    expect(pathaoBookingStoreId({ accountType: "SELLER", sellerStoreIds: ["", undefined] })).toBe("");
+  });
+
+  it("builds the documented store body and refuses missing fields before any network call", () => {
+    const body = buildPathaoStorePayload({
+      name: "ANAN Warehouse",
+      contactName: "Rahim",
+      contactNumber: "01700000000",
+      address: "House 1, Road 2, Dhanmondi, Dhaka",
+      cityId: 1,
+      zoneId: 2,
+      areaId: 3,
+    });
+    expect(body).toMatchObject({
+      store_name: "ANAN Warehouse",
+      store_contact_name: "Rahim",
+      store_contact_number: "01700000000",
+      store_address: "House 1, Road 2, Dhanmondi, Dhaka",
+      store_city_id: 1,
+      store_zone_id: 2,
+      store_area_id: 3,
+      is_default_store: 0,
+    });
+    expect(body).not.toHaveProperty("store_secondary_contact");
+    expect(() => buildPathaoStorePayload({ name: " ", contactName: "Rahim", contactNumber: "01700000000", address: "A long enough address", cityId: 1, zoneId: 2, areaId: 3 })).toThrow();
+    expect(() => buildPathaoStorePayload({ name: "Store", contactName: "Rahim", contactNumber: "01700000000", address: "A long enough address", cityId: 0, zoneId: 2, areaId: 3 })).toThrow();
   });
 });
 

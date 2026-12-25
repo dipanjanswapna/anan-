@@ -1,4 +1,4 @@
-import { IsBoolean, IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Min } from "class-validator";
 
 /**
  * Admin bodies for the central Pathao account.
@@ -62,6 +62,18 @@ export class CreatePathaoStoreDto {
 
   @IsString() @Length(15, 120)
   address!: string;
+
+  @IsInt() @Min(1)
+  cityId!: number;
+
+  @IsInt() @Min(1)
+  zoneId!: number;
+
+  @IsInt() @Min(1)
+  areaId!: number;
+
+  @IsOptional() @IsBoolean()
+  isDefaultStore?: boolean;
 
   @IsOptional() @IsBoolean()
   syncAfterSubmit?: boolean;

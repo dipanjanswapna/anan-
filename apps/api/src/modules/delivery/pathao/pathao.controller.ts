@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, Param, Patch, Post, Query } from "@nest
 import { ADMIN_PERMISSIONS } from "../../auth/admin-permissions";
 import { AdminAccessService } from "../../auth/admin-access.service";
 import { PathaoAccountsService } from "./pathao-accounts.service";
-import { CreatePathaoCentralAccountDto, UpdatePathaoCentralAccountDto } from "./dto/pathao-account.dto";
+import { CreatePathaoCentralAccountDto, CreatePathaoStoreDto, UpdatePathaoCentralAccountDto } from "./dto/pathao-account.dto";
 
 /**
  * Admin → Delivery management → Courier providers → Pathao (central account).
@@ -61,6 +61,16 @@ export class AdminPathaoController {
   async stores(@Headers("authorization") authorization: string | undefined, @Query("accountId") accountId?: string) {
     await this.actor(authorization);
     return this.accounts.stores(accountId ?? "");
+  }
+
+  @Post("accounts/:id/stores")
+  async createStore(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("id") id: string,
+    @Body() input: CreatePathaoStoreDto,
+  ) {
+    const actorUserId = await this.actor(authorization);
+    return this.accounts.createStore(actorUserId, id, input);
   }
 
   @Post("accounts/:id/stores/sync")

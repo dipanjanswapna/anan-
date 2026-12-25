@@ -13,7 +13,7 @@ Read with [courier permissions](courier-permissions.md) and
 | P4 | Central Pathao account, token lifecycle, store sync, health log | Done on this branch (this page) |
 | P5 | Booking wired to the resolved account; one Pathao client (no duplicate) | Done on this branch (this page) |
 | P5 | Seller Pathao account connect + store management UI | Not started |
-| P6 | Location cache, `POST /v2/stores`, price-plan quote with snapshot, bulk booking | Not started |
+| P6 | Location cache, `POST /v2/stores`, price-plan quote with snapshot, bulk booking | `POST /v2/stores` + empty-store booking block done; rest not started |
 | P7 | Tracking sync, webhook handshake and event map | Not started |
 | P8 | COD ownership, remittance and reconciliation | Not started |
 | P9 | Integration and security tests | Not started |
@@ -113,7 +113,7 @@ rotation is live until a real login reply shows a refresh token.
   | Anything else | `UNKNOWN` |
 
 - An Admin click never sets `APPROVED`. Only provider evidence does.
-- Creating a store (`POST /v2/stores`) is not wired yet; the controller and DTO
+- Creating a store uses `POST admin/delivery/pathao/accounts/:id/stores` (`CreatePathaoStoreDto`: name, contact name, contact number, optional secondary contact/OTP number, address, Pathao city/zone/area IDs, optional default flag). The reply is stored as `PENDING_PROVIDER_APPROVAL` unless the provider marks it active; the store list is then synced when `syncAfterSubmit` is not false. Admin screen `/admin/delivery/pathao` shows a “Create pickup store” form.
   for it are not exposed. See the remaining list below.
 
 ## Health log
@@ -146,7 +146,7 @@ login through the same single client that books nothing.
 
 ## What is still NOT done
 
-- No `POST /v2/stores` (store creation) and no location cache
+- Store creation is wired; location cache, price-plan quote snapshot and bulk booking are still open
   (`/v2/merchant/city-list`, zone list, area list) yet. Pathao city/zone still
   comes from the seller identifier settings, not from a verified mapping.
 - No price-plan quote, bulk booking, reverse pickup or batch tracking yet.

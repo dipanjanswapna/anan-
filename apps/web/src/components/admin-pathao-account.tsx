@@ -91,6 +91,7 @@ function storeTone(state: string) {
 export function AdminPathaoAccount() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [stores, setStores] = useState<StoreRow[]>([]);
+  const [storeForm, setStoreForm] = useState<Record<string, string>>({ name: "", contactName: "", contactNumber: "", address: "", cityId: "", zoneId: "", areaId: "" });
   const [logs, setLogs] = useState<HealthLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -407,6 +408,67 @@ export function AdminPathaoAccount() {
             <p className="mt-1 text-[12px] text-[#535766]">
               Store approval comes from Pathao only. A new store stays pending until Pathao reports it active.
             </p>
+            <form
+              className="mt-3 grid gap-3 rounded-[4px] border border-[#EAEAEC] p-3 sm:grid-cols-2 lg:grid-cols-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void run(
+                  "create-store",
+                  `/api/admin/delivery/pathao/accounts/${encodeURIComponent(account.id)}/stores`,
+                  {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      name: storeForm.name.trim(),
+                      contactName: storeForm.contactName.trim(),
+                      contactNumber: storeForm.contactNumber.trim(),
+                      address: storeForm.address.trim(),
+                      cityId: Number(storeForm.cityId),
+                      zoneId: Number(storeForm.zoneId),
+                      areaId: Number(storeForm.areaId),
+                    }),
+                  },
+                  "Pathao store submitted.",
+                );
+              }}
+            >
+              <div className="sm:col-span-2 lg:col-span-3">
+                <p className="text-[12px] font-extrabold text-[#282C3F]">Create pickup store</p>
+                <p className="mt-0.5 text-[11px] text-[#535766]">
+                  Uses Pathao city, zone and area IDs (numbers). The store stays pending until Pathao reports it active.
+                </p>
+              </div>
+              {([
+                ["name", "Store name"],
+                ["contactName", "Contact name"],
+                ["contactNumber", "Contact number (01XXXXXXXXX)"],
+                ["address", "Store address"],
+                ["cityId", "Pathao city ID"],
+                ["zoneId", "Pathao zone ID"],
+                ["areaId", "Pathao area ID"],
+              ] as const).map(([key, text]) => (
+                <label key={key} className={label}>
+                  {text}
+                  <input
+                    className={field}
+                    value={storeForm[key]}
+                    inputMode={key.endsWith("Id") ? "numeric" : undefined}
+                    required
+                    onChange={(event) => setStoreForm((current) => ({ ...current, [key]: event.target.value }))}
+                  />
+                </label>
+              ))}
+              <div className="sm:col-span-2 lg:col-span-3">
+                <button
+                  type="submit"
+                  disabled={busy !== ""}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-brand-600 px-3 text-[11.5px] font-bold text-white disabled:opacity-50"
+                >
+                  {busy === "create-store" ? <LoaderCircle size={13} className="animate-spin" aria-hidden /> : <Store size={13} aria-hidden />}
+                  Submit store to Pathao
+                </button>
+              </div>
+            </form>
             {stores.length ? (
               <div className="mt-3 overflow-x-auto">
                 <table className="w-full min-w-[620px] text-left text-[12px]">

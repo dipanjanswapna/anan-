@@ -117,6 +117,19 @@ export class PathaoHttp {
     return this.call<{ data?: { data?: PathaoStoreRow[] } }>(baseUrl, "GET", "/v2/stores", { token });
   }
 
+  /**
+   * Documented store creation (`POST /v2/stores`). The body is the provider's
+   * own field names, built by `buildPathaoStorePayload`; it is never logged.
+   */
+  async createStore(baseUrl: string, token: string, body: Record<string, unknown>): Promise<PathaoCallResult<Record<string, unknown>>> {
+    const result = await this.call<{ data?: Record<string, unknown> } & Record<string, unknown>>(baseUrl, "POST", "/v2/stores", { token, body });
+    if (result.ok && result.data) {
+      const data = (result.data.data ?? result.data) as Record<string, unknown>;
+      return { ...result, data };
+    }
+    return { ...result, data: null };
+  }
+
   /** Merchant login (password grant). The token service is the only caller. */
   issueToken(baseUrl: string, credentials: Record<string, string>): Promise<PathaoCallResult<PathaoTokenIssue>> {
     return this.call<PathaoTokenIssue>(baseUrl, "POST", "/aladdin/api/v1/issue-token", {

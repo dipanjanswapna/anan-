@@ -4,6 +4,7 @@ import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto
 import { PathaoHttp, type PathaoStoreRow } from "./pathao-http";
 import { PathaoTokenService, centralScopeKey, type TokenScope } from "./pathao-token.service";
 import {
+  buildPathaoStorePayload,
   missingPathaoFields,
   pathaoBaseUrl,
   savedPathaoFields,
@@ -388,6 +389,99 @@ export class PathaoAccountsService {
     return {
       ...(await this.stores(row.id)),
       message: `Store list synced. ${list.length} store(s) returned, ${approved} active.`,
+    };
+  }
+
+  /**
+   * Create one pickup store on the central Pathao account with the documented
+   * `POST /v2/stores` call. The created row is stored as waiting for provider
+   * approval, never APPROVED from the creation reply. The provider's store
+   * list is then synced when `syncAfterSubmit` is not false.
+   */
+  async createStore(
+    actorUserId: string,
+    id: string,
+    input: {
+      name: string; contactName: string; contactNumber: string; secondaryContact?: string;
+      otpNumber?: string; address: string; cityId: number; zoneId: number; areaId: number;
+      isDefaultStore?: boolean; syncAfterSubmit?: boolean;
+    },
+  ) {
+    const row = await this.requireRow(id);
+    let payload: Record<string, unknown>;
+    try {
+      payload = buildPathaoStorePayload(input);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "The Pathao store details are incomplete.");
+    }
+    const duplicate = await this.prisma.pathaoStore.findFirst({
+      where: { accountId: row.id, name: input.name.trim() },
+      select: { id: true, storeId: true },
+    });
+    if (duplicate) throw new ConflictException("A Pathao store with this name already exists for this account.");
+    const { token } = await this.tokens.accessToken(this.scope(row));
+    const started = Date.now();
+    const result = await this.http.createStore(pathaoBaseUrl(row.environment), token, payload);
+    const latencyMs = Date.now() - started;
+    await this.logHealth({
+      accountId: row.id,
+      action: "STORE_CREATE",
+      ok: result.ok,
+      statusCode: result.statusCode,
+      latencyMs,
+      errorCode: result.ok ? null : "PATHAO_STORE_CREATE_FAILED",
+      message: result.ok ? "Pathao accepted the store request" : result.message,
+    });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId,
+        action: result.ok ? "COURIER_STORE_CREATED" : "COURIER_STORE_CREATE_FAILED",
+        targetType: "CourierAccount",
+        targetId: row.id,
+        metadata: { provider: "PATHAO", ok: result.ok, statusCode: result.statusCode },
+      },
+    });
+    if (!result.ok) {
+      throw new BadRequestException(`Pathao did not create the store: ${result.message ?? "no reason given"}`);
+    }
+    const data = result.data ?? {};
+    const createdId = String(data.store_id ?? "").trim();
+    const now = new Date();
+    if (createdId) {
+      const isActiveFlag = data.is_active === true || Number(data.is_active) === 1;
+      await this.prisma.pathaoStore.upsert({
+        where: { accountId_storeId: { accountId: row.id, storeId: createdId } },
+        create: {
+          accountId: row.id,
+          storeId: createdId,
+          name: String(data.store_name ?? input.name).trim(),
+          address: String(data.store_address ?? input.address).trim(),
+          cityId: input.cityId,
+          zoneId: input.zoneId,
+          isActive: isActiveFlag,
+          isDefaultStore: input.isDefaultStore === true,
+          // Only provider evidence may approve a store; creation is never proof.
+          approvalState: isActiveFlag ? "APPROVED" : "PENDING_PROVIDER_APPROVAL",
+          approvedEvidenceAt: isActiveFlag ? now : null,
+          lastSyncedAt: now,
+        },
+        update: { lastSyncedAt: now },
+      });
+    }
+    let syncNote = "";
+    if (input.syncAfterSubmit !== false) {
+      try {
+        await this.syncStores(actorUserId, row.id);
+        syncNote = " The provider store list was synced.";
+      } catch {
+        syncNote = " The store was sent to Pathao, but the store list sync failed. Run Sync stores again.";
+      }
+    }
+    return {
+      ...(await this.stores(row.id)),
+      message: createdId
+        ? `Pathao store ${createdId} submitted. It stays pending until Pathao reports it active.${syncNote}`
+        : `Pathao accepted the store request. It stays pending until Pathao reports it active.${syncNote}`,
     };
   }
 

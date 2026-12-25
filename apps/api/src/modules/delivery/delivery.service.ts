@@ -50,7 +50,7 @@ import {
   type LocationMappingRow,
 } from "./address-rules";
 import { PathaoTokenService } from "./pathao/pathao-token.service";
-import { pathaoBaseUrl, pathaoBookingScope } from "./pathao/pathao-rules";
+import { pathaoBaseUrl, pathaoBookingScope, pathaoBookingStoreId, pathaoStoreIdValid } from "./pathao/pathao-rules";
 import {
   COURIER_LABELS,
   COURIER_PROVIDERS,
@@ -1630,18 +1630,24 @@ export class DeliveryService {
    */
   private async pathaoStoreIdFor(
     accountType: "SELLER" | "CENTRAL",
-    centralAccountId: string | null,
     sellerStoreId: string | undefined,
     settingStoreId: string | undefined,
   ): Promise<string> {
-    if (accountType === "SELLER") return sellerStoreId ?? settingStoreId ?? "";
-    if (!centralAccountId) return "";
-    const store = await this.prisma.pathaoStore.findFirst({
-      where: { accountId: centralAccountId, approvalState: "APPROVED", isActive: true },
-      orderBy: [{ isDefaultStore: "desc" }, { name: "asc" }],
-      select: { storeId: true },
+    if (accountType === "SELLER") {
+      return pathaoBookingStoreId({ accountType: "SELLER", sellerStoreIds: [sellerStoreId, settingStoreId] });
+    }
+    const central = await this.prisma.courierAccount.findFirst({
+      where: { provider: "PATHAO", isCentral: true },
+      select: { id: true },
     });
-    return store?.storeId ?? settingStoreId ?? "";
+    const store = central
+      ? await this.prisma.pathaoStore.findFirst({
+          where: { accountId: central.id, approvalState: "APPROVED", isActive: true },
+          orderBy: [{ isDefaultStore: "desc" }, { name: "asc" }],
+          select: { storeId: true },
+        })
+      : null;
+    return pathaoBookingStoreId({ accountType: "CENTRAL", centralStoreId: store?.storeId, sellerStoreIds: [] });
   }
 
   private recipientOf(snapshot: unknown) {
@@ -1904,6 +1910,24 @@ export class DeliveryService {
         : 0n;
     const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + i.quantity, 0);
 
+    const storeId =
+      provider === "PATHAO"
+        ? await this.pathaoStoreIdFor(resolved.choice.accountType, location.storeId ?? ids.pathaoStoreId, setting?.storeId)
+        : provider === "REDX" ? (location.storeId ?? ids.redxStoreId ?? setting?.storeId ?? "") :
+          provider === "CARRYBEE" ? (location.storeId ?? ids.carrybeeStoreId ?? setting?.storeId ?? "") :
+            (setting?.storeId ?? "");
+    // An empty or invalid Pathao store is refused before any token or booking
+    // call. No provider request, no failure history row and no guessed store.
+    if (provider === "PATHAO" && !pathaoStoreIdValid(storeId)) {
+      throw new BadRequestException({
+        code: "PATHAO_STORE_NOT_CONFIGURED",
+        message:
+          resolved.choice.accountType === "CENTRAL"
+            ? "ANAN has no active approved Pathao store. Create or sync a store in Admin → Delivery → Pathao first."
+            : "Your Pathao store ID is empty or invalid. Save your Pathao store ID in Seller settings first.",
+      });
+    }
+
     // Pathao books with the resolved account of record (seller account or the
     // ANAN central CourierAccount), never with server env credentials. The
     // token comes from the shared Pathao token service for that scope only.
@@ -1911,13 +1935,6 @@ export class DeliveryService {
       provider === "PATHAO"
         ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds)
         : null;
-
-    const storeId =
-      provider === "PATHAO"
-        ? await this.pathaoStoreIdFor(pathaoContext!.accountType, pathaoContext!.accountId, location.storeId ?? ids.pathaoStoreId, setting?.storeId)
-        : provider === "REDX" ? (location.storeId ?? ids.redxStoreId ?? setting?.storeId ?? "") :
-          provider === "CARRYBEE" ? (location.storeId ?? ids.carrybeeStoreId ?? setting?.storeId ?? "") :
-            (setting?.storeId ?? "");
 
     const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
     const bookingInput = {

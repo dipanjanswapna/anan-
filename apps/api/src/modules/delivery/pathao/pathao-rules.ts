@@ -188,6 +188,75 @@ export function pathaoBookingScope(input: {
   };
 }
 
+/** A Pathao store ID must be a positive whole number; an empty value is refused. */
+export function pathaoStoreIdValid(storeId: unknown): boolean {
+  const text = String(storeId ?? "").trim();
+  if (!/^\d+$/.test(text)) return false;
+  return Number(text) > 0;
+}
+
+/**
+ * The store ID a booking will send. A central booking uses only an approved
+ * central store; a seller booking uses the seller's own store. An empty
+ * result stops the booking before any token or provider call.
+ */
+export function pathaoBookingStoreId(input: {
+  accountType: "SELLER" | "CENTRAL";
+  centralStoreId?: string | null;
+  sellerStoreIds: Array<string | null | undefined>;
+}): string {
+  if (input.accountType === "CENTRAL") {
+    return pathaoStoreIdValid(input.centralStoreId) ? String(input.centralStoreId).trim() : "";
+  }
+  for (const id of input.sellerStoreIds) {
+    if (pathaoStoreIdValid(id)) return String(id).trim();
+  }
+  return "";
+}
+
+/**
+ * Build the documented `POST /v2/stores` body. Required fields only; a blank
+ * value is refused here, before any network call.
+ */
+export function buildPathaoStorePayload(input: {
+  name: string;
+  contactName: string;
+  contactNumber: string;
+  secondaryContact?: string | null;
+  otpNumber?: string | null;
+  address: string;
+  cityId: number;
+  zoneId: number;
+  areaId: number;
+  isDefaultStore?: boolean;
+}): Record<string, unknown> {
+  const required: Array<[string, unknown]> = [
+    ["store_name", input.name],
+    ["store_contact_name", input.contactName],
+    ["store_contact_number", input.contactNumber],
+    ["store_address", input.address],
+  ];
+  for (const [label, value] of required) {
+    if (!String(value ?? "").trim()) throw new Error(`Pathao store needs ${label.replace(/_/g, " ")}.`);
+  }
+  for (const [label, value] of [["store_city_id", input.cityId], ["store_zone_id", input.zoneId], ["store_area_id", input.areaId]] as Array<[string, unknown]>) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n <= 0) throw new Error(`Pathao store needs a valid ${label.replace(/_/g, " ")}.`);
+  }
+  return {
+    store_name: input.name.trim(),
+    store_contact_name: input.contactName.trim(),
+    store_contact_number: input.contactNumber.trim(),
+    ...(input.secondaryContact?.trim() ? { store_secondary_contact: input.secondaryContact.trim() } : {}),
+    ...(input.otpNumber?.trim() ? { store_otp_number: input.otpNumber.trim() } : {}),
+    store_address: input.address.trim(),
+    store_city_id: input.cityId,
+    store_zone_id: input.zoneId,
+    store_area_id: input.areaId,
+    is_default_store: input.isDefaultStore === true ? 1 : 0,
+  };
+}
+
 /** Parcel weight in kg for one Pathao order: seller weight when valid, else 0.5 kg. */
 export function pathaoOrderWeightKg(grams: number | null | undefined): number {
   if (!grams || !Number.isFinite(grams) || grams <= 0) return PATHAO_MIN_WEIGHT_KG;
