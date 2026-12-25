@@ -27,6 +27,8 @@ import { LocationMappingService } from "./location-mapping.service";
 import { AdminLocationMappingController } from "./location-mapping.controller";
 import { AdminPickupService } from "./admin-pickup.service";
 import { AdminPickupController } from "./admin-pickup.controller";
+import { SundarbanService } from "./sundarban/sundarban.service";
+import { SellerSundarbanController, AdminSundarbanController } from "./sundarban/sundarban.controller";
 
 @Module({
   imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
@@ -38,6 +40,8 @@ import { AdminPickupController } from "./admin-pickup.controller";
     AdminSteadfastController,
     AdminLocationMappingController,
     AdminPickupController,
+    SellerSundarbanController,
+    AdminSundarbanController,
     DeliveryController,
     SellerDeliveryController,
     BuyerDeliveryController,
@@ -60,6 +64,7 @@ import { AdminPickupController } from "./admin-pickup.controller";
     SteadfastAccountsService,
     LocationMappingService,
     AdminPickupService,
+    SundarbanService,
   ],
   exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
 })

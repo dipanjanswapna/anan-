@@ -163,7 +163,7 @@ export class DeliveryService {
     };
   }
 
-  private async sellerContext(authorization?: string) {
+  async sellerContext(authorization?: string) {
     const tokenHash = this.tokenHash(authorization);
     const session = await this.prisma.customerSession.findFirst({
       where: {

@@ -41,6 +41,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     const allowed =
       (path.length === 2 && path[1] === "couriers" && method === "GET") ||
       (path.length === 2 && path[1] === "identifiers" && ["GET", "PATCH"].includes(method)) ||
+      (path[0] === "delivery" && path[1] === "sundarban") ||
       (path.length === 2 && path[1] === "courier-accounts" && ["GET", "POST"].includes(method)) ||
       (path.length === 2 && path[1] === "courier-preferences" && ["GET", "PUT"].includes(method)) ||
       (path.length === 2 && path[1] === "pickup-addresses" && ["GET", "POST"].includes(method)) ||

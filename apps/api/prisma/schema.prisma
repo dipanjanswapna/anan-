@@ -735,6 +735,7 @@ model SellerProfile {
   metaAdCampaigns     MetaAdCampaign[]
   metaCatalogSyncLogs MetaCatalogSyncLog[]
   pickupAddresses     SellerPickupAddress[]
+  sundarbanBatches    SundarbanBatch[]
   courierPreferences  SellerCourierPreferences?
   codSettlements      CodSettlement[]
   preOrderCampaigns   PreOrderCampaign[]
@@ -1397,6 +1398,7 @@ model SellerOrder {
   seller                      SellerProfile             @relation(fields: [sellerId], references: [id], onDelete: Restrict)
   items                       OrderItem[]
   shipment                    CourierShipment?
+  sundarbanBatchItems         SundarbanBatchItem[]
   deliverySubsidies           DeliverySubsidy[]
   deliveryAssignments         DeliveryAssignment[]
   subsidyReversals            DeliverySubsidyReversal[]
@@ -1674,6 +1676,7 @@ model CourierShipment {
   pickupAddressId             String?
   /// Immutable copy of the pickup address at booking time.
   pickupSnapshot              Json?
+  sundarbanBatchItem          SundarbanBatchItem?
   /// Shape version of the recipient snapshot used for this booking.
   addressSnapshotVersion      Int?
   parcelWeightGrams           Int?
@@ -5535,4 +5538,64 @@ model SellerAuthorizationAudit {
 
   @@index([storeId, createdAt])
   @@index([actorId, createdAt])
+}
+
+
+model SundarbanBranch {
+  id         String   @id @default(cuid())
+  name       String
+  district   String
+  thana      String?
+  address    String
+  phone      String?
+  branchType String   @default("BRANCH")
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  batches    SundarbanBatch[]
+
+  @@index([district, active])
+}
+
+model SundarbanBatch {
+  id                  String                @id @default(cuid())
+  sellerId            String
+  branchId            String?
+  status              String                @default("READY_FOR_EXPORT")
+  totalParcels        Int                   @default(0)
+  totalCodPaisa       BigInt                @default(0)
+  note                String?
+  exportedAt          DateTime?
+  handedOverAt        DateTime?
+  handoverParcelCount Int?
+  handoverNote        String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  seller              SellerProfile         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  branch              SundarbanBranch?      @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  items               SundarbanBatchItem[]
+
+  @@index([sellerId, createdAt])
+  @@index([status, createdAt])
+}
+
+model SundarbanBatchItem {
+  id                String           @id @default(cuid())
+  batchId           String
+  sellerOrderId     String
+  courierShipmentId String?          @unique
+  cnNumber          String?          @unique
+  status            String           @default("READY_FOR_EXPORT")
+  weightGrams       Int?
+  codAmountPaisa    BigInt?
+  homeDelivery      Boolean          @default(true)
+  note              String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  batch             SundarbanBatch   @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sellerOrder       SellerOrder      @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+  courierShipment   CourierShipment? @relation(fields: [courierShipmentId], references: [id], onDelete: SetNull)
+
+  @@index([batchId])
+  @@index([sellerOrderId])
 }
