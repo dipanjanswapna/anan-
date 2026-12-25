@@ -1656,3 +1656,15 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   Env: `CUSTOMER_SMS_DISPATCH_ENABLED`, `CUSTOMER_SMS_DISPATCH_INTERVAL_MS`,
   `CUSTOMER_SMS_DISPATCH_BATCH`. No provider: SKIPPED; gateway error: FAILED
   and the batch continues. Tests: `customer-sms-dispatcher.spec.ts` (4).
+
+## KI-107: Courier pickup API is not wired
+
+- Evidence: neither the Steadfast guide nor the Pathao document in `docs/`
+  shows a pickup-request endpoint. The Pathao `POST /v2/stores` call creates a
+  store, not a pickup. `PickupBatch` therefore records only the seller request
+  and handover.
+- Effect: no real courier pickup is scheduled by `POST
+  /sellers/me/delivery/pickup-batches` or the handover button.
+- Next action: get the official pickup endpoint, auth and body from each
+  courier, add a pure payload builder plus mocked HTTP test, then call it from
+  a new `requestPickup` step. Never guess the endpoint.

@@ -1,5 +1,7 @@
 # ANAN — Feature status ledger
 
+- Courier pickup API review (2026-12-26, this branch): checked the Steadfast and Pathao clients and the docs. Neither has a verified pickup-request endpoint (`POST /v2/stores` is a store, not a pickup), so no provider call was added and none was invented. Recorded as KI-107 with the exact next action. Pickup batch still records request + handover only.
+
 - Pathao tracking worker tests + follow-up notes (2026-12-26, this branch): `pathao-tracking.worker.spec.ts` (3 tests: counts, one failure continues, empty batch). Follow-ups written to `docs/shipping/pathao-follow-ups-2026-12-26.md`. Proof: API tsc 0; worker spec 1 suite / 3 tests pass. Still open: reverse pickup (provider endpoint unverified), picker→store form, seller bulk booking screen, Admin worker health, live provider run, staging migration.
 
 - Shipment SMS dispatcher (2026-12-26, this branch): new `CustomerSmsDispatcher` sends PENDING `shipment:` SMS rows every minute (bounded batch, one run at a time, shutdown-safe); SENT with provider, SKIPPED with reason when no provider or no recipient, FAILED on gateway error and the batch continues. Env `CUSTOMER_SMS_DISPATCH_ENABLED`, `CUSTOMER_SMS_DISPATCH_INTERVAL_MS`, `CUSTOMER_SMS_DISPATCH_BATCH`. KI-106 resolved. Tests: `customer-sms-dispatcher.spec.ts` (4). Proof: API tsc 0, Jest delivery + COD 26 suites / 188 tests. Not verified: real gateway send (no SMS provider configured in VM), staging migration apply.

@@ -25,3 +25,8 @@
   `applyStatusUpdate` path; one failure is counted and skipped.
 - SMS dispatcher touches only `shipment:` rows; a failed state update is logged
   and does not stop the batch.
+
+## 7. Courier pickup API
+Blocked: no verified pickup endpoint for Steadfast or Pathao (see KI-107).
+The batch records request and handover only. Add the provider call only after
+the official document gives the endpoint, headers and body.
