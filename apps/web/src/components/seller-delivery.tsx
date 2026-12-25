@@ -7,6 +7,7 @@ import { toast } from "@/components/toast";
 import { SellerFreeDelivery } from "@/components/seller-free-delivery";
 import { SellerCouriers } from "@/components/seller-couriers";
 import { SellerPathaoLocations } from "@/components/seller-pathao-locations";
+import { SellerPickupBatches } from "@/components/seller-pickup-batches";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
 
 type Identifiers = {
@@ -208,6 +209,7 @@ try {
 
       <SellerCouriers />
       <SellerPathaoLocations />
+      <SellerPickupBatches />
       <SellerFreeDelivery />
       <SellerDeliveryOps />
 

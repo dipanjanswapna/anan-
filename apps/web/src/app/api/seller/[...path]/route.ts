@@ -46,6 +46,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       (path.length === 2 && path[1] === "pickup-addresses" && ["GET", "POST"].includes(method)) ||
       (path.length === 2 && path[1] === "pathao-locations" && method === "GET") ||
       (path.length === 2 && path[1] === "pickup-batches" && ["GET", "POST"].includes(method)) ||
+      (path.length === 3 && path[1] === "pickup-batches" && path[2] === "eligible" && method === "GET") ||
       (path.length === 4 && path[1] === "pickup-batches" && idPattern.test(path[2]) && path[3] === "handover" && method === "PATCH") ||
       (path.length === 3 && path[1] === "courier-accounts" && idPattern.test(path[2]) && method === "DELETE") ||
       (path.length >= 4 && path[1] === "courier-accounts" && path[2] === "redx" && method === "GET") ||
@@ -71,7 +72,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (path[1] === "free-rules") upstreamPath = `/sellers/me/delivery/free-rules/${path[2]}`;
     else if (path[1] === "pickup-addresses") upstreamPath = `/sellers/me/delivery/pickup-addresses/${path[2]}${path[3] === "default" ? "/default" : ""}`;
     else if (path[1] === "pathao-locations") upstreamPath = "/sellers/me/delivery/pathao-locations";
-    else if (path[1] === "pickup-batches") upstreamPath = path.length === 2 ? "/sellers/me/delivery/pickup-batches" : `/sellers/me/delivery/pickup-batches/${path[2]}/${path[3]}`;
+    else if (path[1] === "pickup-batches") upstreamPath = path.length === 2 ? "/sellers/me/delivery/pickup-batches" : path.length === 3 ? `/sellers/me/delivery/pickup-batches/${path[2]}` : `/sellers/me/delivery/pickup-batches/${path[2]}/${path[3]}`;
     else if (path[1] === "courier-accounts" && path[2] === "redx") upstreamPath = `/sellers/me/delivery/courier-accounts/redx/${path.slice(3).join("/")}`;
     else if (path[1] === "courier-accounts") upstreamPath = `/sellers/me/delivery/courier-accounts/${path[2]}${path[3] === "test" ? "/test" : ""}`;
     else if (path[1] === "return-shipments") upstreamPath = `/sellers/me/delivery/return-shipments/${path[2]}`;

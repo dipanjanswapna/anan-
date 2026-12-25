@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
 import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, ReconcileCodDto, RecordDeliveryFailureDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateReturnShipmentDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto , RedxChargeDto , CreateRedxPickupStoreDto } from "./dto/delivery.dto";
+import { CreatePickupBatchDto, HandoverPickupBatchDto } from "./dto/pickup-batch.dto";
 import { DeliveryService } from "./delivery.service";
 import { SellerCouriersService } from "./seller-couriers.service";
 import {
@@ -396,10 +397,15 @@ export class SellerDeliveryController {
     return this.delivery.listPickupBatches(authorization);
   }
 
+  @Get("pickup-batches/eligible")
+  pickupBatchEligible(@Headers("authorization") authorization?: string) {
+    return this.delivery.pickupBatchEligible(authorization);
+  }
+
   @Post("pickup-batches")
   createPickupBatch(
     @Headers("authorization") authorization: string | undefined,
-    @Body() input: { shipmentIds: string[]; pickupAddressId?: string; note?: string },
+    @Body() input: CreatePickupBatchDto,
   ) {
     return this.delivery.createPickupBatch(authorization, input);
   }
@@ -408,7 +414,7 @@ export class SellerDeliveryController {
   handoverPickupBatch(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
-    @Body() input: { note?: string },
+    @Body() input: HandoverPickupBatchDto,
   ) {
     return this.delivery.handoverPickupBatch(authorization, id, input?.note);
   }

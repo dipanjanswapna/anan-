@@ -28,6 +28,7 @@ import { LoyaltyService } from "../customers/loyalty.service";
 import { resolveDeliveryRate } from "../customers/delivery-pricing";
 import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
 import { buildQuoteSnapshot } from "./quote-snapshot";
+import { normalizeHandoverNote, normalizePickupBatch } from "./pickup-batch-rules";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
@@ -1557,11 +1558,15 @@ export class DeliveryService {
   // ------------------------------------------ bulk pickup request + handover
   async createPickupBatch(authorization: string | undefined, input: { shipmentIds: string[]; pickupAddressId?: string; note?: string }) {
     const { seller, userId } = await this.sellerContext(authorization);
-    const ids = Array.from(new Set((input.shipmentIds ?? []).filter((id) => typeof id === "string" && id.trim())));
-    if (!ids.length) throw new BadRequestException("Select at least one parcel for pickup.");
-    if (ids.length > 100) throw new BadRequestException("A pickup batch can hold at most 100 parcels.");
-    if (input.pickupAddressId) {
-      const address = await this.prisma.sellerPickupAddress.findFirst({ where: { id: input.pickupAddressId, sellerId: seller.id }, select: { id: true } });
+    let clean: ReturnType<typeof normalizePickupBatch>;
+    try {
+      clean = normalizePickupBatch(input);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "The pickup batch is invalid.");
+    }
+    const ids = clean.shipmentIds;
+    if (clean.pickupAddressId) {
+      const address = await this.prisma.sellerPickupAddress.findFirst({ where: { id: clean.pickupAddressId, sellerId: seller.id }, select: { id: true } });
       if (!address) throw new BadRequestException("Pickup address not found for this seller.");
     }
     return this.prisma.$transaction(async (tx) => {
@@ -1580,8 +1585,8 @@ export class DeliveryService {
       const batch = await tx.pickupBatch.create({
         data: {
           sellerProfileId: seller.id,
-          pickupAddressId: input.pickupAddressId || null,
-          note: input.note?.trim().slice(0, 300) || null,
+          pickupAddressId: clean.pickupAddressId,
+          note: clean.note,
           shipmentCount: eligible.length,
           createdByUserId: userId,
         },
@@ -1592,6 +1597,34 @@ export class DeliveryService {
       });
       return { ...batch, shipmentIds: eligible.map((row) => row.id) };
     });
+  }
+
+  /** The seller's own parcels that may join a new pickup batch. */
+  async pickupBatchEligible(authorization: string | undefined) {
+    const { seller } = await this.sellerContext(authorization);
+    const rows = await this.prisma.courierShipment.findMany({
+      where: { status: "LABEL_CREATED", pickupBatchId: null, sellerOrder: { sellerId: seller.id } },
+      orderBy: { createdAt: "asc" },
+      take: 200,
+      select: {
+        id: true,
+        courierName: true,
+        trackingNumber: true,
+        createdAt: true,
+        pickupAddressId: true,
+        sellerOrder: { select: { orderId: true } },
+      },
+    });
+    return {
+      shipments: rows.map((row) => ({
+        id: row.id,
+        courierName: row.courierName,
+        trackingNumber: row.trackingNumber,
+        pickupAddressId: row.pickupAddressId,
+        orderNumber: row.sellerOrder.orderId.slice(-10).toUpperCase(),
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
   }
 
   async listPickupBatches(authorization: string | undefined) {
@@ -1613,9 +1646,15 @@ export class DeliveryService {
     const batch = await this.prisma.pickupBatch.findFirst({ where: { id, sellerProfileId: seller.id }, select: { id: true, status: true } });
     if (!batch) throw new NotFoundException("Pickup batch not found.");
     if (batch.status !== "REQUESTED") throw new BadRequestException("This pickup batch is already handed over.");
+    let handoverNote: string | null;
+    try {
+      handoverNote = normalizeHandoverNote(note);
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "The handover note is invalid.");
+    }
     return this.prisma.pickupBatch.update({
       where: { id: batch.id },
-      data: { status: "HANDED_OVER", handedOverAt: new Date(), handoverNote: note?.trim().slice(0, 300) || null },
+      data: { status: "HANDED_OVER", handedOverAt: new Date(), handoverNote },
     });
   }
 

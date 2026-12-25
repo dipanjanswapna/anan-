@@ -17,3 +17,7 @@ migration folders confirmed append-only (no edited historical migration).
 
 Not run: `prisma migrate deploy`, replay on an empty database, row-level index
 use. A staging run must do those before release.
+
+Re-check after the pickup batch UI: `20270105000000_pickup_batch_status` still
+matches `schema.prisma` (`PickupBatch` fields, `pickupBatchId` column, both
+indexes, three FKs). No migration was edited or added for the UI/DTO work.
