@@ -3,6 +3,7 @@ import { COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { buildRecipient, checkProviderTextLimits, missingLocationMessage, resolveCourierLocation } from "./address-rules";
 import { buildPathaoOrderPayload, pathaoStoreIdValid } from "./pathao/pathao-rules";
 import { buildPaperflyOrderPayload, validatePaperflyOrder } from "./paperfly/paperfly-rules";
+import { buildCarrybeePayload, buildEcourierPayload, buildRedxPayload, buildSteadfastPayload, type CourierPayloadInput } from "./courier-payloads";
 
 const snapshot = {
   recipientName: "Rahim Uddin",
@@ -146,5 +147,98 @@ describe("Paperfly payload mock", () => {
       merchantOrderReference: "ANAN-SO-2", customerName: "Rahim", customerPhone: "01712345678",
       customerAddress: "Dhanmondi, Dhaka", weightKg: "0.8", codPaisa: 120000n,
     })).toEqual([]);
+  });
+});
+
+describe("Steadfast, RedX, CarryBee and EcoCourier mocked payloads", () => {
+  const base: CourierPayloadInput = {
+    merchantOrderId: "ANAN-SO-10",
+    recipientName: "Rahim Uddin",
+    recipientPhone: "01712345678",
+    recipientAddress: "House 12, Road 4, Dhanmondi, Dhaka",
+    codAmountPaisa: 125000n,
+    itemDescription: "Shirt x2",
+    itemQuantity: 2,
+    storeId: "777",
+    cityId: 1,
+    zoneId: 2,
+    areaId: 3,
+    deliveryAreaId: 44,
+    deliveryAreaName: "Dhanmondi",
+    recipientCity: "Dhaka",
+    recipientThana: "Dhanmondi",
+    recipientArea: "Road 4",
+    recipientZip: "1205",
+    parcelWeightGrams: 800,
+    specialInstruction: "Call first",
+  };
+
+  it("Steadfast sends documented fields only, COD in taka, note when present", () => {
+    const payload = buildSteadfastPayload(base);
+    expect(payload.order_details).toEqual({
+      invoice: "ANAN-SO-10",
+      recipient_name: "Rahim Uddin",
+      recipient_phone: "01712345678",
+      recipient_address: "House 12, Road 4, Dhanmondi, Dhaka",
+      cod_amount: 1250,
+      note: "Call first",
+    });
+    expect(payload.order_details).not.toHaveProperty("delivery_type");
+    expect(() => buildSteadfastPayload({ ...base, recipientName: "" })).toThrow();
+  });
+
+  it("RedX sends grams, whole taka and store id only when present", () => {
+    const payload = buildRedxPayload(base);
+    expect(payload).toMatchObject({
+      customer_name: "Rahim Uddin",
+      delivery_area: "Dhanmondi",
+      delivery_area_id: 44,
+      merchant_invoice_id: "ANAN-SO-10",
+      cash_collection_amount: "1250",
+      value: "1250",
+      parcel_weight: "800",
+      pickup_store_id: "777",
+      paid_return_charge: 0,
+    });
+    expect(payload.parcel_details_json).toEqual([{ name: "Shirt x2", category: "General", value: 1250 }]);
+    expect(buildRedxPayload({ ...base, storeId: undefined })).not.toHaveProperty("pickup_store_id");
+    expect(() => buildRedxPayload({ ...base, deliveryAreaId: null })).toThrow();
+    expect(() => buildRedxPayload({ ...base, deliveryAreaName: null, recipientCity: null })).toThrow();
+  });
+
+  it("CarryBee sends store, location ids, grams and COD, refuses missing weight or store", () => {
+    const payload = buildCarrybeePayload(base);
+    expect(payload).toMatchObject({
+      store_id: "777",
+      merchant_order_id: "ANAN-SO-10",
+      city_id: 1,
+      zone_id: 2,
+      area_id: 3,
+      item_weight: 800,
+      item_quantity: 2,
+      collectable_amount: 1250,
+      product_description: "Shirt x2",
+    });
+    expect(() => buildCarrybeePayload({ ...base, storeId: "" })).toThrow();
+    expect(() => buildCarrybeePayload({ ...base, parcelWeightGrams: null })).toThrow();
+  });
+
+  it("EcoCourier sends city/thana/area and COD, refuses missing location", () => {
+    const payload = buildEcourierPayload(base);
+    expect(payload).toMatchObject({
+      recipient_name: "Rahim Uddin",
+      recipient_mobile: "01712345678",
+      recipient_city: "Dhaka",
+      recipient_thana: "Dhanmondi",
+      recipient_area: "Road 4",
+      package_code: "ANAN-SO-10",
+      product_price: 1250,
+      payment_method: "COD",
+      recipient_zip: "1205",
+      number_of_item: 2,
+      comments: "Shirt x2",
+    });
+    expect(buildEcourierPayload({ ...base, codAmountPaisa: 0n }).payment_method).toBe("Cash");
+    expect(() => buildEcourierPayload({ ...base, recipientThana: "" })).toThrow();
   });
 });

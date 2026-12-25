@@ -10,8 +10,8 @@ import RouteXpress, {
 import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
 import { PathaoHttp } from "./pathao/pathao-http";
 import { buildPathaoOrderPayload, pathaoBaseUrl, pathaoEventMapping, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
-import {
-  buildPaperflyOrderPayload,
+import { buildCarrybeePayload, buildEcourierPayload, buildRedxPayload, buildSteadfastPayload } from "./courier-payloads";
+import { buildPaperflyOrderPayload,
   paperflyAmbiguousFailure,
   paperflyEventMapping,
   paperflyExchangeEligible,
@@ -218,22 +218,11 @@ export class CourierClient {
 
     switch (provider) {
       case "STEADFAST": {
-        const orderDetails = {
-          invoice: input.merchantOrderId,
-          recipient_name: input.recipientName.slice(0, 100),
-          recipient_phone: input.recipientPhone,
-          recipient_address: input.recipientAddress.slice(0, 250),
-          cod_amount: codTaka,
-          item_description: input.itemDescription.slice(0, 250),
-          total_lot: input.itemQuantity,
-          delivery_type: 0,
-          // Steadfast truncates long fields itself; the slices above keep
-          // our payload inside the documented limits (invoice 100,
-          // address 250 in the validator, 490 on the server).
-        };
+        // Documented fields only; blank or over-long values throw before the call.
+        const payload = buildSteadfastPayload({ ...input, specialInstruction: input.specialInstruction });
         let result;
         try {
-          result = this.unwrap(await client.createOrder("steadfast", { order_details: orderDetails }), provider);
+          result = this.unwrap(await client.createOrder("steadfast", payload as never), provider);
         } catch (error) {
           // Steadfast refuses a second parcel on the same invoice. On a
           // retry after a timeout that refusal usually means the first
@@ -259,34 +248,10 @@ export class CourierClient {
         // `bookPathao` has. Never book here with env credentials.
         throw new Error("Pathao booking is handled by bookPathao with the resolved Pathao account.");
       case "REDX": {
-        if (!input.deliveryAreaId) throw new Error("REDX needs a delivery area ID. Add your REDX delivery area ID in Seller settings first, or pick the area from the area list in Seller settings.");
-        // RedX parcel_weight is in GRAMS (500 = 0.5kg in their examples), so
-        // the seller's real parcel weight goes through untouched; the old
-        // hardcoded "1" booked every parcel as 1 gram.
-        const weightGrams = input.parcelWeightGrams && input.parcelWeightGrams > 0 ? Math.round(input.parcelWeightGrams) : 500;
-        // RedX expects whole taka for COD/value: paisa divides exactly here
-        // because every order total ends in whole taka, and rounding keeps
-        // a fractional paisa from ever leaving the server.
-        const codWholeTaka = Math.round(codTaka);
+        const payload = buildRedxPayload(input);
+        const weightGrams = Number(payload.parcel_weight) || 500;
         const result = this.unwrap(
-          await client.createOrder("redx", {
-            customer_name: input.recipientName.slice(0, 120),
-            customer_phone: input.recipientPhone,
-            delivery_area: input.deliveryAreaName ?? input.recipientCity ?? "Bangladesh",
-            delivery_area_id: input.deliveryAreaId,
-            customer_address: input.recipientAddress.slice(0, 500),
-            merchant_invoice_id: input.merchantOrderId.slice(0, 64),
-            cash_collection_amount: String(codWholeTaka),
-            // No paid-return agreement is configured, so 0 (omit-equivalent)
-            // keeps RedX from charging the buyer a return fee we never quoted.
-            paid_return_charge: 0,
-            parcel_weight: String(weightGrams),
-            instruction: input.itemDescription.slice(0, 250),
-            value: String(codWholeTaka),
-            is_closed_box: true,
-            ...(input.storeId ? { pickup_store_id: input.storeId } : {}),
-            parcel_details_json: [{ name: input.itemDescription.slice(0, 120), category: "General", value: codWholeTaka }],
-          } as never),
+          await client.createOrder("redx", payload as never),
           provider,
         );
         const row = result as { tracking_id?: string };
@@ -324,24 +289,9 @@ export class CourierClient {
         };
       }
       case "CARRYBEE": {
-        if (!input.storeId) throw new Error("CarryBee needs a store ID. Save your CarryBee store ID in Seller settings first.");
+        const payload = buildCarrybeePayload(input);
         const result = this.unwrap(
-          await client.createOrder("carrybee", {
-            store_id: input.storeId,
-            merchant_order_id: input.merchantOrderId,
-            delivery_type: 1,
-            product_type: 1,
-            recipient_phone: input.recipientPhone,
-            recipient_name: input.recipientName,
-            recipient_address: input.recipientAddress,
-            ...(input.cityId ? { city_id: input.cityId } : {}),
-            ...(input.zoneId ? { zone_id: input.zoneId } : {}),
-            ...(input.areaId ? { area_id: input.areaId } : {}),
-            item_weight: input.parcelWeightGrams && input.parcelWeightGrams > 0 ? Math.round(input.parcelWeightGrams) : (() => { throw new Error("CarryBee needs the parcel weight. Mark the parcel ready with a weight first."); })(),
-            item_quantity: input.itemQuantity,
-            collectable_amount: codTaka,
-            product_description: input.itemDescription,
-          } as never),
+          await client.createOrder("carrybee", payload as never),
           provider,
         );
         const row = result as { order?: { consignment_id?: string; delivery_fee?: string | number; cod_fee?: number } };
@@ -421,24 +371,9 @@ export class CourierClient {
         };
       }
       case "ECOURIER": {
-        if (!input.recipientCity?.trim() || !input.recipientThana?.trim() || !input.recipientArea?.trim()) {
-          throw new Error("EcoCourier needs the recipient city, thana and area. Complete the delivery address or add the EcoCourier location details in Seller settings first.");
-        }
+        const payload = buildEcourierPayload(input);
         const result = this.unwrap(
-          await client.createEcourierOrder({
-            recipient_name: input.recipientName,
-            recipient_mobile: input.recipientPhone,
-            recipient_city: input.recipientCity ?? "",
-            recipient_thana: input.recipientThana ?? input.recipientArea ?? "",
-            recipient_area: input.recipientArea ?? input.recipientThana ?? "",
-            recipient_address: input.recipientAddress,
-            package_code: input.merchantOrderId,
-            product_price: codTaka,
-            payment_method: input.codAmountPaisa > 0n ? "COD" : "Cash",
-            recipient_zip: input.recipientZip ?? "",
-            number_of_item: input.itemQuantity,
-            comments: input.itemDescription,
-          }),
+          await client.createEcourierOrder(payload as never),
           provider,
         );
         const row = result as { ID?: string; message?: string };
