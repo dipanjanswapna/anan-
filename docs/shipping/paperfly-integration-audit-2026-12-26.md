@@ -277,3 +277,41 @@ paidAt, note, recordedByUserId).
 Checks: `prisma validate` 0, `prisma generate` 0, API `tsc --noEmit` 0,
 `nest build` 0, Jest `src/modules/delivery` + `cod-payout-recon.spec.ts`
 17 suites / 145 tests pass. Web code unchanged.
+
+## 11. Paperfly P12 release checklist (2026-12-26)
+
+Local migration apply: NOT done. This VM has no PostgreSQL, `psql` or Docker, so
+no database exists to run `prisma migrate deploy` against. Apply on a real
+database with the checklist below.
+
+### Code done
+- [x] P4 credential merge and approval rule
+- [x] P5 resolver wiring tests
+- [x] P6 booking validation and ambiguous failure reconciliation
+- [x] P7 exchange/cancel eligibility
+- [x] P8 tracking worker with env controls
+- [x] P9 fast 2xx webhook, sanitized body, inbox API and Admin screen
+- [x] P10 COD account type and remittance evidence (API + Admin screen)
+- [x] P11 mocked/pure tests for the new rules
+- [x] Admin Paperfly page now has webhook inbox and COD/remittance sections
+- [x] Seller notification on shipment status change (webhook, worker, manual)
+
+### Blocked until Paperfly confirms
+- [ ] Signature header format: raw secret or hash, and algorithm
+- [ ] Sandbox host or test account
+- [ ] API rate limit and allowed polling frequency
+- [ ] COD settlement API or report format
+- [ ] Duplicate booking rule for one `merchantOrderReference`
+- [ ] Cancellation eligibility by status
+- [ ] `max_weight` unit/limit and `packagePrice` meaning
+
+### Release steps
+- [ ] Review and apply migrations `20270102000000_paperfly_p4_p12` and
+      `20270103000000_customer_address_audit` on staging
+- [ ] Run `prisma migrate deploy` once, verify tables and indexes
+- [ ] Set `PAPERFLY_WEBHOOK_SECRET`, `PAPERFLY_TRACKING_ENABLED=true`
+- [ ] Configure the Paperfly webhook URL with the documented header
+- [ ] One live test booking on a real test order, check tracking timeline
+- [ ] One remittance row with a real payment reference
+- [ ] Signed-in browser check of `/admin/delivery/paperfly`
+- [ ] Limited rollout to a few sellers

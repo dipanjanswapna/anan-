@@ -110,7 +110,7 @@ describe("late courier status", () => {
       cancelledAt: null,
       shippedAt: new Date(),
       deliveredAt: null,
-      sellerOrder: { id: "so-1", orderId: "order-1", subtotalPaisa: 100_000n },
+      sellerOrder: { id: "so-1", orderId: "order-1", subtotalPaisa: 100_000n, sellerId: "seller-1" },
     };
     const updates: Array<Record<string, unknown>> = [];
     const tx = {
@@ -133,6 +133,7 @@ describe("late courier status", () => {
       orderEvent: { create: jest.fn(async () => ({})) },
       shipmentEvent: { create: jest.fn(async () => ({})) },
       deliveryFailureAttempt: { create: jest.fn(async () => ({})) },
+      sellerNotification: { create: jest.fn(async () => ({})) },
     };
     const prisma: any = {
       $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)),

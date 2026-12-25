@@ -2430,7 +2430,7 @@ export class DeliveryService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const shipment = await tx.courierShipment.findUnique({
         where: { id: shipmentId },
-        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true } } },
+        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true } } },
       });
       if (!shipment) throw new NotFoundException("Shipment not found.");
       if (shipment.cancelledAt) return shipment;
@@ -2523,6 +2523,21 @@ export class DeliveryService {
         } else if (siblings.some((s) => s.status === "SHIPPED" || s.status === "DELIVERED")) {
           await tx.order.update({ where: { id: shipment.sellerOrder.orderId }, data: { status: "SHIPPED" } });
         }
+      }
+      // Seller notification for a real status change on a final outcome or a
+      // key movement. A duplicate webhook or tracking poll with the same word
+      // never notifies twice.
+      const changed = shipment.providerStatus !== update.providerStatus || effectiveMapped !== shipment.status;
+      if (shouldRecordEvent && changed && ["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_FAILED", "RETURNED"].includes(mapped)) {
+        const label = shipment.courierName || "Courier";
+        await tx.sellerNotification.create({
+          data: {
+            sellerProfileId: shipment.sellerOrder.sellerId,
+            type: "SHIPMENT_STATUS",
+            title: `${label} shipment ${mapped.toLowerCase().replace(/_/g, " ")}`,
+            message: `Order ${shipment.sellerOrder.orderId.slice(-10).toUpperCase()} with ${label} is now ${mapped.toLowerCase().replace(/_/g, " ")}.${update.description ? ` ${update.description.slice(0, 200)}` : ""}`,
+          },
+        });
       }
       return updated;
     });
