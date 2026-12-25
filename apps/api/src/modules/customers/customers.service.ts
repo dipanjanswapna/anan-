@@ -1,4 +1,6 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { validateGeoIds } from "../../common/bd-geo";
+import { isValidBdMobile, normalizeBdPhone } from "../../common/bd-phone";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { CreateCustomerAddressDto } from "./dto/create-customer-address.dto";
@@ -250,6 +252,12 @@ export class CustomersService {
 
   async createAddress(authorization: string | undefined, input: CreateCustomerAddressDto) {
     const userId = await this.customerId(authorization);
+    const phone = normalizeBdPhone(input.phone);
+    if (!isValidBdMobile(phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the recipient, for example 01700000000.");
+    const altPhone = input.altPhone ? normalizeBdPhone(input.altPhone) : "";
+    if (altPhone && !isValidBdMobile(altPhone)) throw new BadRequestException("The alternate phone is not a valid Bangladeshi mobile number.");
+    const geo = validateGeoIds({ divisionId: input.divisionId ?? null, districtId: input.districtId ?? null, upazilaId: input.upazilaId ?? null, postcodeId: input.postcodeId ?? null });
+    if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const makeDefault = input.isDefault === true || !(await this.prisma.customerAddress.findFirst({ where: { userId }, select: { id: true } }));
     const address = await this.prisma.$transaction(async (tx) => {
       if (makeDefault) await tx.customerAddress.updateMany({ where: { userId }, data: { isDefault: false } });
@@ -257,8 +265,11 @@ export class CustomersService {
         data: {
           userId,
           label: input.label?.trim() || "Home",
+          addressType: input.addressType ?? "HOME",
           recipientName: input.recipientName.trim(),
-          phone: input.phone,
+          phone,
+          altPhone: altPhone || null,
+          deliveryNote: input.deliveryNote?.trim() || null,
           division: input.division.trim(),
           district: input.district.trim(),
           upazila: input.upazila.trim(),
@@ -282,16 +293,31 @@ export class CustomersService {
 
   async updateAddress(authorization: string | undefined, id: string, input: UpdateCustomerAddressDto) {
     const userId = await this.customerId(authorization);
-    const existing = await this.prisma.customerAddress.findFirst({ where: { id, userId }, select: { id: true, isDefault: true } });
+    const existing = await this.prisma.customerAddress.findFirst({
+      where: { id, userId },
+      select: { id: true, isDefault: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true },
+    });
     if (!existing) throw new NotFoundException("Address not found.");
+    if (input.phone !== undefined && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the recipient, for example 01700000000.");
+    if (input.altPhone && !isValidBdMobile(input.altPhone)) throw new BadRequestException("The alternate phone is not a valid Bangladeshi mobile number.");
+    const geo = validateGeoIds({
+      divisionId: input.divisionId ?? existing.divisionId,
+      districtId: input.districtId ?? existing.districtId,
+      upazilaId: input.upazilaId ?? existing.upazilaId,
+      postcodeId: input.postcodeId ?? existing.postcodeId,
+    });
+    if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const address = await this.prisma.$transaction(async (tx) => {
       if (input.isDefault === true) await tx.customerAddress.updateMany({ where: { userId }, data: { isDefault: false } });
       const updated = await tx.customerAddress.update({
         where: { id },
         data: {
           ...(input.label !== undefined ? { label: input.label.trim() } : {}),
+          ...(input.addressType !== undefined ? { addressType: input.addressType } : {}),
           ...(input.recipientName !== undefined ? { recipientName: input.recipientName.trim() } : {}),
-          ...(input.phone !== undefined ? { phone: input.phone } : {}),
+          ...(input.phone !== undefined ? { phone: normalizeBdPhone(input.phone) } : {}),
+          ...(input.altPhone !== undefined ? { altPhone: input.altPhone.trim() ? normalizeBdPhone(input.altPhone) : null } : {}),
+          ...(input.deliveryNote !== undefined ? { deliveryNote: input.deliveryNote.trim() || null } : {}),
           ...(input.division !== undefined ? { division: input.division.trim() } : {}),
           ...(input.district !== undefined ? { district: input.district.trim() } : {}),
           ...(input.upazila !== undefined ? { upazila: input.upazila.trim() } : {}),

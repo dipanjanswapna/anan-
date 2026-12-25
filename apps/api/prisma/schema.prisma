@@ -372,8 +372,12 @@ model CustomerAddress {
   id                String   @id @default(cuid())
   userId            String
   label             String   @default("Home")
+  /// HOME | OFFICE | BUSINESS | OTHER. `label` stays the display name.
+  addressType       String   @default("HOME")
   recipientName     String
   phone             String
+  altPhone          String?
+  deliveryNote      String?
   division          String
   district          String
   upazila           String
@@ -1285,6 +1289,8 @@ model Order {
   id                   String                 @id @default(cuid())
   userId               String
   idempotencyKey       String
+  /// Shape version of `addressSnapshot` (1 = legacy keys only, 2 = geo IDs, alt phone, note).
+  addressSnapshotVersion Int                  @default(1)
   status               OrderStatus            @default(PENDING_SELLER_ACCEPTANCE)
   paymentMethod        PaymentMethod          @default(CASH_ON_DELIVERY)
   paymentStatus        PaymentStatus          @default(UNPAID)
@@ -1656,6 +1662,10 @@ model CourierShipment {
   /// Seller-controlled booking: the seller's own courier account + pickup point.
   sellerCourierAccountId      String?
   pickupAddressId             String?
+  /// Immutable copy of the pickup address at booking time.
+  pickupSnapshot              Json?
+  /// Shape version of the recipient snapshot used for this booking.
+  addressSnapshotVersion      Int?
   parcelWeightGrams           Int?
   parcelLengthCm              Int?
   parcelWidthCm               Int?
@@ -1778,6 +1788,17 @@ model SellerPickupAddress {
   district    String?
   division    String?
   postalCode  String?
+  divisionId        Int?
+  districtId        Int?
+  upazilaId         Int?
+  unionId           Int?
+  cityCorporationId Int?
+  postcodeId        Int?
+  latitude          Float?
+  longitude         Float?
+  instructions      String?
+  isActive          Boolean                    @default(true)
+  archivedAt        DateTime?
   isDefault   Boolean                    @default(false)
   createdAt   DateTime                   @default(now())
   updatedAt   DateTime                   @updatedAt
@@ -1786,6 +1807,34 @@ model SellerPickupAddress {
   preferences SellerCourierPreferences[]
 
   @@index([sellerId])
+}
+
+/// Verified destination mapping: one ANAN geo unit (district, upazila or
+/// postcode) to one courier's own location IDs. Booking looks up the
+/// recipient's most specific geo and never mixes IDs between providers.
+model CourierLocationMapping {
+  id               String          @id @default(cuid())
+  provider         CourierProvider
+  /// DISTRICT | THANA | POSTCODE
+  level            String
+  /// ANAN geo dataset ID for that level.
+  ananGeoId        Int
+  ananName         String          @default("")
+  providerCityId   Int?
+  providerZoneId   Int?
+  providerAreaId   Int?
+  providerStoreId  String          @default("")
+  providerAreaName String?
+  /// VERIFIED | DISABLED
+  status           String          @default("VERIFIED")
+  source           String          @default("ADMIN")
+  verifiedAt       DateTime?
+  verifiedByUserId String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([provider, level, ananGeoId, providerStoreId])
+  @@index([provider, ananGeoId])
 }
 
 /// Per-seller courier defaults: which courier and pickup to use, and whether

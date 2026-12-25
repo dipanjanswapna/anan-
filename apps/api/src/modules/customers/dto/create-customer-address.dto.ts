@@ -1,10 +1,25 @@
-import { IsBoolean, IsInt, IsLatitude, IsLongitude, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsIn, IsInt, IsLatitude, IsLongitude, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
 
 export class CreateCustomerAddressDto {
   @IsOptional()
   @IsString()
   @MaxLength(30)
   label?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsIn(["HOME", "OFFICE", "BUSINESS", "OTHER"])
+  addressType?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  altPhone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  deliveryNote?: string;
 
   @IsString()
   @MinLength(2)

@@ -1569,23 +1569,23 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Area:** `apps/api/src/modules/delivery/delivery.service.ts` (`bookDelivery` :1754), `seller-couriers.service.ts` (pickup CRUD :326-407), `delivery.controller.ts` (:332-379), `seller-couriers.tsx`, `apps/api/prisma/schema.prisma` (`SellerPickupAddress`, `CourierShipment`).
 - **Evidence:** `docs/seller-address-pickup-logistics-audit.md` (Phase 0 audit). `bookDelivery` reads `findFirst({ sellerId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }])` and never reads `SellerCourierPreferences.defaultPickupAddressId`. No DTO or UI field selects a pickup per order. `deletePickup` hard-deletes; shipment link is `onDelete: SetNull`. Shipment stores only `pickupAddressId`, no pickup snapshot. Pickup address has no type, active flag, verification, geo IDs, coordinates, schedule or warehouse.
 - **Risk:** Wrong pickup address is used; a seller cannot route a specific order from a chosen warehouse; historical pickup data is lost; no Admin control over fraudulent or incomplete pickups.
-- **Action:** Phase 1 additive schema (pickup fields, `pickupSnapshot`, verification/history, `SellerWarehouse` only if needed); Phase 2 backend CRUD + archive + ownership tests; Phase 5 booking uses `defaultPickupAddressId` then `isDefault` then oldest, per-order override, snapshot; link pickup to provider mapping/store before booking.
+- **Action:** Done on this branch: booking now uses `SellerCourierPreferences.defaultPickupAddressId`, then `isDefault`, then the oldest active pickup, and refuses when no active pickup exists; shipments save an immutable `pickupSnapshot`; pickup delete archives (`isActive=false`, `archivedAt`) instead of hard delete; pickup rows take geo IDs, coordinates, instructions and server geo validation. Remaining: per-order pickup selection, warehouse/schedule/verification fields, Admin pickup centre, hard-delete refusal test, UI geo picker.
 - **ID:** KI-104.
-- **Fix commit:** this branch (audit only, uncommitted).
-- **Proof:** audit report `docs/seller-address-pickup-logistics-audit.md`; source reading of schema, delivery module and seller UI.
-- **Verified:** Audit only. No production code changed, no test run needed, no live booking, no browser run.
-- **State:** Open — Phase 0 complete; Phases 1–14 not started.
+- **Fix commit:** this branch (Phase 2 partial backend).
+- **Proof:** audit report `docs/seller-address-pickup-logistics-audit.md`; `address-rules.spec.ts`; API `tsc --noEmit`, `nest build`, Jest delivery + COD + MFS 15 suites / 127 tests pass; web `tsc --noEmit`.
+- **Verified:** Local code and tests only. Not verified: migration replay, live booking, signed-in browser.
+- **State:** Partly fixed — default pickup, archive and pickup snapshot done; Phases 3–14 remain.
 
 ### P1 — KI-103 Courier recipient mapping uses seller-level identifiers, fake fallbacks and wrong-provider IDs
 - **Area:** `apps/api/src/modules/delivery/delivery.service.ts` (`recipientOf`, `bookDelivery`), `courier-client.ts` (`book`), `apps/api/src/modules/customers` (address CRUD, checkout snapshot), `seller-delivery.tsx`.
 - **Evidence:** `docs/customer-address-courier-audit.md` (Phase 1 audit). `recipientOf` falls back to `"Dhaka"`, `"Bangladesh"`, `"Unknown"`, `"Customer"`. Pathao `recipient_area` can take `ids.redxDeliveryAreaId`; CarryBee `city_id/zone_id/area_id` take Pathao identifiers; one seller identifier set serves every destination. `bookDelivery` ignores `SellerCourierPreferences.defaultPickupAddressId`. `addressSnapshot` has no geo IDs, alternate phone or version. No `CourierLocationMapping` table, no server geo validation, no address test suites.
 - **Risk:** A parcel can be booked with a guessed city or another provider's ID. A seller cannot serve customers in two districts with Pathao/REDX/EcoCourier. Wrong pickup is used. Historical address/pickup data can be lost when the seller edits a row.
-- **Action:** Phase 2 schema + validation + shared phone normalizer; then Phase 5/6 mapping engine with a `CourierLocationMapping` table and a per-provider mapper that blocks booking when a verified mapping is missing; Phase 7 pickup default fix. No fake fallback values.
+- **Action:** Done on this branch: additive migration `20261231000000_address_mapping_phase2` (`CustomerAddress` alt phone/note/type, `Order.addressSnapshotVersion`, pickup geo fields + `isActive`/`archivedAt`, `CourierShipment.pickupSnapshot`/`addressSnapshotVersion`, new `CourierLocationMapping`); one shared phone normalizer (`common/bd-phone.ts`, now handles +880/880/00880) used by delivery and MFS; server geo validation (`common/bd-geo.ts`) on customer addresses, pickups and booking; snapshot helper v2 used by checkout and pre-order; strict recipient normalizer with no fake fallbacks or silent truncation; booking resolves location by verified mapping then the seller's own IDs for the same provider only (Pathao/CarryBee/REDX separated, REDX area no longer leaks to Pathao); EcoCourier fake city/thana removed; CarryBee weight uses the real parcel weight; Admin location mapping API + page `/admin/delivery/location-mappings`. Remaining: stepper/mapping UI geo picker, address correction audit, Admin booking-failure view, webhook PII retention review, full matrix tests.
 - **ID:** KI-103.
-- **Fix commit:** this branch (audit only, uncommitted).
-- **Proof:** audit report `docs/customer-address-courier-audit.md`; source reading of schema, services, components and `routexpress-bd@1.2.1`.
-- **Verified:** Audit only. No production code changed, no test run needed, no live booking, no browser run.
-- **State:** Open — Phase 1 complete; Phases 2–10 not started.
+- **Fix commit:** this branch (Phase 2 + wrong-provider-ID + default-pickup fixes).
+- **Proof:** audit report `docs/customer-address-courier-audit.md` §13; `address-rules.spec.ts`; API `tsc --noEmit`, `nest build`, Jest delivery + COD + MFS 15 suites / 127 tests pass; web `tsc --noEmit`.
+- **Verified:** Local code and tests only. Not verified: migration replay on PostgreSQL, live courier booking, signed-in browser.
+- **State:** Partly fixed — Phase 2 schema/validation/snapshot, mapping resolver and admin mapping page, and wrong-provider-ID fixes are in code; Phases 3–4, 9–10 remain.
 
 ### P1 — KI-102 Paperfly integration: central account, webhook header, booking fields and reconciliation are missing
 - **Area:** `apps/api/src/modules/delivery` (Paperfly cases in `courier-client.ts`, `delivery.service.ts`, `seller-couriers.service.ts`, `paperfly-charge.ts`), Admin and Seller delivery screens.

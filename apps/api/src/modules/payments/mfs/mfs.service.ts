@@ -46,12 +46,9 @@ export const MFS_LABELS: Record<MfsPlatform, string> = {
   UPAY: "uPay",
 };
 
-/** Digits only, reduced to the local 11-digit form when possible. */
-export function normalizeBdPhone(value: unknown): string {
-  const digits = String(value ?? "").replace(/[^0-9]/g, "");
-  if (digits.length > 11 && digits.startsWith("880")) return `0${digits.slice(3)}`;
-  return digits;
-}
+// Shared normalizer (handles +880, 880 and 00880 forms).
+export { normalizeBdPhone } from "../../../common/bd-phone";
+import { normalizeBdPhone } from "../../../common/bd-phone";
 
 /** A reference is compared case-insensitively and without spaces or dashes. */
 export function normalizeTrxId(value: unknown): string {

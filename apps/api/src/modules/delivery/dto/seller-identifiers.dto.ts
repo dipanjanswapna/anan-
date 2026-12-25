@@ -46,6 +46,25 @@ export class UpdateSellerIdentifiersDto {
   @Length(0, 80)
   carrybeeStoreId?: string;
 
+  // CarryBee's own city/zone/area IDs (never borrowed from Pathao).
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10000000)
+  carrybeeCityId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10000000)
+  carrybeeZoneId?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10000000)
+  carrybeeAreaId?: number;
+
   @IsOptional()
   @IsString()
   @Length(0, 120)

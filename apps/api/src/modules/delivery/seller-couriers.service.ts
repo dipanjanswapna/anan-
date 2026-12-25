@@ -16,6 +16,8 @@ import {
 import { decryptCredentials, encryptCredentials } from "./seller-courier-crypto";
 import { CourierPermissionsService } from "./courier-permissions.service";
 import { resolveCourierAccount, type CourierAccountStatus } from "./courier-account-resolver";
+import { validateGeoIds } from "../../common/bd-geo";
+import { isValidBdMobile } from "../../common/bd-phone";
 
 /**
  * Seller-controlled courier fulfillment.
@@ -69,12 +71,19 @@ function pickupView(row: {
   id: string; label: string; contactName: string | null; phone: string | null;
   addressLine: string; area: string | null; upazila: string | null; district: string | null;
   division: string | null; postalCode: string | null; isDefault: boolean;
+  divisionId?: number | null; districtId?: number | null; upazilaId?: number | null;
+  postcodeId?: number | null; latitude?: number | null; longitude?: number | null;
+  instructions?: string | null; isActive?: boolean;
   createdAt: Date; updatedAt: Date;
 }) {
   return {
     id: row.id, label: row.label, contactName: row.contactName, phone: row.phone,
     addressLine: row.addressLine, area: row.area, upazila: row.upazila,
     district: row.district, division: row.division, postalCode: row.postalCode,
+    divisionId: row.divisionId ?? null, districtId: row.districtId ?? null,
+    upazilaId: row.upazilaId ?? null, postcodeId: row.postcodeId ?? null,
+    latitude: row.latitude ?? null, longitude: row.longitude ?? null,
+    instructions: row.instructions ?? null, isActive: row.isActive ?? true,
     isDefault: row.isDefault,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
   };
@@ -324,7 +333,7 @@ export class SellerCouriersService {
   /** Pickup addresses for the seller. */
   async listPickups(seller: SellerRow) {
     const rows = await this.prisma.sellerPickupAddress.findMany({
-      where: { sellerId: seller.id },
+      where: { sellerId: seller.id, isActive: true },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     });
     return { pickups: rows.map(pickupView) };
@@ -333,8 +342,13 @@ export class SellerCouriersService {
   async createPickup(seller: SellerRow, input: {
     label?: string; contactName?: string; phone?: string; addressLine: string;
     area?: string; upazila?: string; district?: string; division?: string; postalCode?: string; isDefault?: boolean;
+    divisionId?: number; districtId?: number; upazilaId?: number; postcodeId?: number;
+    latitude?: number; longitude?: number; instructions?: string;
   }) {
     if (!input.addressLine?.trim()) throw new BadRequestException("Pickup address is required.");
+    if (input.phone?.trim() && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the pickup contact.");
+    const geo = validateGeoIds({ divisionId: input.divisionId ?? null, districtId: input.districtId ?? null, upazilaId: input.upazilaId ?? null, postcodeId: input.postcodeId ?? null });
+    if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const makeDefault = input.isDefault === true;
     const row = await this.prisma.$transaction(async (tx) => {
       if (makeDefault) {
@@ -353,6 +367,13 @@ export class SellerCouriersService {
           district: input.district?.trim().slice(0, 120) || null,
           division: input.division?.trim().slice(0, 120) || null,
           postalCode: input.postalCode?.trim().slice(0, 20) || null,
+          divisionId: input.divisionId ?? null,
+          districtId: input.districtId ?? null,
+          upazilaId: input.upazilaId ?? null,
+          postcodeId: input.postcodeId ?? null,
+          latitude: input.latitude ?? null,
+          longitude: input.longitude ?? null,
+          instructions: input.instructions?.trim().slice(0, 500) || null,
           isDefault: makeDefault || anyExisting === 0,
         },
       });
@@ -363,9 +384,19 @@ export class SellerCouriersService {
   async updatePickup(seller: SellerRow, id: string, input: Partial<{
     label: string; contactName: string; phone: string; addressLine: string;
     area: string; upazila: string; district: string; division: string; postalCode: string; isDefault: boolean;
+    divisionId: number; districtId: number; upazilaId: number; postcodeId: number;
+    latitude: number; longitude: number; instructions: string;
   }>) {
-    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
+    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id, isActive: true } });
     if (!row) throw new NotFoundException("Pickup address not found.");
+    if (input.phone?.trim() && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the pickup contact.");
+    const geo = validateGeoIds({
+      divisionId: input.divisionId ?? row.divisionId,
+      districtId: input.districtId ?? row.districtId,
+      upazilaId: input.upazilaId ?? row.upazilaId,
+      postcodeId: input.postcodeId ?? row.postcodeId,
+    });
+    if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const updated = await this.prisma.$transaction(async (tx) => {
       if (input.isDefault === true) {
         await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
@@ -382,6 +413,13 @@ export class SellerCouriersService {
           ...(input.district !== undefined ? { district: input.district.trim().slice(0, 120) || null } : {}),
           ...(input.division !== undefined ? { division: input.division.trim().slice(0, 120) || null } : {}),
           ...(input.postalCode !== undefined ? { postalCode: input.postalCode.trim().slice(0, 20) || null } : {}),
+          ...(input.divisionId !== undefined ? { divisionId: input.divisionId } : {}),
+          ...(input.districtId !== undefined ? { districtId: input.districtId } : {}),
+          ...(input.upazilaId !== undefined ? { upazilaId: input.upazilaId } : {}),
+          ...(input.postcodeId !== undefined ? { postcodeId: input.postcodeId } : {}),
+          ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
+          ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
+          ...(input.instructions !== undefined ? { instructions: input.instructions.trim().slice(0, 500) || null } : {}),
           ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
         },
       });
@@ -400,10 +438,22 @@ export class SellerCouriersService {
   }
 
   async deletePickup(seller: SellerRow, id: string) {
-    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
+    const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id, isActive: true } });
     if (!row) throw new NotFoundException("Pickup address not found.");
-    await this.prisma.sellerPickupAddress.delete({ where: { id } });
-    return { id, message: "Pickup address removed." };
+    // Archive, never hard delete: booked shipments keep their pickup link and
+    // their own pickup snapshot; the old row stays for history.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.sellerPickupAddress.update({ where: { id }, data: { isActive: false, archivedAt: new Date(), isDefault: false } });
+      if (row.isDefault) {
+        const next = await tx.sellerPickupAddress.findFirst({
+          where: { sellerId: seller.id, isActive: true, id: { not: id } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { id: true },
+        });
+        if (next) await tx.sellerPickupAddress.update({ where: { id: next.id }, data: { isDefault: true } });
+      }
+    });
+    return { id, message: "Pickup address archived. Past shipments keep their record." };
   }
 
   /** Preferences: default courier, default pickup, booking mode. */

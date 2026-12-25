@@ -165,3 +165,40 @@ No automated test covers any of the following today:
 - The CarryBee and EcoCourier payload requirements are taken from the
   installed `routexpress-bd@1.2.1` types and our adapter, not from a fresh
   provider document.
+
+## 13. Phase 2 + mapping + default pickup result (2026-12-26)
+
+Implemented on this branch (migration `20261231000000_address_mapping_phase2`,
+unapplied here):
+
+- Schema: `CustomerAddress.addressType/altPhone/deliveryNote`;
+  `Order.addressSnapshotVersion`; `SellerPickupAddress` geo IDs, coordinates,
+  instructions, `isActive`, `archivedAt`; `CourierShipment.pickupSnapshot`,
+  `addressSnapshotVersion`; new `CourierLocationMapping`.
+- One shared phone normalizer `common/bd-phone.ts` (+880, 880, 00880, local);
+  delivery and `mfs.service.ts` both use it.
+- `common/bd-geo.ts` validates geo IDs and hierarchy from the existing
+  `apps/web/public/geo` files; used by customer address create/update, pickup
+  create/update and booking.
+- `customers/address-snapshot.ts` is the single snapshot writer (v2, legacy
+  keys preserved); checkout and pre-order both use it.
+- `delivery/address-rules.ts`: strict recipient normalizer (no fake values,
+  no silent truncation), verified-mapping location resolver (thana → postcode
+  → district; only same-provider seller IDs as fallback), pickup chooser
+  (preference → default → oldest active), pickup snapshot.
+- Booking changes: `defaultPickupAddressId` honoured; active pickup required;
+  Pathao/CarryBee/REDX get only their own IDs; REDX area ID no longer reaches
+  Pathao; CarryBee gets its own city/zone/area fields; CarryBee weight uses the
+  real parcel weight; Pathao/CarryBee require weight; EcoCourier fake
+  `Dhaka`/`Unknown` values removed; Steadfast/other length limits refused
+  with a clear message instead of cut.
+- Admin location mapping API (`admin/delivery/location-mappings`, audited,
+  `PLATFORM_MANAGE`) and page `/admin/delivery/location-mappings`.
+- Pickup delete now archives; list hides archived rows.
+
+Checks: `prisma validate` 0, `prisma generate` 0, API `tsc --noEmit` 0,
+`nest build` 0, Jest delivery + COD + MFS 15 suites / 127 tests pass, web
+`tsc --noEmit` 0. Not verified: migration replay on PostgreSQL, live courier
+call, browser run. Still open: per-order pickup selection, address correction
+audit, Admin booking-failure view, webhook rawBody PII retention review,
+address create/delete rate limiting, pickup geo picker UI.

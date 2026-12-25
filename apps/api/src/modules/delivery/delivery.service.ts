@@ -37,6 +37,17 @@ import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermi
 import { databaseApprovalFilter, matchesQueueFilter, parseQueueStatus } from "./courier-account-queue";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import { matchesAnySecret, redxCredentialValues } from "./webhook-auth";
+import { validateGeoIds } from "../../common/bd-geo";
+import { isValidBdMobile } from "../../common/bd-phone";
+import {
+  buildRecipient,
+  checkProviderTextLimits,
+  missingLocationMessage,
+  pickPickupAddress,
+  pickupSnapshotOf,
+  resolveCourierLocation,
+  type LocationMappingRow,
+} from "./address-rules";
 import { PathaoTokenService } from "./pathao/pathao-token.service";
 import { pathaoBaseUrl, pathaoBookingScope } from "./pathao/pathao-rules";
 import {
@@ -82,6 +93,9 @@ type StoredIdentifiers = {
   redxPickupAreaId?: number;
   redxDeliveryAreaId?: number;
   carrybeeStoreId?: string;
+  carrybeeCityId?: number;
+  carrybeeZoneId?: number;
+  carrybeeAreaId?: number;
   ecourierCity?: string;
   ecourierThana?: string;
   ecourierArea?: string;
@@ -1502,6 +1516,9 @@ export class DeliveryService {
       redxPickupAreaId: num(value.redxPickupAreaId),
       redxDeliveryAreaId: num(value.redxDeliveryAreaId),
       carrybeeStoreId: str(value.carrybeeStoreId),
+      carrybeeCityId: num(value.carrybeeCityId),
+      carrybeeZoneId: num(value.carrybeeZoneId),
+      carrybeeAreaId: num(value.carrybeeAreaId),
       ecourierCity: str(value.ecourierCity),
       ecourierThana: str(value.ecourierThana),
       ecourierArea: str(value.ecourierArea),
@@ -1540,6 +1557,9 @@ export class DeliveryService {
     apply("redxPickupAreaId", input.redxPickupAreaId);
     apply("redxDeliveryAreaId", input.redxDeliveryAreaId);
     apply("carrybeeStoreId", input.carrybeeStoreId);
+    apply("carrybeeCityId", input.carrybeeCityId);
+    apply("carrybeeZoneId", input.carrybeeZoneId);
+    apply("carrybeeAreaId", input.carrybeeAreaId);
     apply("ecourierCity", input.ecourierCity);
     apply("ecourierThana", input.ecourierThana);
     apply("ecourierArea", input.ecourierArea);
@@ -1763,6 +1783,7 @@ export class DeliveryService {
             totalPaisa: true,
             codDuePaisa: true,
             addressSnapshot: true,
+            addressSnapshotVersion: true,
             user: { select: { name: true, phone: true } },
           },
         },
@@ -1822,16 +1843,45 @@ export class DeliveryService {
     const credentialOverrides = sellerCreds
       ? ({ [provider]: sellerCreds } as Partial<Record<CourierProvider, Record<string, string>>>)
       : undefined;
-    const pickup = await this.prisma.sellerPickupAddress.findFirst({
-      where: { sellerId: seller.id },
-      orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
-    });
+    // Pickup: the seller's chosen default pickup wins, then the default flag,
+    // then the oldest active pickup. No pickup means no booking.
+    const [pickupPrefs, pickupRows] = await Promise.all([
+      this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id }, select: { defaultPickupAddressId: true } }),
+      this.prisma.sellerPickupAddress.findMany({ where: { sellerId: seller.id }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
+    ]);
+    const pickup = pickPickupAddress(pickupPrefs?.defaultPickupAddressId ?? null, pickupRows);
+    if (!pickup) {
+      throw new BadRequestException("Add an active pickup address in Seller settings before booking a courier.");
+    }
+
+    // Recipient: strict normalizer, no fake fallback values, no silent cut.
+    const built = buildRecipient(sellerOrder.order.addressSnapshot);
+    if (!built.ok) throw new BadRequestException({ code: built.code, message: built.message });
+    const recipient = built.recipient;
+    const phone = recipient.phone;
+    if (!isValidBdMobile(phone)) {
+      throw new BadRequestException("The buyer phone number on this order is not a valid mobile number, so the courier cannot book it.");
+    }
+    const geoCheck = validateGeoIds(recipient.geo);
+    if (!geoCheck.ok) throw new BadRequestException({ code: "RECIPIENT_GEO_INVALID", message: geoCheck.errors.join(" ") });
+    const limitCheck = checkProviderTextLimits(provider, recipient);
+    if (!limitCheck.ok) throw new BadRequestException({ code: "RECIPIENT_TEXT_TOO_LONG", message: limitCheck.message });
 
     const ids = await this.identifiers(seller.id);
-    const recipient = this.recipientOf(sellerOrder.order.addressSnapshot);
-    const phone = recipient.phone || normalizeBdPhone(sellerOrder.order.user.phone);
-    if (!/^01\d{9}$/.test(phone)) {
-      throw new BadRequestException("The buyer phone number on this order is not a valid mobile number, so the courier cannot book it.");
+    // Location mapping for the recipient's own district/thana/postcode. Only
+    // this provider's IDs are used; another provider's ID never crosses over.
+    const geoIds = [recipient.geo.upazilaId, recipient.geo.postcodeId, recipient.geo.districtId].filter((id): id is number => id != null);
+    const mappings = geoIds.length && (provider === "PATHAO" || provider === "REDX" || provider === "CARRYBEE")
+      ? ((await this.prisma.courierLocationMapping.findMany({
+          where: { provider, status: "VERIFIED", ananGeoId: { in: geoIds } },
+        })) as LocationMappingRow[])
+      : [];
+    const location = resolveCourierLocation(provider, recipient.geo, mappings, ids);
+    const locationError = missingLocationMessage(provider, location);
+    if (locationError) throw new BadRequestException({ code: "COURIER_LOCATION_NOT_MAPPED", message: locationError });
+    const weightGrams = sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null;
+    if ((provider === "PATHAO" || provider === "CARRYBEE") && !(weightGrams && weightGrams > 0)) {
+      throw new BadRequestException("Add the parcel weight by marking the parcel ready before booking with this courier.");
     }
     const merchantOrderId = `ANAN-${sellerOrder.id.slice(-10).toUpperCase()}`;
     const itemDescription = sellerOrder.items.map((i) => `${i.productNameEn} x${i.quantity}`).join(", ").slice(0, 200) || "ANAN order";
@@ -1853,15 +1903,15 @@ export class DeliveryService {
 
     const storeId =
       provider === "PATHAO"
-        ? await this.pathaoStoreIdFor(pathaoContext!.accountType, pathaoContext!.accountId, ids.pathaoStoreId, setting?.storeId)
-        : provider === "REDX" ? (ids.redxStoreId ?? setting?.storeId ?? "") :
-          provider === "CARRYBEE" ? (ids.carrybeeStoreId ?? setting?.storeId ?? "") :
+        ? await this.pathaoStoreIdFor(pathaoContext!.accountType, pathaoContext!.accountId, location.storeId ?? ids.pathaoStoreId, setting?.storeId)
+        : provider === "REDX" ? (location.storeId ?? ids.redxStoreId ?? setting?.storeId ?? "") :
+          provider === "CARRYBEE" ? (location.storeId ?? ids.carrybeeStoreId ?? setting?.storeId ?? "") :
             (setting?.storeId ?? "");
 
     const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
     const bookingInput = {
       merchantOrderId,
-      recipientName: recipient.name || sellerOrder.order.user.name || "Customer",
+      recipientName: recipient.name,
       recipientPhone: phone,
       recipientAddress: recipient.address,
       codAmountPaisa,
@@ -1869,18 +1919,20 @@ export class DeliveryService {
       itemQuantity,
       storeId,
       storeName: pickup?.label || setting?.storeName || seller.storeName,
-      cityId: ids.pathaoCityId ?? ids.carrybeeStoreId ? ids.pathaoCityId : undefined,
-      zoneId: ids.pathaoZoneId,
-      areaId: ids.pathaoAreaId ?? ids.redxDeliveryAreaId,
-      deliveryAreaId: ids.redxDeliveryAreaId,
-      deliveryAreaName: recipient.district || recipient.division || recipient.city,
-      recipientCity: ids.ecourierCity ?? recipient.city,
-      recipientThana: ids.ecourierThana ?? recipient.thana,
-      recipientArea: ids.ecourierArea ?? recipient.area,
-      recipientZip: ids.ecourierZip ?? recipient.zip,
-      parcelWeightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
-      recipientAltPhone: recipient.altPhone || null,
-      specialInstruction: recipient.specialInstruction || null,
+      // Provider-own IDs only: Pathao gets Pathao IDs, CarryBee gets its own
+      // IDs, REDX gets its own area ID. Never another provider's number.
+      cityId: provider === "PATHAO" || provider === "CARRYBEE" ? location.cityId : undefined,
+      zoneId: provider === "PATHAO" || provider === "CARRYBEE" ? location.zoneId : undefined,
+      areaId: provider === "PATHAO" || provider === "CARRYBEE" ? location.areaId : undefined,
+      deliveryAreaId: provider === "REDX" ? location.areaId : undefined,
+      deliveryAreaName: provider === "REDX" ? (location.areaName ?? recipient.district ?? "") : (recipient.district ?? recipient.division ?? ""),
+      recipientCity: ids.ecourierCity ?? recipient.district ?? undefined,
+      recipientThana: ids.ecourierThana ?? recipient.upazila ?? recipient.area ?? undefined,
+      recipientArea: ids.ecourierArea ?? recipient.area ?? recipient.upazila ?? undefined,
+      recipientZip: ids.ecourierZip ?? recipient.postalCode ?? undefined,
+      parcelWeightGrams: weightGrams,
+      recipientAltPhone: recipient.altPhone ?? undefined,
+      specialInstruction: recipient.note ?? undefined,
     };
     let booking;
     try {
@@ -1936,7 +1988,9 @@ export class DeliveryService {
           actualCourierChargePaisa: effectiveCharge,
           customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
           sellerCourierAccountId: sellerAccount?.id ?? null,
-          pickupAddressId: pickup?.id ?? null,
+          pickupAddressId: pickup.id,
+          pickupSnapshot: pickupSnapshotOf(pickup) as never,
+          addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,
           bookingAttempts: 1,
@@ -1968,7 +2022,9 @@ export class DeliveryService {
           actualCourierChargePaisa: effectiveCharge,
           customerDeliveryChargePaisa: sellerOrder.deliveryFeePaisa,
           sellerCourierAccountId: sellerAccount?.id ?? null,
-          pickupAddressId: pickup?.id ?? null,
+          pickupAddressId: pickup.id,
+          pickupSnapshot: pickupSnapshotOf(pickup) as never,
+          addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,
           bookingAttempts: { increment: 1 },

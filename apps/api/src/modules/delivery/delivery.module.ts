@@ -17,6 +17,8 @@ import { RedxAccountsService } from "./redx/redx-accounts.service";
 import { AdminRedxController } from "./redx/redx.controller";
 import { PaperflyAccountsService } from "./paperfly/paperfly-accounts.service";
 import { AdminPaperflyController } from "./paperfly/paperfly.controller";
+import { LocationMappingService } from "./location-mapping.service";
+import { AdminLocationMappingController } from "./location-mapping.controller";
 
 @Module({
   imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
@@ -25,6 +27,7 @@ import { AdminPaperflyController } from "./paperfly/paperfly.controller";
     AdminPathaoController,
     AdminRedxController,
     AdminPaperflyController,
+    AdminLocationMappingController,
     DeliveryController,
     SellerDeliveryController,
     BuyerDeliveryController,
@@ -40,6 +43,7 @@ import { AdminPaperflyController } from "./paperfly/paperfly.controller";
     PathaoAccountsService,
     RedxAccountsService,
     PaperflyAccountsService,
+    LocationMappingService,
   ],
   exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
 })

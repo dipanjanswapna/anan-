@@ -23,6 +23,7 @@ import {
 import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 import { platformFundedShare } from "./platform-funding";
+import { ADDRESS_SNAPSHOT_VERSION, buildAddressSnapshot } from "./address-snapshot";
 import { readProofs } from "../finance/payment-journal";
 import { effectiveCommissionRate } from "../finance/commission-rate";
 import { BkashClient } from "../payments/bkash.client";
@@ -900,17 +901,8 @@ export class CustomerCommerceService {
             promoCode: quote.promoCode,
             deliveryFeePaisa,
             totalPaisa,
-            addressSnapshot: {
-              recipientName: address.recipientName,
-              phone: address.phone,
-              division: address.division,
-              district: address.district,
-              upazila: address.upazila,
-              area: address.area,
-              addressLine: address.addressLine,
-              postalCode: address.postalCode,
-              label: address.label,
-            },
+            addressSnapshot: buildAddressSnapshot(address),
+            addressSnapshotVersion: ADDRESS_SNAPSHOT_VERSION,
           },
         });
 

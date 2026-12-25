@@ -1,4 +1,4 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 
 export const COURIER_PROVIDER_ENUM = ["STEADFAST", "PATHAO", "REDX", "CARRYBEE", "PAPERFLY", "ECOURIER"] as const;
 
@@ -330,6 +330,14 @@ export class CreatePickupAddressDto {
   @IsOptional() @IsString() @Length(0, 20)
   postalCode?: string;
 
+  @IsOptional() @IsInt() divisionId?: number;
+  @IsOptional() @IsInt() districtId?: number;
+  @IsOptional() @IsInt() upazilaId?: number;
+  @IsOptional() @IsInt() postcodeId?: number;
+  @IsOptional() @IsNumber() latitude?: number;
+  @IsOptional() @IsNumber() longitude?: number;
+  @IsOptional() @IsString() @Length(0, 500) instructions?: string;
+
   @IsOptional() @IsBoolean()
   isDefault?: boolean;
 }
@@ -361,6 +369,14 @@ export class UpdatePickupAddressDto {
 
   @IsOptional() @IsString() @Length(0, 20)
   postalCode?: string;
+
+  @IsOptional() @IsInt() divisionId?: number;
+  @IsOptional() @IsInt() districtId?: number;
+  @IsOptional() @IsInt() upazilaId?: number;
+  @IsOptional() @IsInt() postcodeId?: number;
+  @IsOptional() @IsNumber() latitude?: number;
+  @IsOptional() @IsNumber() longitude?: number;
+  @IsOptional() @IsString() @Length(0, 500) instructions?: string;
 
   @IsOptional() @IsBoolean()
   isDefault?: boolean;

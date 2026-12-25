@@ -328,7 +328,7 @@ export class CourierClient {
             ...(input.cityId ? { city_id: input.cityId } : {}),
             ...(input.zoneId ? { zone_id: input.zoneId } : {}),
             ...(input.areaId ? { area_id: input.areaId } : {}),
-            item_weight: 500,
+            item_weight: input.parcelWeightGrams && input.parcelWeightGrams > 0 ? Math.round(input.parcelWeightGrams) : (() => { throw new Error("CarryBee needs the parcel weight. Mark the parcel ready with a weight first."); })(),
             item_quantity: input.itemQuantity,
             collectable_amount: codTaka,
             product_description: input.itemDescription,
@@ -391,13 +391,16 @@ export class CourierClient {
         };
       }
       case "ECOURIER": {
+        if (!input.recipientCity?.trim() || !input.recipientThana?.trim() || !input.recipientArea?.trim()) {
+          throw new Error("EcoCourier needs the recipient city, thana and area. Complete the delivery address or add the EcoCourier location details in Seller settings first.");
+        }
         const result = this.unwrap(
           await client.createEcourierOrder({
             recipient_name: input.recipientName,
             recipient_mobile: input.recipientPhone,
-            recipient_city: input.recipientCity ?? "Dhaka",
-            recipient_thana: input.recipientThana ?? input.recipientArea ?? "Unknown",
-            recipient_area: input.recipientArea ?? input.recipientThana ?? "Unknown",
+            recipient_city: input.recipientCity ?? "",
+            recipient_thana: input.recipientThana ?? input.recipientArea ?? "",
+            recipient_area: input.recipientArea ?? input.recipientThana ?? "",
             recipient_address: input.recipientAddress,
             package_code: input.merchantOrderId,
             product_price: codTaka,

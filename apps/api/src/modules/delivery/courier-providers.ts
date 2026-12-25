@@ -91,12 +91,9 @@ export function shortHash(...parts: string[]): string {
   return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 40);
 }
 
-/** Digits only, reduced to the local 11-digit form when possible (01XXXXXXXXX). */
-export function normalizeBdPhone(value: unknown): string {
-  const digits = String(value ?? "").replace(/[^0-9]/g, "");
-  if (digits.length > 11 && digits.startsWith("880")) return `0${digits.slice(3)}`;
-  return digits;
-}
+// One shared BD phone normalizer lives in common/bd-phone.ts; re-exported
+// here because delivery code already imports it from this module.
+export { normalizeBdPhone, isValidBdMobile } from "../../common/bd-phone";
 
 /** Taka amount (number or string) to paisa, or null when it cannot be read. */
 export function takaToPaisa(value: unknown): bigint | null {

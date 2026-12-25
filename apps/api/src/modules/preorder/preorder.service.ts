@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { parsePlatformDateTime } from "../../database/platform-time";
 import { PaymentsService } from "../payments/payments.service";
+import { ADDRESS_SNAPSHOT_VERSION, buildAddressSnapshot } from "../customers/address-snapshot";
 import {
   PreOrderSettingsDto,
   RecordAdvanceDto,
@@ -674,17 +675,7 @@ export class PreOrderService {
     const advanceDue = advanceDuePaisa(campaign, unitPricePaisa, quantity);
     const reservation = await this.prisma.$transaction(async (tx) => {
       const lineTotal = unitPricePaisa * BigInt(quantity);
-      const addressSnapshot = {
-        recipientName: address.recipientName,
-        phone: address.phone,
-        division: address.division,
-        district: address.district,
-        upazila: address.upazila,
-        area: address.area,
-        addressLine: address.addressLine,
-        postalCode: address.postalCode,
-        label: address.label,
-      };
+      const addressSnapshot = buildAddressSnapshot(address);
       const code = this.reservationCode();
       const order = await tx.order.create({
         data: {
@@ -698,6 +689,7 @@ export class PreOrderService {
           totalPaisa: lineTotal,
           codDuePaisa: lineTotal,
           addressSnapshot,
+          addressSnapshotVersion: ADDRESS_SNAPSHOT_VERSION,
         },
       });
       const sellerOrder = await tx.sellerOrder.create({
