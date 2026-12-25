@@ -5,6 +5,7 @@ import { toast } from "@/components/toast";
 import { Check, KeyRound, LoaderCircle, Package, RefreshCw, Truck } from "lucide-react";
 import { AdminDeliveryPricing } from "./admin-delivery-pricing";
 import { AdminDeliveryOps } from "./admin-delivery-ops";
+import { AdminWorkerHealth } from "./admin-worker-health";
 import { AdminDeliveryNav } from "./admin-delivery-nav";
 
 type CourierSetting = {
@@ -91,6 +92,7 @@ export function AdminDelivery() {
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <AdminDeliveryNav />
+      <AdminWorkerHealth />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[.16em] text-brand-600">Delivery</p>

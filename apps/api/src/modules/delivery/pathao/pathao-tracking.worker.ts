@@ -19,6 +19,8 @@ export class PathaoTrackingWorker implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight: Promise<void> | null = null;
   private stopping = false;
+  private readonly startedAt = new Date();
+  private metrics = { runs: 0, checked: 0, updated: 0, failed: 0, lastStartedAt: null as Date | null, lastFinishedAt: null as Date | null, lastError: null as string | null };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -43,6 +45,10 @@ export class PathaoTrackingWorker implements OnModuleInit, OnModuleDestroy {
     this.timer.unref?.();
   }
 
+  health() {
+    return { ...this.metrics, startedAt: this.startedAt, timerActive: Boolean(this.timer), stopping: this.stopping };
+  }
+
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     if (this.timer) clearInterval(this.timer);
@@ -62,6 +68,8 @@ export class PathaoTrackingWorker implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce(): Promise<{ checked: number; updated: number; failed: number }> {
+    this.metrics.runs += 1;
+    this.metrics.lastStartedAt = new Date();
     const batch = Math.min(100, Math.max(1, Number(process.env.PATHAO_TRACKING_BATCH ?? 25) || 25));
     const rows = await this.prisma.courierShipment.findMany({
       where: {
@@ -89,6 +97,11 @@ export class PathaoTrackingWorker implements OnModuleInit, OnModuleDestroy {
       }
       await new Promise((resolve) => setTimeout(resolve, 350));
     }
+    this.metrics.checked += checked;
+    this.metrics.updated += updated;
+    this.metrics.failed += failed;
+    this.metrics.lastFinishedAt = new Date();
+    this.metrics.lastError = null;
     return { checked, updated, failed };
   }
 }

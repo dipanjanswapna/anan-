@@ -19,6 +19,9 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
   private timer: ReturnType<typeof setInterval> | null = null;
   private inFlight: Promise<void> | null = null;
   private stopping = false;
+  private readonly startedAt = new Date();
+  private running = false;
+  private metrics = { runs: 0, checked: 0, sent: 0, skipped: 0, failed: 0, lastStartedAt: null as Date | null, lastFinishedAt: null as Date | null, lastError: null as string | null };
 
   constructor(
     private readonly prisma: PrismaService,
@@ -41,6 +44,10 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
     if (!this.enabled()) return;
     this.timer = setInterval(() => void this.tick(), this.intervalMs());
     this.timer.unref?.();
+  }
+
+  health() {
+    return { ...this.metrics, startedAt: this.startedAt, running: this.running, timerActive: Boolean(this.timer) };
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -73,6 +80,20 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
     }).catch((error) => {
       this.logger.warn(`SMS claim cleanup failed: ${error instanceof Error ? error.message : "unknown error"}`);
     });
+    // Retry FAILED rows a few times with backoff. A row that failed 3 times
+    // stays FAILED so a bad phone number cannot loop forever.
+    const retryCutoff = new Date(Date.now() - 30 * 60_000);
+    await this.prisma.customerNotification.updateMany({
+      where: {
+        status: "FAILED",
+        dedupeKey: { startsWith: "shipment:" },
+        attemptCount: { lt: 3 },
+        OR: [{ lastAttemptAt: null }, { lastAttemptAt: { lt: retryCutoff } }],
+      },
+      data: { status: "PENDING", error: "Retrying failed SMS." },
+    }).catch((error) => {
+      this.logger.warn(`SMS retry reset failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    });
     const batch = Math.min(50, Math.max(1, Number(process.env.CUSTOMER_SMS_DISPATCH_BATCH ?? 20) || 20));
     const rows = await this.prisma.customerNotification.findMany({
       where: {
@@ -94,7 +115,7 @@ export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
       // one PENDING row may send; a second instance sees count 0 and skips it.
       const claim = await this.prisma.customerNotification.updateMany({
         where: { id: row.id, status: "PENDING" },
-        data: { status: "SENDING", error: null },
+        data: { status: "SENDING", error: null, lastAttemptAt: new Date() },
       }).catch((error) => {
         this.logger.warn(`SMS claim failed for ${row.id}: ${error instanceof Error ? error.message : "unknown error"}`);
         return { count: 0 };

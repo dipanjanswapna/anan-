@@ -133,6 +133,8 @@ export class DeliveryService {
     private readonly pathaoTokens: PathaoTokenService,
     @Optional() private readonly steadfastHttp: SteadfastHttp = new SteadfastHttp(),
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
+    @Optional() private readonly pathaoWorker?: any,
+    @Optional() private readonly smsDispatcher?: any,
     @Optional() private readonly metaConversions?: MetaConversionsService,
     @Optional() private readonly access?: AdminAccessService,
   ) {}
@@ -152,6 +154,13 @@ export class DeliveryService {
   private async staffContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
     return { userId: actor.id };
+  }
+
+  workerHealth() {
+    return {
+      pathaoTracking: this.pathaoWorker?.health?.() ?? null,
+      customerSms: this.smsDispatcher?.health?.() ?? null,
+    };
   }
 
   private async sellerContext(authorization?: string) {

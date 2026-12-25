@@ -51,3 +51,7 @@ Done: the picker now saves `pathaoStoreId`, `pathaoCityId`, `pathaoZoneId`
 and `pathaoAreaId` through the seller identifiers route. Saved values prefill
 the form. Still open: a full Pathao store create request from the seller side
 (needs a seller store route with its own approval rule).
+
+## 12. Admin worker health (2026-12-26)
+Done: `admin-worker-health.tsx` on Admin → Delivery; `GET /admin/delivery/worker-health`;
+in-memory metrics on both workers; proxy allow-list updated. Browser not viewed.

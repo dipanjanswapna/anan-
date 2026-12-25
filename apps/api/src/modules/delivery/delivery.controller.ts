@@ -4,6 +4,9 @@ import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, 
 import { CreatePickupBatchDto, HandoverPickupBatchDto } from "./dto/pickup-batch.dto";
 import { BulkBookDto } from "./dto/bulk-book.dto";
 import { DeliveryService } from "./delivery.service";
+import { PathaoTrackingWorker } from "./pathao/pathao-tracking.worker";
+import { CustomerSmsDispatcher } from "./customer-sms-dispatcher.service";
+import { Optional } from "@nestjs/common";
 import { SellerCouriersService } from "./seller-couriers.service";
 import {
   ReviewSellerCourierAccountDto,
@@ -23,7 +26,19 @@ import {
  */
 @Controller("admin/delivery")
 export class AdminDeliveryController {
-  constructor(private readonly delivery: DeliveryService) {}
+  constructor(
+    private readonly delivery: DeliveryService,
+    @Optional() private readonly pathaoWorker?: PathaoTrackingWorker,
+    @Optional() private readonly smsDispatcher?: CustomerSmsDispatcher,
+  ) {}
+
+  @Get("worker-health")
+  workerHealth() {
+    return {
+      pathaoTracking: this.pathaoWorker?.health?.() ?? null,
+      customerSms: this.smsDispatcher?.health?.() ?? null,
+    };
+  }
 
   @Get("overview")
   overview(@Headers("authorization") authorization?: string) {

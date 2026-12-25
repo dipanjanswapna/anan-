@@ -30,7 +30,7 @@ describe("CustomerSmsDispatcher", () => {
     const { service, updates, delivery, prisma } = build([{ id: "n1", recipient: "01712345678", body: "Out for delivery" }], { configured: true });
     const result = await service.runOnce();
     expect(result).toEqual({ checked: 1, sent: 1, skipped: 0, failed: 0 });
-    expect(prisma.customerNotification.updateMany).toHaveBeenCalledWith({ where: { id: "n1", status: "PENDING" }, data: { status: "SENDING", error: null } });
+    expect(prisma.customerNotification.updateMany).toHaveBeenCalledWith({ where: { id: "n1", status: "PENDING" }, data: expect.objectContaining({ status: "SENDING", error: null }) });
     expect(delivery.sendText).toHaveBeenCalledWith("01712345678", "Out for delivery");
     expect(updates[0].data).toMatchObject({ status: "SENT" });
   });
