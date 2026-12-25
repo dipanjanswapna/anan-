@@ -1,5 +1,7 @@
 # ANAN — Feature status ledger
 
+- Courier pickup API decision (2026-12-26, this branch): checked Pathao's published endpoint list and Steadfast's public pages. Pathao lists no pickup request; a third-party Steadfast SDK mentions one but needs panel ids ANAN does not store. No endpoint was guessed. Decision and the exact data needed are in `docs/shipping/courier-pickup-api-decision.md`; KI-107 updated. Pickup batch UI already disables nothing false: it says it records request and handover only.
+
 - Courier pickup API review (2026-12-26, this branch): checked the Steadfast and Pathao clients and the docs. Neither has a verified pickup-request endpoint (`POST /v2/stores` is a store, not a pickup), so no provider call was added and none was invented. Recorded as KI-107 with the exact next action. Pickup batch still records request + handover only.
 
 - Pathao tracking worker tests + follow-up notes (2026-12-26, this branch): `pathao-tracking.worker.spec.ts` (3 tests: counts, one failure continues, empty batch). Follow-ups written to `docs/shipping/pathao-follow-ups-2026-12-26.md`. Proof: API tsc 0; worker spec 1 suite / 3 tests pass. Still open: reverse pickup (provider endpoint unverified), picker→store form, seller bulk booking screen, Admin worker health, live provider run, staging migration.

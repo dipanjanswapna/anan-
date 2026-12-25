@@ -1659,10 +1659,12 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 
 ## KI-107: Courier pickup API is not wired
 
-- Evidence: neither the Steadfast guide nor the Pathao document in `docs/`
-  shows a pickup-request endpoint. The Pathao `POST /v2/stores` call creates a
-  store, not a pickup. `PickupBatch` therefore records only the seller request
-  and handover.
+- Evidence: Pathao's published merchant API list has no pickup-request
+  endpoint (issue-token, stores, city/zone/area lists, price-plan, orders,
+  orders/bulk, order info). A third-party Steadfast npm SDK mentions
+  `POST /create_pickup_request`, but it needs panel-side `address_id` and
+  `police_station_id` that ANAN does not store, and it is not the official
+  guide. Decision record: `docs/shipping/courier-pickup-api-decision.md`.
 - Effect: no real courier pickup is scheduled by `POST
   /sellers/me/delivery/pickup-batches` or the handover button.
 - Next action: get the official pickup endpoint, auth and body from each
