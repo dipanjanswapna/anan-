@@ -208,3 +208,23 @@ with per-parcel results; reverse pickup request; batch tracking worker.
 4. **Admin location cache screen** showing cached counts, last sync time and a Sync button.
 5. **Seller Pathao store form** that uses the new picker to fill `cityId`/`zoneId`/`areaId` and submits through the existing store route.
 6. Show `quoteSnapshot` on the Admin shipment detail so support can answer "what was quoted".
+
+## 13. Bulk booking and batch tracking (2026-12-26)
+
+- Bulk booking: `POST /sellers/me/delivery/orders/bulk-book` with 1–20 order
+  ids and one provider. Each order is booked on its own; the reply has one row
+  per order with `ok`, `skipped` (already booked) and a short message. No
+  transaction spans orders, so a refusal never hides a successful booking.
+- Batch tracking: `PathaoTrackingWorker` polls open PATHAO shipments, oldest
+  update first, default 25 per tick with a 350 ms gap. It uses the account that
+  booked each parcel and the shared `applyStatusUpdate` path. Env:
+  `PATHAO_TRACKING_ENABLED`, `PATHAO_TRACKING_INTERVAL_MS`,
+  `PATHAO_TRACKING_BATCH`.
+- Still open: reverse pickup (needs confirmed provider endpoint), seller bulk
+  booking screen, worker Jest test, live provider run.
+
+### Follow-ups
+1. Reverse pickup once Pathao documents the reverse-order endpoint.
+2. Seller bulk booking screen using the new route.
+3. Worker Jest test with a mocked client and Prisma.
+4. Admin view of tracking worker health and last tick.

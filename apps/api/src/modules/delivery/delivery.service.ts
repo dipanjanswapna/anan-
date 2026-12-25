@@ -1537,6 +1537,75 @@ export class DeliveryService {
     };
   }
 
+  /**
+   * Book up to 20 of the seller's orders with one provider. Each order is a
+   * separate booking with its own result row, so one refusal never rolls back
+   * or hides the others. Existing bookings are reported as skipped, not booked
+   * twice.
+   */
+  async bulkBookDelivery(authorization: string | undefined, input: { orderIds: string[]; provider: CourierProvider }) {
+    const { seller } = await this.sellerContext(authorization);
+    const ids = Array.from(new Set((input.orderIds ?? []).map((id) => String(id ?? "").trim()).filter(Boolean)));
+    if (!ids.length) throw new BadRequestException("Select at least one order to book.");
+    if (ids.length > 20) throw new BadRequestException("Bulk booking can take at most 20 orders at a time.");
+    if (!COURIER_PROVIDERS.includes(input.provider)) throw new BadRequestException("Choose a supported courier.");
+    const owned = await this.prisma.sellerOrder.findMany({
+      where: { id: { in: ids }, sellerId: seller.id },
+      select: { id: true },
+    });
+    const ownedIds = new Set(owned.map((row) => row.id));
+    const results: Array<{ orderId: string; ok: boolean; skipped?: boolean; trackingNumber?: string; message: string }> = [];
+    for (const orderId of ids) {
+      if (!ownedIds.has(orderId)) {
+        results.push({ orderId, ok: false, message: "Order not found for this seller." });
+        continue;
+      }
+      try {
+        const outcome = await this.bookDelivery(authorization, orderId, input.provider) as { shipment?: { trackingNumber?: string }; replayed?: boolean; message?: string };
+        if (outcome.replayed) {
+          results.push({ orderId, ok: true, skipped: true, trackingNumber: outcome.shipment?.trackingNumber, message: outcome.message ?? "Already booked." });
+        } else {
+          results.push({ orderId, ok: true, trackingNumber: outcome.shipment?.trackingNumber, message: outcome.message ?? "Booked." });
+        }
+      } catch (error) {
+        const message = error instanceof HttpException ? error.message : error instanceof Error ? error.message : "Booking failed.";
+        results.push({ orderId, ok: false, message: message.slice(0, 300) });
+      }
+    }
+    const booked = results.filter((row) => row.ok && !row.skipped).length;
+    const skipped = results.filter((row) => row.skipped).length;
+    const failed = results.filter((row) => !row.ok).length;
+    return {
+      provider: input.provider,
+      booked,
+      skipped,
+      failed,
+      results,
+      message: `${booked} booked, ${skipped} already booked, ${failed} failed.`,
+    };
+  }
+
+  /**
+   * One Pathao shipment refresh for the tracking worker. Uses the account that
+   * booked the parcel and the same applyStatusUpdate path as a webhook.
+   */
+  async refreshPathaoForWorker(shipmentId: string): Promise<{ applied: boolean }> {
+    const shipment = await this.prisma.courierShipment.findUnique({
+      where: { id: shipmentId },
+      select: { id: true, provider: true, consignmentId: true, trackingNumber: true, accountType: true, sellerCourierAccountId: true, cancelledAt: true },
+    });
+    if (!shipment || shipment.provider !== "PATHAO" || shipment.cancelledAt) return { applied: false };
+    const accountType = shipment.accountType === "CENTRAL" ? "CENTRAL" : shipment.sellerCourierAccountId ? "SELLER" : "CENTRAL";
+    const sellerAccount = accountType === "SELLER" && shipment.sellerCourierAccountId
+      ? await this.prisma.sellerCourierAccount.findFirst({ where: { id: shipment.sellerCourierAccountId }, select: { id: true, credentialsEncrypted: true } })
+      : null;
+    const context = await this.pathaoBookingAccount(accountType, sellerAccount, this.sellerCouriers.accountCredentials(sellerAccount));
+    const update = await this.client.fetchPathaoStatus(shipment.consignmentId ?? shipment.trackingNumber, context);
+    if (update.mapping === "UNKNOWN" && !update.providerStatus) return { applied: false };
+    await this.applyStatusUpdate(shipment.id, update, "COURIER_STATUS_REFRESHED");
+    return { applied: true };
+  }
+
   /** Cached Pathao city/zone/area rows for the seller picker. Read-only. */
   async sellerPathaoLocations(authorization: string | undefined, kind?: string, parentId?: number) {
     await this.sellerContext(authorization);

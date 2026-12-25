@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Headers, HttpCode, Param, Patch, Post, P
 import { UpdateSellerIdentifiersDto as SellerIdsDto } from "./dto/seller-identifiers.dto";
 import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, CreateRiderDto, ReconcileCodDto, RecordDeliveryFailureDto, UpdateAssignmentDto, UpdateCourierSettingDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateReturnShipmentDto, UpdateRiderDto , ConnectSellerCourierDto , TestSellerCourierDto , CreatePickupAddressDto , UpdatePickupAddressDto , UpdateCourierPreferencesDto , RedxChargeDto , CreateRedxPickupStoreDto } from "./dto/delivery.dto";
 import { CreatePickupBatchDto, HandoverPickupBatchDto } from "./dto/pickup-batch.dto";
+import { BulkBookDto } from "./dto/bulk-book.dto";
 import { DeliveryService } from "./delivery.service";
 import { SellerCouriersService } from "./seller-couriers.service";
 import {
@@ -454,6 +455,14 @@ export class SellerDeliveryController {
   @Patch("identifiers")
   updateIdentifiers(@Headers("authorization") authorization: string | undefined, @Body() input: SellerIdsDto) {
     return this.delivery.updateSellerIdentifiers(authorization, input);
+  }
+
+  @Post("orders/bulk-book")
+  bulkBook(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: BulkBookDto,
+  ) {
+    return this.delivery.bulkBookDelivery(authorization, input);
   }
 
   @Post("orders/:id/book")

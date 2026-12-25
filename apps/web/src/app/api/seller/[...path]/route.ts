@@ -64,6 +64,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       (path.length === 2 && path[1] === "return-shipments" && method === "GET") ||
       (path.length === 3 && path[1] === "return-shipments" && idPattern.test(path[2]) && method === "PATCH") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && ["book", "cancel-booking", "refresh-status"].includes(path[3]) && method === "POST") ||
+      (path.length === 3 && path[1] === "orders" && path[2] === "bulk-book" && method === "POST") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "booking-history" && method === "GET") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "delivery-failure" && method === "POST") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "retry-delivery" && method === "POST");
@@ -76,7 +77,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (path[1] === "courier-accounts" && path[2] === "redx") upstreamPath = `/sellers/me/delivery/courier-accounts/redx/${path.slice(3).join("/")}`;
     else if (path[1] === "courier-accounts") upstreamPath = `/sellers/me/delivery/courier-accounts/${path[2]}${path[3] === "test" ? "/test" : ""}`;
     else if (path[1] === "return-shipments") upstreamPath = `/sellers/me/delivery/return-shipments/${path[2]}`;
-    else if (path.length === 3 && path[1] === "orders") upstreamPath = `/sellers/me/delivery/orders/${path[2]}/courier-options`;
+    else if (path.length === 3 && path[1] === "orders") upstreamPath = path[2] === "bulk-book" ? "/sellers/me/delivery/orders/bulk-book" : `/sellers/me/delivery/orders/${path[2]}/courier-options`;
     else upstreamPath = `/sellers/me/delivery/orders/${path[2]}/${path[3]}`;
   }
 
