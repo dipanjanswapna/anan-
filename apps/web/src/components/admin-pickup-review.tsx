@@ -90,6 +90,14 @@ export function AdminPickupReview() {
     void refresh();
   }, [refresh]);
 
+  // Live queue: pick up new seller submissions while the tab is visible.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 20_000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
   async function decide(row: Pickup, decision: "VERIFY" | "REJECT" | "FLAG" | "SUSPEND") {
     let note = "";
     if (decision !== "VERIFY") {

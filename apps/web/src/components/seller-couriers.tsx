@@ -40,6 +40,39 @@ type Pickup = {
   division: string | null;
   postalCode: string | null;
   isDefault: boolean;
+  pickupType?: string;
+  businessName?: string | null;
+  altPhone?: string | null;
+  pickupDays?: string[];
+  startTime?: string | null;
+  endTime?: string | null;
+  verificationStatus?: string;
+  verificationNote?: string | null;
+  timeline?: Array<{ id: string; action: string; actorRole: string; note: string | null; createdAt: string }>;
+};
+type PickupFormState = {
+  label: string; contactName: string; phone: string; altPhone: string; addressLine: string; area: string;
+  upazila: string; district: string; division: string; postalCode: string; pickupType: string;
+  businessName: string; designation: string; landmark: string; mapLink: string; pickupDays: string;
+  startTime: string; endTime: string; preferredTime: string; emergencyContactName: string;
+  emergencyContactPhone: string; riderInstructions: string;
+};
+const EMPTY_PICKUP_FORM: PickupFormState = {
+  label: "", contactName: "", phone: "", altPhone: "", addressLine: "", area: "",
+  upazila: "", district: "", division: "", postalCode: "", pickupType: "SHOP",
+  businessName: "", designation: "", landmark: "", mapLink: "", pickupDays: "",
+  startTime: "", endTime: "", preferredTime: "", emergencyContactName: "",
+  emergencyContactPhone: "", riderInstructions: "",
+};
+const PICKUP_TYPES = ["SHOP", "MAIN_WAREHOUSE", "BRANCH", "PICKUP_POINT", "RETURN", "FULFILLMENT", "OTHER"] as const;
+const PICKUP_FIELD_LABELS: Record<keyof PickupFormState, string> = {
+  label: "Label", contactName: "Contact name", phone: "Phone (01XXXXXXXXX)", altPhone: "Alternate phone",
+  addressLine: "Full address *", area: "Area", upazila: "Upazila", district: "District", division: "Division",
+  postalCode: "Postal code", pickupType: "Pickup type", businessName: "Business name",
+  designation: "Contact designation", landmark: "Landmark", mapLink: "Map link",
+  pickupDays: "Pickup days (comma: SAT,SUN,MON)", startTime: "Start time (HH:MM)", endTime: "End time (HH:MM)",
+  preferredTime: "Preferred time", emergencyContactName: "Emergency contact name",
+  emergencyContactPhone: "Emergency contact phone", riderInstructions: "Rider instructions",
 };
 
 const fieldClass = "mt-1 h-10 w-full rounded-lg border border-[#EAEAEC] bg-white px-3 text-[12.5px] text-[#282C3F] outline-none focus:border-brand-400 focus:ring-4 focus:ring-brand-100";
@@ -121,7 +154,7 @@ export function SellerCouriers() {
   const [error, setError] = useState("");
   const [credInputs, setCredInputs] = useState<Record<string, Record<string, string>>>({});
   const [labels, setLabels] = useState<Record<string, string>>({});
-  const [pickupForm, setPickupForm] = useState({ label: "", contactName: "", phone: "", addressLine: "", area: "", upazila: "", district: "", division: "", postalCode: "" });
+  const [pickupForm, setPickupForm] = useState<PickupFormState>(EMPTY_PICKUP_FORM);
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([
@@ -141,6 +174,14 @@ export function SellerCouriers() {
 
   useEffect(() => {
     void load().catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load your couriers.")).finally(() => setLoading(false));
+  }, [load]);
+
+  // Live pickup status/timeline: refresh quietly while the tab is visible.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void load().catch(() => undefined);
+    }, 20_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   async function act(key: string, run: () => Promise<Response>, okMessage: string) {
@@ -175,8 +216,14 @@ export function SellerCouriers() {
   }), "Courier preferences saved.");
 
   const addPickup = () => act("pickup-add", () => fetch("/api/seller/delivery/pickup-addresses", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(pickupForm),
-  }), "Pickup address saved.").then(() => setPickupForm({ label: "", contactName: "", phone: "", addressLine: "", area: "", upazila: "", district: "", division: "", postalCode: "" }));
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      ...pickupForm,
+      pickupDays: pickupForm.pickupDays.split(",").map((day) => day.trim().toUpperCase()).filter(Boolean),
+      pickupType: pickupForm.pickupType || "SHOP",
+    }),
+  }), "Pickup address saved.").then(() => setPickupForm(EMPTY_PICKUP_FORM));
 
   const defaultPickup = (id: string) => act(`pickup-def-${id}`, () => fetch(`/api/seller/delivery/pickup-addresses/${id}/default`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }), "Default pickup updated.");
   const deletePickup = (id: string) => act(`pickup-del-${id}`, () => fetch(`/api/seller/delivery/pickup-addresses/${id}`, { method: "DELETE" }), "Pickup address removed.");
@@ -272,12 +319,18 @@ export function SellerCouriers() {
           />
         </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {(Object.keys(pickupForm) as (keyof typeof pickupForm)[])
+          {(Object.keys(pickupForm) as (keyof PickupFormState)[])
             .filter((key) => !["division", "district", "upazila", "postalCode"].includes(key))
             .map((key) => (
               <label key={key} className="block">
-                <span className={labelClass}>{key === "addressLine" ? "Full address *" : key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
-                <input value={pickupForm[key]} onChange={(e) => setPickupForm((v) => ({ ...v, [key]: e.target.value }))} className={fieldClass} />
+                <span className={labelClass}>{PICKUP_FIELD_LABELS[key]}</span>
+                {key === "pickupType" ? (
+                  <select value={pickupForm.pickupType} onChange={(e) => setPickupForm((v) => ({ ...v, pickupType: e.target.value }))} className={fieldClass}>
+                    {PICKUP_TYPES.map((type) => <option key={type} value={type}>{type.replace(/_/g, " ").toLowerCase()}</option>)}
+                  </select>
+                ) : (
+                  <input value={pickupForm[key]} onChange={(e) => setPickupForm((v) => ({ ...v, [key]: e.target.value }))} className={fieldClass} />
+                )}
               </label>
             ))}
         </div>
@@ -288,6 +341,20 @@ export function SellerCouriers() {
               <p className="min-w-0 flex-1 text-[12.5px] text-[#282C3F]">
                 <span className="font-bold">{pickup.label || "Pickup"}</span> · {[pickup.addressLine, pickup.area, pickup.upazila, pickup.district, pickup.division, pickup.postalCode].filter(Boolean).join(", ")}
                 {pickup.isDefault && <span className="ml-1 rounded-full bg-brand-50 px-1.5 py-0.5 text-[9px] font-bold text-brand-700">DEFAULT</span>}
+                <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${pickup.verificationStatus === "VERIFIED" ? "bg-emerald-50 text-emerald-700" : ["REJECTED", "SUSPENDED", "FLAGGED"].includes(pickup.verificationStatus ?? "") ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
+                  {(pickup.verificationStatus ?? "UNVERIFIED").toLowerCase()}
+                </span>
+                {(pickup.businessName || pickup.pickupType || pickup.pickupDays?.length) ? (
+                  <span className="mt-0.5 block text-[11px] text-[#535766]">
+                    {[pickup.pickupType?.replace(/_/g, " ").toLowerCase(), pickup.businessName, pickup.pickupDays?.join(", "), pickup.startTime && pickup.endTime ? `${pickup.startTime}–${pickup.endTime}` : null].filter(Boolean).join(" · ")}
+                  </span>
+                ) : null}
+                {pickup.verificationNote ? <span className="mt-0.5 block text-[11px] text-rose-700">Admin note: {pickup.verificationNote}</span> : null}
+                {pickup.timeline?.length ? (
+                  <span className="mt-1 block text-[10.5px] text-[#8E99A5]">
+                    {pickup.timeline.slice(0, 3).map((item) => `${item.action.replace(/_/g, " ").toLowerCase()} (${item.actorRole.toLowerCase()})`).join(" → ")}
+                  </span>
+                ) : null}
               </p>
               {!pickup.isDefault && <button type="button" disabled={busy === `pickup-def-${pickup.id}`} onClick={() => void defaultPickup(pickup.id)} className="text-[11px] font-bold text-brand-700 underline">Make default</button>}
               <button type="button" disabled={busy === `pickup-del-${pickup.id}`} onClick={() => void deletePickup(pickup.id)} className="text-rose-600" aria-label="Remove pickup address"><Trash2 size={14} /></button>

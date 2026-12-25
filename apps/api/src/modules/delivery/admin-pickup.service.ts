@@ -126,6 +126,14 @@ export class AdminPickupService {
           metadata: { sellerId: row.sellerId, previousStatus: row.verificationStatus, decision, note: cleanNote || null },
         },
       });
+      await tx.sellerNotification.create({
+        data: {
+          sellerProfileId: row.sellerId,
+          type: "PICKUP_REVIEW",
+          title: `Pickup address ${next.toLowerCase()}`,
+          message: `${row.label || row.addressLine} was marked ${next.toLowerCase()} by Admin.${cleanNote ? ` Reason: ${cleanNote}` : ""}`,
+        },
+      });
       return saved;
     });
     return {

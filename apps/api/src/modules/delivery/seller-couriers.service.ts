@@ -358,13 +358,38 @@ export class SellerCouriersService {
     return { provider, message: `${COURIER_LABELS[provider]} disconnected. Saved credentials were removed.` };
   }
 
-  /** Pickup addresses for the seller. */
+  /** Pickup addresses for the seller, each with its recent review timeline. */
   async listPickups(seller: SellerRow) {
     const rows = await this.prisma.sellerPickupAddress.findMany({
       where: { sellerId: seller.id, isActive: true },
       orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
     });
-    return { pickups: rows.map(pickupView) };
+    const ids = rows.map((row) => row.id);
+    const audits = ids.length
+      ? await this.prisma.pickupAddressAudit.findMany({
+          where: { pickupAddressId: { in: ids } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        })
+      : [];
+    const byPickup = new Map<string, typeof audits>();
+    for (const audit of audits) {
+      const list = byPickup.get(audit.pickupAddressId) ?? [];
+      if (list.length < 8) list.push(audit);
+      byPickup.set(audit.pickupAddressId, list);
+    }
+    return {
+      pickups: rows.map((row) => ({
+        ...pickupView(row),
+        timeline: (byPickup.get(row.id) ?? []).map((audit) => ({
+          id: audit.id,
+          action: audit.action,
+          actorRole: audit.actorRole,
+          note: audit.note,
+          createdAt: audit.createdAt.toISOString(),
+        })),
+      })),
+    };
   }
 
   async createPickup(seller: SellerRow, input: {
