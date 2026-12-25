@@ -1797,6 +1797,28 @@ model SellerPickupAddress {
   latitude          Float?
   longitude         Float?
   instructions      String?
+  /// SHOP | MAIN_WAREHOUSE | BRANCH | PICKUP_POINT | RETURN | FULFILLMENT | OTHER
+  pickupType        String                     @default("SHOP")
+  businessName      String?
+  designation       String?
+  altPhone          String?
+  landmark          String?
+  mapLink           String?
+  /// Weekday names, e.g. ["SUN","MON"]. Empty = no schedule given.
+  pickupDays        String[]                   @default([])
+  startTime         String?
+  endTime           String?
+  preferredTime     String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  riderInstructions String?
+  verificationStatus PickupVerificationStatus  @default(UNVERIFIED)
+  verificationNote  String?
+  verifiedAt        DateTime?
+  verifiedByUserId  String?
+  lastUsedAt        DateTime?
+  createdByUserId   String?
+  updatedByUserId   String?
   isActive          Boolean                    @default(true)
   archivedAt        DateTime?
   isDefault   Boolean                    @default(false)
@@ -1805,8 +1827,40 @@ model SellerPickupAddress {
   seller      SellerProfile              @relation(fields: [sellerId], references: [id], onDelete: Cascade)
   shipments   CourierShipment[]
   preferences SellerCourierPreferences[]
+  audits      PickupAddressAudit[]
 
   @@index([sellerId])
+  @@index([verificationStatus])
+}
+
+/// Admin verification state of a seller pickup address. Only an Admin review
+/// sets it; a technical save or a seller edit sets PENDING at most.
+enum PickupVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+  FLAGGED
+  SUSPENDED
+}
+
+/// Append-only review and change history for one pickup address.
+model PickupAddressAudit {
+  id              String               @id @default(cuid())
+  pickupAddressId String
+  sellerId        String
+  /// CREATED | UPDATED | DEFAULT_SET | ARCHIVED | SUBMITTED | VERIFIED | REJECTED | FLAGGED | SUSPENDED
+  action          String
+  actorUserId     String?
+  /// SELLER | ADMIN | SYSTEM
+  actorRole       String
+  note            String?
+  metadata        Json?
+  createdAt       DateTime             @default(now())
+  pickupAddress   SellerPickupAddress  @relation(fields: [pickupAddressId], references: [id], onDelete: Cascade)
+
+  @@index([pickupAddressId, createdAt])
+  @@index([sellerId, createdAt])
 }
 
 /// Verified destination mapping: one ANAN geo unit (district, upazila or

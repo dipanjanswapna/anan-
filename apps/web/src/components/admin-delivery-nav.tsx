@@ -20,6 +20,7 @@ const ITEMS: DeliveryNavItem[] = [
   { label: "RedX account", href: "/admin/delivery/redx", detail: "ANAN-owned RedX account and pickup stores" },
   { label: "Paperfly account", href: "/admin/delivery/paperfly", detail: "ANAN-owned Paperfly account and health" },
   { label: "Location mapping", href: "/admin/delivery/location-mappings", detail: "Destination to courier location IDs" },
+  { label: "Seller pickups", href: "/admin/delivery/pickups", detail: "Review seller pickup addresses" },
   { label: "Courier permissions", href: "/admin/delivery/permissions", detail: "Global and provider switches" },
   { label: "Seller account approvals", href: "/admin/delivery/approvals", detail: "Review seller courier accounts" },
   { label: "Seller courier accounts", href: "/admin/delivery", detail: "Connected status in the operations panel" },

@@ -140,3 +140,26 @@ reconciliation only.
 - No browser run.
 - Phase 1 is blocked on your approval of this audit and the additive schema
   plan.
+
+## 10. Phase 1 schema + pickup review result (2026-12-26)
+
+Migration `20270101000000_pickup_address_phase1` (additive, unapplied here)
+adds to `SellerPickupAddress`: `pickupType`, `businessName`, `designation`,
+`altPhone`, `landmark`, `mapLink`, `pickupDays`, `startTime`, `endTime`,
+`preferredTime`, `emergencyContactName`, `emergencyContactPhone`,
+`riderInstructions`, `verificationStatus` (`PickupVerificationStatus`),
+`verificationNote`, `verifiedAt`, `verifiedByUserId`, `lastUsedAt`,
+`createdByUserId`, `updatedByUserId`. New `PickupAddressAudit` table stores
+append-only history per pickup. No separate `SellerWarehouse` table was added:
+the flat pickup row carries the warehouse type, name and schedule.
+
+Backend: `pickup-policy.ts` (pure rules + tests), seller pickup CRUD with the
+new fields, validation and history rows; Admin review service/controller
+`admin/delivery/pickup-addresses` (GET list, POST `:id/review`, audited); Admin
+page `/admin/delivery/pickups`; booking accepts optional per-order
+`pickupAddressId` and refuses REJECTED/FLAGGED/SUSPENDED pickups.
+
+Still open: seller pickup form UI fields + Bangladesh geo picker; per-order
+pickup selector in the seller order screen; shipment status extension and
+pickup/rider statuses; bulk pickup and handover; seller/customer pickup
+notifications; shipment pickup usage history filter; production readiness.

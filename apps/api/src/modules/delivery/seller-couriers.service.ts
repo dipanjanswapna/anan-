@@ -18,6 +18,7 @@ import { CourierPermissionsService } from "./courier-permissions.service";
 import { resolveCourierAccount, type CourierAccountStatus } from "./courier-account-resolver";
 import { validateGeoIds } from "../../common/bd-geo";
 import { isValidBdMobile } from "../../common/bd-phone";
+import { normalizePickupDays, normalizePickupTime, normalizePickupType, verificationAfterSellerEdit } from "./pickup-policy";
 
 /**
  * Seller-controlled courier fulfillment.
@@ -74,6 +75,12 @@ function pickupView(row: {
   divisionId?: number | null; districtId?: number | null; upazilaId?: number | null;
   postcodeId?: number | null; latitude?: number | null; longitude?: number | null;
   instructions?: string | null; isActive?: boolean;
+  pickupType?: string; businessName?: string | null; designation?: string | null;
+  altPhone?: string | null; landmark?: string | null; mapLink?: string | null;
+  pickupDays?: string[]; startTime?: string | null; endTime?: string | null; preferredTime?: string | null;
+  emergencyContactName?: string | null; emergencyContactPhone?: string | null; riderInstructions?: string | null;
+  verificationStatus?: string; verificationNote?: string | null; verifiedAt?: Date | null;
+  lastUsedAt?: Date | null;
   createdAt: Date; updatedAt: Date;
 }) {
   return {
@@ -84,6 +91,17 @@ function pickupView(row: {
     upazilaId: row.upazilaId ?? null, postcodeId: row.postcodeId ?? null,
     latitude: row.latitude ?? null, longitude: row.longitude ?? null,
     instructions: row.instructions ?? null, isActive: row.isActive ?? true,
+    pickupType: row.pickupType ?? "SHOP", businessName: row.businessName ?? null,
+    designation: row.designation ?? null, altPhone: row.altPhone ?? null,
+    landmark: row.landmark ?? null, mapLink: row.mapLink ?? null,
+    pickupDays: row.pickupDays ?? [], startTime: row.startTime ?? null, endTime: row.endTime ?? null,
+    preferredTime: row.preferredTime ?? null,
+    emergencyContactName: row.emergencyContactName ?? null, emergencyContactPhone: row.emergencyContactPhone ?? null,
+    riderInstructions: row.riderInstructions ?? null,
+    verificationStatus: row.verificationStatus ?? "UNVERIFIED",
+    verificationNote: row.verificationNote ?? null,
+    verifiedAt: row.verifiedAt?.toISOString() ?? null,
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     isDefault: row.isDefault,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
   };
@@ -344,9 +362,15 @@ export class SellerCouriersService {
     area?: string; upazila?: string; district?: string; division?: string; postalCode?: string; isDefault?: boolean;
     divisionId?: number; districtId?: number; upazilaId?: number; postcodeId?: number;
     latitude?: number; longitude?: number; instructions?: string;
+    pickupType?: string; businessName?: string; designation?: string; altPhone?: string;
+    landmark?: string; mapLink?: string; pickupDays?: string[]; startTime?: string; endTime?: string;
+    preferredTime?: string; emergencyContactName?: string; emergencyContactPhone?: string; riderInstructions?: string;
   }) {
     if (!input.addressLine?.trim()) throw new BadRequestException("Pickup address is required.");
     if (input.phone?.trim() && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the pickup contact.");
+    if (input.altPhone?.trim() && !isValidBdMobile(input.altPhone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the alternate pickup contact.");
+    if (input.startTime?.trim() && !normalizePickupTime(input.startTime)) throw new BadRequestException("Pickup start time must be HH:MM (24-hour), for example 09:00.");
+    if (input.endTime?.trim() && !normalizePickupTime(input.endTime)) throw new BadRequestException("Pickup end time must be HH:MM (24-hour), for example 18:00.");
     const geo = validateGeoIds({ divisionId: input.divisionId ?? null, districtId: input.districtId ?? null, upazilaId: input.upazilaId ?? null, postcodeId: input.postcodeId ?? null });
     if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const makeDefault = input.isDefault === true;
@@ -374,11 +398,43 @@ export class SellerCouriersService {
           latitude: input.latitude ?? null,
           longitude: input.longitude ?? null,
           instructions: input.instructions?.trim().slice(0, 500) || null,
+          pickupType: normalizePickupType(input.pickupType),
+          businessName: input.businessName?.trim().slice(0, 120) || null,
+          designation: input.designation?.trim().slice(0, 80) || null,
+          altPhone: input.altPhone?.trim() ? normalizeBdPhone(input.altPhone) : null,
+          landmark: input.landmark?.trim().slice(0, 200) || null,
+          mapLink: input.mapLink?.trim().slice(0, 500) || null,
+          pickupDays: normalizePickupDays(input.pickupDays),
+          startTime: normalizePickupTime(input.startTime),
+          endTime: normalizePickupTime(input.endTime),
+          preferredTime: input.preferredTime?.trim().slice(0, 80) || null,
+          emergencyContactName: input.emergencyContactName?.trim().slice(0, 120) || null,
+          emergencyContactPhone: input.emergencyContactPhone?.trim() ? normalizeBdPhone(input.emergencyContactPhone) : null,
+          riderInstructions: input.riderInstructions?.trim().slice(0, 500) || null,
+          // A new pickup waits for an Admin review; a technical save never verifies.
+          verificationStatus: "PENDING",
           isDefault: makeDefault || anyExisting === 0,
         },
       });
     });
-    return { pickup: pickupView(row), message: "Pickup address saved." };
+    await this.pickupAudit(this.prisma, "CREATED", row.id, seller.id, "SELLER", null, { verificationStatus: "PENDING" });
+    return { pickup: pickupView(row), message: "Pickup address saved and sent for Admin review." };
+  }
+
+  /** Append one pickup history row. Never throws away the seller action on a log error. */
+  private async pickupAudit(
+    db: { pickupAddressAudit: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> } },
+    action: string,
+    pickupAddressId: string,
+    sellerId: string,
+    actorRole: "SELLER" | "ADMIN" | "SYSTEM",
+    note: string | null,
+    metadata?: Record<string, unknown>,
+    actorUserId: string | null = null,
+  ) {
+    await db.pickupAddressAudit.create({
+      data: { pickupAddressId, sellerId, action, actorRole, actorUserId, note, metadata: (metadata ?? null) as never },
+    }).catch(() => undefined);
   }
 
   async updatePickup(seller: SellerRow, id: string, input: Partial<{
@@ -386,10 +442,20 @@ export class SellerCouriersService {
     area: string; upazila: string; district: string; division: string; postalCode: string; isDefault: boolean;
     divisionId: number; districtId: number; upazilaId: number; postcodeId: number;
     latitude: number; longitude: number; instructions: string;
+    pickupType: string; businessName: string; designation: string; altPhone: string;
+    landmark: string; mapLink: string; pickupDays: string[]; startTime: string; endTime: string;
+    preferredTime: string; emergencyContactName: string; emergencyContactPhone: string; riderInstructions: string;
   }>) {
     const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id, isActive: true } });
     if (!row) throw new NotFoundException("Pickup address not found.");
     if (input.phone?.trim() && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the pickup contact.");
+    if (input.altPhone?.trim() && !isValidBdMobile(input.altPhone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the alternate pickup contact.");
+    if (input.startTime?.trim() && !normalizePickupTime(input.startTime)) throw new BadRequestException("Pickup start time must be HH:MM (24-hour), for example 09:00.");
+    if (input.endTime?.trim() && !normalizePickupTime(input.endTime)) throw new BadRequestException("Pickup end time must be HH:MM (24-hour), for example 18:00.");
+    // Location facts decide which provider store fits; editing any of them
+    // sends a VERIFIED pickup back to PENDING for a fresh Admin review.
+    const criticalChanged = ["addressLine", "area", "upazila", "district", "division", "postalCode", "divisionId", "districtId", "upazilaId", "postcodeId", "pickupType", "businessName"].some((key) => key in input);
+    const nextStatus = verificationAfterSellerEdit(row.verificationStatus, criticalChanged);
     const geo = validateGeoIds({
       divisionId: input.divisionId ?? row.divisionId,
       districtId: input.districtId ?? row.districtId,
@@ -420,11 +486,27 @@ export class SellerCouriersService {
           ...(input.latitude !== undefined ? { latitude: input.latitude } : {}),
           ...(input.longitude !== undefined ? { longitude: input.longitude } : {}),
           ...(input.instructions !== undefined ? { instructions: input.instructions.trim().slice(0, 500) || null } : {}),
+          ...(input.pickupType !== undefined ? { pickupType: normalizePickupType(input.pickupType) } : {}),
+          ...(input.businessName !== undefined ? { businessName: input.businessName.trim().slice(0, 120) || null } : {}),
+          ...(input.designation !== undefined ? { designation: input.designation.trim().slice(0, 80) || null } : {}),
+          ...(input.altPhone !== undefined ? { altPhone: input.altPhone.trim() ? normalizeBdPhone(input.altPhone) : null } : {}),
+          ...(input.landmark !== undefined ? { landmark: input.landmark.trim().slice(0, 200) || null } : {}),
+          ...(input.mapLink !== undefined ? { mapLink: input.mapLink.trim().slice(0, 500) || null } : {}),
+          ...(input.pickupDays !== undefined ? { pickupDays: normalizePickupDays(input.pickupDays) } : {}),
+          ...(input.startTime !== undefined ? { startTime: normalizePickupTime(input.startTime) } : {}),
+          ...(input.endTime !== undefined ? { endTime: normalizePickupTime(input.endTime) } : {}),
+          ...(input.preferredTime !== undefined ? { preferredTime: input.preferredTime.trim().slice(0, 80) || null } : {}),
+          ...(input.emergencyContactName !== undefined ? { emergencyContactName: input.emergencyContactName.trim().slice(0, 120) || null } : {}),
+          ...(input.emergencyContactPhone !== undefined ? { emergencyContactPhone: input.emergencyContactPhone.trim() ? normalizeBdPhone(input.emergencyContactPhone) : null } : {}),
+          ...(input.riderInstructions !== undefined ? { riderInstructions: input.riderInstructions.trim().slice(0, 500) || null } : {}),
+          verificationStatus: nextStatus,
+          ...(nextStatus !== row.verificationStatus ? { verificationNote: nextStatus === "PENDING" && row.verificationStatus === "VERIFIED" ? "Pickup details changed after verification; waiting for a new Admin review." : row.verificationNote } : {}),
           ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
         },
       });
     });
-    return { pickup: pickupView(updated), message: "Pickup address updated." };
+    await this.pickupAudit(this.prisma, "UPDATED", id, seller.id, "SELLER", null, { verificationStatus: nextStatus, criticalChanged });
+    return { pickup: pickupView(updated), message: nextStatus === "PENDING" ? "Pickup address updated and sent for Admin review." : "Pickup address updated." };
   }
 
   async setDefaultPickup(seller: SellerRow, id: string) {
@@ -434,6 +516,7 @@ export class SellerCouriersService {
       await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
       await tx.sellerPickupAddress.update({ where: { id }, data: { isDefault: true } });
     });
+    await this.pickupAudit(this.prisma, "DEFAULT_SET", id, seller.id, "SELLER", null, {});
     return { id, message: "Default pickup address updated." };
   }
 
@@ -453,6 +536,7 @@ export class SellerCouriersService {
         if (next) await tx.sellerPickupAddress.update({ where: { id: next.id }, data: { isDefault: true } });
       }
     });
+    await this.pickupAudit(this.prisma, "ARCHIVED", id, seller.id, "SELLER", null, {});
     return { id, message: "Pickup address archived. Past shipments keep their record." };
   }
 

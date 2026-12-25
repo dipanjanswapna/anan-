@@ -418,7 +418,7 @@ export class SellerDeliveryController {
     @Param("id") id: string,
     @Body() input: BookDeliveryDto,
   ) {
-    return this.delivery.bookDelivery(authorization, id, input.provider, input.note);
+    return this.delivery.bookDelivery(authorization, id, input.provider, input.note, input.pickupAddressId);
   }
 
   @Post("orders/:id/cancel-booking")

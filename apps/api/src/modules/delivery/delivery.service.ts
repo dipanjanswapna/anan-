@@ -39,6 +39,7 @@ import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import { matchesAnySecret, redxCredentialValues } from "./webhook-auth";
 import { validateGeoIds } from "../../common/bd-geo";
 import { isValidBdMobile } from "../../common/bd-phone";
+import { pickupUsableForBooking } from "./pickup-policy";
 import {
   buildRecipient,
   checkProviderTextLimits,
@@ -1764,7 +1765,7 @@ export class DeliveryService {
    * Book a parcel with an enabled courier for one accepted seller order.
    * Re-booking the same seller order returns the parcel already booked.
    */
-  async bookDelivery(authorization: string | undefined, sellerOrderId: string, providerInput: string, note?: string) {
+  async bookDelivery(authorization: string | undefined, sellerOrderId: string, providerInput: string, note?: string, pickupAddressId?: string) {
     const { userId, seller } = await this.sellerContext(authorization);
     const provider = parseProvider(providerInput);
     if (!provider) throw new BadRequestException("Choose a delivery partner.");
@@ -1849,9 +1850,19 @@ export class DeliveryService {
       this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id }, select: { defaultPickupAddressId: true } }),
       this.prisma.sellerPickupAddress.findMany({ where: { sellerId: seller.id }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
     ]);
-    const pickup = pickPickupAddress(pickupPrefs?.defaultPickupAddressId ?? null, pickupRows);
+    // An explicit per-order pickup must belong to this seller and be active.
+    const requestedPickup = pickupAddressId?.trim()
+      ? pickupRows.find((row) => row.id === pickupAddressId.trim() && row.isActive) ?? null
+      : null;
+    if (pickupAddressId?.trim() && !requestedPickup) {
+      throw new BadRequestException({ code: "PICKUP_NOT_FOUND", message: "The chosen pickup address does not exist for this seller or is archived." });
+    }
+    const pickup = requestedPickup ?? pickPickupAddress(pickupPrefs?.defaultPickupAddressId ?? null, pickupRows);
     if (!pickup) {
       throw new BadRequestException("Add an active pickup address in Seller settings before booking a courier.");
+    }
+    if (!pickupUsableForBooking(pickup.verificationStatus)) {
+      throw new BadRequestException({ code: "PICKUP_NOT_USABLE", message: `This pickup address is ${String(pickup.verificationStatus).toLowerCase()} and cannot be used for booking. Choose another pickup or ask Admin to review it.` });
     }
 
     // Recipient: strict normalizer, no fake fallback values, no silent cut.
@@ -1944,6 +1955,7 @@ export class DeliveryService {
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
       throw new ServiceUnavailableException(message);
     }
+    await this.prisma.sellerPickupAddress.update({ where: { id: pickup.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
     // Paperfly never returns its own charge, so estimate it from the rate
     // chart. The estimate lands in deliveryChargePaisa/actualCourierChargePaisa
     // so the money split and courier payable see a real number; Admin can

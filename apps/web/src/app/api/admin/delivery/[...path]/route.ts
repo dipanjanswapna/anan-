@@ -34,6 +34,8 @@ const allowed = (path: string[], method: string) => {
   if (path[0] === "paperfly" && path.length >= 2) return method === "GET" || method === "POST" || method === "PATCH";
   // Phase 2: verified destination to courier location mappings.
   if (path[0] === "location-mappings") return path.length === 1 ? method === "GET" || method === "POST" : path.length === 2 && (method === "PATCH" || method === "DELETE");
+  // Pickup address Admin review queue.
+  if (path[0] === "pickup-addresses") return (path.length === 1 && method === "GET") || (path.length === 3 && path[2] === "review" && method === "POST");
   if (path.length === 1 && path[0] === "cod-settlements") return method === "GET";
   if (path.length === 3 && path[0] === "cod-settlements" && path[2] === "reconcile") return method === "POST";
   if (path.length === 1 && path[0] === "exceptions") return method === "GET";

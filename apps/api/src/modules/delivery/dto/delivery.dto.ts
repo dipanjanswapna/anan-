@@ -35,6 +35,12 @@ export class BookDeliveryDto {
   @IsString()
   @Length(0, 500)
   note?: string;
+
+  /** Optional per-order pickup choice. Must be the seller's own active pickup. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 40)
+  pickupAddressId?: string;
 }
 
 export class UpdateDeliveryRateDto {
@@ -337,6 +343,19 @@ export class CreatePickupAddressDto {
   @IsOptional() @IsNumber() latitude?: number;
   @IsOptional() @IsNumber() longitude?: number;
   @IsOptional() @IsString() @Length(0, 500) instructions?: string;
+  @IsOptional() @IsString() @Length(0, 40) pickupType?: string;
+  @IsOptional() @IsString() @Length(0, 120) businessName?: string;
+  @IsOptional() @IsString() @Length(0, 80) designation?: string;
+  @IsOptional() @IsString() @Length(0, 30) altPhone?: string;
+  @IsOptional() @IsString() @Length(0, 200) landmark?: string;
+  @IsOptional() @IsString() @Length(0, 500) mapLink?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsString({ each: true }) pickupDays?: string[];
+  @IsOptional() @IsString() @Length(0, 5) startTime?: string;
+  @IsOptional() @IsString() @Length(0, 5) endTime?: string;
+  @IsOptional() @IsString() @Length(0, 80) preferredTime?: string;
+  @IsOptional() @IsString() @Length(0, 120) emergencyContactName?: string;
+  @IsOptional() @IsString() @Length(0, 30) emergencyContactPhone?: string;
+  @IsOptional() @IsString() @Length(0, 500) riderInstructions?: string;
 
   @IsOptional() @IsBoolean()
   isDefault?: boolean;
@@ -377,6 +396,19 @@ export class UpdatePickupAddressDto {
   @IsOptional() @IsNumber() latitude?: number;
   @IsOptional() @IsNumber() longitude?: number;
   @IsOptional() @IsString() @Length(0, 500) instructions?: string;
+  @IsOptional() @IsString() @Length(0, 40) pickupType?: string;
+  @IsOptional() @IsString() @Length(0, 120) businessName?: string;
+  @IsOptional() @IsString() @Length(0, 80) designation?: string;
+  @IsOptional() @IsString() @Length(0, 30) altPhone?: string;
+  @IsOptional() @IsString() @Length(0, 200) landmark?: string;
+  @IsOptional() @IsString() @Length(0, 500) mapLink?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsString({ each: true }) pickupDays?: string[];
+  @IsOptional() @IsString() @Length(0, 5) startTime?: string;
+  @IsOptional() @IsString() @Length(0, 5) endTime?: string;
+  @IsOptional() @IsString() @Length(0, 80) preferredTime?: string;
+  @IsOptional() @IsString() @Length(0, 120) emergencyContactName?: string;
+  @IsOptional() @IsString() @Length(0, 30) emergencyContactPhone?: string;
+  @IsOptional() @IsString() @Length(0, 500) riderInstructions?: string;
 
   @IsOptional() @IsBoolean()
   isDefault?: boolean;
