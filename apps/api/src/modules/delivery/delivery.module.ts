@@ -18,6 +18,9 @@ import { AdminRedxController } from "./redx/redx.controller";
 import { PaperflyAccountsService } from "./paperfly/paperfly-accounts.service";
 import { AdminPaperflyController } from "./paperfly/paperfly.controller";
 import { PaperflyTrackingWorker } from "./paperfly/paperfly-tracking.worker";
+import { SteadfastHttp } from "./steadfast/steadfast-http";
+import { SteadfastAccountsService } from "./steadfast/steadfast-accounts.service";
+import { AdminSteadfastController } from "./steadfast/steadfast.controller";
 import { LocationMappingService } from "./location-mapping.service";
 import { AdminLocationMappingController } from "./location-mapping.controller";
 import { AdminPickupService } from "./admin-pickup.service";
@@ -30,6 +33,7 @@ import { AdminPickupController } from "./admin-pickup.controller";
     AdminPathaoController,
     AdminRedxController,
     AdminPaperflyController,
+    AdminSteadfastController,
     AdminLocationMappingController,
     AdminPickupController,
     DeliveryController,
@@ -48,6 +52,8 @@ import { AdminPickupController } from "./admin-pickup.controller";
     RedxAccountsService,
     PaperflyAccountsService,
     PaperflyTrackingWorker,
+    SteadfastHttp,
+    SteadfastAccountsService,
     LocationMappingService,
     AdminPickupService,
   ],

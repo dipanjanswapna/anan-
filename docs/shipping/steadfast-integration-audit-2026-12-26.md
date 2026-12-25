@@ -64,3 +64,33 @@ central Steadfast account with encrypted credentials, connection test
 (`GET /ping` then `GET /get_balance`), and unit/Jest tests with mocked HTTP.
 Then Phase 2: wire single booking through the direct client. Pickup request,
 bulk booking and COD finance stay blocked until their schemas are confirmed.
+
+## 10. Phase 1 result — direct client + central account (2026-12-26)
+
+- `steadfast/steadfast-rules.ts`: credential fields (`STEADFAST_API_KEY`,
+  `STEADFAST_API_SECRET`), documented field limits (invoice 100, name 100,
+  phone 40, address 490, note 480), auth headers, `buildSteadfastOrderPayload`
+  with only the documented single-order fields (invoice, recipient_name,
+  recipient_phone, recipient_address, cod_amount, optional note), refusal of
+  blank/over-long values before any call, approval-pending status words kept as
+  IN_TRANSIT (never delivered), health words.
+- `steadfast/steadfast-http.ts`: one direct Packzy client with base URL from
+  `steadfastBaseUrl()` (default `https://portal.packzy.com/api/v1`,
+  env `STEADFAST_BASE_URL`), no header/body logging, safe 401/403/429/timeout
+  messages. Methods: `ping()` (`GET /ping`), `balance(credentials)`
+  (`GET /get_balance`), `createOrder(credentials, body)` (`POST /create_order`)
+  ready for Phase 2.
+- `steadfast/steadfast-accounts.service.ts` + `AdminSteadfastController`
+  (`admin/delivery/steadfast`, `PLATFORM_MANAGE`): one central STEADFAST
+  `CourierAccount` row with AES-256-GCM encrypted keys, field names only in
+  replies; create, update (key rotation needs both keys and resets test state),
+  test (`GET /ping` then `GET /get_balance`, health log + audit), health list.
+  No secret value is returned or logged. Proxy allow-list extended.
+- Tests: `steadfast-rules.spec.ts` and `steadfast-http.spec.ts` (mocked fetch,
+  mocked Prisma). Checks: API `tsc --noEmit` 0, `nest build` 0, Jest steadfast
+  + courier matrix 3 suites / 17 tests pass, web `tsc --noEmit` 0, ESLint 0.
+- Exposed keys: repository grep for the pasted key fragments found no match in
+  tracked or working files. The owner must still revoke both keys in the
+  Steadfast dashboard and create new ones; that action cannot be done here.
+- Not done yet: Phase 2 — booking still uses `routexpress-bd`, not
+  `SteadfastHttp`. Live Steadfast call not made.
