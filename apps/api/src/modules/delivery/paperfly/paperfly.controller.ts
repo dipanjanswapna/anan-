@@ -50,6 +50,27 @@ export class AdminPaperflyController {
     return this.accounts.test(actorUserId, id);
   }
 
+  @Get("webhooks")
+  async webhooks(@Headers("authorization") authorization?: string) {
+    await this.actor(authorization);
+    return this.accounts.webhooks();
+  }
+
+  @Get("cod")
+  async cod(@Headers("authorization") authorization?: string) {
+    await this.actor(authorization);
+    return this.accounts.cod();
+  }
+
+  @Post("cod/remittances")
+  async recordRemittance(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { accountType: string; paymentReference: string; amountPaisa: string | number; paidAt: string; note?: string },
+  ) {
+    const actorUserId = await this.actor(authorization);
+    return this.accounts.recordRemittance(actorUserId, input);
+  }
+
   @Get("health")
   async health(@Headers("authorization") authorization: string | undefined, @Query("accountId") accountId?: string) {
     await this.actor(authorization);

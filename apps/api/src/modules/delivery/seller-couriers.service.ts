@@ -209,6 +209,14 @@ export class SellerCouriersService {
     // Merge with anything saved before, so editing one field keeps the rest.
     const prior = this.sellerCredentials(existing);
     const merged = { ...(prior ?? {}), ...provided };
+    // A first connection needs every field the provider needs (Paperfly: user
+    // name, password and key). An existing account may update one field, such
+    // as a rotated password, and keeps the rest. The merged set must be whole.
+    const stillMissing = required.filter((field) => !String(merged[field] ?? "").trim());
+    if (stillMissing.length) {
+      throw new BadRequestException(`Enter all ${COURIER_LABELS[provider]} credential fields: ${stillMissing.join(", ")}.`);
+    }
+    const credentialsChanged = JSON.stringify(prior ?? {}) !== JSON.stringify(merged);
     const { encrypted, fields } = encryptCredentials(merged);
 
     // New or re-saved credentials go back through Admin review when the policy
@@ -248,9 +256,11 @@ export class SellerCouriersService {
     await this.prisma.courierAccountApproval.create({
       data: {
         accountId: row.id,
-        action: approvalStatus === "APPROVED" ? "APPROVED" : "SUBMITTED",
+        action: existing && credentialsChanged ? "SUBMITTED" : approvalStatus === "APPROVED" ? "APPROVED" : "SUBMITTED",
         actorRole: "SELLER",
-        note: approvalStatus === "APPROVED" ? "Approval is not required by current policy." : "Account submitted for Admin approval.",
+        note: existing && credentialsChanged
+          ? "Credentials changed; the account goes through review again when policy requires it."
+          : approvalStatus === "APPROVED" ? "Approval is not required by current policy." : "Account submitted for Admin approval.",
       },
     });
     return {

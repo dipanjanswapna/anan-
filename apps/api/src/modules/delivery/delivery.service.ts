@@ -36,6 +36,7 @@ import { SellerCouriersService } from "./seller-couriers.service";
 import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermissionInput } from "./courier-permissions.service";
 import { databaseApprovalFilter, matchesQueueFilter, parseQueueStatus } from "./courier-account-queue";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
+import { paperflyCancelEligible } from "./paperfly/paperfly-rules";
 import { matchesAnySecret, redxCredentialValues } from "./webhook-auth";
 import { validateGeoIds } from "../../common/bd-geo";
 import { isValidBdMobile } from "../../common/bd-phone";
@@ -2089,10 +2090,12 @@ export class DeliveryService {
           sellerOrderId,
           sellerId: seller.id,
           status: codAmountPaisa > 0n ? "EXPECTED" : "NOT_APPLICABLE",
+          accountType: resolved.choice.accountType,
           expectedAmountPaisa: codAmountPaisa,
         },
         update: {
           shipmentId: created.id,
+          accountType: resolved.choice.accountType,
           expectedAmountPaisa: codAmountPaisa,
           ...(codAmountPaisa > 0n && !shipmentCodStatus(created as never) ? { status: "EXPECTED" as const } : {}),
         },
@@ -2127,6 +2130,12 @@ export class DeliveryService {
     if (shipment.cancelledAt) return { shipment, message: "This parcel is already cancelled." };
     if (["DELIVERED", "RETURNED"].includes(shipment.status)) {
       throw new ConflictException("A delivered parcel cannot be cancelled.");
+    }
+    // Paperfly can cancel only before the parcel is picked up. Ask the live
+    // status when the stored one is older than a pickup step, so an in-transit
+    // parcel is refused before the provider call instead of after it.
+    if (shipment.provider === "PAPERFLY" && !paperflyCancelEligible(shipment.status)) {
+      throw new ConflictException("Paperfly can cancel a parcel only before pickup. This parcel is already on the way.");
     }
 
     try {
@@ -2350,22 +2359,25 @@ export class DeliveryService {
       String(record.timestamp ?? record.updated_at ?? ""),
       bodyHash,
     );
+    const eventName = String(record.event ?? record.notification_type ?? "").trim().slice(0, 80) || null;
     let claimed: { id: string; processed?: boolean } | null = null;
     try {
       claimed = await this.prisma.courierWebhookEvent.create({
-        data: { provider, dedupeKey, consignment: parsed.consignment, status: parsed.update.providerStatus, rawBody: record as never, processed: false },
+        data: { provider, dedupeKey, consignment: parsed.consignment, eventName, status: parsed.update.providerStatus, rawBody: record as never, processed: false },
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        // The claim exists already. If it is still unprocessed, the earlier
-        // attempt failed before the shipment was updated (for example a
-        // database conflict or a crash), so this courier retry must apply the
-        // update now. Only a fully processed claim is a true duplicate.
+        // The claim exists already. A claim made moments ago may still be
+        // processing in the background; do not process it twice. An older
+        // unprocessed claim failed earlier, so this courier retry applies it.
         const existing = await this.prisma.courierWebhookEvent.findFirst({
           where: { provider, dedupeKey },
-          select: { id: true, processed: true },
+          select: { id: true, processed: true, createdAt: true },
         });
         if (existing && !existing.processed) {
+          if (provider === "PAPERFLY" && existing.createdAt && Date.now() - existing.createdAt.getTime() < 120_000) {
+            return { received: true, matched: false, duplicate: true, message: "This courier update is already being processed." };
+          }
           claimed = existing;
         } else {
           return { received: true, matched: false, duplicate: true, message: "This courier update was already processed." };
@@ -2381,16 +2393,40 @@ export class DeliveryService {
       throw new ServiceUnavailableException("The courier update could not be stored. Please retry.");
     }
 
-    const shipment = await this.findShipment(provider, parsed.consignment, parsed.merchantOrderId);
-    if (!shipment) {
-      await this.prisma.courierWebhookEvent.update({ where: { id: claimed.id }, data: { processed: true } });
-      this.logger.warn(`Courier webhook for ${provider} consignment ${parsed.consignment} matched no shipment.`);
-      return { received: true, matched: false, message: "No shipment matched this update." };
+    // Paperfly waits at most 5 seconds for 2xx. The event is saved first, then
+    // the shipment update runs in the background; a failure keeps the row
+    // unprocessed with an error note so the next provider retry applies it.
+    if (provider === "PAPERFLY") {
+      const claimId = claimed.id;
+      void this.finishWebhook(claimId, provider, parsed).catch((error) => {
+        this.logger.warn(`Paperfly webhook background update failed: ${error instanceof Error ? error.message : "unknown error"}`);
+      });
+      return { received: true, matched: false, queued: true, message: "Webhook stored; processing started." };
     }
+    return this.finishWebhook(claimed.id, provider, parsed);
+  }
 
-    await this.applyStatusUpdate(shipment.id, parsed.update, "COURIER_WEBHOOK");
-    await this.prisma.courierWebhookEvent.update({ where: { id: claimed.id }, data: { processed: true } });
-    return { received: true, matched: true, shipmentId: shipment.id, status: parsed.update.mapping };
+  private async finishWebhook(
+    claimId: string,
+    provider: CourierProvider,
+    parsed: { consignment: string; merchantOrderId: string | null; update: { providerStatus: string; mapping: string; description?: string | null } },
+  ) {
+    try {
+      const shipment = await this.findShipment(provider, parsed.consignment, parsed.merchantOrderId);
+      if (!shipment) {
+        await this.prisma.courierWebhookEvent.update({ where: { id: claimId }, data: { processed: true, processedAt: new Date(), error: null } });
+        this.logger.warn(`Courier webhook for ${provider} consignment ${parsed.consignment} matched no shipment.`);
+        return { received: true, matched: false, message: "No shipment matched this update." };
+      }
+      await this.applyStatusUpdate(shipment.id, parsed.update, "COURIER_WEBHOOK");
+      await this.prisma.courierWebhookEvent.update({ where: { id: claimId }, data: { processed: true, processedAt: new Date(), error: null } });
+      return { received: true, matched: true, shipmentId: shipment.id, status: parsed.update.mapping };
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 300) : "Webhook update failed.";
+      await this.prisma.courierWebhookEvent.update({ where: { id: claimId }, data: { processed: false, error: message } }).catch(() => undefined);
+      if (provider === "PAPERFLY") throw error;
+      throw new ServiceUnavailableException("The courier update could not be applied. Please retry.");
+    }
   }
 
   private async findShipment(provider: CourierProvider, consignment: string, merchantOrderId: string | null) {

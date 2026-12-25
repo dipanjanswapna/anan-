@@ -17,6 +17,7 @@ import { RedxAccountsService } from "./redx/redx-accounts.service";
 import { AdminRedxController } from "./redx/redx.controller";
 import { PaperflyAccountsService } from "./paperfly/paperfly-accounts.service";
 import { AdminPaperflyController } from "./paperfly/paperfly.controller";
+import { PaperflyTrackingWorker } from "./paperfly/paperfly-tracking.worker";
 import { LocationMappingService } from "./location-mapping.service";
 import { AdminLocationMappingController } from "./location-mapping.controller";
 import { AdminPickupService } from "./admin-pickup.service";
@@ -46,6 +47,7 @@ import { AdminPickupController } from "./admin-pickup.controller";
     PathaoAccountsService,
     RedxAccountsService,
     PaperflyAccountsService,
+    PaperflyTrackingWorker,
     LocationMappingService,
     AdminPickupService,
   ],

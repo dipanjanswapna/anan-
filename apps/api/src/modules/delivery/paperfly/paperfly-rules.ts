@@ -176,6 +176,56 @@ export function paperflyCredentialValues(headers: Record<string, string | undefi
   return values;
 }
 
+/**
+ * Server-side checks before a Paperfly order request. A blank phone, address,
+ * weight, negative COD or over-long reference is refused here, before any
+ * network call. Paperfly's documented field limits for the order body are not
+ * all listed, so only clear emptiness and the documented phone shape are
+ * enforced; weight is in kg and must be a positive number.
+ */
+export function validatePaperflyOrder(input: {
+  merchantOrderReference: string;
+  customerPhone: string;
+  customerAddress: string;
+  customerName: string;
+  weightKg: string;
+  codPaisa: bigint;
+}): string[] {
+  const errors: string[] = [];
+  const ref = String(input.merchantOrderReference ?? "").trim();
+  if (!ref) errors.push("Order reference is empty.");
+  if (ref.length > 100) errors.push("Order reference is longer than 100 characters.");
+  if (!String(input.customerName ?? "").trim()) errors.push("Recipient name is empty.");
+  const phone = normalizeBdPhone(String(input.customerPhone ?? ""));
+  if (!/^01[3-9]\d{8}$/.test(phone)) errors.push("Recipient phone is not a valid Bangladeshi mobile number.");
+  if (String(input.customerAddress ?? "").trim().length < 5) errors.push("Recipient address is too short.");
+  const weight = Number(input.weightKg);
+  if (!Number.isFinite(weight) || weight <= 0) errors.push("Parcel weight must be more than 0 kg.");
+  if (input.codPaisa < 0n) errors.push("COD amount cannot be negative.");
+  return errors;
+}
+
+/**
+ * Exchange is a door-step replacement on an active parcel. A delivered,
+ * returned or cancelled parcel is not eligible for an exchange booking.
+ */
+export function paperflyExchangeEligible(shipmentStatus: string | null | undefined): boolean {
+  const status = String(shipmentStatus ?? "").toUpperCase();
+  return ["", "LABEL_CREATED", "PICKED_UP", "IN_TRANSIT", "OUT_FOR_DELIVERY"].includes(status);
+}
+
+/** Paperfly can cancel only while the parcel has not reached a final state. */
+export function paperflyCancelEligible(shipmentStatus: string | null | undefined): boolean {
+  const status = String(shipmentStatus ?? "").toUpperCase();
+  return ["LABEL_CREATED", "PICKED_UP"].includes(status);
+}
+
+/** An error is ambiguous when the request may have reached Paperfly. */
+export function paperflyAmbiguousFailure(message: string): boolean {
+  const text = String(message ?? "").toLowerCase();
+  return /timeout|timed out|did not answer|network|fetch failed|econn|socket|abort|unknown/.test(text);
+}
+
 /** Constant-time compare of the documented header (or legacy form) with the stored secret. */
 export function verifyPaperflyWebhook(input: { headers: Record<string, string | undefined>; secret: string }): { valid: boolean; error?: string } {
   if (!input.secret) return { valid: false, error: "PAPERFLY_WEBHOOK_SECRET is not set, so this webhook is closed." };

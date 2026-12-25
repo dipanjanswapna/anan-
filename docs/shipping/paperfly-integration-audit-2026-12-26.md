@@ -216,3 +216,64 @@ Checks: `prisma validate` 0, API `tsc --noEmit` 0, `nest build` 0, Jest
 `src/modules/delivery` + `cod-payout-recon.spec.ts` 14 suites / 117 tests
 pass, web `tsc --noEmit` 0, ESLint 0 on changed files. Not verified: live
 Paperfly call, signed-in browser run, Paperfly confirmations in §7.
+
+## 10. P4–P12 result (2026-12-26)
+
+Migration `20270102000000_paperfly_p4_p12` (additive, not applied here):
+`CourierWebhookEvent.eventName/processedAt/error`, `CodSettlement.accountType`,
+new `PaperflyRemittance` table (unique `paymentReference`, accountType, amount,
+paidAt, note, recordedByUserId).
+
+- **P4 seller account:** connecting requires every credential field after the
+  prior values are merged. An existing account can rotate one field (for
+  example a new password) and keeps the rest. The merged set must be whole.
+  Credential changes write a `SUBMITTED` approval row; the account goes back
+  through review when policy requires approval. Seller view already shows
+  approval status and Admin note.
+- **P5 resolver:** booking already resolves through the shared permission
+  engine and stores the account-type snapshot. New pure tests cover PAPERFLY
+  seller account allowed, pending account refused, provider switched off
+  refused.
+- **P6 booking:** `validatePaperflyOrder` refuses empty reference, bad BD
+  phone, short address, zero/negative weight, negative COD and reference over
+  100 characters, before any network call. A timeout/network failure is treated
+  as `BOOKING_UNKNOWN`: the client first looks up the reference with Paperfly's
+  tracking call, reuses the parcel when found, and never books twice.
+- **P7 exchange/cancel:** `paperflyExchangeEligible` allows exchange only
+  before a final state. `paperflyCancelEligible` allows cancel only in
+  `LABEL_CREATED` or `PICKED_UP`; `cancelBooking` refuses an in-transit parcel
+  before the provider call. A failed provider cancel still leaves the shipment
+  untouched.
+- **P8 tracking worker:** `PaperflyTrackingWorker` polls open PAPERFLY
+  shipments (not delivered/returned/cancelled), oldest first, bounded batch,
+  one request at a time with a small gap, one run at a time, waits on shutdown.
+  Updates go through `applyStatusUpdate` (no status regression, timeline row).
+  Enable with `PAPERFLY_TRACKING_ENABLED=true`; interval
+  `PAPERFLY_TRACKING_INTERVAL_MS` (default 15 min); batch
+  `PAPERFLY_TRACKING_BATCH` (default 25). No push notification is sent.
+- **P9 webhook:** Paperfly webhook now stores the event row first (event name,
+  raw body, dedupe key), answers 2xx at once, and processes in the
+  background. A failure keeps the row unprocessed with a short error note so
+  the next provider retry applies it. A duplicate arriving within 120 s of an
+  unprocessed claim is treated as in-progress, not processed twice. Out-of-order
+  protection is the existing forward-only status rank in `applyStatusUpdate`.
+  Admin routes `GET admin/delivery/paperfly/webhooks` and `GET .../cod`,
+  `POST .../cod/remittances` (`PLATFORM_MANAGE`).
+- **P10 COD:** COD settlement rows now store `accountType` from the resolved
+  account. `PaperflyRemittance` records one payout per unique payment
+  reference with account type and amount, audited as
+  `PAPERFLY_REMITTANCE_RECORDED`. A duplicate reference is refused. Delivered
+  never marks a settlement paid; the seller ledger is untouched.
+- **P11 tests:** `paperfly-p4-p12.spec.ts` covers booking validation, exchange
+  and cancel eligibility, ambiguous failure, resolver allowed/refused paths and
+  webhook header accept/refuse. The existing account and rules suites still
+  pass. No secret is returned by any new route.
+- **P12 production launch:** NOT ready. Paperfly confirmations in §7 are still
+  open, the migration is not applied to a real database, no live Paperfly call
+  was made, no signed-in browser check was done. Admin UI for the webhook inbox
+  and COD remittance screens is not built yet (API only). Push notifications
+  are not wired.
+
+Checks: `prisma validate` 0, `prisma generate` 0, API `tsc --noEmit` 0,
+`nest build` 0, Jest `src/modules/delivery` + `cod-payout-recon.spec.ts`
+17 suites / 145 tests pass. Web code unchanged.

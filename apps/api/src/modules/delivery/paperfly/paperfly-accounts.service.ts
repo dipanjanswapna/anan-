@@ -219,6 +219,123 @@ export class PaperflyAccountsService {
     }
   }
 
+  /** Recent Paperfly webhook deliveries for the Admin inbox. No secret is stored or returned. */
+  async webhooks() {
+    const rows = await this.prisma.courierWebhookEvent.findMany({
+      where: { provider: "PAPERFLY" },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return {
+      events: rows.map((row) => ({
+        id: row.id,
+        eventName: row.eventName,
+        consignment: row.consignment,
+        status: row.status,
+        processed: row.processed,
+        processedAt: row.processedAt?.toISOString() ?? null,
+        error: row.error,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /** Paperfly COD rows split by account type. Delivered never means paid. */
+  async cod() {
+    const rows = await this.prisma.codSettlement.findMany({
+      where: { shipment: { provider: "PAPERFLY" } },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      include: {
+        shipment: { select: { accountType: true, status: true, consignmentId: true, trackingNumber: true, providerStatus: true } },
+      },
+    });
+    const remittances = await this.prisma.paperflyRemittance.findMany({ orderBy: { paidAt: "desc" }, take: 100 });
+    return {
+      settlements: rows.map((row) => ({
+        id: row.id,
+        sellerOrderId: row.sellerOrderId,
+        accountType: row.accountType ?? row.shipment?.accountType ?? null,
+        shipmentStatus: row.shipment?.status ?? null,
+        trackingNumber: row.shipment?.trackingNumber ?? null,
+        codStatus: row.status,
+        expectedPaisa: row.expectedAmountPaisa.toString(),
+        collectedPaisa: row.collectedAmountPaisa?.toString() ?? null,
+        remittedPaisa: row.remittedAmountPaisa?.toString() ?? null,
+        remittedAt: row.remittedAt?.toISOString() ?? null,
+        createdAt: row.createdAt.toISOString(),
+      })),
+      remittances: remittances.map((row) => ({
+        id: row.id,
+        accountType: row.accountType,
+        paymentReference: row.paymentReference,
+        amountPaisa: row.amountPaisa.toString(),
+        paidAt: row.paidAt.toISOString(),
+        note: row.note,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Record one Paperfly payout from provider evidence. A duplicate reference is
+   * refused. The row is evidence of a payout only; it never marks a shipment
+   * paid by itself and never touches the seller ledger.
+   */
+  async recordRemittance(
+    actorUserId: string,
+    input: { accountType: string; paymentReference: string; amountPaisa: string | number; paidAt: string; note?: string },
+  ) {
+    const accountType = String(input.accountType ?? "").toUpperCase();
+    if (!["CENTRAL", "SELLER"].includes(accountType)) {
+      throw new BadRequestException("Account type must be CENTRAL or SELLER.");
+    }
+    const paymentReference = String(input.paymentReference ?? "").trim();
+    if (!paymentReference || paymentReference.length > 120) {
+      throw new BadRequestException("Enter the provider payment reference (max 120 characters).");
+    }
+    const amount = Number(input.amountPaisa);
+    if (!Number.isFinite(amount) || amount <= 0 || !Number.isInteger(amount)) {
+      throw new BadRequestException("Enter the remittance amount in paisa as a positive whole number.");
+    }
+    const paidAt = new Date(input.paidAt);
+    if (Number.isNaN(paidAt.getTime())) throw new BadRequestException("Enter a valid payment date.");
+    const existing = await this.prisma.paperflyRemittance.findUnique({ where: { paymentReference } });
+    if (existing) throw new ConflictException("A remittance with this payment reference already exists.");
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.paperflyRemittance.create({
+        data: {
+          accountType,
+          paymentReference,
+          amountPaisa: BigInt(Math.round(amount)),
+          paidAt,
+          note: input.note?.trim().slice(0, 300) || null,
+          recordedByUserId: actorUserId,
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId,
+          action: "PAPERFLY_REMITTANCE_RECORDED",
+          targetType: "PaperflyRemittance",
+          targetId: created.id,
+          metadata: { provider: "PAPERFLY", accountType, amountPaisa: String(amount) },
+        },
+      });
+      return created;
+    });
+    return {
+      remittance: {
+        id: row.id,
+        accountType: row.accountType,
+        paymentReference: row.paymentReference,
+        amountPaisa: row.amountPaisa.toString(),
+        paidAt: row.paidAt.toISOString(),
+      },
+      message: "Paperfly remittance recorded.",
+    };
+  }
+
   /** Recent provider calls: action, status, duration and a short message only. */
   async health(id?: string) {
     const rows = await this.prisma.courierApiHealthLog.findMany({

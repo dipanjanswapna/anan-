@@ -10,7 +10,14 @@ import RouteXpress, {
 import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
 import { PathaoHttp } from "./pathao/pathao-http";
 import { buildPathaoOrderPayload, pathaoBaseUrl, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
-import { buildPaperflyOrderPayload, paperflyEventMapping, verifyPaperflyWebhook } from "./paperfly/paperfly-rules";
+import {
+  buildPaperflyOrderPayload,
+  paperflyAmbiguousFailure,
+  paperflyEventMapping,
+  paperflyExchangeEligible,
+  validatePaperflyOrder,
+  verifyPaperflyWebhook,
+} from "./paperfly/paperfly-rules";
 
 /**
  * Thin wrapper over the RouteXpress unified client.
@@ -197,6 +204,8 @@ export class CourierClient {
       /** Paperfly exchange parcel: the customer hands back an item at the
        * door. Only sent when all three fields are present. */
       exchange?: { description: string; pricePaisa: bigint; weightGrams: number } | null;
+      /** Current shipment status for exchange eligibility; absent on a new booking. */
+      parcelStatus?: string | null;
       /** Paperfly optional fields (documented `custAltPhone`, `specialInstruction`). */
       recipientAltPhone?: string | null;
       specialInstruction?: string | null;
@@ -352,6 +361,18 @@ export class CourierClient {
           ? String(Math.max(0.1, Math.ceil(input.parcelWeightGrams) / 1000))
           : "1";
         const exchange = input.exchange;
+        if (exchange && !paperflyExchangeEligible(input.parcelStatus)) {
+          throw new Error("Paperfly exchange is allowed only before the parcel is delivered, returned or cancelled.");
+        }
+        const problems = validatePaperflyOrder({
+          merchantOrderReference: input.merchantOrderId,
+          customerName: input.recipientName,
+          customerPhone: input.recipientPhone,
+          customerAddress: input.recipientAddress,
+          weightKg,
+          codPaisa: input.codAmountPaisa,
+        });
+        if (problems.length) throw new Error(`Paperfly booking needs: ${problems.join(" ")}`);
         // The library type has no fields for the two documented optional
         // values, but it passes the object through unchanged (validator only
         // checks required fields), so the built payload goes as-is.
@@ -374,12 +395,21 @@ export class CourierClient {
               }
             : null,
         });
-        const result = this.unwrap(
-          await client.createPaperflyOrder(payload as never),
-          provider,
-        );
-        const row = result as { success?: { tracking_number?: string } };
-        const tracking = String(row.success?.tracking_number ?? "");
+        let result: unknown;
+        try {
+          result = this.unwrap(await client.createPaperflyOrder(payload as never), provider);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          // A timeout or network failure is ambiguous: the parcel may exist.
+          // Look it up by reference before reporting a failure; never book again.
+          const recovered = await this.recoverPaperflyByReference(client, input.merchantOrderId).catch(() => null);
+          if (recovered) result = recovered;
+          else if (paperflyAmbiguousFailure(message)) {
+            throw new Error(`BOOKING_UNKNOWN: Paperfly did not confirm this booking (${message.slice(0, 200)}). Check the reference before retrying.`);
+          } else throw error;
+        }
+        const row = result as { success?: { tracking_number?: string; barcode?: string } };
+        const tracking = String(row.success?.tracking_number ?? row.success?.barcode ?? "");
         return {
           consignmentId: tracking,
           trackingNumber: tracking,
@@ -575,6 +605,25 @@ export class CourierClient {
       consignment_id: row.consignment_id ?? "",
       tracking_code: String(row.tracking_code ?? row.consignment_id ?? ""),
       status: row.delivery_status ?? String(row.status ?? ""),
+    };
+  }
+
+  /**
+   * Paperfly ambiguous-booking recovery: look the reference up with the
+   * documented tracking call. Returns a booking-shaped result when the parcel
+   * exists, null when Paperfly has no parcel for the reference.
+   */
+  private async recoverPaperflyByReference(client: RouteXpressInstance, reference: string) {
+    const result = this.unwrap(await client.trackPaperflyOrder(reference), "PAPERFLY");
+    const row = result as { success?: { trackingStatus?: Array<Record<string, string | null>>; tracking_number?: string; barcode?: string } };
+    const tracking = String(row.success?.tracking_number ?? row.success?.barcode ?? "");
+    const journey = row.success?.trackingStatus?.[0];
+    if (!tracking && !journey) return null;
+    return {
+      success: {
+        tracking_number: tracking,
+        barcode: String(row.success?.barcode ?? tracking),
+      },
     };
   }
 

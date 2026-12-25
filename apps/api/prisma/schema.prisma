@@ -2129,9 +2129,14 @@ model CourierWebhookEvent {
   provider    CourierProvider
   dedupeKey   String
   consignment String?
+  /// Provider event name, e.g. Paperfly `parcel.picked` or Steadfast `delivery_status`.
+  eventName   String?
   status      String?
   rawBody     Json?
   processed   Boolean         @default(false)
+  processedAt DateTime?
+  /// Short failure note when processing failed; no secret or token.
+  error       String?
   createdAt   DateTime        @default(now())
 
   @@unique([provider, dedupeKey])
@@ -2212,6 +2217,9 @@ model CodSettlement {
   sellerOrderId        String              @unique
   sellerId             String
   status               CodSettlementStatus @default(EXPECTED)
+  /// SELLER or CENTRAL: which courier account type collected this COD.
+  /// Snapshot from the shipment at creation; null on rows made before this column.
+  accountType          String?
   expectedAmountPaisa  BigInt
   collectedAmountPaisa BigInt?
   collectedAt          DateTime?
@@ -2231,6 +2239,25 @@ model CodSettlement {
 
   @@index([sellerId, status, createdAt])
   @@index([status, createdAt])
+}
+
+/// One Paperfly COD remittance (payout) recorded from provider evidence.
+/// Paperfly's document has no remittance API, so a row needs an Admin-entered
+/// payment reference. Delivered is never equal to paid: the shipment's
+/// CodSettlement still records the seller payable separately.
+model PaperflyRemittance {
+  id                 String   @id @default(cuid())
+  /// CENTRAL or SELLER: account type that received the payout.
+  accountType        String
+  /// Bank/bKash transaction or Paperfly payment reference. Unique: one row per payout.
+  paymentReference   String   @unique
+  amountPaisa        BigInt
+  paidAt             DateTime
+  note               String?
+  recordedByUserId   String
+  createdAt          DateTime @default(now())
+
+  @@index([accountType, paidAt])
 }
 
 /// The parcel travelling back after an approved return. Tracked apart from
