@@ -38,3 +38,10 @@ Shipped: `seller-bulk-booking.tsx` lists ready parcels, one courier choice,
 ## 9. Tracking worker test
 Done: `pathao-tracking.worker.spec.ts` (3 tests) and
 `customer-sms-dispatcher.spec.ts` (4 tests) pass.
+
+## 10. Dispatcher review (2026-12-26)
+- Sends only `shipment:` rows, bounded batch, one run at a time, shutdown waits.
+- Duplicate risk recorded as KI-108: no claim step, and a failed state update
+  leaves the row PENDING. Next fix: SENDING claim + lease, or attempts column.
+- New follow-ups: Admin notification queue with masked phone, Bangla template,
+  retry cap, provider balance/health metric, opt-out per event.
