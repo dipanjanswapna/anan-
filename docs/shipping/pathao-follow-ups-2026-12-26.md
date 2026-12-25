@@ -45,3 +45,9 @@ Done: `pathao-tracking.worker.spec.ts` (3 tests) and
   leaves the row PENDING. Next fix: SENDING claim + lease, or attempts column.
 - New follow-ups: Admin notification queue with masked phone, Bangla template,
   retry cap, provider balance/health metric, opt-out per event.
+
+## 11. Picker to form (2026-12-26)
+Done: the picker now saves `pathaoStoreId`, `pathaoCityId`, `pathaoZoneId`
+and `pathaoAreaId` through the seller identifiers route. Saved values prefill
+the form. Still open: a full Pathao store create request from the seller side
+(needs a seller store route with its own approval rule).
