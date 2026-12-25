@@ -1,0 +1,27 @@
+# Pathao follow-ups — 2026-12-26
+
+## Done in this branch
+- Cached city/zone/area picker (seller) and Admin cache counts + sync.
+- Immutable `quoteSnapshot` on every booking (create and update path).
+- Bulk booking route with per-order result rows.
+- `PathaoTrackingWorker` with env controls and 3 unit tests.
+- Shipment SMS dispatcher for customer status rows.
+
+## Still open
+1. **Reverse pickup** — needs the provider's reverse-order endpoint and its
+   required fields. Do not invent them. Ask Pathao, then add a pure payload
+   builder with a mocked test before wiring.
+2. **Picker → store form** — no seller Pathao store form exists yet. Build the
+   form on top of the picker, submit through the existing store route.
+3. **Seller bulk booking screen** — route exists; UI does not.
+4. **Admin worker health** — last tick, checked/updated/failed counts.
+5. **Live provider run** — no Pathao credentials in this VM.
+6. **Staging migration apply** — no staging database access.
+
+## Code review notes
+- Bulk booking books each order separately; ownership is checked before any
+  call, and an already-booked order is reported `skipped`, never booked twice.
+- Worker uses the booking account of each parcel and the shared
+  `applyStatusUpdate` path; one failure is counted and skipped.
+- SMS dispatcher touches only `shipment:` rows; a failed state update is logged
+  and does not stop the batch.
