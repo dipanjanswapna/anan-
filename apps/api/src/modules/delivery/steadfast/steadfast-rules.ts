@@ -135,3 +135,30 @@ export function steadfastStatusMapping(status: unknown): "PICKED_UP" | "IN_TRANS
       return "UNKNOWN";
   }
 }
+
+export type SteadfastBookingReply = {
+  consignmentId: string;
+  trackingCode: string;
+  status: string | null;
+};
+
+/**
+ * Read the documented create_order reply. The guide shows the parcel under
+ * `consignment`; a flat reply is also accepted. A reply with no consignment id
+ * or tracking code is refused instead of stored as a fake booking.
+ */
+export function parseSteadfastBooking(data: unknown): SteadfastBookingReply {
+  const root = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const nested = (root.consignment && typeof root.consignment === "object" ? root.consignment : null) as Record<string, unknown> | null;
+  const row = nested ?? root;
+  const consignmentId = String(row.consignment_id ?? "").trim();
+  const trackingCode = String(row.tracking_code ?? "").trim();
+  if (!consignmentId && !trackingCode) {
+    throw new Error("Steadfast accepted the request but returned no consignment id or tracking code.");
+  }
+  return {
+    consignmentId: consignmentId || trackingCode,
+    trackingCode: trackingCode || consignmentId,
+    status: typeof row.status === "string" && row.status.trim() ? row.status.trim() : null,
+  };
+}

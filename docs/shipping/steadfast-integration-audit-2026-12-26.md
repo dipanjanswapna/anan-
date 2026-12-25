@@ -92,5 +92,34 @@ bulk booking and COD finance stay blocked until their schemas are confirmed.
 - Exposed keys: repository grep for the pasted key fragments found no match in
   tracked or working files. The owner must still revoke both keys in the
   Steadfast dashboard and create new ones; that action cannot be done here.
+## 11. Phase 2 result — single booking through SteadfastHttp (2026-12-26)
+
+- `DeliveryService.bookDelivery` now sends Steadfast bookings through
+  `SteadfastHttp.createOrder` (`POST /create_order`), not the `routexpress-bd`
+  client. The payload comes from `buildSteadfastOrderPayload`, so only the
+  documented fields go out.
+- Credentials: the seller's own approved STEADFAST account when that account was
+  resolved, otherwise the active central STEADFAST `CourierAccount` row
+  (AES-256-GCM blob decrypted in memory only). No env key is used on this path.
+- Missing or unreadable credentials refuse before any network call with a clear
+  message. No fake tracking number is stored.
+- `parseSteadfastBooking` reads the documented
+  `{ consignment: { consignment_id, tracking_code, status } }` reply and accepts
+  a flat reply. A reply with no id throws instead of creating a shipment row.
+- `steadfast-booking.spec.ts` covers nested, flat and empty replies.
+- Proof: API tsc 0, nest build 0, Jest delivery + COD 24 suites / 179 tests.
+- Still not done: provider return/pickup/COD APIs (not documented), Steadfast
+  webhook HMAC, live booking with real keys, migration apply (none needed here).
+
+## 12. Original note
+
 - Not done yet: Phase 2 — booking still uses `routexpress-bd`, not
   `SteadfastHttp`. Live Steadfast call not made.
+
+## 13. Follow-up ideas
+
+1. Recovery lookup by invoice (`GET /status_by_invoice`) for an ambiguous timeout.
+2. Webhook HMAC over the raw body, plus an idempotency key header.
+3. COD balance and payment rows into Admin courier finance, matched to ANAN COD.
+4. Bulk booking with per-parcel result rows.
+5. Return request screens once the provider documents the endpoints.

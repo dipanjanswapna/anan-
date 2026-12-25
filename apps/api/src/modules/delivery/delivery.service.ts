@@ -32,6 +32,7 @@ import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
+import { decryptCredentials } from "./seller-courier-crypto";
 import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
 import { SellerCouriersService } from "./seller-couriers.service";
 import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermissionInput } from "./courier-permissions.service";
@@ -52,6 +53,8 @@ import {
   type LocationMappingRow,
 } from "./address-rules";
 import { PathaoTokenService } from "./pathao/pathao-token.service";
+import { SteadfastHttp } from "./steadfast/steadfast-http";
+import { buildSteadfastOrderPayload, parseSteadfastBooking } from "./steadfast/steadfast-rules";
 import { pathaoBaseUrl, pathaoBookingScope, pathaoBookingStoreId, pathaoStoreIdValid } from "./pathao/pathao-rules";
 import {
   COURIER_LABELS,
@@ -127,6 +130,7 @@ export class DeliveryService {
     private readonly sellerCouriers: SellerCouriersService,
     private readonly courierPermissions: CourierPermissionsService,
     private readonly pathaoTokens: PathaoTokenService,
+    @Optional() private readonly steadfastHttp: SteadfastHttp = new SteadfastHttp(),
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
     @Optional() private readonly metaConversions?: MetaConversionsService,
     @Optional() private readonly access?: AdminAccessService,
@@ -1463,6 +1467,75 @@ export class DeliveryService {
     return this.sellerCouriers.deletePickup(seller, id);
   }
 
+  /**
+   * Single Steadfast booking through the direct Packzy client. Credentials come
+   * from the seller's own approved account when that account was resolved,
+   * otherwise from the ANAN central account. No env key and no RouteXpress
+   * client is used on this path.
+   */
+  private async bookSteadfastDirect(input: {
+    invoice: string;
+    recipientName: string;
+    recipientPhone: string;
+    recipientAddress: string;
+    codAmountPaisa: bigint;
+    note: string | null;
+    accountType: string;
+    sellerCredentials: Record<string, string> | null;
+  }): Promise<import("./courier-client").CourierBooking> {
+    let credentials: Record<string, string> = {};
+    if (input.accountType === "SELLER" && input.sellerCredentials) {
+      credentials = {
+        STEADFAST_API_KEY: input.sellerCredentials.STEADFAST_API_KEY ?? "",
+        STEADFAST_API_SECRET: input.sellerCredentials.STEADFAST_API_SECRET ?? "",
+      };
+    }
+    if (!credentials.STEADFAST_API_KEY || !credentials.STEADFAST_API_SECRET) {
+      const central = await this.prisma.courierAccount.findFirst({
+        where: { provider: "STEADFAST", isCentral: true, isActive: true },
+        select: { credentialsEncrypted: true },
+      });
+      if (!central?.credentialsEncrypted) {
+        throw new BadRequestException("Steadfast is not configured. Add the central Steadfast account in Admin → Delivery → Steadfast first.");
+      }
+      try {
+        credentials = decryptCredentials(central.credentialsEncrypted);
+      } catch {
+        throw new BadRequestException("The stored Steadfast credentials cannot be read. Re-save them in Admin → Delivery → Steadfast.");
+      }
+    }
+    if (!credentials.STEADFAST_API_KEY || !credentials.STEADFAST_API_SECRET) {
+      throw new BadRequestException("Steadfast needs both the API key and the secret key. Save them in Admin → Delivery → Steadfast.");
+    }
+    let body: Record<string, unknown>;
+    try {
+      body = buildSteadfastOrderPayload({
+        invoice: input.invoice,
+        recipientName: input.recipientName,
+        recipientPhone: input.recipientPhone,
+        recipientAddress: input.recipientAddress,
+        codAmountPaisa: input.codAmountPaisa,
+        note: input.note,
+      });
+    } catch (error) {
+      throw new BadRequestException(error instanceof Error ? error.message : "The Steadfast booking details are incomplete.");
+    }
+    const result = await this.steadfastHttp.createOrder(credentials, body);
+    if (!result.ok || !result.data) {
+      throw new Error(result.message ?? "Steadfast rejected the booking.");
+    }
+    const parsed = parseSteadfastBooking(result.data);
+    return {
+      consignmentId: parsed.consignmentId,
+      trackingNumber: parsed.trackingCode,
+      trackingUrl: `https://portal.packzy.com/track/${parsed.trackingCode}`,
+      codAmountPaisa: input.codAmountPaisa,
+      deliveryChargePaisa: null,
+      providerStatus: parsed.status,
+      raw: result.data,
+    };
+  }
+
   /** Cached Pathao city/zone/area rows for the seller picker. Read-only. */
   async sellerPathaoLocations(authorization: string | undefined, kind?: string, parentId?: number) {
     await this.sellerContext(authorization);
@@ -2035,9 +2108,20 @@ export class DeliveryService {
     });
     let booking;
     try {
-      booking = pathaoContext
-        ? await this.client.bookPathao(bookingInput, pathaoContext)
-        : await this.client.book(provider, bookingInput, credentialOverrides);
+      booking = provider === "STEADFAST"
+        ? await this.bookSteadfastDirect({
+            invoice: merchantOrderId,
+            recipientName: recipient.name,
+            recipientPhone: phone,
+            recipientAddress: recipient.address,
+            codAmountPaisa,
+            note: recipient.note ?? null,
+            accountType: resolved.choice.accountType,
+            sellerCredentials: sellerCreds,
+          })
+        : pathaoContext
+          ? await this.client.bookPathao(bookingInput, pathaoContext)
+          : await this.client.book(provider, bookingInput, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
