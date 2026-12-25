@@ -1,0 +1,270 @@
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { PrismaService } from "../../../database/prisma.service";
+import { CourierClient } from "../courier-client";
+import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto";
+import {
+  missingPaperflyFields,
+  paperflyTokenHealth,
+  savedPaperflyFields,
+} from "./paperfly-rules";
+
+/**
+ * ANAN-owned (central) Paperfly account management.
+ *
+ * What this owns:
+ * - the one central Paperfly `CourierAccount` row with the three documented
+ *   credentials stored AES-256-GCM (field names only in every reply);
+ * - a connection test that proves the credentials by reading the tracking
+ *   endpoint for a dummy reference (books nothing), the same call the seller
+ *   connection test already uses;
+ * - credential rotation with an audit row that lists field names only;
+ * - API health rows for the test calls.
+ *
+ * Not owned here (Paperfly has no such API in the document): pickup store
+ * sync, COD remittance, sandbox host. Booking is not switched to this row in
+ * P3; `bookDelivery` keeps the resolved seller or env credentials.
+ */
+
+export type CentralPaperflyAccountView = {
+  id: string;
+  provider: "PAPERFLY";
+  name: string;
+  isActive: boolean;
+  isDefault: boolean;
+  hasCredentials: boolean;
+  savedFields: string[];
+  token: { health: ReturnType<typeof paperflyTokenHealth> };
+  lastTestedAt: string | null;
+  lastTestError: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type AccountRow = {
+  id: string;
+  provider: string;
+  name: string;
+  isCentral: boolean;
+  isActive: boolean;
+  isDefault: boolean;
+  credentialsEncrypted: string;
+  encryptedFields: string;
+  lastTestedAt: Date | null;
+  lastTestError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+@Injectable()
+export class PaperflyAccountsService {
+  private readonly logger = new Logger(PaperflyAccountsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly client: CourierClient,
+  ) {}
+
+  private async requireRow(id: string): Promise<AccountRow> {
+    const row = await this.prisma.courierAccount.findFirst({ where: { id, provider: "PAPERFLY", isCentral: true } });
+    if (!row) throw new NotFoundException("That Paperfly account does not exist.");
+    return row as AccountRow;
+  }
+
+  private async view(row: AccountRow): Promise<CentralPaperflyAccountView> {
+    const credentials = row.credentialsEncrypted ? decryptCredentials(row.credentialsEncrypted) : {};
+    const hasCredentials = missingPaperflyFields(credentials).length === 0;
+    return {
+      id: row.id,
+      provider: "PAPERFLY",
+      name: row.name,
+      isActive: row.isActive,
+      isDefault: row.isDefault,
+      hasCredentials,
+      savedFields: savedPaperflyFields(row.encryptedFields),
+      token: { health: paperflyTokenHealth({ hasCredentials, lastTestedAt: row.lastTestedAt, lastTestError: row.lastTestError }) },
+      lastTestedAt: row.lastTestedAt?.toISOString() ?? null,
+      lastTestError: row.lastTestError,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  /** Everything the Admin Paperfly screen needs. No credential value is included. */
+  async list() {
+    const rows = (await this.prisma.courierAccount.findMany({
+      where: { provider: "PAPERFLY", isCentral: true },
+      orderBy: { createdAt: "asc" },
+    })) as AccountRow[];
+    return { accounts: await Promise.all(rows.map((row) => this.view(row))) };
+  }
+
+  async create(actorUserId: string, input: Record<string, unknown>) {
+    const missing = missingPaperflyFields(input);
+    if (missing.length) throw new BadRequestException(`Enter the Paperfly credentials: ${missing.join(", ")}.`);
+    const existing = await this.prisma.courierAccount.findFirst({ where: { provider: "PAPERFLY", isCentral: true } });
+    if (existing) throw new ConflictException("A central Paperfly account already exists. Edit it instead of adding a second one.");
+    const { encrypted, fields } = encryptCredentials({
+      PAPERFLY_USERNAME: String(input.PAPERFLY_USERNAME ?? ""),
+      PAPERFLY_PASSWORD: String(input.PAPERFLY_PASSWORD ?? ""),
+      PAPERFLY_API_KEY: String(input.PAPERFLY_API_KEY ?? ""),
+    });
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.courierAccount.create({
+        data: {
+          provider: "PAPERFLY",
+          name: String(input.name ?? "ANAN Paperfly").trim().slice(0, 80),
+          isCentral: true,
+          environment: "production",
+          credentialsEncrypted: encrypted,
+          encryptedFields: fields.join(","),
+          isDefault: input.isDefault === true,
+          createdByUserId: actorUserId,
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId,
+          action: "COURIER_ACCOUNT_CREATED",
+          targetType: "CourierAccount",
+          targetId: created.id,
+          metadata: { provider: "PAPERFLY", savedFields: fields },
+        },
+      });
+      return created;
+    });
+    return { account: await this.view(row as AccountRow), message: "Paperfly account saved. Run a connection test to prove the credentials." };
+  }
+
+  async update(
+    actorUserId: string,
+    id: string,
+    input: { name?: string; isActive?: boolean; isDefault?: boolean; PAPERFLY_USERNAME?: string; PAPERFLY_PASSWORD?: string; PAPERFLY_API_KEY?: string },
+  ) {
+    const row = await this.requireRow(id);
+    const credentialInput = {
+      PAPERFLY_USERNAME: input.PAPERFLY_USERNAME,
+      PAPERFLY_PASSWORD: input.PAPERFLY_PASSWORD,
+      PAPERFLY_API_KEY: input.PAPERFLY_API_KEY,
+    };
+    const provided = Object.entries(credentialInput).filter(([, value]) => value !== undefined).map(([name]) => name);
+    let credentialsEncrypted: string | undefined;
+    let encryptedFields: string | undefined;
+    let rotatedFields: string[] = [];
+    if (provided.length > 0) {
+      // A partial credential set is refused: rotating one field alone would
+      // leave a mixed old/new login, so all three must arrive together.
+      if (provided.length !== 3) {
+        throw new BadRequestException("To change the Paperfly credentials, enter the user name, password and key together.");
+      }
+      const clean = {
+        PAPERFLY_USERNAME: String(input.PAPERFLY_USERNAME ?? "").trim(),
+        PAPERFLY_PASSWORD: String(input.PAPERFLY_PASSWORD ?? "").trim(),
+        PAPERFLY_API_KEY: String(input.PAPERFLY_API_KEY ?? "").trim(),
+      };
+      if (missingPaperflyFields(clean).length) throw new BadRequestException("The Paperfly credentials are incomplete.");
+      const next = encryptCredentials(clean);
+      credentialsEncrypted = next.encrypted;
+      encryptedFields = next.fields.join(",");
+      rotatedFields = next.fields;
+    }
+    const updated = await this.prisma.courierAccount.update({
+      where: { id: row.id },
+      data: {
+        ...(input.name !== undefined ? { name: input.name.trim().slice(0, 80) } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
+        ...(credentialsEncrypted !== undefined ? { credentialsEncrypted, encryptedFields } : {}),
+      },
+    });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorUserId,
+        action: rotatedFields.length ? "COURIER_ACCOUNT_CREDENTIALS_UPDATED" : "COURIER_ACCOUNT_UPDATED",
+        targetType: "CourierAccount",
+        targetId: row.id,
+        metadata: { provider: "PAPERFLY", fields: Object.keys(input), rotatedFields },
+      },
+    });
+    return {
+      account: await this.view(updated as AccountRow),
+      message: rotatedFields.length ? "Paperfly credentials updated. Run a connection test again." : "Paperfly account updated.",
+    };
+  }
+
+  /** Prove the credentials with the documented tracking call for a dummy reference. */
+  async test(actorUserId: string, id: string) {
+    const row = await this.requireRow(id);
+    const credentials = decryptCredentials(row.credentialsEncrypted);
+    if (missingPaperflyFields(credentials).length) {
+      throw new BadRequestException("Save the Paperfly credentials before testing.");
+    }
+    const started = Date.now();
+    try {
+      await this.client.probeConnection("PAPERFLY", { PAPERFLY: credentials });
+      const latencyMs = Date.now() - started;
+      await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: null } });
+      await this.logHealth({ accountId: row.id, action: "ACCOUNT_TEST", ok: true, statusCode: null, latencyMs, errorCode: null, message: "Tracking lookup accepted the credentials" });
+      await this.prisma.adminAuditLog.create({
+        data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "PAPERFLY", ok: true } },
+      });
+      return { ok: true, message: "Paperfly accepted the credentials.", account: await this.view(await this.requireRow(row.id)) };
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : "Paperfly refused the credentials.").slice(0, 300);
+      await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: message } });
+      await this.logHealth({ accountId: row.id, action: "ACCOUNT_TEST", ok: false, statusCode: null, latencyMs: Date.now() - started, errorCode: "PAPERFLY_TEST_FAILED", message });
+      await this.prisma.adminAuditLog.create({
+        data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "PAPERFLY", ok: false } },
+      });
+      return { ok: false, message: `Paperfly refused the test: ${message}`, account: await this.view(await this.requireRow(row.id)) };
+    }
+  }
+
+  /** Recent provider calls: action, status, duration and a short message only. */
+  async health(id?: string) {
+    const rows = await this.prisma.courierApiHealthLog.findMany({
+      where: { provider: "PAPERFLY", ...(id ? { accountId: id } : {}) },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
+    return {
+      failures: rows.filter((row) => !row.ok).length,
+      logs: rows.map((row) => ({
+        id: row.id,
+        action: row.action,
+        ok: row.ok,
+        statusCode: row.statusCode,
+        latencyMs: row.latencyMs,
+        errorCode: row.errorCode,
+        message: row.message,
+        createdAt: row.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  private async logHealth(input: {
+    accountId: string;
+    action: string;
+    ok: boolean;
+    statusCode: number | null;
+    latencyMs: number | null;
+    errorCode: string | null;
+    message: string | null;
+  }) {
+    try {
+      await this.prisma.courierApiHealthLog.create({
+        data: {
+          provider: "PAPERFLY",
+          action: input.action,
+          ok: input.ok,
+          statusCode: input.statusCode,
+          latencyMs: input.latencyMs,
+          errorCode: input.errorCode,
+          message: input.message?.slice(0, 300) ?? null,
+          accountId: input.accountId,
+        },
+      });
+    } catch (error) {
+      this.logger.warn(`Paperfly health log failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    }
+  }
+}

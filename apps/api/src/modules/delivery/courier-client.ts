@@ -10,6 +10,7 @@ import RouteXpress, {
 import { COURIER_SLUGS, COURIER_ENV_VARS, readCredentials, takaToPaisa, type CourierProvider } from "./courier-providers";
 import { PathaoHttp } from "./pathao/pathao-http";
 import { buildPathaoOrderPayload, pathaoBaseUrl, verifyPathaoWebhook, type PathaoOrderInput } from "./pathao/pathao-rules";
+import { buildPaperflyOrderPayload, paperflyEventMapping, verifyPaperflyWebhook } from "./paperfly/paperfly-rules";
 
 /**
  * Thin wrapper over the RouteXpress unified client.
@@ -196,6 +197,9 @@ export class CourierClient {
       /** Paperfly exchange parcel: the customer hands back an item at the
        * door. Only sent when all three fields are present. */
       exchange?: { description: string; pricePaisa: bigint; weightGrams: number } | null;
+      /** Paperfly optional fields (documented `custAltPhone`, `specialInstruction`). */
+      recipientAltPhone?: string | null;
+      specialInstruction?: string | null;
     },
     credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>,
   ): Promise<CourierBooking> {
@@ -348,25 +352,30 @@ export class CourierClient {
           ? String(Math.max(0.1, Math.ceil(input.parcelWeightGrams) / 1000))
           : "1";
         const exchange = input.exchange;
+        // The library type has no fields for the two documented optional
+        // values, but it passes the object through unchanged (validator only
+        // checks required fields), so the built payload goes as-is.
+        const payload = buildPaperflyOrderPayload({
+          merchantOrderReference: input.merchantOrderId,
+          storeName: input.storeName || "ANAN seller",
+          productBrief: input.itemDescription,
+          packagePrice: String(codTaka),
+          weightKg,
+          customerName: input.recipientName,
+          customerAddress: input.recipientAddress,
+          customerPhone: input.recipientPhone,
+          altPhone: input.recipientAltPhone,
+          specialInstruction: input.specialInstruction,
+          exchange: exchange
+            ? {
+                description: exchange.description,
+                priceTaka: String(Number(exchange.pricePaisa) / 100),
+                weightKg: exchange.weightGrams > 0 ? String(Math.max(0.1, Math.ceil(exchange.weightGrams) / 1000)) : weightKg,
+              }
+            : null,
+        });
         const result = this.unwrap(
-          await client.createPaperflyOrder({
-            merchantOrderReference: input.merchantOrderId,
-            storeName: input.storeName || "ANAN seller",
-            productBrief: input.itemDescription,
-            packagePrice: String(codTaka),
-            max_weight: weightKg,
-            customerName: input.recipientName,
-            customerAddress: input.recipientAddress,
-            customerPhone: input.recipientPhone,
-            ...(exchange
-              ? {
-                  orderType: "Exchange",
-                  exchangeDescription: exchange.description.slice(0, 200),
-                  exchangePrice: String(Number(exchange.pricePaisa) / 100),
-                  exchangeWeight: exchange.weightGrams > 0 ? String(Math.max(0.1, Math.ceil(exchange.weightGrams) / 1000)) : weightKg,
-                }
-              : {}),
-          }),
+          await client.createPaperflyOrder(payload as never),
           provider,
         );
         const row = result as { success?: { tracking_number?: string } };
@@ -743,10 +752,11 @@ export class CourierClient {
           const handler = client.getCarrybeeWebhook();
           return handler.verify(body, headers);
         }
-        case "PAPERFLY": {
-          const handler = client.getPaperflyWebhook();
-          return handler.verify(body, headers);
-        }
+        case "PAPERFLY":
+          // Verified locally with constant-time compare against the documented
+          // PFL-Courier-Signature header (legacy header kept accepted). The
+          // library handler reads a different header and uses `!==`.
+          return verifyPaperflyWebhook({ headers, secret: expected });
         case "ECOURIER":
           // EcoCourier exposes no webhook; the status poll covers it.
           return { valid: false, error: "EcoCourier does not send webhooks." };
@@ -796,10 +806,14 @@ export class CourierClient {
       case "PAPERFLY": {
         const payload = record as unknown as PaperflyWebhookPayload;
         const data = payload.data ?? ({} as PaperflyWebhookPayload["data"]);
+        const event = String(payload.event ?? "");
+        const mapping = paperflyEventMapping(event || data.status);
         return {
           consignment: String(data.barcode ?? data.order_number ?? ""),
           merchantOrderId: String(data.merchant_order_reference ?? "") || null,
-          update: mapProviderStatus(provider, String(payload.event ?? data.status ?? ""), String(data.journey ?? "") || null),
+          // Event names are mapped on purpose (parcel.partial and parcel.exchange
+          // are delivery outcomes). An unknown event stays UNKNOWN.
+          update: { providerStatus: event || String(data.status ?? ""), mapping, description: String(data.journey ?? "") || null },
         };
       }
       case "ECOURIER":

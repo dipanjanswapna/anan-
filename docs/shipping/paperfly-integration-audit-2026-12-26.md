@@ -169,3 +169,50 @@ health view, COD reconciliation view.
 - No live Paperfly call; no key used.
 - No browser run.
 - The audit is based on source reading, the installed library and the supplied API text.
+
+## 9. P2 + P3 result (2026-12-26)
+
+P2 adapter:
+
+- `paperfly/paperfly-rules.ts`: `buildPaperflyOrderPayload` sends the two
+  documented optional fields — `custAltPhone` (only when it normalises to a
+  valid BD mobile) and `specialInstruction` (trimmed, non-empty). The library
+  validator only checks required fields and passes the body as JSON, so the
+  local payload shape is cast at the call. Note: ANAN data has no alternate
+  phone or instruction field today, so booking sends them only when such a
+  snapshot key exists (`altPhone` / `specialInstruction` / `note`).
+- Event mapping is deliberate: `parcel.partial` and `parcel.exchange` →
+  `DELIVERED` (same outcome as the tracking `Partial` flag; neither proves COD
+  paid), `parcel.created` → `LABEL_CREATED`, `parcel.picked` → `PICKED_UP`,
+  `parcel.in_transit` → `IN_TRANSIT`, `parcel.out_for_delivery` →
+  `OUT_FOR_DELIVERY`, `parcel.return_to_merchant` / `parcel.returned` →
+  `RETURNED`, cancel/failed → `DELIVERY_FAILED`, anything unknown → `UNKNOWN`.
+- `verifyPaperflyWebhook` compares the documented `PFL-Courier-Signature`
+  header with the stored secret in constant time; the legacy
+  `x-paperfly-webhook-secret` and `Bearer` forms stay accepted; no secret, no
+  webhook (503 from the service). The library verifier is no longer used.
+  No HMAC is claimed: the document does not say whether the header is the raw
+  secret or a hash. `handleWebhook` also checks every non-RedX webhook header
+  against the effective secret (saved over env).
+
+P3 central account:
+
+- `PaperflyAccountsService` + `AdminPaperflyController` under
+  `admin/delivery/paperfly`, `PLATFORM_MANAGE`: `GET/POST accounts`,
+  `PATCH accounts/:id`, `POST accounts/:id/test`, `GET health`. One central
+  PAPERFLY `CourierAccount` row on the existing model (no schema change).
+- Three credentials encrypted with AES-256-GCM; replies, audit metadata and
+  health rows carry field names only. Rotation needs all three fields and
+  writes `COURIER_ACCOUNT_CREDENTIALS_UPDATED`.
+- Test calls the tracking endpoint for a dummy reference (same probe as the
+  seller test; books nothing). Health: `MISSING` / `UNTESTED` / `OK` /
+  `FAILED`; never `OK` without a real test.
+- Admin page `/admin/delivery/paperfly` (proxy allow list extended, nav item)
+  with create form, token health, test, credential rotation and health list.
+- Booking is not switched to the central row in P3. Paperfly has no pickup
+  store list and no remittance API in the document, so neither is built.
+
+Checks: `prisma validate` 0, API `tsc --noEmit` 0, `nest build` 0, Jest
+`src/modules/delivery` + `cod-payout-recon.spec.ts` 14 suites / 117 tests
+pass, web `tsc --noEmit` 0, ESLint 0 on changed files. Not verified: live
+Paperfly call, signed-in browser run, Paperfly confirmations in §7.

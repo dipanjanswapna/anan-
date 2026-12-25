@@ -37,6 +37,10 @@ with their own account always book with their own keys.
    - `storeName`, `productBrief`, `packagePrice` (COD amount in taka)
    - `max_weight` — the seller's declared parcel weight in kg (default 1)
    - `customerName`, `customerAddress`, `customerPhone`
+   - optional `custAltPhone` (only when a valid BD mobile is present) and
+     `specialInstruction` (non-empty text only). ANAN has no stored
+     alternate-phone or instruction field yet, so these are sent only when
+     the order snapshot carries one.
 3. On success ANAN stores the tracking number/barcode and shows a track
    link. Booking is idempotent per seller order — booking twice returns the
    same parcel instead of charging twice.
@@ -61,8 +65,23 @@ delivery charge estimate then includes the +50% return-leg surcharge.
   the normal COD flow.
 - Cancel: `POST https://api.paperfly.com.bd/api/v1/cancel-order` with
   `{ "order_id": "<merchant reference>" }`.
-- Webhooks: `/api/v1/delivery/webhooks/paperfly` (secret in
-  `PAPERFLY_WEBHOOK_SECRET`).
+- Webhooks: `/api/v1/delivery/webhooks/paperfly`. Verified in
+  `handleWebhook` against the documented `PFL-Courier-Signature` header in
+  constant time (legacy `x-paperfly-webhook-secret` and Bearer kept
+  accepted), using the Admin-saved secret or `PAPERFLY_WEBHOOK_SECRET`. No
+  secret means 503. Events map on purpose: `parcel.partial` and
+  `parcel.exchange` → DELIVERED, `parcel.return_to_merchant` → RETURNED,
+  unknown events stay UNKNOWN. The document does not say whether the header
+  is a raw secret or a hash, so no HMAC verification is claimed.
+
+## Central account
+
+Admin → Delivery → Paperfly account (`/admin/delivery/paperfly`) stores the
+ANAN-owned Paperfly user name, password and key encrypted, tests them with
+the tracking lookup for a dummy reference, rotates all three together
+(audited, field names only) and shows API health. Booking still uses the
+seller or server credentials until the booking phase. Paperfly provides no
+pickup store list or remittance API, so neither is built.
 
 ## Charge estimate
 

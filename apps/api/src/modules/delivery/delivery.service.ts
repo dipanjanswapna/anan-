@@ -1644,6 +1644,9 @@ export class DeliveryService {
       zip: str(s.postalCode),
       division: str(s.division),
       district: str(s.district),
+      // Optional snapshot keys only; absent on today's snapshots.
+      altPhone: normalizeBdPhone(str(s.altPhone) || str(s.alternatePhone)),
+      specialInstruction: str(s.specialInstruction) || str(s.note) || str(s.deliveryNote),
     };
   }
 
@@ -1876,6 +1879,8 @@ export class DeliveryService {
       recipientArea: ids.ecourierArea ?? recipient.area,
       recipientZip: ids.ecourierZip ?? recipient.zip,
       parcelWeightGrams: sellerOrder.parcelWeightGrams ?? sellerOrder.billableWeightGrams ?? null,
+      recipientAltPhone: recipient.altPhone || null,
+      specialInstruction: recipient.specialInstruction || null,
     };
     let booking;
     try {
@@ -2223,15 +2228,16 @@ export class DeliveryService {
         : { valid: false, error: "Invalid RedX webhook token." };
     } else {
       verification = await this.client.verifyWebhook(provider, body as string | object, headerBag);
-      if (!verification.valid && saved) {
+      if (!verification.valid) {
         const candidates = [
           headerBag.authorization?.replace(/^Bearer\s+/i, ""),
           headerBag["api-access-token"],
           headerBag["x-pathao-merchant-webhook-integration-secret"],
           headerBag["x-carrybee-webhook-signature"],
+          headerBag["pfl-courier-signature"],
           headerBag["x-paperfly-webhook-secret"],
         ].filter((value): value is string => typeof value === "string" && value.length > 0);
-        if (matchesAnySecret(candidates, saved)) verification = { valid: true };
+        if (matchesAnySecret(candidates, expectedSecret)) verification = { valid: true };
       }
     }
     if (!envSecret && !saved) {

@@ -15,6 +15,8 @@ import { PathaoAccountsService } from "./pathao/pathao-accounts.service";
 import { AdminPathaoController } from "./pathao/pathao.controller";
 import { RedxAccountsService } from "./redx/redx-accounts.service";
 import { AdminRedxController } from "./redx/redx.controller";
+import { PaperflyAccountsService } from "./paperfly/paperfly-accounts.service";
+import { AdminPaperflyController } from "./paperfly/paperfly.controller";
 
 @Module({
   imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
@@ -22,6 +24,7 @@ import { AdminRedxController } from "./redx/redx.controller";
     AdminDeliveryController,
     AdminPathaoController,
     AdminRedxController,
+    AdminPaperflyController,
     DeliveryController,
     SellerDeliveryController,
     BuyerDeliveryController,
@@ -36,6 +39,7 @@ import { AdminRedxController } from "./redx/redx.controller";
     PathaoTokenService,
     PathaoAccountsService,
     RedxAccountsService,
+    PaperflyAccountsService,
   ],
   exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
 })
