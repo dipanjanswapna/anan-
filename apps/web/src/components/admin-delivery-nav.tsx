@@ -29,6 +29,7 @@ const ITEMS: DeliveryNavItem[] = [
   { label: "Tracking monitor", detail: "Live tracking board (later phase)" },
   { label: "Returns & RTO", href: "/admin/returns", detail: "Return and dispute queue" },
   { label: "COD reconciliation", href: "/admin/delivery", detail: "COD settlement tab" },
+  { label: "Booking failures", href: "/admin/delivery/booking-failures", detail: "Failed and retried courier bookings" },
   { label: "Delivery audit logs", href: "/admin/audit", detail: "Server audit log" },
 ];
 

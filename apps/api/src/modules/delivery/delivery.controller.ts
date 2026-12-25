@@ -28,6 +28,11 @@ export class AdminDeliveryController {
     return this.delivery.adminOverview(authorization);
   }
 
+  @Get("booking-failures")
+  bookingFailures(@Headers("authorization") authorization?: string) {
+    return this.delivery.adminBookingFailures(authorization);
+  }
+
   @Get("rates")
   rates(@Headers("authorization") authorization?: string) {
     return this.delivery.adminRates(authorization);

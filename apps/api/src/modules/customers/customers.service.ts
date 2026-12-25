@@ -261,7 +261,7 @@ export class CustomersService {
     const makeDefault = input.isDefault === true || !(await this.prisma.customerAddress.findFirst({ where: { userId }, select: { id: true } }));
     const address = await this.prisma.$transaction(async (tx) => {
       if (makeDefault) await tx.customerAddress.updateMany({ where: { userId }, data: { isDefault: false } });
-      return tx.customerAddress.create({
+      const created = await tx.customerAddress.create({
         data: {
           userId,
           label: input.label?.trim() || "Home",
@@ -287,6 +287,16 @@ export class CustomersService {
           isDefault: makeDefault,
         },
       });
+      await tx.customerAddressAudit.create({
+        data: {
+          addressId: created.id,
+          customerId: userId,
+          action: "CREATED",
+          changedFields: Object.keys(created),
+          snapshot: created as never,
+        },
+      });
+      return created;
     });
     return { address, message: "Delivery address saved." };
   }
@@ -298,6 +308,7 @@ export class CustomersService {
       select: { id: true, isDefault: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true },
     });
     if (!existing) throw new NotFoundException("Address not found.");
+    const before = await this.prisma.customerAddress.findFirst({ where: { id, userId } });
     if (input.phone !== undefined && !isValidBdMobile(input.phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the recipient, for example 01700000000.");
     if (input.altPhone && !isValidBdMobile(input.altPhone)) throw new BadRequestException("The alternate phone is not a valid Bangladeshi mobile number.");
     const geo = validateGeoIds({
@@ -345,6 +356,18 @@ export class CustomersService {
         });
         if (next) await tx.customerAddress.update({ where: { id: next.id }, data: { isDefault: true } });
       }
+      const prior = (before ?? {}) as Record<string, unknown>;
+      const after = updated as unknown as Record<string, unknown>;
+      const changedFields = Object.keys(updated).filter((key) => !["updatedAt", "createdAt"].includes(key) && String(prior[key] ?? "") !== String(after[key] ?? ""));
+      await tx.customerAddressAudit.create({
+        data: {
+          addressId: updated.id,
+          customerId: userId,
+          action: "UPDATED",
+          changedFields,
+          snapshot: updated as never,
+        },
+      });
       return updated;
     });
     return { address, message: "Delivery address updated." };
@@ -355,6 +378,15 @@ export class CustomersService {
     const existing = await this.prisma.customerAddress.findFirst({ where: { id, userId } });
     if (!existing) throw new NotFoundException("Address not found.");
     await this.prisma.$transaction(async (tx) => {
+      await tx.customerAddressAudit.create({
+        data: {
+          addressId: existing.id,
+          customerId: userId,
+          action: "DELETED",
+          changedFields: [],
+          snapshot: existing as never,
+        },
+      });
       await tx.customerAddress.delete({ where: { id } });
       if (existing.isDefault) {
         const next = await tx.customerAddress.findFirst({

@@ -2241,6 +2241,22 @@ model CodSettlement {
   @@index([status, createdAt])
 }
 
+/// Append-only audit of customer delivery-address changes. No foreign key to
+/// CustomerAddress, so the history stays after an address is deleted.
+model CustomerAddressAudit {
+  id            String   @id @default(cuid())
+  addressId     String
+  customerId    String
+  action        String
+  changedFields String[] @default([])
+  snapshot      Json?
+  actorRole     String   @default("CUSTOMER")
+  createdAt     DateTime @default(now())
+
+  @@index([addressId, createdAt])
+  @@index([customerId, createdAt])
+}
+
 /// One Paperfly COD remittance (payout) recorded from provider evidence.
 /// Paperfly's document has no remittance API, so a row needs an Admin-entered
 /// payment reference. Delivered is never equal to paid: the shipment's

@@ -35,6 +35,39 @@ export function redxCredentialValues(
   return values;
 }
 
+/**
+ * Strip personal data before a courier webhook body is stored for replay and
+ * audit. Only provider references, status words, amounts and timestamps stay.
+ * Recipient / customer names, phones, emails, addresses and notes are dropped.
+ * Unknown keys are dropped too, so a new provider field cannot leak PII in.
+ */
+export function sanitizeWebhookPayload(body: unknown): Record<string, unknown> {
+  const allowed = new Set([
+    "id", "event", "notification_type", "type", "status", "delivery_status", "order_status",
+    "return_status", "consignment_id", "consignment", "invoice", "merchant_order_id",
+    "merchant_order_reference", "order_number", "barcode", "tracking_code", "cod_amount",
+    "delivery_charge", "amount", "payment_id", "payment_reference", "reason", "journey",
+    "message", "tracking_message", "updated_at", "timestamp", "date", "time", "created_at",
+    "account_type", "merchant_id", "store_id", "hub_id", "city_id", "zone_id", "area_id",
+  ]);
+  const clean = (value: unknown): Record<string, unknown> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    const out: Record<string, unknown> = {};
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      if (key === "data" && raw && typeof raw === "object" && !Array.isArray(raw)) {
+        const nested = clean(raw);
+        if (Object.keys(nested).length) out.data = nested;
+        continue;
+      }
+      if (!allowed.has(key)) continue;
+      if (typeof raw === "string") out[key] = raw.slice(0, 300);
+      else if (typeof raw === "number" || typeof raw === "boolean" || raw === null) out[key] = raw;
+    }
+    return out;
+  };
+  return clean(body);
+}
+
 /** True when any supplied value equals the stored secret (constant-time). */
 export function matchesAnySecret(candidates: string[], secret: string): boolean {
   if (!secret) return false;

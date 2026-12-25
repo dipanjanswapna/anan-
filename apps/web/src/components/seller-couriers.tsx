@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, LoaderCircle, MapPin, PlugZap, ShieldCheck, Star, Trash2 } from "lucide-react";
 import { toast } from "@/components/toast";
+import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 
 type Courier = {
   provider: string;
@@ -251,13 +252,34 @@ export function SellerCouriers() {
       <section className="rounded-[4px] border border-[#ece4f5] bg-white p-4 sm:p-5">
         <h2 className="flex items-center gap-2 text-[15px] font-extrabold text-[#282C3F]"><MapPin size={17} className="text-brand-600" /> Pickup addresses</h2>
         <p className="mt-1 text-[12px] text-[#535766]">The courier collects parcels from here. Keep a shop, warehouse or home address, and choose the default.</p>
+        <div className="mt-3">
+          <BangladeshAddressPicker
+            value={{
+              division: pickupForm.division,
+              district: pickupForm.district,
+              upazila: pickupForm.upazila,
+              postalCode: pickupForm.postalCode,
+            }}
+            onChange={(patch: GeoPatch) =>
+              setPickupForm((v) => ({
+                ...v,
+                ...(patch.division !== undefined ? { division: patch.division } : {}),
+                ...(patch.district !== undefined ? { district: patch.district } : {}),
+                ...(patch.upazila !== undefined ? { upazila: patch.upazila } : {}),
+                ...(patch.postalCode !== undefined ? { postalCode: patch.postalCode } : {}),
+              }))
+            }
+          />
+        </div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {(Object.keys(pickupForm) as (keyof typeof pickupForm)[]).map((key) => (
-            <label key={key} className="block">
-              <span className={labelClass}>{key === "addressLine" ? "Full address *" : key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
-              <input value={pickupForm[key]} onChange={(e) => setPickupForm((v) => ({ ...v, [key]: e.target.value }))} className={fieldClass} />
-            </label>
-          ))}
+          {(Object.keys(pickupForm) as (keyof typeof pickupForm)[])
+            .filter((key) => !["division", "district", "upazila", "postalCode"].includes(key))
+            .map((key) => (
+              <label key={key} className="block">
+                <span className={labelClass}>{key === "addressLine" ? "Full address *" : key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
+                <input value={pickupForm[key]} onChange={(e) => setPickupForm((v) => ({ ...v, [key]: e.target.value }))} className={fieldClass} />
+              </label>
+            ))}
         </div>
         <button type="button" disabled={busy === "pickup-add" || !pickupForm.addressLine.trim()} onClick={() => void addPickup()} className="mt-3 h-9 rounded-lg bg-brand-600 px-3 text-[12px] font-bold text-white disabled:opacity-50">{busy === "pickup-add" ? "Saving…" : "Add pickup address"}</button>
         <div className="mt-4 space-y-2">

@@ -37,7 +37,7 @@ import { CourierPermissionsService, type GlobalPermissionInput, type SellerPermi
 import { databaseApprovalFilter, matchesQueueFilter, parseQueueStatus } from "./courier-account-queue";
 import { estimatePaperflyChargePaisa, paperflyZone } from "./paperfly-charge";
 import { paperflyCancelEligible } from "./paperfly/paperfly-rules";
-import { matchesAnySecret, redxCredentialValues } from "./webhook-auth";
+import { matchesAnySecret, redxCredentialValues, sanitizeWebhookPayload } from "./webhook-auth";
 import { validateGeoIds } from "../../common/bd-geo";
 import { isValidBdMobile } from "../../common/bd-phone";
 import { pickupUsableForBooking } from "./pickup-policy";
@@ -1651,33 +1651,6 @@ export class DeliveryService {
     return pathaoBookingStoreId({ accountType: "CENTRAL", centralStoreId: store?.storeId, sellerStoreIds: [] });
   }
 
-  private recipientOf(snapshot: unknown) {
-    const s = (snapshot ?? {}) as Record<string, unknown>;
-    const str = (v: unknown, fallback = "") => (typeof v === "string" && v.trim() ? v.trim() : fallback);
-    const addressParts = [
-      str(s.addressLine),
-      str(s.area),
-      str(s.upazila),
-      str(s.district),
-      str(s.division),
-      str(s.postalCode),
-    ].filter(Boolean);
-    return {
-      name: str(s.recipientName) || str(s.name) || "Customer",
-      phone: normalizeBdPhone(str(s.phone)),
-      address: addressParts.join(", ") || "Bangladesh",
-      city: str(s.district) || str(s.division) || "Dhaka",
-      thana: str(s.upazila) || str(s.area) || str(s.district) || "Unknown",
-      area: str(s.area) || str(s.upazila) || "Unknown",
-      zip: str(s.postalCode),
-      division: str(s.division),
-      district: str(s.district),
-      // Optional snapshot keys only; absent on today's snapshots.
-      altPhone: normalizeBdPhone(str(s.altPhone) || str(s.alternatePhone)),
-      specialInstruction: str(s.specialInstruction) || str(s.note) || str(s.deliveryNote),
-    };
-  }
-
   /**
    * Record one booking attempt in the append-only history. A retry always
    * adds a new row; the earlier failure is never overwritten. The shipment
@@ -2363,7 +2336,7 @@ export class DeliveryService {
     let claimed: { id: string; processed?: boolean } | null = null;
     try {
       claimed = await this.prisma.courierWebhookEvent.create({
-        data: { provider, dedupeKey, consignment: parsed.consignment, eventName, status: parsed.update.providerStatus, rawBody: record as never, processed: false },
+        data: { provider, dedupeKey, consignment: parsed.consignment, eventName, status: parsed.update.providerStatus, rawBody: sanitizeWebhookPayload(record) as never, processed: false },
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -2849,6 +2822,61 @@ export class DeliveryService {
         failureReason: s.failureReason, failedAttemptCount: s.failedAttemptCount,
         lastFailedAttemptAt: s.lastFailedAttemptAt?.toISOString() ?? null,
         updatedAt: s.updatedAt.toISOString(),
+      })),
+    };
+  }
+
+  /**
+   * Admin: booking failures and retries across all sellers. Shows the last
+   * short provider error and recent failed attempts; no credential, token or
+   * request body is included.
+   */
+  async adminBookingFailures(authorization?: string) {
+    await this.staffContext(authorization);
+    const rows = await this.prisma.courierShipment.findMany({
+      where: { OR: [{ lastBookingError: { not: null } }, { bookingAttempts: { gt: 0 }, trackingNumber: "" }] },
+      orderBy: [{ lastFailedAttemptAt: "desc" }, { updatedAt: "desc" }],
+      take: 100,
+      include: {
+        sellerOrder: { select: { id: true, orderId: true, seller: { select: { storeName: true } } } },
+      },
+    });
+    const attempts = rows.length
+      ? await this.prisma.courierBookingAttempt.findMany({
+          where: { shipmentId: { in: rows.map((row) => row.id) } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, shipmentId: true, success: true, failureCode: true, failureMessage: true, attemptNumber: true, createdAt: true },
+        })
+      : [];
+    const attemptsByShipment = new Map<string, typeof attempts>();
+    for (const attempt of attempts) {
+      const list = attemptsByShipment.get(attempt.shipmentId) ?? [];
+      if (list.length < 5) list.push(attempt);
+      attemptsByShipment.set(attempt.shipmentId, list);
+    }
+    return {
+      failures: rows.map((row) => ({
+        shipmentId: row.id,
+        sellerOrderId: row.sellerOrderId,
+        orderId: row.sellerOrder.orderId,
+        sellerName: row.sellerOrder.seller.storeName,
+        provider: row.provider,
+        accountType: row.accountType,
+        status: row.status,
+        trackingNumber: row.trackingNumber || null,
+        bookingAttempts: row.bookingAttempts,
+        lastBookingError: row.lastBookingError,
+        failureReason: row.failureReason,
+        lastFailedAttemptAt: row.lastFailedAttemptAt?.toISOString() ?? null,
+        updatedAt: row.updatedAt.toISOString(),
+        attempts: (attemptsByShipment.get(row.id) ?? []).map((attempt) => ({
+          id: attempt.id,
+          success: attempt.success,
+          failureCode: attempt.failureCode,
+          failureMessage: attempt.failureMessage,
+          attemptNumber: attempt.attemptNumber,
+          createdAt: attempt.createdAt.toISOString(),
+        })),
       })),
     };
   }

@@ -64,6 +64,7 @@ type Payload = {
 };
 
 type Courier = { provider: string; label: string; enabled: boolean; ready: boolean };
+type PickupOption = { id: string; label: string; isDefault: boolean; isActive?: boolean; verificationStatus?: string; addressLine: string; district: string | null };
 
 const filters: Array<{ value: string; label: string }> = [
   { value: "ALL", label: "All orders" },
@@ -121,6 +122,8 @@ export function SellerOrders() {
   const [couriers, setCouriers] = useState<Courier[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [choices, setChoices] = useState<Record<string, string>>({});
+  const [pickupChoices, setPickupChoices] = useState<Record<string, string>>({});
+  const [pickupOptions, setPickupOptions] = useState<PickupOption[]>([]);
   const [parcels, setParcels] = useState<Record<string, { weightGrams?: string; lengthCm?: string; widthCm?: string; heightCm?: string }>>({});
   const [busy, setBusy] = useState("");
   const [loading, setLoading] = useState(true);
@@ -156,6 +159,14 @@ export function SellerOrders() {
         setCouriers(Array.isArray(data.couriers) ? data.couriers : []);
       } catch {
         // The courier list is optional; the rest of the page still works.
+      }
+      try {
+        const response = await fetch("/api/seller/delivery/pickup-addresses", { cache: "no-store" });
+        if (!response.ok) return;
+        const data = await response.json();
+        setPickupOptions(Array.isArray(data.pickups) ? data.pickups : []);
+      } catch {
+        // Pickup list is optional; the server still applies the default pickup.
       }
     })();
   }, []);
@@ -228,10 +239,11 @@ export function SellerOrders() {
     }
     setBusy(`book:${order.id}`);
     try {
+      const pickupAddressId = pickupChoices[order.id] || "";
       const data = await api(`/api/seller/delivery/orders/${order.id}/book`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ provider }),
+        body: JSON.stringify({ provider, ...(pickupAddressId ? { pickupAddressId } : {}) }),
       });
       toast(data.message ?? "Parcel booked.");
       await refresh();
@@ -487,6 +499,21 @@ export function SellerOrders() {
                             </option>
                           ))}
                         </select>
+                        {pickupOptions.length > 0 ? (
+                          <select
+                            aria-label="Pickup address for this parcel"
+                            className="h-9 max-w-[210px] rounded-lg border border-[#D5DEE6] px-2 text-[11px] font-semibold text-[#22303F]"
+                            value={pickupChoices[order.id] ?? (pickupOptions.find((pickup) => pickup.isDefault)?.id ?? "")}
+                            onChange={(event) => setPickupChoices((current) => ({ ...current, [order.id]: event.target.value }))}
+                          >
+                            {pickupOptions.map((pickup) => (
+                              <option key={pickup.id} value={pickup.id} disabled={pickup.isActive === false || ["REJECTED", "FLAGGED", "SUSPENDED"].includes(pickup.verificationStatus ?? "")}>
+                                {pickup.label || pickup.addressLine}{pickup.isDefault ? " (default)" : ""}
+                                {pickup.verificationStatus && pickup.verificationStatus !== "VERIFIED" && pickup.verificationStatus !== "UNVERIFIED" ? ` · ${pickup.verificationStatus.toLowerCase()}` : ""}
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
                         <button
                           type="button"
                           disabled={busy === `book:${order.id}` || !order.parcelReadyAt}

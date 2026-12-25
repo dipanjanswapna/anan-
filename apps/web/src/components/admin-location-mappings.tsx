@@ -329,9 +329,9 @@ export function AdminLocationMappings() {
             No mapping yet. Add a verified row for each destination a courier must serve.
           </p>
         )}
-        {rows.length ? (
-          <p className="mt-2 text-[10.5px] text-[#8E99A5]">Last change list loaded {formatWhen(new Date().toISOString())}.</p>
-        ) : null}
+        <p className="mt-2 text-[10.5px] text-[#8E99A5]">
+          Booking checks saved mappings live on every request, so a change applies to the next booking. Only VERIFIED rows are used.
+        </p>
       </section>
     </div>
   );
