@@ -1643,7 +1643,7 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - **Verified:** Local typecheck, API build and unit tests only. Not verified: migration `20261228000000_courier_permissions_and_approval` on a real database, any live provider call, signed-in browser run of `/admin/delivery/permissions` or `/admin/delivery/approvals`, a completed web production build in this environment.
 - **State:** Open — engine, approval API, Admin permission page, Admin approval queue and seller approval display shipped on this branch; migration replay, browser/live proof, seller-override UI and the resolver's pickup/serviceability inputs still missing.
 
-## KI-106: Shipment-status customer SMS rows have no dispatcher
+## KI-106: RESOLVED — shipment-status customer SMS rows have a dispatcher (2026-12-26)
 
 - Evidence: `DeliveryService.applyStatusUpdate` writes a `CustomerNotification`
   row with `status = PENDING` for OUT_FOR_DELIVERY, DELIVERED,
@@ -1652,6 +1652,7 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   message. No worker reads PENDING shipment-status rows.
 - Effect: the rows are an accurate queue record, but no SMS leaves the server
   for a shipment status until a dispatcher exists.
-- Next action: add `notifyShipmentStatus` to `CustomerNotificationHandler` and
-  call it after the status transaction, with the same SKIPPED/SENT/FAILED
-  rules as the order-placed message.
+- Fix: `CustomerSmsDispatcher` sends PENDING `shipment:` rows each minute.
+  Env: `CUSTOMER_SMS_DISPATCH_ENABLED`, `CUSTOMER_SMS_DISPATCH_INTERVAL_MS`,
+  `CUSTOMER_SMS_DISPATCH_BATCH`. No provider: SKIPPED; gateway error: FAILED
+  and the batch continues. Tests: `customer-sms-dispatcher.spec.ts` (4).

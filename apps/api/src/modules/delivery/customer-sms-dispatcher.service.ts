@@ -1,0 +1,112 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { PrismaService } from "../../database/prisma.service";
+import { OtpDeliveryService } from "../auth/otp-delivery.service";
+
+/**
+ * Sends the PENDING shipment-status SMS rows that DeliveryService queues.
+ *
+ * - Only rows with dedupeKey starting `shipment:` are touched, so the
+ *   order-placed handler keeps ownership of its own rows.
+ * - Bounded batch per tick, oldest first; one failure never stops the batch.
+ * - No SMS provider: rows become SKIPPED with the reason, not FAILED.
+ * - A phone that disappeared from the row: SKIPPED, never a guessed number.
+ * - One run at a time; shutdown waits for the run in flight.
+ * - Enable with CUSTOMER_SMS_DISPATCH_ENABLED=true; default on outside tests.
+ */
+@Injectable()
+export class CustomerSmsDispatcher implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(CustomerSmsDispatcher.name);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private inFlight: Promise<void> | null = null;
+  private stopping = false;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly sms: OtpDeliveryService,
+  ) {}
+
+  private enabled(): boolean {
+    const flag = (process.env.CUSTOMER_SMS_DISPATCH_ENABLED ?? "").trim().toLowerCase();
+    if (flag === "true") return true;
+    if (flag === "false") return false;
+    return process.env.NODE_ENV !== "test";
+  }
+
+  private intervalMs(): number {
+    const raw = Number(process.env.CUSTOMER_SMS_DISPATCH_INTERVAL_MS ?? 60_000);
+    return Number.isFinite(raw) && raw >= 15_000 ? Math.floor(raw) : 60_000;
+  }
+
+  onModuleInit(): void {
+    if (!this.enabled()) return;
+    this.timer = setInterval(() => void this.tick(), this.intervalMs());
+    this.timer.unref?.();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    this.stopping = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    if (this.inFlight) await this.inFlight.catch(() => undefined);
+  }
+
+  tick(): Promise<void> {
+    if (this.stopping) return Promise.resolve();
+    if (this.inFlight) return this.inFlight;
+    const run: Promise<void> = this.runOnce()
+      .then(() => undefined)
+      .catch((error) => this.logger.warn(`Customer SMS tick failed: ${error instanceof Error ? error.message : "unknown error"}`))
+      .finally(() => { this.inFlight = null; });
+    this.inFlight = run;
+    return run;
+  }
+
+  async runOnce(): Promise<{ checked: number; sent: number; skipped: number; failed: number }> {
+    const batch = Math.min(50, Math.max(1, Number(process.env.CUSTOMER_SMS_DISPATCH_BATCH ?? 20) || 20));
+    const rows = await this.prisma.customerNotification.findMany({
+      where: {
+        channel: "SMS",
+        status: "PENDING",
+        dedupeKey: { startsWith: "shipment:" },
+      },
+      orderBy: { createdAt: "asc" },
+      take: batch,
+      select: { id: true, recipient: true, body: true },
+    });
+    const configured = this.sms.isConfigured();
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const row of rows) {
+      if (this.stopping) break;
+      if (!row.recipient?.trim()) {
+        await this.mark(row.id, { status: "SKIPPED", error: "No phone number on the notification row." });
+        skipped += 1;
+        continue;
+      }
+      if (!configured) {
+        await this.mark(row.id, { status: "SKIPPED", error: "SMS provider is not configured in this environment." });
+        skipped += 1;
+        continue;
+      }
+      try {
+        await this.sms.sendText(row.recipient, row.body);
+        await this.mark(row.id, { status: "SENT", provider: this.sms.provider, sentAt: new Date(), error: null });
+        sent += 1;
+      } catch (error) {
+        failed += 1;
+        const message = error instanceof Error ? error.message.slice(0, 300) : "SMS send failed.";
+        await this.mark(row.id, { status: "FAILED", provider: this.sms.provider, error: message });
+        this.logger.warn(`Shipment SMS failed for notification ${row.id}: ${message}`);
+      }
+    }
+    return { checked: rows.length, sent, skipped, failed };
+  }
+
+  private async mark(id: string, data: { status: "SENT" | "SKIPPED" | "FAILED"; error: string | null; provider?: string; sentAt?: Date }) {
+    // A failed state update must not stop the batch: log and move on.
+    await this.prisma.customerNotification.update({ where: { id }, data }).catch((error) => {
+      this.logger.warn(`Shipment SMS state update failed for ${id}: ${error instanceof Error ? error.message : "unknown error"}`);
+    });
+  }
+}

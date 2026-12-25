@@ -20,6 +20,7 @@ import { AdminPaperflyController } from "./paperfly/paperfly.controller";
 import { PaperflyTrackingWorker } from "./paperfly/paperfly-tracking.worker";
 import { SteadfastHttp } from "./steadfast/steadfast-http";
 import { PathaoTrackingWorker } from "./pathao/pathao-tracking.worker";
+import { CustomerSmsDispatcher } from "./customer-sms-dispatcher.service";
 import { SteadfastAccountsService } from "./steadfast/steadfast-accounts.service";
 import { AdminSteadfastController } from "./steadfast/steadfast.controller";
 import { LocationMappingService } from "./location-mapping.service";
@@ -55,6 +56,7 @@ import { AdminPickupController } from "./admin-pickup.controller";
     PaperflyTrackingWorker,
     SteadfastHttp,
     PathaoTrackingWorker,
+    CustomerSmsDispatcher,
     SteadfastAccountsService,
     LocationMappingService,
     AdminPickupService,
