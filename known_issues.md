@@ -1,3 +1,15 @@
+## KI-105 — Steadfast integration gap and leaked keys (2026-12-26)
+
+- Evidence: `docs/shipping/steadfast-integration-audit-2026-12-26.md`.
+  Steadfast still books through `routexpress-bd`, has no direct Packzy
+  client, no central account row, no pickup/bulk/return/payment APIs, and
+  webhook auth is shared-secret based, not raw-body HMAC-SHA256.
+- Security: a Steadfast API key/secret was exposed in chat. The owner must
+  revoke it in Steadfast and create new keys stored only as server secrets.
+- Next action: Phase 1 direct `SteadfastHttp` + pure rules + central
+  encrypted account and mocked tests. Do not implement `create_pickup_request`
+  until its request schema and account policy are confirmed.
+
 # ANAN — Known issues, risks and launch blockers
 
 > Updated 2026-12-18 (Cloudflare integration audit and plan added, KI-091/KI-092 opened; Supabase PostgreSQL live connection, production migration state verified, restored race/auth regression tests 45 passing, KI-010/KI-017/KI-022/KI-049/KI-050/KI-063–KI-071/KI-074/KI-080 updated). Earlier 2026-12-17: cart, checkout and product delivery-check UI refresh verified locally only, KI-085; dynamic delivery charge wired through cart/checkout/public estimates, KI-084; customer order history added, KI-083; in-house performance and analytics system added, KI-082; full-app review added; repeatable runner `scripts/auto-review.mjs`; web build warnings registered as KI-081. Evidence-based risk register. Keep items open until the code fix is merged and verified. “Not verified” is not proof of failure.
