@@ -30,3 +30,11 @@
 Blocked: no verified pickup endpoint for Steadfast or Pathao (see KI-107).
 The batch records request and handover only. Add the provider call only after
 the official document gives the endpoint, headers and body.
+
+## 8. Bulk booking screen
+Shipped: `seller-bulk-booking.tsx` lists ready parcels, one courier choice,
+20-parcel cap, per-parcel result table. Browser not viewed.
+
+## 9. Tracking worker test
+Done: `pathao-tracking.worker.spec.ts` (3 tests) and
+`customer-sms-dispatcher.spec.ts` (4 tests) pass.

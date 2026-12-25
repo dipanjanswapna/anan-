@@ -8,6 +8,7 @@ import { SellerFreeDelivery } from "@/components/seller-free-delivery";
 import { SellerCouriers } from "@/components/seller-couriers";
 import { SellerPathaoLocations } from "@/components/seller-pathao-locations";
 import { SellerPickupBatches } from "@/components/seller-pickup-batches";
+import { SellerBulkBooking } from "@/components/seller-bulk-booking";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
 
 type Identifiers = {
@@ -210,6 +211,7 @@ try {
       <SellerCouriers />
       <SellerPathaoLocations />
       <SellerPickupBatches />
+      <SellerBulkBooking />
       <SellerFreeDelivery />
       <SellerDeliveryOps />
 
