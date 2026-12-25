@@ -38,3 +38,21 @@ Get item 1 and 2 from the couriers. Then add `providerAddressId` and
 `policeStationId` to the pickup address, a pure payload builder, a mocked HTTP
 test, and one `requestPickup` call from the batch route. Keep the button
 disabled with a clear message until that exists.
+
+## Exact questions to send the couriers
+1. Is there a pickup-request API separate from order creation and store
+   creation? If yes, send method, path, headers, body, success and duplicate
+   response.
+2. If no, confirm how a merchant schedules a rider pickup (panel only, or
+   automatic after order creation).
+3. For Steadfast: where do `address_id` and `police_station_id` come from, and
+   can they be read by API?
+4. Rate limit and retry rule for a pickup request.
+
+## Future wiring sketch (not implemented)
+- Add `providerPickupIds Json?` on `SellerPickupAddress` (per provider address
+  id, police-station id).
+- Add `buildSteadfastPickupPayload` as a pure builder with a mocked test.
+- Add `SteadfastHttp.createPickup(credentials, body)`.
+- Batch route calls it once, stores provider reference and error on
+  `PickupBatch`.
