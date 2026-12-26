@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
   }
   try {
     const query = new URLSearchParams({ segment, days, page });
-    const upstream = await fetch(`${apiBase()}/admin/membership/segments?${query.toString()}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/membership/segments?${query.toString()}`, {
       headers: { authorization: `Bearer ${token}` }, cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));

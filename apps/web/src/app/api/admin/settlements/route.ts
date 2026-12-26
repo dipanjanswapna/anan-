@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
     if (value) allowed.set(key, value);
   }
   try {
-    const upstream = await fetch(`${apiBase()}/admin/settlements?${allowed.toString()}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/settlements?${allowed.toString()}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -19,7 +20,7 @@ async function forward(
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   try {
     const body = method === "GET" ? undefined : await request.json().catch(() => ({}));
-    const upstream = await fetch(url, {
+    const upstream = await proxyFetch(url, {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,

@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 type Context = { params: Promise<{ id: string }> };
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -7,7 +8,7 @@ export async function GET(request: NextRequest, context: Context) {
   const { id } = await context.params;
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ message: "Invalid return request ID." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/admin/returns/${id}/refund-eligibility`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/returns/${id}/refund-eligibility`, {
       headers: { authorization: `Bearer ${token}` }, cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));

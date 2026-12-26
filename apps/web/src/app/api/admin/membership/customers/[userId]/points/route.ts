@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ userId: string }> };
@@ -10,7 +11,7 @@ export async function POST(request: NextRequest, context: Context) {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(userId)) return NextResponse.json({ message: "Invalid customer ID." }, { status: 400 });
   const body = await request.json().catch(() => ({}));
   try {
-    const upstream = await fetch(`${apiBase()}/admin/membership/customers/${userId}/points`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/membership/customers/${userId}/points`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ points: body.points, reason: body.reason }),

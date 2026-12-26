@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -8,7 +9,7 @@ async function proxy(request: NextRequest) {
   const limit = request.nextUrl.searchParams.get("limit");
   const query = limit && /^\d{1,3}$/.test(limit) ? `?limit=${limit}` : "";
   try {
-    const upstream = await fetch(`${apiBase()}/admin/settlements/courier-payable${query}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/settlements/courier-payable${query}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

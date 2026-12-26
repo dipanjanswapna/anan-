@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -9,7 +10,7 @@ export async function DELETE(request: NextRequest, context: Context) {
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   const { id } = await context.params;
   try {
-    const upstream = await fetch(`${apiBase()}/admin/commission/schedules/${encodeURIComponent(id)}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/commission/schedules/${encodeURIComponent(id)}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",

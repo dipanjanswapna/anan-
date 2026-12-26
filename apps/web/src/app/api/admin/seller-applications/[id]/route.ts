@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -9,7 +10,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ message: "Invalid application id." }, { status: 400 });
   try {
     const body = await request.json();
-    const upstream = await fetch(`${apiBase()}/admin/seller-applications/${id}/review`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/seller-applications/${id}/review`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body), cache: "no-store",

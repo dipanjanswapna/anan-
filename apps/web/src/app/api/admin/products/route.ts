@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -16,7 +17,7 @@ export async function GET(request: NextRequest) {
   if (page) params.set("page", page);
   const query = params.toString();
   try {
-    const upstream = await fetch(`${apiBase()}/admin/products${query ? `?${query}` : ""}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products${query ? `?${query}` : ""}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   try {
     const body = await request.json().catch(() => ({}));
-    const upstream = await fetch(`${apiBase()}/admin/products`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),

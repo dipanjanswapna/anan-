@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest) {
   if (status && !statuses.has(status)) return NextResponse.json({ message: "Invalid order status." }, { status: 400 });
   try {
     const query = status ? `?status=${encodeURIComponent(status)}` : "";
-    const upstream = await fetch(`${apiBase()}/admin/orders${query}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/orders${query}`, {
       headers: { authorization: `Bearer ${token}` }, cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));

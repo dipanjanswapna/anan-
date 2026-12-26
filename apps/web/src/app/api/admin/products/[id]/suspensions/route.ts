@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   const token = request.cookies.get("anan_session")?.value;
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   try {
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}/suspensions`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products/${id}/suspensions`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });
@@ -32,7 +33,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const sid = (body as any)?.id;
   if (!sid) return NextResponse.json({ message: "Suspension id required." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}/suspensions/${sid}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products/${id}/suspensions/${sid}`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body ?? {}),

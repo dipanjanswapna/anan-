@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -18,7 +19,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pro
     if (skip) qs.set("skip", skip);
     if (sort) qs.set("sort", sort);
     const query = qs.toString() ? `?${qs.toString()}` : "";
-    const upstream = await fetch(`${apiBase()}/products/${productId}/reviews${query}`, { cache: "no-store" });
+    const upstream = await proxyFetch(`${apiBase()}/products/${productId}/reviews${query}`, { cache: "no-store" });
     const payload = await upstream.json().catch(() => ({}));
     return NextResponse.json(payload, { status: upstream.status });
   } catch {
@@ -35,7 +36,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pr
   if (!token) return NextResponse.json({ message: "Sign in to review this product." }, { status: 401 });
   try {
     const body = await request.json().catch(() => ({}));
-    const upstream = await fetch(`${apiBase()}/products/${productId}/reviews`, {
+    const upstream = await proxyFetch(`${apiBase()}/products/${productId}/reviews`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),

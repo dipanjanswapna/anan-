@@ -5,8 +5,8 @@
 ## Repository and branch state
 
 - Repository: `dipanjanswapna/anan-`
-- `main` HEAD: `bf8f887305eded75690faa9296070169f4d556fa` (PR #106 merged 2026-12-26T20:19:43Z; all checks green on PR head `40760b30da59445db80aa222eb714202d6d3b353`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `bf8f887`; this handoff refresh is a docs-only follow-up PR.
+- `main` HEAD: `f04cd92f9e59e5375359c480d72b1d815dd7eafe` (PR #107 merged 2026-12-26T20:29:13Z; all checks green on PR head `0988a48114b15b28bbd28256ac8cdb41096f4d35`)
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `f04cd92`; PR #108 carries the API proxy timeout fix (KI-112). Verify its exact head SHA and CI before merge.
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -79,38 +79,56 @@
 - Docs: `known_issues.md` KI-111, `feature_status.md`,
   `docs/observability/uptime-monitoring.md` incident log, this handoff.
 
+## Merged on main (PR #107, head `0988a48`, merge `f04cd92`) — handoff refresh
+
+- PR #107 is a docs-only update that recorded the PR #106 merge at `bf8f887` in the handoff. Merge verified: `merged=true`, `mergedAt=2026-12-26T20:29:13Z`, merge commit `f04cd92f9e59e5375359c480d72b1d815dd7eafe`; all checks SUCCESS on head `0988a48`.
+
+## This round on top of main — API proxy timeouts (KI-112)
+
+- Problem: 113 non-streaming `apps/web/src/app/api/**/route.ts` files made 123
+  upstream API fetches without a timeout, so a stalled API could hold a browser
+  action open until the platform limit.
+- Fix: new `apps/web/src/lib/proxy-fetch.ts` (`proxyFetch`, default
+  `PROXY_FETCH_TIMEOUT_MS = 30000`, delegates to `serverFetch`) applied to all
+  113 non-streaming route files. 12 streaming chat/media/upload routes stay
+  unchanged; existing 30s/75s auth/payment/account timeouts were not changed.
+- Regression tests: `apps/web/src/lib/proxy-fetch.test.ts` (2) and
+  `apps/web/src/lib/api-proxy-timeout.test.ts` (3, scans every route file and
+  allows only the streaming list).
+- Docs: `known_issues.md` KI-112, `feature_status.md`,
+  `docs/architecture/scaling-and-runtime.md`, this handoff.
+
 ## Verification evidence
 
 This round (local VM):
 
 - Web `pnpm exec tsc --noEmit` exit 0.
-- Vitest `src/lib/server-fetch.test.ts`: 3/3 pass.
-- ESLint on the 17 changed web files: exit 0.
+- Vitest `proxy-fetch.test.ts` 2/2, `api-proxy-timeout.test.ts` 3/3,
+  `server-fetch.test.ts` 3/3 (8/8 total).
+- ESLint on all 113 changed route files and 3 new lib files: exit 0.
 - Runtime check (`next dev`, `ANAN_API_URL` pointing at a local API that sleeps
-  30s on every GET): homepage returned HTTP 200 after 16.2s steady state and
-  rendered `<title>ANAN — Everyday shopping, made delightful</title>`. With the
-  old unbounded fetch, the request never finished before the client timeout
-  (run 1 hit the 25s curl max-time while compiling; later runs took ~16.2s).
-  No pre-fix timing was measured with the same stalled API.
-- Previous PR #105 (head `0dafb58`): API `tsc --noEmit` exit 0; `nest build`
-  exit 0; focused Jest 3 suites / 9 tests pass; API boot against local
-  PostgreSQL 19 with `/api/v1/health/ready` -> 200 and 0 ERROR lines.
-
-Previous (PR #104, head `a84c648`):
-
-- `pnpm install --frozen-lockfile` exit 0; `node scripts/security-scan.mjs` exit 0.
-- API Jest 57 suites / 344 tests pass; web `tsc --noEmit` 0, Vitest 37/37;
-  Python worker `unittest` 17/17; admin-tools `pytest` 16/16.
-- GitHub Actions on `a84c648`: repository-checks, Digital provider API boot check,
-  Empty-database migration deploy, Backup and restore drill, Playwright storefront
-  and social suites, secret scan, PR title — all SUCCESS.
+  30s on every GET): `GET /api/catalog/search/suggestions?q=test` returned HTTP
+  200 with the empty-search fallback after 32.4s; the upstream call was cut at
+  ~30s. The homepage check from PR #106 also passed (HTTP 200 in 16.2s steady
+  state with the same stalled API).
+- Previous PR #106 (head `40760b3`): web tsc 0, Vitest 3/3, ESLint 0, all CI
+  checks SUCCESS, merged `bf8f887`.
+- Previous PR #105 (head `0dafb58`): API `tsc --noEmit` 0, `nest build` 0,
+  focused Jest 3 suites / 9 tests pass, API boot `/api/v1/health/ready` 200.
+- Previous PR #104 (head `a84c648`): API Jest 57/344, web tsc 0, Vitest 37/37,
+  security scan 0, all CI checks SUCCESS.
 
 ## Not verified / blocked
 
-- Post-merge Vercel production deploy of `bf8f887`; Better Stack homepage
-  monitor recovery on the deployed build; real production slow-API test.
+- CI on PR #108 head and post-merge Vercel production deploy of the new main
+  SHA; Better Stack homepage monitor recovery on the deployed build; real
+  production slow-API test.
+- Real long-running admin operations (analytics, exports, AI moderation, bulk
+  booking) under a >30s API response; browser UI error handling when a proxy
+  timeout fires.
 - Vercel runtime logs for the 23:02 GMT+6 incident.
-- CI on PR #106 head `40760b3`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title, Vercel Preview Comments).
+- CI on PR #107 head `0988a48`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title, Vercel Preview Comments).
+- CI on PR #106 head `40760b3`: all checks SUCCESS (same workflow set).
 - Previous PR #105 head `0dafb58`: all checks SUCCESS (same workflow set).
 - Live R2 smoke (R2 is not enabled in the Cloudflare account; API error `10042`).
 - CMS media (`CmsMediaStorageService`), chat attachments (`ChatService`) and
@@ -132,11 +150,10 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. Watch the Vercel production deploy of `bf8f887` and verify Better Stack
-   homepage monitor stays `up`; reopen KI-111 only if it times out again.
-2. Consider adding request timeouts to the Next.js API proxy route handlers under
-   `apps/web/src/app/api/**/route.ts`; many still forward to the API without a
-   timeout and can hang a browser action until the platform limit.
+1. Merge PR #108 after CI is green on its exact head, then verify the Vercel
+   production deploy and Better Stack homepage monitor.
+2. Review long-running admin/AI proxy operations (analytics, exports, image
+   moderation, bulk booking) for a justified longer timeout or async job.
 3. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
    CMS media and chat attachment storage, sweep across public/private buckets,
    then live R2 smoke when R2 is enabled.

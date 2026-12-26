@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -9,7 +10,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ imageI
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(imageId)) return NextResponse.json({ message: "Invalid image id." }, { status: 400 });
   try {
     const body = method === "PATCH" ? await request.json().catch(() => ({})) : undefined;
-    const upstream = await fetch(`${apiBase()}/admin/product-media/${imageId}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/product-media/${imageId}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,

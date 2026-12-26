@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { proxyFetch } from "@/lib/proxy-fetch";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
 
@@ -103,7 +104,7 @@ export async function GET(request: NextRequest) {
     // One API call now answers both halves: the delivery charge from the same
     // engine the checkout uses (zone fee, weight steps, free-delivery rules)
     // and the courier switchboard.
-    const response = await fetch(`${apiBase()}/delivery/postcode?${query.toString()}`, { cache: "no-store" });
+    const response = await proxyFetch(`${apiBase()}/delivery/postcode?${query.toString()}`, { cache: "no-store" });
     if (!response.ok) {
       return NextResponse.json({ message: "The delivery service is temporarily unavailable. Please try again." }, { status: 503 });
     }

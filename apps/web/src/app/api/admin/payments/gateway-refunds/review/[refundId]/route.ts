@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ refundId: string }> };
@@ -9,7 +10,7 @@ async function forward(request: NextRequest, context: Context, action: "verify" 
   const { refundId } = await context.params;
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(refundId)) return NextResponse.json({ message: "Invalid refund ID." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/admin/payments/gateway-refunds/review/${refundId}/${action}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/payments/gateway-refunds/review/${refundId}/${action}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body ?? {}),

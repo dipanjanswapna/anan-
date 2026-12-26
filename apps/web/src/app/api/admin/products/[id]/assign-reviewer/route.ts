@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -10,7 +11,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   let body: unknown;
   try { body = await request.json(); } catch { body = {}; }
   try {
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}/assign-reviewer`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products/${id}/assign-reviewer`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body ?? {}),
