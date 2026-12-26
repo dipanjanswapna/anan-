@@ -6,7 +6,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function fetchJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${apiUrl}${path}`, { cache: "no-store" });
+    const response = await fetch(`${apiUrl}${path}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

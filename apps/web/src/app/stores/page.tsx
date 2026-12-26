@@ -13,7 +13,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function getStores(): Promise<StoreSummary[] | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/stores`, { next: { revalidate: 120 } });
+    const response = await fetch(`${apiUrl}/catalog/stores`, { next: { revalidate: 120 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     const payload = (await response.json()) as { stores: StoreSummary[] };
     return payload.stores;

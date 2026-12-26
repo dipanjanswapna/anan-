@@ -2,6 +2,9 @@ import type { MetadataRoute } from "next";
 import { getCmsSitemap } from "@/lib/cms";
 import { absolute } from "@/lib/seo";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 1800;
+
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
 
 type Product = { slug: string; updatedAt?: string | null };
@@ -12,7 +15,7 @@ type DigitalPage = { items?: Array<{ slug: string; updatedAt?: string | null }>;
 
 async function fetchJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(apiUrl + path, { next: { revalidate: 1800 } });
+    const response = await fetch(apiUrl + path, { next: { revalidate: 1800 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

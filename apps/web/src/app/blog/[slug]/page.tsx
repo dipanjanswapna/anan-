@@ -12,7 +12,7 @@ async function getBlogPost(slug: string) {
   try {
     const response = await fetch(
       `${apiUrl}/cms/public/blog/${encodeURIComponent(slug)}`,
-      { next: { revalidate: 60 } }
+      { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) }
     );
     if (!response.ok) return null;
     return (await response.json()) as {

@@ -28,7 +28,7 @@ type DigitalPage = { items?: DigitalProduct[]; total?: number };
 
 async function fetchJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(apiUrl + path, { next: { revalidate: 3600 }, cache: "no-store" });
+    const response = await fetch(apiUrl + path, { next: { revalidate: 3600 }, cache: "no-store", signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

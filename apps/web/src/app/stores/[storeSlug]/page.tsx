@@ -46,7 +46,7 @@ const POLICY_LABELS: Record<string, string> = {
 
 async function getStorefront(slug: string): Promise<Storefront | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/stores/${encodeURIComponent(slug)}?page=1&limit=24`, { next: { revalidate: 60 } });
+    const response = await fetch(`${apiUrl}/catalog/stores/${encodeURIComponent(slug)}?page=1&limit=24`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return await response.json() as Storefront;
   } catch { return null; }

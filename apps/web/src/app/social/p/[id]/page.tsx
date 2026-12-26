@@ -18,7 +18,7 @@ async function getPost(id: string): Promise<Post | null> {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get("anan_session")?.value;
-    const response = await fetch(`${apiUrl}/social/posts/${encodeURIComponent(id)}`, {
+    const response = await fetch(`${apiUrl}/social/posts/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8000),
       cache: "no-store",
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });
