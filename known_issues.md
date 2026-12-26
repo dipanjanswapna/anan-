@@ -1686,10 +1686,10 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 
 ## KI-109: Sundarban manual courier Phase 1+2 is unverified
 
-- Evidence: new models `SundarbanBranch`, `SundarbanBatch`, `SundarbanBatchItem` and migration `20270109000000_sundarban_manual_courier`; seller/admin endpoints and proxies; CSV export with the exact 9 columns; returns, tracking import, COD reconciliation, cost calculator added; return-by-order/CN now supported. Backend compile checks pass (`prisma validate`, `prisma generate`, API `tsc --noEmit`, `nest build`); Sundarban spec 15 tests pass; web tsc 0, ESLint 0.
-- Risk: migration applied to Supabase staging (2026-12-26); no seller/admin browser session; no XLSX template fill (no approved library); no handover sheet PDF (no PDF library).
-- Action: run seller/admin browser checks, then close or split.
+- Evidence: new models `SundarbanBranch`, `SundarbanBatch`, `SundarbanBatchItem` and migration `20270109000000_sundarban_manual_courier` (applied to Supabase staging, verified via `_prisma_migrations`); seller/admin endpoints and proxies; CSV export with the exact 9 columns; returns (by item/order/CN), tracking import, COD reconciliation, cost calculator. Backend compile checks pass (`prisma validate`, `prisma generate`, API `tsc --noEmit`, `nest build`); Sundarban spec 15 tests pass; web tsc 0, ESLint 0.
+- Risk: no seller/admin browser session; no XLSX template fill (no approved library); no handover sheet PDF (no PDF library); Supabase Storage upload not verified live (needs `SUPABASE_SERVICE_ROLE_KEY` on Render).
+- Action: run seller/admin browser checks; add approved XLSX/PDF library or keep CSV/manual; set `SUPABASE_SERVICE_ROLE_KEY` on Render and verify upload.
 - ID: KI-109.
 - Fix commit: this branch.
-- Verified: Local typecheck/build/test + migration applied to Supabase staging. Not verified: browser, live, staging full QA.
-- State: Open (partial — migration applied).
+- Verified: Local typecheck/build/test + migration applied to Supabase staging + Sundarban tables verified via read-only query. Not verified: browser, live upload, staging full QA.
+- State: Open (partial — migration applied and verified).

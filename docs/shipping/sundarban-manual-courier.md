@@ -52,11 +52,12 @@ Admin (via web proxy `api/admin/delivery/[...path]`):
 - Handover sheet PDF (no PDF library).
 - Reverse pickup wiring (no verified endpoint).
 - Browser check, live test.
+- Supabase Storage RLS policies (optional; service role bypasses RLS. Add via Supabase dashboard SQL editor if needed).
 
 ## Related
 
 - KI-107 courier pickup API not wired.
-- KI-109 Sundarban Phase 1 unverified.
+- KI-109 Sundarban Phase 1+2: migration applied and verified on Supabase staging; browser/XLSX/PDF/upload still open.
 
 ## Brainstorm follow-ups
 
