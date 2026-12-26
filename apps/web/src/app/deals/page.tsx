@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { BadgePercent, PackageSearch, Sparkles } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
@@ -14,7 +15,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function getDeals(): Promise<CatalogResponse | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/products?onSale=true&limit=24&sort=price_asc`, { cache: "no-store" });
+    const response = await serverFetch(`${apiUrl}/catalog/products?onSale=true&limit=24&sort=price_asc`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as CatalogResponse;
   } catch {

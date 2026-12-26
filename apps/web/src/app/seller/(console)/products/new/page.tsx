@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { ArrowLeft, ImageIcon, ShieldCheck, Sparkles } from "lucide-react";
 import { SellerProductCreateForm } from "@/components/seller-product-form";
@@ -7,7 +8,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function getCategories(): Promise<{ items: Category[]; failed: boolean }> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
+    const response = await serverFetch(`${apiUrl}/catalog/categories`, { cache: "no-store" });
     if (!response.ok) return { items: [], failed: true };
     const payload = await response.json();
     return { items: Array.isArray(payload) ? (payload as Category[]) : [], failed: false };

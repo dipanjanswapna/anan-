@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { SellerProductEditor } from "@/components/seller-product-form";
@@ -10,7 +11,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function getCategories(): Promise<Category[]> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
+    const response = await serverFetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 300 } });
     if (!response.ok) return [];
     return (await response.json()) as Category[];
   } catch {

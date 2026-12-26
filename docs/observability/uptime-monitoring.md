@@ -55,6 +55,18 @@ The token stays in the environment and is never stored in the repository.
 - Sentry error tracking is separate; see
   [sentry.md](sentry.md).
 
+## Incident log
+
+- **2026-12-26 23:02–23:06 GMT+6 (17:02–17:06 UTC):** `ANAN Web — Homepage`
+  (monitor `5442378`) timed out at 30s with no headers from Australia, North
+  America and Europe. The site owner acknowledged and resolved the monitor.
+  Root cause in code: the homepage `getJson` helper and 14 other server-side
+  fetches had no timeout, so a slow Render API could stall SSR past the 30s
+  limit. Fix: `apps/web/src/lib/server-fetch.ts` (`AbortSignal.timeout(8000)`)
+  applied to those fetches (KI-111). Local verification: with a 30s-stalling
+  API, the homepage returned HTTP 200 in 16.2s. Post-deploy monitor recovery
+  and Vercel logs still need confirmation.
+
 ## Evidence
 
 - Script tests: `node --test scripts/better-stack-uptime.test.mjs` (6 cases).

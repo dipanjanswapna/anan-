@@ -1,3 +1,4 @@
+import { serverFetch } from "./server-fetch";
 /** Server-side auth and error helpers shared by the Admin assistant API routes. */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -26,7 +27,7 @@ export async function currentAdmin(request: NextRequest): Promise<AdminSession> 
     return { ok: false, response: jsonError(401, "authentication_error", "Administrator sign-in required.", "401") };
   }
   try {
-    const upstream = await fetch(`${apiBase()}/auth/session`, {
+    const upstream = await serverFetch(`${apiBase()}/auth/session`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

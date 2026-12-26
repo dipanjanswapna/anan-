@@ -5,9 +5,9 @@
 ## Repository and branch state
 
 - Repository: `dipanjanswapna/anan-`
-- `main` HEAD: `f24295376349599d0a76ef44d6c5205a0e40d34d` (PR #104 merged 2026-12-26T19:31:13Z; CI was green on PR head `a84c648`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115`, PR #105 open against `main` (`https://github.com/dipanjanswapna/anan-/pull/105`)
-- PR #105 head: `5cd25eb1f49784fa4f351486bd69a142d4c18910` (plus this handoff refresh; CI was green on `5cd25eb`)
+- `main` HEAD: `76324abe5cb6fa43292fe6156d573dcb22784a35` (PR #105 merged 2026-12-26T20:00:13Z; CI was green on PR head `0dafb585916103d22f1a04b655a0b8499116cd88`)
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115`, PR #106 open against `main` (`https://github.com/dipanjanswapna/anan-/pull/106`)
+- PR #106 carries the homepage timeout incident fix (KI-111); verify its exact head SHA and CI before merge.
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -40,7 +40,7 @@
 4. Docs and status updated: `feature_status.md`, `known_issues.md` (KI-079 etc.),
    `docs/security/DEPENDENCY_AUDIT.md`, `docs/security/SECURITY_AUDIT.md`.
 
-## This round on top of main — KI-091 R2 media storage slice
+## Merged on main (PR #105, head `0dafb58`) — KI-091 R2 media storage slice
 
 - `apps/api/src/modules/sellers/media-url.ts`: new `s3ObjectLocation` builder
   (path-style `/<bucket>/<key>` when `S3_ENDPOINT_URL` is set, virtual-hosted
@@ -59,16 +59,42 @@
 - Docs: `known_issues.md` KI-091, `feature_status.md`,
   `docs/cloudflare/implementation-plan.md` Phase 1 progress.
 
+## This round on top of main — homepage timeout incident (KI-111)
+
+- Incident: Better Stack monitor `ANAN Web — Homepage` (`https://anan-web.vercel.app/`,
+  id `5442378`) reported `Timeout (no headers received)` at 30s from Australia,
+  North America and Europe at 2026-12-26 23:02 GMT+6 (17:02 UTC). It was resolved
+  by the site owner at 23:06 GMT+6. Vercel runtime logs were not available.
+- Root cause: `apps/web/src/app/page.tsx` `getJson` called `fetch` with
+  `{ cache: "no-store" }` and no timeout. The KI-110 timeout fix missed the
+  homepage and 14 other server-side fetches, so a slow/cold Render API could
+  stall `force-dynamic` homepage SSR past Vercel's 30s no-headers limit.
+- Fix: new `apps/web/src/lib/server-fetch.ts` (`serverFetch`, default
+  `AbortSignal.timeout(8000)`, caller options and signal preserved). Applied to
+  the homepage, categories, category detail, deals, products list/detail,
+  digital orders/subscriptions, admin and seller product forms, and
+  `session.ts`, `auth-features.ts`, `openui-admin.ts`.
+- Regression tests: `apps/web/src/lib/server-fetch.test.ts` (3 tests: signal
+  passed, slow fetch aborts, caller signal kept).
+- Docs: `known_issues.md` KI-111, `feature_status.md`,
+  `docs/observability/uptime-monitoring.md` incident log, this handoff.
+
 ## Verification evidence
 
 This round (local VM):
 
-- API `tsc --noEmit` exit 0; `nest build` exit 0.
-- Focused Jest: 3 suites / 9 tests pass (media URL, R2 product images, store media).
-- API boot against local PostgreSQL 19 (`anan_fresh`, all migrations applied) with
-  the CI mock-supplier environment: `/api/v1/health/ready` -> 200, 0 ERROR lines
-  in the boot log.
-- No web files changed this round; web checks were not rerun.
+- Web `pnpm exec tsc --noEmit` exit 0.
+- Vitest `src/lib/server-fetch.test.ts`: 3/3 pass.
+- ESLint on the 17 changed web files: exit 0.
+- Runtime check (`next dev`, `ANAN_API_URL` pointing at a local API that sleeps
+  30s on every GET): homepage returned HTTP 200 after 16.2s steady state and
+  rendered `<title>ANAN — Everyday shopping, made delightful</title>`. With the
+  old unbounded fetch, the request never finished before the client timeout
+  (run 1 hit the 25s curl max-time while compiling; later runs took ~16.2s).
+  No pre-fix timing was measured with the same stalled API.
+- Previous PR #105 (head `0dafb58`): API `tsc --noEmit` exit 0; `nest build`
+  exit 0; focused Jest 3 suites / 9 tests pass; API boot against local
+  PostgreSQL 19 with `/api/v1/health/ready` -> 200 and 0 ERROR lines.
 
 Previous (PR #104, head `a84c648`):
 
@@ -81,7 +107,10 @@ Previous (PR #104, head `a84c648`):
 
 ## Not verified / blocked
 
-- CI on PR #105 head `5cd25eb`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title).
+- CI on the PR #106 head and the post-merge production deploy: check before merge.
+- Vercel runtime logs for the 23:02 GMT+6 incident; Better Stack monitor recovery
+  after this fix deploys; a real production slow-API test.
+- Previous PR #105 head `0dafb58`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title).
 - Live R2 smoke (R2 is not enabled in the Cloudflare account; API error `10042`).
 - CMS media (`CmsMediaStorageService`), chat attachments (`ChatService`) and
   social-media worker / preview validation still lack R2 endpoint support.
@@ -102,16 +131,19 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. PR #105 is open, mergeable and CI-green on `5cd25eb`; merge it into `main`
-   after the final docs-head CI run and record the merge commit SHA here.
-2. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
+1. Merge PR #106 after CI is green on its exact head, then verify Better Stack
+   homepage monitor stays `up` on the new Vercel production deployment.
+2. Consider adding request timeouts to the Next.js API proxy route handlers under
+   `apps/web/src/app/api/**/route.ts`; many still forward to the API without a
+   timeout and can hang a browser action until the platform limit.
+3. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
    CMS media and chat attachment storage, sweep across public/private buckets,
    then live R2 smoke when R2 is enabled.
-3. Deploy `20270111000000_align_courier_mapping_index_name` to the configured
+4. Deploy `20270111000000_align_courier_mapping_index_name` to the configured
    Supabase database with the migration runbook.
-4. Upgrade the remaining high `zod` advisory when `@ag-ui/core` supports zod 4;
+5. Upgrade the remaining high `zod` advisory when `@ag-ui/core` supports zod 4;
    revisit dev-only `glob`/`minimatch` under `@nestjs/cli`.
-5. Continue KI-099 serviceability input only with a verified provider endpoint;
+6. Continue KI-099 serviceability input only with a verified provider endpoint;
    never guess one.
 
 ## Verification limits
