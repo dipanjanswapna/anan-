@@ -46,3 +46,15 @@ Admin (via web proxy `api/admin/delivery/[...path]`):
 
 - KI-107 courier pickup API not wired.
 - KI-109 Sundarban Phase 1 unverified.
+
+## Brainstorm follow-ups
+
+1. XLSX: keep CSV until an approved XLSX library is added; otherwise implement a
+   documented manual template fill.
+2. Cost calculator: add an admin-configurable rate table (weight slabs, COD 1%,
+   home delivery flag) without changing ANAN delivery pricing.
+3. COD reconciliation: import provider settlement rows and compare with
+   `totalCodPaisa`; mark `COD_RECONCILED` only on exact match.
+4. Returns: add `RETURNED_TO_SELLER` manual status with evidence and an audit row.
+5. Tracking import: accept provider CSV/XLSX and update `SundarbanBatchItem.status`.
+6. Reverse pickup: wait for an official endpoint; do not guess.
