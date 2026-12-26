@@ -6,8 +6,8 @@
 
 - Repository: `dipanjanswapna/anan-`
 - `main` HEAD: `f24295376349599d0a76ef44d6c5205a0e40d34d` (PR #104 merged 2026-12-26T19:31:13Z; CI was green on PR head `a84c648`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115` (new commits on top of `main`; open a PR against `main` from this branch)
-- Branch head at snapshot: this round's R2 media commit; verify with `git log -1`
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115`, PR #105 open against `main` (`https://github.com/dipanjanswapna/anan-/pull/105`)
+- PR #105 head: `5cd25eb1f49784fa4f351486bd69a142d4c18910` (plus this handoff refresh; CI was green on `5cd25eb`)
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -81,7 +81,7 @@ Previous (PR #104, head `a84c648`):
 
 ## Not verified / blocked
 
-- CI on this round's head (commit not pushed/PR not opened yet).
+- CI on PR #105 head `5cd25eb`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title).
 - Live R2 smoke (R2 is not enabled in the Cloudflare account; API error `10042`).
 - CMS media (`CmsMediaStorageService`), chat attachments (`ChatService`) and
   social-media worker / preview validation still lack R2 endpoint support.
@@ -102,8 +102,8 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. Push this branch, open a PR to `main`, wait for CI green on the exact head,
-   then merge and record the merge commit SHA.
+1. PR #105 is open, mergeable and CI-green on `5cd25eb`; merge it into `main`
+   after the final docs-head CI run and record the merge commit SHA here.
 2. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
    CMS media and chat attachment storage, sweep across public/private buckets,
    then live R2 smoke when R2 is enabled.
