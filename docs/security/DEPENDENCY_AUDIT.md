@@ -55,3 +55,36 @@ New Dependabot alerts (17:31 UTC) reported critical/high advisories for `Pillow`
 - `zod` high via `@ag-ui/core` needs an upstream upgrade (do not force zod 4 into a `^3.22.4` dependency without testing the OpenUI assistant).
 - Dev-only `glob`/`minimatch` moderate advisories come from the Nest CLI toolchain.
 - Live Python service deploy/Docker rebuild was not run here (no Docker); the pins are verified by installing them locally and running both test suites.
+
+## 2026-12-26 — second advisory pass (zod, glob, minimatch, Pillow)
+
+The next Dependabot scan opened #31 `zod` high, #32/#34 `minimatch`
+moderate, #33/#167 `glob` moderate, and #166/#102 `Pillow` moderate. The
+`.github/dependabot.yml` draft had an empty `package-ecosystem` and the file
+was absent from `main`, so version-update PRs could not run.
+
+### Changes
+- Root override `zod@3.25.76 -> 4.6.7`: the only 3.x copy came from
+  `@openuidev/react-ui > @openuidev/react-headless > @ag-ui/core@0.0.53`.
+  `@ag-ui/core` now resolves zod 4.6.7; its compiled schemas loaded and
+  `RunAgentInputSchema` parsed a valid sample in a Node smoke check.
+- Root override `glob@13.0.6 -> 14.0.6`: this removes the vulnerable glob 13
+  copy and its `minimatch@10.2.6` from `@nestjs/cli`. The tree already had
+  `glob@14.0.9` and `minimatch@11.0.10`.
+- New valid `.github/dependabot.yml` for the npm root, both pip service
+  directories and GitHub Actions.
+
+### Results
+- `pnpm install` exit 0; `pnpm audit --prod` and `pnpm audit` both report
+  "No known vulnerabilities found".
+- API `tsc --noEmit` 0 and `nest build` 0; web `tsc --noEmit` 0, Vitest 45/45,
+  `next build` 0.
+
+### Remaining
+- Pillow `<=13.0.0` (GHSA-rr9w-vmjp-9cg9): `ImageMath` divide/modulo can crash
+  on a crafted mode-I image. The fix is in Pillow 13.1.0, scheduled for
+  2027-01-02 and not on PyPI on 2026-12-26. Both services pin 13.0.0, but this
+  repository does not call `ImageMath` anywhere. Keep alerts #166/#102 open
+  until a stable patched release is installed; do not dismiss them here.
+- Not verified: Dependabot auto-close after the merged lockfile is scanned;
+  live OpenUI assistant browser flow with zod 4.

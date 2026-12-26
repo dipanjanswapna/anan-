@@ -5,8 +5,8 @@
 ## Repository and branch state
 
 - Repository: `dipanjanswapna/anan-`
-- `main` HEAD: `f04cd92f9e59e5375359c480d72b1d815dd7eafe` (PR #107 merged 2026-12-26T20:29:13Z; all checks green on PR head `0988a48114b15b28bbd28256ac8cdb41096f4d35`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `f04cd92`; PR #108 carries the API proxy timeout fix (KI-112). Verify its exact head SHA and CI before merge.
+- `main` HEAD: `eea033f3764dc958b431a9afb25157b98bbc20e6` (PR #108 merged 2026-12-26; all checks green on PR head `07b97b3044f482d74231231d0901bda151d31663`)
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `eea033f`; PR #109 carries the dependency advisory fix (KI-113). Verify its exact head SHA and CI before merge.
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -83,7 +83,10 @@
 
 - PR #107 is a docs-only update that recorded the PR #106 merge at `bf8f887` in the handoff. Merge verified: `merged=true`, `mergedAt=2026-12-26T20:29:13Z`, merge commit `f04cd92f9e59e5375359c480d72b1d815dd7eafe`; all checks SUCCESS on head `0988a48`.
 
-## This round on top of main — API proxy timeouts (KI-112)
+## Merged on main (PR #108, head `07b97b3`, merge `eea033f`) — API proxy timeouts (KI-112)
+
+- Merge verified: PR #108 `merged=true`, merge commit `eea033f3764dc958b431a9afb25157b98bbc20e6`; all checks (repository-checks, Playwright, backup drill, empty-database migration, API boot, secrets scan, PR title, Vercel comments) SUCCESS on head `07b97b3`.
+- Note: PR #108 was merged before this handoff update; the fix details below remain accurate.
 
 - Problem: 113 non-streaming `apps/web/src/app/api/**/route.ts` files made 123
   upstream API fetches without a timeout, so a stalled API could hold a browser
@@ -96,40 +99,57 @@
   `apps/web/src/lib/api-proxy-timeout.test.ts` (3, scans every route file and
   allows only the streaming list).
 - Docs: `known_issues.md` KI-112, `feature_status.md`,
-  `docs/architecture/scaling-and-runtime.md`, this handoff.
+  `docs/architecture/scaling-and-runtime.md`.
+
+## This round on top of main — dependency advisories (KI-113)
+
+- Dependabot alerts: #31 `zod` high, #32/#34 `minimatch` moderate,
+  #33/#167 `glob` moderate, #166/#102 `Pillow` moderate. The
+  `.github/dependabot.yml` draft had an empty `package-ecosystem` and the file
+  was absent from `main`.
+- Fix: root overrides `zod@3.25.76 -> 4.6.7` (removes the `@ag-ui/core` zod 3
+  path) and `glob@13.0.6 -> 14.0.6` (removes `glob@13.0.6` and
+  `minimatch@10.2.6` under `@nestjs/cli`). New valid `.github/dependabot.yml`
+  covers npm root, both pip service dirs and GitHub Actions.
+- Regression / verification: `pnpm audit --prod` and `pnpm audit` both say
+  "No known vulnerabilities found". API `tsc --noEmit` 0, `nest build` 0; web
+  `tsc --noEmit` 0, Vitest 45/45, `next build` 0. `@ag-ui/core@0.0.53` loaded
+  with zod 4.6.7 and `RunAgentInputSchema` parsed a valid sample.
+- Remaining: Pillow `<=13.0.0` ImageMath SIGFPE (GHSA-rr9w-vmjp-9cg9). The fix
+  is in Pillow 13.1.0, scheduled for 2027-01-02 and not on PyPI on 2026-12-26.
+  The repository does not call `ImageMath`; alerts #166/#102 stay open.
+- Docs: `known_issues.md` KI-113, `feature_status.md`,
+  `docs/security/DEPENDENCY_AUDIT.md`, `docs/security/SECURITY_AUDIT.md`.
 
 ## Verification evidence
 
 This round (local VM):
 
-- Web `pnpm exec tsc --noEmit` exit 0.
-- Vitest `proxy-fetch.test.ts` 2/2, `api-proxy-timeout.test.ts` 3/3,
-  `server-fetch.test.ts` 3/3 (8/8 total).
-- ESLint on all 113 changed route files and 3 new lib files: exit 0.
-- Runtime check (`next dev`, `ANAN_API_URL` pointing at a local API that sleeps
-  30s on every GET): `GET /api/catalog/search/suggestions?q=test` returned HTTP
-  200 with the empty-search fallback after 32.4s; the upstream call was cut at
-  ~30s. The homepage check from PR #106 also passed (HTTP 200 in 16.2s steady
-  state with the same stalled API).
+- `pnpm install` exit 0; `pnpm audit --prod` 0 and `pnpm audit` 0 (no known
+  vulnerabilities).
+- API `tsc --noEmit` 0 and `nest build` 0.
+- Web `tsc --noEmit` 0, full Vitest 45/45, `next build` 0.
+- `@ag-ui/core@0.0.53` zod 4 schema smoke: module loaded, `RunAgentInputSchema`
+  parsed a valid sample.
+- Previous PR #108 (head `07b97b3`): web tsc 0, Vitest 8/8 focused, ESLint 0,
+  runtime proxy fallback 32.4s with a 30s-stalling API, all CI checks SUCCESS.
 - Previous PR #106 (head `40760b3`): web tsc 0, Vitest 3/3, ESLint 0, all CI
   checks SUCCESS, merged `bf8f887`.
-- Previous PR #105 (head `0dafb58`): API `tsc --noEmit` 0, `nest build` 0,
-  focused Jest 3 suites / 9 tests pass, API boot `/api/v1/health/ready` 200.
-- Previous PR #104 (head `a84c648`): API Jest 57/344, web tsc 0, Vitest 37/37,
-  security scan 0, all CI checks SUCCESS.
 
 ## Not verified / blocked
 
-- CI on PR #108 head and post-merge Vercel production deploy of the new main
-  SHA; Better Stack homepage monitor recovery on the deployed build; real
-  production slow-API test.
+- CI on PR #109 head and Dependabot auto-close of alerts #31/#32/#33/#34/#167
+  after the merged lockfile is scanned.
+- Live OpenUI assistant browser flow with zod 4 (only a Node schema smoke check).
+- Pillow 13.1.0 is not on PyPI yet; bump both requirements pins after release.
+- Post-merge Vercel production deploy of `eea033f` and later main; Better Stack
+  homepage monitor recovery; real production slow-API test.
 - Real long-running admin operations (analytics, exports, AI moderation, bulk
   booking) under a >30s API response; browser UI error handling when a proxy
   timeout fires.
 - Vercel runtime logs for the 23:02 GMT+6 incident.
-- CI on PR #107 head `0988a48`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title, Vercel Preview Comments).
-- CI on PR #106 head `40760b3`: all checks SUCCESS (same workflow set).
-- Previous PR #105 head `0dafb58`: all checks SUCCESS (same workflow set).
+- Previous PR #107 (head `0988a48`) and PR #106 (head `40760b3`): all checks
+  SUCCESS; PR #105 (head `0dafb58`): all checks SUCCESS.
 - Live R2 smoke (R2 is not enabled in the Cloudflare account; API error `10042`).
 - CMS media (`CmsMediaStorageService`), chat attachments (`ChatService`) and
   social-media worker / preview validation still lack R2 endpoint support.
@@ -150,14 +170,16 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. Merge PR #108 after CI is green on its exact head, then verify the Vercel
-   production deploy and Better Stack homepage monitor.
-2. Review long-running admin/AI proxy operations (analytics, exports, image
+1. Merge PR #109 after CI is green on its exact head; confirm Dependabot alerts
+   #31/#32/#33/#34/#167 close, then check the live OpenUI assistant flow.
+2. Bump both Pillow pins to 13.1.0 after it is published (scheduled 2027-01-02)
+   and close alerts #166/#102 after the scan.
+3. Review long-running admin/AI proxy operations (analytics, exports, image
    moderation, bulk booking) for a justified longer timeout or async job.
-3. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
+4. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
    CMS media and chat attachment storage, sweep across public/private buckets,
    then live R2 smoke when R2 is enabled.
-4. Deploy `20270111000000_align_courier_mapping_index_name` to the configured
+5. Deploy `20270111000000_align_courier_mapping_index_name` to the configured
    Supabase database with the migration runbook.
 5. Upgrade the remaining high `zod` advisory when `@ag-ui/core` supports zod 4;
    revisit dev-only `glob`/`minimatch` under `@nestjs/cli`.
