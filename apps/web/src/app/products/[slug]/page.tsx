@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import type { Metadata } from "next";
 import Link from "next/link";
 import QRCode from "qrcode";
@@ -76,7 +77,7 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 
 async function getProduct(slug: string): Promise<Product | null> {
   try {
-    const response = await fetch(`${apiUrl}/catalog/products/${encodeURIComponent(slug)}`, { cache: "no-store" });
+    const response = await serverFetch(`${apiUrl}/catalog/products/${encodeURIComponent(slug)}`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as Product;
   } catch {
@@ -87,10 +88,10 @@ async function getProduct(slug: string): Promise<Product | null> {
 async function getRelated(categorySlug: string, currentId: string): Promise<CatalogProduct[]> {
   try {
     const [categoryResponse, newestResponse] = await Promise.all([
-      fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(categorySlug)}&limit=7&sort=newest`, {
+      serverFetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(categorySlug)}&limit=7&sort=newest`, {
         next: { revalidate: 60 },
       }),
-      fetch(`${apiUrl}/catalog/products?limit=8&sort=newest`, { cache: "no-store" }),
+      serverFetch(`${apiUrl}/catalog/products?limit=8&sort=newest`, { cache: "no-store" }),
     ]);
     const categoryItems = categoryResponse.ok ? ((await categoryResponse.json()) as CatalogPage).items : [];
     const newestItems = newestResponse.ok ? ((await newestResponse.json()) as CatalogPage).items : [];

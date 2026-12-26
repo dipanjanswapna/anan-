@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -43,7 +44,7 @@ const trust: { icon: LucideIcon; title: string; detail: string }[] = [
 
 async function getJson<T>(path: string): Promise<T | null> {
   try {
-    const response = await fetch(`${apiUrl}${path}`, { cache: "no-store" });
+    const response = await serverFetch(`${apiUrl}${path}`, { cache: "no-store" });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

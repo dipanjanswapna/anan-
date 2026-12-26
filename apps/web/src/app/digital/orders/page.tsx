@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -16,7 +17,7 @@ type Order = {
 export default async function DigitalOrdersPage() {
   const token = (await cookies()).get("anan_session")?.value;
   if (!token) redirect(`/login?next=${encodeURIComponent("/digital/orders")}`);
-  const response = await fetch(`${API}/digital/orders`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+  const response = await serverFetch(`${API}/digital/orders`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
   const orders = response?.ok ? ((await response.json()).orders ?? []) as Order[] : null;
 
   return (

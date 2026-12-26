@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -33,7 +34,7 @@ const tone: Record<Subscription["status"], string> = {
 export default async function SubscriptionsPage() {
   const token = (await cookies()).get("anan_session")?.value;
   if (!token) redirect(`/login?next=${encodeURIComponent("/digital/subscriptions")}`);
-  const response = await fetch(`${API}/digital/subscriptions`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
+  const response = await serverFetch(`${API}/digital/subscriptions`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
   const subscriptions = response?.ok ? ((await response.json()).subscriptions ?? []) as Subscription[] : null;
 
   return (

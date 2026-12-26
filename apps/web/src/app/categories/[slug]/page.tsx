@@ -1,3 +1,4 @@
+import { serverFetch } from "@/lib/server-fetch";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -20,7 +21,7 @@ async function getCategoryPage(slug: string) {
   try {
     const [categories, productsResponse] = await Promise.all([
       getCategoryTree(),
-      fetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(slug)}&limit=48&sort=newest`, { cache: "no-store" }),
+      serverFetch(`${apiUrl}/catalog/products?category=${encodeURIComponent(slug)}&limit=48&sort=newest`, { cache: "no-store" }),
     ]);
     const category = categories.find((item) => item.slug === slug) ?? null;
     const products = productsResponse.ok ? ((await productsResponse.json()) as CatalogResponse) : null;

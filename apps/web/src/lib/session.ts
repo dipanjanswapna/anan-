@@ -1,3 +1,4 @@
+import { serverFetch } from "./server-fetch";
 import { cookies } from "next/headers";
 
 /**
@@ -16,7 +17,7 @@ export async function currentViewer(): Promise<Viewer | null> {
   const token = (await cookies()).get("anan_session")?.value;
   if (!token) return null;
   try {
-    const response = await fetch(`${apiBase()}/auth/session`, {
+    const response = await serverFetch(`${apiBase()}/auth/session`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

@@ -1701,3 +1701,14 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - Fix: mark `/cart`, `/checkout`, `/account`, `/sitemap.xml` `force-dynamic`; add `AbortSignal.timeout(8000)` to category-tree, CMS, blog, stores, digital, sell, social, llms.txt, commerce-policy, platform fetches. Commit `1f062cf` (PR #100) merged to `main`.
 - Verified: local web build passes (163 pages); production deployment `dpl_24rf1RAwaJbPjq9hkzApHHa3VMaJ` state READY, readySubstate PROMOTED, aliases assigned (`anan-web.vercel.app`).
 - State: Resolved.
+
+## KI-111: Homepage monitor 30s timeout — storefront server fetches had no timeout (RESOLVED IN CODE, DEPLOY PENDING)
+
+- Incident: Better Stack monitor `ANAN Web — Homepage` (`https://anan-web.vercel.app/`, monitor `5442378`) reported `Timeout (no headers received)` at the 30s request limit from Australia, North America and Europe starting 2026-12-26 23:02 GMT+6 (17:02 UTC). Acknowledged 23:05, resolved by the site owner 23:06 GMT+6. Vercel runtime logs were not available to this agent.
+- Root cause: `apps/web/src/app/page.tsx` `getJson` called `fetch(..., { cache: "no-store" })` with no abort signal, so a slow or cold Render API stalled the `force-dynamic` homepage SSR until the platform 30s limit. The KI-110 timeout fix missed the homepage and 14 other server-side fetches (categories, deals, products, product detail, digital orders/subscriptions, admin/seller product forms, session and auth helpers).
+- Fix: new `apps/web/src/lib/server-fetch.ts` (`serverFetch`, default `AbortSignal.timeout(8000)`, keeps caller options and caller signal). Applied to the homepage and all 14 other server-side fetches.
+- Regression tests: `apps/web/src/lib/server-fetch.test.ts` (3) — sends an abort signal, aborts a slow response, keeps a caller signal.
+- Verified locally: web `tsc --noEmit` exit 0; Vitest 3/3; ESLint on the 17 changed files exit 0; `next dev` homepage against a local API that stalls 30s returned HTTP 200 in 16.2s steady state and rendered the full page. No pre-fix timing was measured.
+- Not verified: Vercel production response after deploy, Vercel function logs, Better Stack recovery check.
+- Next action: merge the PR, deploy, and confirm the homepage monitor stays `up` and a stalled API still returns the fallback page before 30s.
+- State: Open in production (code fixed and locally verified).
