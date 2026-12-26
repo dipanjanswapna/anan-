@@ -14,9 +14,11 @@ import {
   providerLabel,
   providerSwitchWarning,
   switchWarning,
+  PROVIDER_LABELS,
   type GlobalPermissionView,
   type PermissionsPayload,
   type ProviderPermissionRow,
+  type SellerPermissionOverride,
 } from "@/lib/courier-permissions-ui";
 
 /**
@@ -84,6 +86,15 @@ export function AdminCourierPermissions() {
   const [forbidden, setForbidden] = useState(false);
   const [busy, setBusy] = useState("");
   const guard = useRef(new SubmissionGuard());
+
+  // Seller override form state.
+  const [sellerIdInput, setSellerIdInput] = useState("");
+  const [sellerAllowOwn, setSellerAllowOwn] = useState<"inherit" | "allow" | "deny">("inherit");
+  const [sellerAllowCentral, setSellerAllowCentral] = useState<"inherit" | "allow" | "deny">("inherit");
+  const [sellerProviders, setSellerProviders] = useState<string[]>([]);
+  const [sellerLimit, setSellerLimit] = useState("");
+  const [sellerNote, setSellerNote] = useState("");
+  const [editingSeller, setEditingSeller] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const response = await fetch("/api/admin/delivery/permissions", { cache: "no-store" });
@@ -185,6 +196,123 @@ export function AdminCourierPermissions() {
       }),
       `${label} permission saved.`,
     );
+  }
+
+  function resetSellerForm() {
+    setSellerIdInput("");
+    setSellerAllowOwn("inherit");
+    setSellerAllowCentral("inherit");
+    setSellerProviders([]);
+    setSellerLimit("");
+    setSellerNote("");
+    setEditingSeller(null);
+  }
+
+  function loadSellerOverride(row: SellerPermissionOverride) {
+    setEditingSeller(row.sellerId);
+    setSellerIdInput(row.sellerId);
+    setSellerAllowOwn(row.allowOwnCredentials === true ? "allow" : row.allowOwnCredentials === false ? "deny" : "inherit");
+    setSellerAllowCentral(row.allowCentralFallback === true ? "allow" : row.allowCentralFallback === false ? "deny" : "inherit");
+    setSellerProviders(row.allowedProviders);
+    setSellerLimit(row.dailyShipmentLimit === null ? "" : String(row.dailyShipmentLimit));
+    setSellerNote(row.note ?? "");
+  }
+
+  async function saveSellerOverride() {
+    const sellerId = sellerIdInput.trim();
+    if (!sellerId) {
+      toast("Enter a seller id.", "error");
+      return;
+    }
+    const key = `seller:${sellerId}`;
+    if (!guard.current.start(key)) return;
+    setBusy(key);
+    setError("");
+    const limitNumber = sellerLimit.trim() === "" ? null : Number(sellerLimit);
+    if (limitNumber !== null && (!Number.isInteger(limitNumber) || limitNumber < 0 || limitNumber > 100000)) {
+      toast("Daily shipment limit must be a whole number between 0 and 100000.", "error");
+      guard.current.finish(key);
+      setBusy("");
+      return;
+    }
+    try {
+      const response = await fetch(`/api/admin/delivery/permissions/sellers/${encodeURIComponent(sellerId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          allowOwnCredentials: sellerAllowOwn === "inherit" ? null : sellerAllowOwn === "allow",
+          allowCentralFallback: sellerAllowCentral === "inherit" ? null : sellerAllowCentral === "allow",
+          allowedProviders: sellerProviders,
+          dailyShipmentLimit: limitNumber,
+          note: sellerNote.trim() || null,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 401) {
+        window.location.assign("/admin/login");
+        return;
+      }
+      if (!response.ok) {
+        const failure = apiFailure(response.status, payload);
+        throw new Error(failure.message);
+      }
+      toast((payload as { message?: string } | null)?.message ?? "Seller override saved.");
+      resetSellerForm();
+      await load();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "The override was not saved.";
+      setError(message);
+      toast(message, "error");
+    } finally {
+      guard.current.finish(key);
+      setBusy("");
+    }
+  }
+
+  async function clearSellerOverride(sellerId: string) {
+    const confirmed = await confirmAction({
+      title: "Remove seller override",
+      message: "This seller will follow the global delivery permission again.",
+      confirmLabel: "Remove",
+      danger: false,
+    });
+    if (!confirmed) return;
+    const key = `seller-clear:${sellerId}`;
+    if (!guard.current.start(key)) return;
+    setBusy(key);
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/delivery/permissions/sellers/${encodeURIComponent(sellerId)}`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          allowOwnCredentials: null,
+          allowCentralFallback: null,
+          allowedProviders: [],
+          dailyShipmentLimit: null,
+          note: null,
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (response.status === 401) {
+        window.location.assign("/admin/login");
+        return;
+      }
+      if (!response.ok) {
+        const failure = apiFailure(response.status, payload);
+        throw new Error(failure.message);
+      }
+      toast("Seller override removed.");
+      if (editingSeller === sellerId) resetSellerForm();
+      await load();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "The override was not removed.";
+      setError(message);
+      toast(message, "error");
+    } finally {
+      guard.current.finish(key);
+      setBusy("");
+    }
   }
 
   const globalOn = data?.global;
@@ -402,6 +530,175 @@ export function AdminCourierPermissions() {
                 No courier provider rows yet. Run the permission migration, then reload this page.
               </p>
             ) : null}
+          </section>
+
+          <section className={card} aria-labelledby="seller-overrides-title">
+            <h2 id="seller-overrides-title" className="text-[15px] font-extrabold text-[#282C3F]">Seller overrides</h2>
+            <p className="mt-1 text-[12px] text-[#535766]">
+              Override the global policy for one seller. Leave a field on "Follow global" to keep the global value. Removing
+              an override makes the seller follow the global policy again.
+            </p>
+
+            <div className="mt-4 grid gap-3 lg:grid-cols-2">
+              <label className="block text-[11px] font-bold text-[#5e526d]">
+                Seller id
+                <input
+                  value={sellerIdInput}
+                  onChange={(event) => setSellerIdInput(event.target.value)}
+                  placeholder="seller_…"
+                  className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[12px] font-normal text-[#282C3F]"
+                />
+              </label>
+              <label className="block text-[11px] font-bold text-[#5e526d]">
+                Daily shipment limit
+                <input
+                  value={sellerLimit}
+                  onChange={(event) => setSellerLimit(event.target.value)}
+                  placeholder="Follow global"
+                  inputMode="numeric"
+                  className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[12px] font-normal text-[#282C3F]"
+                />
+              </label>
+              <label className="block text-[11px] font-bold text-[#5e526d]">
+                Seller-owned credentials
+                <select
+                  value={sellerAllowOwn}
+                  onChange={(event) => setSellerAllowOwn(event.target.value as "inherit" | "allow" | "deny")}
+                  className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[12px] font-normal text-[#282C3F]"
+                >
+                  <option value="inherit">Follow global</option>
+                  <option value="allow">Allow</option>
+                  <option value="deny">Deny</option>
+                </select>
+              </label>
+              <label className="block text-[11px] font-bold text-[#5e526d]">
+                Central account fallback
+                <select
+                  value={sellerAllowCentral}
+                  onChange={(event) => setSellerAllowCentral(event.target.value as "inherit" | "allow" | "deny")}
+                  className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[12px] font-normal text-[#282C3F]"
+                >
+                  <option value="inherit">Follow global</option>
+                  <option value="allow">Allow</option>
+                  <option value="deny">Deny</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="mt-3">
+              <p className="text-[11px] font-bold text-[#5e526d]">Allowed providers (empty follows global)</p>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {Object.keys(PROVIDER_LABELS).map((provider) => {
+                  const checked = sellerProviders.includes(provider);
+                  return (
+                    <button
+                      key={provider}
+                      type="button"
+                      onClick={() =>
+                        setSellerProviders((current) =>
+                          checked ? current.filter((value) => value !== provider) : [...current, provider],
+                        )
+                      }
+                      className={`rounded-full border px-3 py-1 text-[11px] font-bold ${
+                        checked ? "border-brand-600 bg-brand-50 text-brand-700" : "border-[#EAEAEC] bg-white text-[#535766]"
+                      }`}
+                    >
+                      {PROVIDER_LABELS[provider]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <label className="mt-3 block text-[11px] font-bold text-[#5e526d]">
+              Note
+              <textarea
+                value={sellerNote}
+                onChange={(event) => setSellerNote(event.target.value)}
+                rows={2}
+                maxLength={500}
+                className="mt-1 block w-full rounded-[4px] border border-[#EAEAEC] bg-white px-3 py-2 text-[12px] font-normal text-[#282C3F]"
+              />
+            </label>
+
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={Boolean(busy) || !sellerIdInput.trim()}
+                onClick={() => void saveSellerOverride()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-brand-600 px-4 text-[11px] font-bold uppercase tracking-[.06em] text-white disabled:opacity-50"
+              >
+                {busy === `seller:${sellerIdInput.trim()}` ? "Saving…" : editingSeller ? "Update override" : "Save override"}
+              </button>
+              <button
+                type="button"
+                onClick={resetSellerForm}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#EAEAEC] bg-white px-4 text-[11px] font-bold uppercase tracking-[.06em] text-[#5e526d]"
+              >
+                Clear form
+              </button>
+            </div>
+
+            <div className="mt-5">
+              <h3 className="text-[12px] font-extrabold uppercase tracking-[.1em] text-[#5e526d]">
+                Existing overrides ({data.sellerOverrides.length})
+              </h3>
+              {data.sellerOverrides.length === 0 ? (
+                <p className="mt-2 rounded-[4px] border border-dashed border-[#EAEAEC] px-4 py-6 text-center text-[12px] text-[#535766]">
+                  No seller overrides yet.
+                </p>
+              ) : (
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-left text-[12px]">
+                    <thead>
+                      <tr className="text-[10.5px] uppercase tracking-[.08em] text-[#5e526d]">
+                        <th className="py-2 pr-3">Seller</th>
+                        <th className="py-2 pr-3">Own credentials</th>
+                        <th className="py-2 pr-3">Central fallback</th>
+                        <th className="py-2 pr-3">Providers</th>
+                        <th className="py-2 pr-3">Daily limit</th>
+                        <th className="py-2 pr-3">Updated</th>
+                        <th className="py-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.sellerOverrides.map((row) => (
+                        <tr key={row.sellerId} className="border-t border-[#EAEAEC] align-middle">
+                          <td className="py-2.5 pr-3">
+                            <p className="font-extrabold text-[#282C3F]">{row.storeName || row.sellerId}</p>
+                            <p className="text-[10.5px] text-[#535766]">{row.sellerStatus ?? "—"}</p>
+                          </td>
+                          <td className="py-2.5 pr-3">{row.allowOwnCredentials === null ? "Follow global" : row.allowOwnCredentials ? "Allow" : "Deny"}</td>
+                          <td className="py-2.5 pr-3">{row.allowCentralFallback === null ? "Follow global" : row.allowCentralFallback ? "Allow" : "Deny"}</td>
+                          <td className="py-2.5 pr-3">{row.allowedProviders.length ? row.allowedProviders.join(", ") : "All"}</td>
+                          <td className="py-2.5 pr-3">{row.dailyShipmentLimit === null ? "—" : row.dailyShipmentLimit}</td>
+                          <td className="py-2.5 pr-3 text-[11px] text-[#535766]">{formatWhen(row.updatedAt)}</td>
+                          <td className="py-2.5">
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() => loadSellerOverride(row)}
+                                className="text-[11px] font-bold text-brand-600"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busy)}
+                                onClick={() => void clearSellerOverride(row.sellerId)}
+                                className="text-[11px] font-bold text-rose-600 disabled:opacity-50"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </section>
         </>
       ) : null}
