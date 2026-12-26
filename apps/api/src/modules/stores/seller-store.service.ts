@@ -1,12 +1,10 @@
-import { ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, StoreAnnouncementStatus, StorePolicyType } from "@prisma/client";
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
 import { parsePlatformDateTime, platformDayKey } from "../../database/platform-time";
-import { localMediaRoot } from "../sellers/product-images.service";
-import { mediaStorageIsLocal, publicMediaUrl } from "../sellers/media-url";
+import { publicMediaUrl } from "../sellers/media-url";
 import {
   STORE_POLICY_TYPES,
   STORE_SECTION_KEYS,
@@ -20,6 +18,7 @@ import {
 } from "./dto/store.dto";
 import { StoreAuth, SellerContext } from "./store-auth.service";
 import { MediaAssetService } from "../media/media-asset.service";
+import { MediaSweepService } from "../media/media-sweep.service";
 import type { Request } from "express";
 
 const RESERVED_SLUGS = new Set([
@@ -116,6 +115,7 @@ export class SellerStoreService {
     private readonly prisma: PrismaService,
     private readonly auth: StoreAuth,
     private readonly mediaAssets: MediaAssetService,
+    private readonly mediaSweep: MediaSweepService,
   ) {}
 
   private async sellerId(authorization?: string) {
@@ -301,9 +301,6 @@ export class SellerStoreService {
 
   async uploadMedia(authorization: string | undefined, input: StoreMediaDto) {
     const seller = await this.auth.seller(authorization);
-    if (!mediaStorageIsLocal()) {
-      throw new ServiceUnavailableException("Direct store image upload is available in local media mode. Use the media library upload instead.");
-    }
     const base64 = input.dataBase64.includes(",") ? input.dataBase64.slice(input.dataBase64.indexOf(",") + 1) : input.dataBase64;
     let buffer: Buffer;
     try {
@@ -315,11 +312,9 @@ export class SellerStoreService {
     if (!imageSignatureMatches(buffer, input.contentType)) throw new ConflictException("That file is not a valid JPEG, PNG, WebP or AVIF image.");
     const extension = EXTENSIONS[input.contentType];
     const storageKey = `stores/${seller.id}/${input.kind}-${randomUUID()}.${extension}`;
-    const root = path.resolve(localMediaRoot());
-    const target = path.resolve(root, storageKey);
-    if (!target.startsWith(root + path.sep)) throw new ConflictException("Invalid media path.");
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, buffer);
+    // The shared storage service writes to local disk, Supabase Storage or
+    // S3/R2. Store logo and banner uploads no longer fail in R2 mode.
+    await this.mediaSweep.putObject(storageKey, buffer, input.contentType);
     return { url: publicMediaUrl(storageKey), kind: input.kind };
   }
 

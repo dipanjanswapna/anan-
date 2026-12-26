@@ -1467,12 +1467,13 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   - `services/social-media-worker/app.py` has no `S3_ENDPOINT_URL`/path-style support; API preview validation only accepts `.amazonaws.com`, so R2 presigned previews fail.
   - A single public R2 custom domain would expose private prefixes (chat, quarantine, private CMS); public and private buckets must be split.
 - **Impact:** Cloudflare R2 cannot safely serve all ANAN media yet; production media durability is incomplete.
-- **Action:** Follow `docs/cloudflare/implementation-plan.md` Phase 1: one R2-aware storage layer, public/private buckets, fix product/admin/store/CMS/chat/worker paths, extend preflight to refuse local-only media in production, add tests and live R2 smoke.
+- **Progress (2026-12-26, this branch):** `media-url.ts` now has one `s3ObjectLocation` builder; `ProductImagesService` signed upload URLs, HEAD verification and `publicMediaUrl` honor `S3_ENDPOINT_URL` with path-style bucket paths and never fall back to an AWS host when an R2 endpoint is configured. `SellerStoreService.uploadMedia` now writes the validated logo/banner bytes through the shared `MediaSweepService.putObject` driver (local, Supabase, S3/R2) instead of returning 503 in non-local mode. Admin direct product upload already uses the same `putObject` driver. Tests: `media-url.spec.ts` (3), `product-images-r2.spec.ts` (4), `seller-store-media.spec.ts` (2). Still open: `CmsMediaStorageService` and `ChatService` local-only writes, social-media worker/preview R2 endpoint support, sweep across both buckets, live R2 smoke.
+- **Action:** Follow `docs/cloudflare/implementation-plan.md` Phase 1: one R2-aware storage layer, public/private buckets, fix CMS/chat/worker paths, extend preflight to refuse local-only media in production, add tests and live R2 smoke.
 - **ID:** KI-091.
-- **Fix commit:** none — audit and plan only.
-- **Proof:** code inspection listed above; `docs/cloudflare/implementation-plan.md`.
-- **Verified:** Local code audit (2026-12-18). Not verified: live R2 (R2 is not enabled in the Cloudflare account; API returned error `10042`).
-- **State:** Open; code not changed yet.
+- **Fix commit:** this branch (product/store media R2 slice).
+- **Proof:** `apps/api/src/modules/sellers/media-url.spec.ts`, `product-images-r2.spec.ts`, `seller-store-media.spec.ts` (9 tests pass); API `tsc --noEmit` 0, `nest build` 0; API boot against local PostgreSQL 19 with migrations ready `/api/v1/health/ready` 200 and 0 ERROR lines.
+- **Verified:** Local unit tests, typecheck, build and boot check only. Not verified: live R2 (R2 is not enabled in the Cloudflare account; API returned error `10042`), CMS/chat/worker paths.
+- **State:** Partially fixed — signed product uploads, public media URLs and seller store logo/banner uploads now work with an S3-compatible endpoint; CMS media, chat attachments, social worker and live R2 smoke remain open.
 
 ### P1 — KI-092 Cloudflare edge security, DNS and Turnstile are not configured
 - **Severity:** P1 (no custom-domain edge protection, no bot challenge, no edge rate limit; site runs on default Vercel/Render hosts).

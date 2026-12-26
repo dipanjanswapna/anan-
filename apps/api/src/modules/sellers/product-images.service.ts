@@ -14,7 +14,7 @@ import { readFile, unlink } from "node:fs/promises";
 import * as path from "node:path";
 import type { Request } from "express";
 import { PrismaService } from "../../database/prisma.service";
-import { mediaStorageIsLocal, s3StorageConfigured, publicMediaUrl } from "./media-url";
+import { mediaStorageIsLocal, s3StorageConfigured, publicMediaUrl, s3ObjectLocation } from "./media-url";
 import { streamImageToFile } from "./stream-image";
 import { MediaSweepService } from "../media/media-sweep.service";
 import { MAX_PRODUCT_IMAGES, type UpdateProductImageDto } from "./dto/product-image.dto";
@@ -96,9 +96,28 @@ export class ProductImagesService {
     if (!region || !bucket || !accessKeyId || !secretAccessKey) {
       throw new ServiceUnavailableException("Product image storage is not configured. Set the AWS S3 media environment variables.");
     }
-    const host = `${bucket}.s3.${region}.amazonaws.com`;
-    const publicBaseUrl = (this.config.get<string>("MEDIA_PUBLIC_BASE_URL") || `https://${host}`).replace(/\/$/, "");
-    return { region, bucket, accessKeyId, secretAccessKey, sessionToken, host, publicBaseUrl };
+    const rawEndpoint = this.config.get<string>("S3_ENDPOINT_URL")?.trim();
+    let location: ReturnType<typeof s3ObjectLocation> | null = null;
+    if (rawEndpoint) {
+      try {
+        location = s3ObjectLocation(bucket, region, rawEndpoint, "");
+      } catch {
+        throw new ServiceUnavailableException("S3_ENDPOINT_URL is not a valid URL.");
+      }
+    }
+    const host = location ? location.host : `${bucket}.s3.${region}.amazonaws.com`;
+    const origin = location ? location.origin : `https://${host}`;
+    const basePath = location ? location.basePath : "";
+    // Prefer the public CDN base URL. With R2/S3-compatible endpoints never
+    // fall back to an AWS host that does not exist.
+    const configuredBase = this.config.get<string>("MEDIA_PUBLIC_BASE_URL")?.trim().replace(/\/+$/, "");
+    const publicBaseUrl = configuredBase || `${origin}${basePath}`;
+    return { region, bucket, accessKeyId, secretAccessKey, sessionToken, host, origin, basePath, publicBaseUrl };
+  }
+
+  /** Path-style bucket path for R2/S3-compatible endpoints, virtual-hosted path otherwise. */
+  private objectPath(cfg: ReturnType<ProductImagesService["storageConfig"]>, storageKey: string) {
+    return `${cfg.basePath}/${encodeKey(storageKey)}`;
   }
 
   private async sellerContext(authorization?: string) {
@@ -144,11 +163,12 @@ export class ProductImagesService {
       "X-Amz-SignedHeaders": "host",
       ...(cfg.sessionToken ? { "X-Amz-Security-Token": cfg.sessionToken } : {}),
     });
-    const canonicalRequest = ["PUT", `/${encodeKey(storageKey)}`, query, `host:${cfg.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
+    const objectPath = this.objectPath(cfg, storageKey);
+    const canonicalRequest = ["PUT", objectPath, query, `host:${cfg.host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", this.signKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
     return {
-      uploadUrl: `https://${cfg.host}/${encodeKey(storageKey)}?${query}&X-Amz-Signature=${signature}`,
+      uploadUrl: `${cfg.origin}${objectPath}?${query}&X-Amz-Signature=${signature}`,
       expiresInSeconds: 300,
       publicUrl: `${cfg.publicBaseUrl}/${encodeKey(storageKey)}`,
     };
@@ -162,14 +182,15 @@ export class ProductImagesService {
     const payloadHash = sha256("");
     const canonicalHeaders = `host:${cfg.host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n${cfg.sessionToken ? `x-amz-security-token:${cfg.sessionToken}\n` : ""}`;
     const signedHeaders = `host;x-amz-content-sha256;x-amz-date${cfg.sessionToken ? ";x-amz-security-token" : ""}`;
-    const canonicalRequest = ["HEAD", `/${encodeKey(storageKey)}`, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
+    const objectPath = this.objectPath(cfg, storageKey);
+    const canonicalRequest = ["HEAD", objectPath, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
     const scope = `${dateStamp}/${cfg.region}/s3/aws4_request`;
     const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", this.signKey(cfg.secretAccessKey, dateStamp, cfg.region)).update(stringToSign).digest("hex");
     const authorization = `AWS4-HMAC-SHA256 Credential=${cfg.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     let response: Response;
     try {
-      response = await fetch(`https://${cfg.host}/${encodeKey(storageKey)}`, {
+      response = await fetch(`${cfg.origin}${objectPath}`, {
         method: "HEAD",
         headers: { Authorization: authorization, "x-amz-date": amzDate, "x-amz-content-sha256": payloadHash, ...(cfg.sessionToken ? { "x-amz-security-token": cfg.sessionToken } : {}) },
         signal: AbortSignal.timeout(8000),

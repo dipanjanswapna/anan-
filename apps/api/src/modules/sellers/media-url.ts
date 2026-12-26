@@ -29,15 +29,50 @@ export function supabaseStorageConfig(): { url: string; bucket: string; key: str
 
 const encodeKey = (storageKey: string) => storageKey.split("/").map(encodeURIComponent).join("/");
 
+export type S3ObjectLocation = {
+  endpoint: string | null;
+  origin: string;
+  host: string;
+  basePath: string;
+  path: string;
+  url: string;
+};
+
+/**
+ * One S3/R2 object URL builder shared by media code. With S3_ENDPOINT_URL
+ * (Cloudflare R2, MinIO) the path is style-style: <origin>/<bucket>/<key>.
+ * Without it the URL keeps AWS virtual-hosted style. Throws on an invalid URL.
+ */
+export function s3ObjectLocation(
+  bucket: string,
+  region: string,
+  endpointUrl: string | null | undefined,
+  storageKey: string,
+): S3ObjectLocation {
+  const endpoint = endpointUrl?.trim().replace(/\/+$/, "") || null;
+  const parsed = endpoint ? new URL(endpoint) : null;
+  const host = parsed ? parsed.host : `${bucket}.s3.${region}.amazonaws.com`;
+  const origin = parsed ? parsed.origin : `https://${host}`;
+  const basePath = parsed ? `/${bucket}` : "";
+  const path = `${basePath}/${encodeKey(storageKey)}`;
+  return { endpoint, origin, host, basePath, path, url: `${origin}${path}` };
+}
+
 export function publicMediaUrl(storageKey: string): string {
   // Seed and CMS rows may hold an absolute CDN URL instead of an object key.
   // Returning it unchanged keeps remote demo imagery working without a bucket.
   if (/^https?:\/\//i.test(storageKey)) return storageKey;
   if (s3StorageConfigured()) {
-    const bucket = process.env.AWS_S3_BUCKET;
-    const region = process.env.AWS_REGION;
-    const configured = (process.env.MEDIA_PUBLIC_BASE_URL || `https://${bucket}.s3.${region}.amazonaws.com`).replace(/\/$/, "");
-    return `${configured}/${encodeKey(storageKey)}`;
+    const configured = process.env.MEDIA_PUBLIC_BASE_URL?.trim().replace(/\/+$/, "");
+    if (configured) return `${configured}/${encodeKey(storageKey)}`;
+    // Never build a bucket.s3.<region>.amazonaws.com host when an R2/S3
+    // compatible endpoint is configured: that host does not exist.
+    return s3ObjectLocation(
+      process.env.AWS_S3_BUCKET!,
+      process.env.AWS_REGION!,
+      process.env.S3_ENDPOINT_URL,
+      storageKey,
+    ).url;
   }
   const supabase = supabaseStorageConfig();
   if (supabase) return `${supabase.url}/storage/v1/object/public/${supabase.bucket}/${encodeKey(storageKey)}`;
