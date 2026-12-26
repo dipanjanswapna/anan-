@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -32,7 +33,7 @@ async function forward(request: NextRequest, context: Context) {
   }
 
   try {
-    const upstream = await fetch(`${apiBase()}/payments/mfs/${path.map(encodeURIComponent).join("/")}`, {
+    const upstream = await proxyFetch(`${apiBase()}/payments/mfs/${path.map(encodeURIComponent).join("/")}`, {
       method,
       headers,
       body,

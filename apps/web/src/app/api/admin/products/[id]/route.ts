@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -11,7 +12,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) return NextResponse.json({ message: "Invalid product id." }, { status: 400 });
   try {
     const body = method === "PATCH" ? await request.json().catch(() => ({})) : undefined;
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products/${id}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,

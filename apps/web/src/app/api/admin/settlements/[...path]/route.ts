@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -14,7 +15,7 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ p
     const stepUp = request.headers.get("x-admin-step-up");
     const headers: Record<string, string> = { authorization: `Bearer ${token}`, "content-type": "application/json" };
     if (stepUp) headers["x-admin-step-up"] = stepUp;
-    const upstream = await fetch(`${apiBase()}/admin/settlements/${path[0]}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/settlements/${path[0]}`, {
       method: "PATCH",
       headers,
       body: JSON.stringify(body),

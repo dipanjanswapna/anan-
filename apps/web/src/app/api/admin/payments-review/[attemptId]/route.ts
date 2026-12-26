@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ attemptId: string }> };
@@ -10,7 +11,7 @@ export async function PATCH(request: NextRequest, context: Context) {
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(attemptId)) return NextResponse.json({ message: "Invalid payment attempt ID." }, { status: 400 });
   try {
     const body = await request.json();
-    const upstream = await fetch(`${apiBase()}/admin/payments/review/${attemptId}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/payments/review/${attemptId}`, {
       method: "PATCH", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body), cache: "no-store",
     });

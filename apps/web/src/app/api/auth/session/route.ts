@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 import { noStoreHeaders } from "@/lib/same-origin";
 
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   if (!token) return json({ signedIn: false });
 
   try {
-    const response = await fetch(`${apiBase()}/auth/session`, {
+    const response = await proxyFetch(`${apiBase()}/auth/session`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

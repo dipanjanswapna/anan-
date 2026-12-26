@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
       const value = request.nextUrl.searchParams.get(name);
       if (value) url.searchParams.set(name, value);
     }
-    const upstream = await fetch(url, {
+    const upstream = await proxyFetch(url, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

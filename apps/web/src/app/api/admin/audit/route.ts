@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest) {
   const page = searchParams.get("page") ?? "1";
   const limit = searchParams.get("limit") ?? "50";
   try {
-    const upstream = await fetch(`${apiBase()}/admin/audit?page=${page}&limit=${limit}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/audit?page=${page}&limit=${limit}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

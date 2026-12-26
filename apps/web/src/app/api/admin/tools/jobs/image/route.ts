@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -8,7 +9,7 @@ export async function POST(request: NextRequest) {
   let body: { task?: string; imageUrl?: string; imageBase64?: string };
   try { body = await request.json(); } catch { body = {}; }
   try {
-    const upstream = await fetch(`${apiBase()}/admin/tools/jobs/image`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/tools/jobs/image`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ task: body?.task === "moderate" ? "moderate" : "inspect", imageUrl: body?.imageUrl, imageBase64: body?.imageBase64 }),

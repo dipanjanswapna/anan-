@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -24,7 +25,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     const url = new URL(`${apiBase()}/cms/${key}`);
     if (method === "GET") request.nextUrl.searchParams.forEach((value, name) => url.searchParams.set(name, value));
     const body = method === "GET" || method === "DELETE" ? undefined : await request.json().catch(() => ({}));
-    const upstream = await fetch(url, {
+    const upstream = await proxyFetch(url, {
       method,
       headers: {
         ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),

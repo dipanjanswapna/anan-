@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
   const status = request.nextUrl.searchParams.get("status");
   const query = status === "HIDDEN" || status === "PUBLISHED" ? `?status=${status}` : "";
   try {
-    const upstream = await fetch(`${apiBase()}/admin/product-reviews${query}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/product-reviews${query}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

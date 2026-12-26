@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ productId: string; action: string }> };
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest, context: Context) {
     return NextResponse.json({ message: "Not found." }, { status: 404 });
   }
   try {
-    const upstream = await fetch(`${apiBase()}/sellers/me/products/${productId}/images`, {
+    const upstream = await proxyFetch(`${apiBase()}/sellers/me/products/${productId}/images`, {
       headers: { authorization: `Bearer ${token}` }, cache: "no-store",
     });
     const payload = await upstream.json().catch(() => ({}));
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest, context: Context) {
   }
   try {
     const body = await request.json();
-    const upstream = await fetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
+    const upstream = await proxyFetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -53,7 +54,7 @@ export async function PATCH(request: NextRequest, context: Context) {
   }
   try {
     const body = await request.json().catch(() => ({}));
-    const upstream = await fetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
+    const upstream = await proxyFetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
       method: "PATCH",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body),
@@ -75,7 +76,7 @@ export async function DELETE(request: NextRequest, context: Context) {
     return NextResponse.json({ message: "Invalid image id." }, { status: 400 });
   }
   try {
-    const upstream = await fetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
+    const upstream = await proxyFetch(`${apiBase()}/sellers/me/products/${productId}/images/${action}`, {
       method: "DELETE",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",

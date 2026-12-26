@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -10,7 +11,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ id: st
   const path = method === "POST" ? `/sellers/me/promotions/${id}/status` : `/sellers/me/promotions/${id}`;
   if (method === "DELETE") {
     try {
-      const upstream = await fetch(`${apiBase()}/sellers/me/promotions/${id}`, {
+      const upstream = await proxyFetch(`${apiBase()}/sellers/me/promotions/${id}`, {
         method: "DELETE",
         headers: { authorization: `Bearer ${token}` },
         cache: "no-store",
@@ -25,7 +26,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ id: st
   }
   try {
     const body = await request.json().catch(() => undefined);
-    const upstream = await fetch(`${apiBase()}${path}`, {
+    const upstream = await proxyFetch(`${apiBase()}${path}`, {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

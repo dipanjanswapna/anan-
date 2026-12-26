@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pro
   }
   const token = request.cookies.get("anan_session")?.value;
   try {
-    const upstream = await fetch(`${apiBase()}/products/${productId}/reviews/eligibility`, {
+    const upstream = await proxyFetch(`${apiBase()}/products/${productId}/reviews/eligibility`, {
       headers: token ? { authorization: `Bearer ${token}` } : {},
       cache: "no-store",
     });

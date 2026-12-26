@@ -12,6 +12,19 @@ ANAN is a modular monolith with independently deployable web, API and media-proc
 
 The development Compose file (`docker-compose.yml`) is a **local development topology**, not a production deployment manifest. It uses a single PostgreSQL container, development commands and local credentials. A separate future production stack exists in `docker-compose.prod.yml` with an empty `anan_prod` database, server-only secrets and a one-shot migration service; see [production deployment](../development/production-deployment.md). It is prepared only and is not deployed.
 
+## Web proxy timeouts
+
+Next.js route handlers under `apps/web/src/app/api/` forward browser requests to
+the NestJS API. Non-streaming handlers use `proxyFetch` from
+`apps/web/src/lib/proxy-fetch.ts`, which applies a 30 s timeout by default
+(`PROXY_FETCH_TIMEOUT_MS`) and keeps caller options and signals. Existing auth
+login/OTP/password routes keep their 75 s timeout for Render cold starts, and
+account, payment and session routes keep their explicit 30 s controllers.
+Streaming upload/download and SSE routes (chat, media, direct image streams,
+seller store upload, CMS/social media) do not use `proxyFetch` because a fixed
+timeout would cut off an active transfer. `apps/web/src/lib/api-proxy-timeout.test.ts`
+guards this rule.
+
 ## Horizontal scaling rules
 
 1. Run multiple web and API replicas behind a reverse proxy/load balancer. Do not use local filesystem state or in-memory sessions as shared application state.

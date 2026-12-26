@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -64,7 +65,7 @@ async function forward(request: NextRequest, context: Context) {
   const query = request.nextUrl.searchParams.toString();
   const suffix = query ? `?${query}` : "";
   try {
-    const upstream = await fetch(`${apiBase()}/admin/delivery/${path.map(encodeURIComponent).join("/")}${suffix}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/delivery/${path.map(encodeURIComponent).join("/")}${suffix}`, {
       method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body,

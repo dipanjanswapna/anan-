@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -13,7 +14,7 @@ async function forward(request: NextRequest, context: Context, method: "PATCH" |
   }
   try {
     const body = method === "PATCH" ? await request.json().catch(() => ({})) : undefined;
-    const upstream = await fetch(`${apiBase()}/admin/products/${id}/images/${imageId}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/products/${id}/images/${imageId}`, {
       method,
       headers: {
         authorization: `Bearer ${token}`,

@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
   const workspace = request.nextUrl.searchParams.get("token") ?? "";
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(workspace)) return NextResponse.json({ message: "Invalid media workspace." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/sellers/me/product-media?token=${encodeURIComponent(workspace)}`, {
+    const upstream = await proxyFetch(`${apiBase()}/sellers/me/product-media?token=${encodeURIComponent(workspace)}`, {
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",
     });

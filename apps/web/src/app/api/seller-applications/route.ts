@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(request: NextRequest) {
@@ -5,7 +6,7 @@ export async function GET(request: NextRequest) {
   const email = url.searchParams.get("email") ?? "";
   const apiBase = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
   try {
-    const upstream = await fetch(`${apiBase}/seller-applications/status?email=${encodeURIComponent(email)}`, {
+    const upstream = await proxyFetch(`${apiBase}/seller-applications/status?email=${encodeURIComponent(email)}`, {
       method: "GET",
       cache: "no-store",
     });
@@ -21,7 +22,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const upstream = await fetch(`${apiBase}/seller-applications`, {
+    const upstream = await proxyFetch(`${apiBase}/seller-applications`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),

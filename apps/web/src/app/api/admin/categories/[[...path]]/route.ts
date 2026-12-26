@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -13,7 +14,7 @@ async function proxy(request: NextRequest, context: Context) {
   const hasBody = request.method !== "GET" && request.method !== "DELETE";
   const body = hasBody ? await request.json().catch(() => ({})) : undefined;
   try {
-    const upstream = await fetch(`${apiBase()}/admin/categories${suffix}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/categories${suffix}`, {
       method: request.method,
       headers: { authorization: `Bearer ${token}`, ...(hasBody ? { "content-type": "application/json" } : {}) },
       ...(hasBody ? { body: JSON.stringify(body) } : {}),

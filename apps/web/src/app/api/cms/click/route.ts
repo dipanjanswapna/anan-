@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -11,7 +12,7 @@ export async function GET(request: NextRequest) {
   const requested = params.get("to") ?? "/";
   const target = requested.startsWith("/") && !requested.startsWith("//") ? requested : "/";
   if (type && id) {
-    await fetch(`${apiBase()}/cms/public/events`, {
+    await proxyFetch(`${apiBase()}/cms/public/events`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ entityType: type, entityId: id, event: "CLICK", path: request.nextUrl.pathname }),

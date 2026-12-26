@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 const apiBase = () => (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -12,7 +13,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ message: "Invalid analytics payload." }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
   try {
-    const upstream = await fetch(`${apiBase()}/analytics/pageview`, {
+    const upstream = await proxyFetch(`${apiBase()}/analytics/pageview`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(request.headers.get("user-agent") ? { "user-agent": request.headers.get("user-agent") as string } : {}) },
       body: raw,

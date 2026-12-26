@@ -1712,3 +1712,14 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - Not verified: Vercel production response after deploy, Vercel function logs, Better Stack recovery check.
 - Next action: merge the PR, deploy, and confirm the homepage monitor stays `up` and a stalled API still returns the fallback page before 30s.
 - State: Open in production (code fixed and locally verified).
+
+## KI-112: API proxy routes had no upstream timeout (RESOLVED IN CODE, DEPLOY PENDING)
+
+- Evidence: 113 non-streaming `apps/web/src/app/api/**/route.ts` files made 123 upstream API fetches with no abort signal. Existing account, payment and auth-login/OTP/session routes already had explicit 30s or 75s timeouts; streaming routes are separate.
+- Risk: a slow or cold API could hold a browser action or same-origin request open until the platform limit, with no readable error from the proxy.
+- Fix: new `apps/web/src/lib/proxy-fetch.ts` (`proxyFetch`, default `PROXY_FETCH_TIMEOUT_MS = 30000`) delegates to `serverFetch` and keeps caller options and signals. Applied to all 113 non-streaming route files. Twelve streaming routes (chat SSE, media/image downloads, direct image uploads, seller store upload, cms/social media) stay unchanged because a fixed timeout would cut off an in-progress transfer. Existing explicit timeouts (including 75s auth routes for Render cold starts) were not changed.
+- Regression tests: `apps/web/src/lib/proxy-fetch.test.ts` (2), `apps/web/src/lib/api-proxy-timeout.test.ts` (3, scans all route files and allows only the streaming list), existing `server-fetch.test.ts` (3): 8/8 pass.
+- Verified locally: web `tsc --noEmit` exit 0; ESLint on all 113 changed route files and the new lib files exit 0; runtime `next dev` with a 30s-stalling local API: `GET /api/catalog/search/suggestions?q=test` returned HTTP 200 fallback after 32.4s (upstream cut at ~30s).
+- Not verified: Vercel production behavior; real long-running admin operations (analytics, exports, AI moderation, bulk booking) that may need more than 30s; browser UI error handling when a proxy timeout fires.
+- Next action: merge the PR, watch CI and production logs; raise the timeout for a specific route only if a real operation needs it.
+- State: Open in production (code fixed and locally verified).

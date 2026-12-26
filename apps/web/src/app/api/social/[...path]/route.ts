@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -116,7 +117,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     const body = hasBody ? await request.json() : undefined;
     const url = new URL(apiBase() + upstreamPath);
     if (method === "GET") request.nextUrl.searchParams.forEach((value, name) => url.searchParams.set(name, value));
-    const upstream = await fetch(url, {
+    const upstream = await proxyFetch(url, {
       method,
       headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),

@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ jobId: string }> };
@@ -9,7 +10,7 @@ export async function GET(request: NextRequest, context: Context) {
   const { jobId } = await context.params;
   if (!/^[a-f0-9]{32}$/.test(jobId)) return NextResponse.json({ message: "Invalid job id." }, { status: 400 });
   try {
-    const upstream = await fetch(`${apiBase()}/admin/tools/jobs/${jobId}`, {
+    const upstream = await proxyFetch(`${apiBase()}/admin/tools/jobs/${jobId}`, {
       method: "GET",
       headers: { authorization: `Bearer ${token}` },
       cache: "no-store",

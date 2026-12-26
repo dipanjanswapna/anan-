@@ -1,3 +1,4 @@
+import { proxyFetch } from "@/lib/proxy-fetch";
 import { NextRequest, NextResponse } from "next/server";
 
 type Context = { params: Promise<{ path: string[] }> };
@@ -32,7 +33,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
   if (!token) return NextResponse.json({ message: "Administrator sign-in required." }, { status: 401 });
   try {
     const body = method === "GET" ? undefined : await request.json().catch(() => undefined);
-    const upstream = await fetch(`${apiBase()}${upstreamPath}`, {
+    const upstream = await proxyFetch(`${apiBase()}${upstreamPath}`, {
       method,
       headers: { authorization: `Bearer ${token}`, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
