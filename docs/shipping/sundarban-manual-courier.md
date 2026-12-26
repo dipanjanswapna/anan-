@@ -12,6 +12,10 @@ Seller (via web proxy `api/seller/[...path]`):
 - `POST /sellers/me/delivery/sundarban/batches/:id/export`
 - `POST /sellers/me/delivery/sundarban/batches/:id/handover`
 - `POST /sellers/me/delivery/sundarban/batches/:id/import-cn`
+- `POST /sellers/me/delivery/sundarban/batches/:id/returns`
+- `POST /sellers/me/delivery/sundarban/batches/:id/import-tracking`
+- `POST /sellers/me/delivery/sundarban/batches/:id/reconcile-cod`
+- `POST /sellers/me/delivery/sundarban/cost`
 - `POST /sellers/me/delivery/sundarban/tracking`
 
 Admin (via web proxy `api/admin/delivery/[...path]`):
@@ -33,12 +37,19 @@ Admin (via web proxy `api/admin/delivery/[...path]`):
 - Statuses are manual and need evidence (`handoverNote`, `cnNumber`).
 - COD fee 1% is a provider rule; ANAN delivery pricing is not changed.
 
+## Implemented in Phase 2 (this branch)
+
+- Returns: `POST /sellers/me/delivery/sundarban/batches/:id/returns` sets item status to `RETURNED_TO_SELLER` with note/evidence.
+- Tracking import: `POST .../import-tracking` accepts `cn,status` CSV lines and updates item status + shipment event.
+- COD reconciliation: `POST .../reconcile-cod` compares settled amounts with `codAmountPaisa`; marks `COD_RECONCILED` on exact match for all items.
+- Cost calculator: `POST /sellers/me/delivery/sundarban/cost` and pure `calculateSundarbanCost` (weight slabs, 1% COD fee, home delivery).
+- Branch directory UI: admin screen exists.
+- Tracking import UI: seller screen exists.
+
 ## Not implemented
 
-- XLSX template fill (CSV only).
-- Handover sheet PDF.
-- Cost calculator, COD reconciliation, return management.
-- Branch directory UI, tracking import UI.
+- XLSX template fill (CSV only; no approved XLSX library).
+- Handover sheet PDF (no PDF library).
 - Reverse pickup wiring (no verified endpoint).
 - Migration apply, browser check, live test.
 

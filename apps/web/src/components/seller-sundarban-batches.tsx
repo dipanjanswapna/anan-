@@ -23,6 +23,10 @@ export function SellerSundarbanBatches() {
   const [trackingCn, setTrackingCn] = useState("");
   const [trackingStatus, setTrackingStatus] = useState("IN_TRANSIT");
   const [handoverCount, setHandoverCount] = useState("");
+  const [returnItemIds, setReturnItemIds] = useState("");
+  const [returnNote, setReturnNote] = useState("");
+  const [trackingImportText, setTrackingImportText] = useState("");
+  const [codReconText, setCodReconText] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -155,6 +159,79 @@ export function SellerSundarbanBatches() {
     }
   }
 
+  async function recordReturn(batch: Batch) {
+    const ids = returnItemIds.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean);
+    if (!ids.length) { toast("Enter item ids to return.", "error"); return; }
+    setBusy(`return-${batch.id}`);
+    try {
+      const response = await fetch(`/api/seller/delivery/sundarban/batches/${batch.id}/returns`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ itemIds: ids, note: returnNote || undefined }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Return failed.");
+      toast("Return recorded.");
+      setReturnItemIds("");
+      setReturnNote("");
+      await load();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "Return failed.", "error");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function importTracking(batch: Batch) {
+    const rows = trackingImportText.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [cnNumber, status, ...rest] = line.split(/[,\t]/).map((v) => v.trim());
+      return { cnNumber, status, note: rest.join(" ") || undefined };
+    }).filter((r) => r.cnNumber && r.status);
+    if (!rows.length) { toast("Enter cn,status lines.", "error"); return; }
+    setBusy(`trackimport-${batch.id}`);
+    try {
+      const response = await fetch(`/api/seller/delivery/sundarban/batches/${batch.id}/import-tracking`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rows }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "Tracking import failed.");
+      toast("Tracking imported.");
+      setTrackingImportText("");
+      await load();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "Tracking import failed.", "error");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function reconcileCod(batch: Batch) {
+    const rows = codReconText.split(/\n+/).map((line) => line.trim()).filter(Boolean).map((line) => {
+      const [invoiceNo, amount] = line.split(/[,\t]/).map((v) => v.trim());
+      return { invoiceNo, settledAmountPaisa: Number(amount) };
+    }).filter((r) => r.invoiceNo);
+    if (!rows.length) { toast("Enter invoice,amount lines.", "error"); return; }
+    setBusy(`recon-${batch.id}`);
+    try {
+      const response = await fetch(`/api/seller/delivery/sundarban/batches/${batch.id}/reconcile-cod`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ rows }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.message || "COD reconciliation failed.");
+      toast(`COD reconciled: ${payload.matched ?? 0} items.`);
+      setCodReconText("");
+      await load();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : "COD reconciliation failed.", "error");
+    } finally {
+      setBusy("");
+    }
+  }
+
   if (loading) {
     return <div className="p-6"><p className="flex items-center gap-2 text-sm text-[#535766]"><LoaderCircle size={15} className="animate-spin" /> Loading Sundarban batches…</p></div>;
   }
@@ -221,6 +298,28 @@ export function SellerSundarbanBatches() {
                 <textarea value={cnText} onChange={(event) => setCnText(event.target.value)} rows={3} placeholder="invoice,cn per line" className={`${field} h-auto py-2`} />
                 <button disabled={busy === `cn-${batch.id}`} onClick={() => void importCn(batch)} className="mt-2 rounded-lg border border-[#EAEAEC] px-3 py-1.5 text-xs font-bold text-[#282C3F]">
                   {busy === `cn-${batch.id}` ? "Importing…" : "Import CN"}
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              <div>
+                <textarea value={returnItemIds} onChange={(event) => setReturnItemIds(event.target.value)} rows={2} placeholder="item ids to return" className={`${field} h-auto py-2`} />
+                <input value={returnNote} onChange={(event) => setReturnNote(event.target.value)} placeholder="Return note" className={`${field} mt-1`} />
+                <button disabled={busy === `return-${batch.id}`} onClick={() => void recordReturn(batch)} className="mt-2 rounded-lg border border-[#EAEAEC] px-3 py-1.5 text-xs font-bold text-[#282C3F]">
+                  {busy === `return-${batch.id}` ? "Saving…" : "Record return"}
+                </button>
+              </div>
+              <div>
+                <textarea value={trackingImportText} onChange={(event) => setTrackingImportText(event.target.value)} rows={3} placeholder="cn,status per line" className={`${field} h-auto py-2`} />
+                <button disabled={busy === `trackimport-${batch.id}`} onClick={() => void importTracking(batch)} className="mt-2 rounded-lg border border-[#EAEAEC] px-3 py-1.5 text-xs font-bold text-[#282C3F]">
+                  {busy === `trackimport-${batch.id}` ? "Importing…" : "Import tracking"}
+                </button>
+              </div>
+              <div>
+                <textarea value={codReconText} onChange={(event) => setCodReconText(event.target.value)} rows={3} placeholder="invoice,amount per line" className={`${field} h-auto py-2`} />
+                <button disabled={busy === `recon-${batch.id}`} onClick={() => void reconcileCod(batch)} className="mt-2 rounded-lg border border-[#EAEAEC] px-3 py-1.5 text-xs font-bold text-[#282C3F]">
+                  {busy === `recon-${batch.id}` ? "Reconciling…" : "Reconcile COD"}
                 </button>
               </div>
             </div>

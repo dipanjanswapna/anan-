@@ -44,6 +44,26 @@ export class SellerSundarbanController {
   tracking(@Headers("authorization") authorization: string | undefined, @Body() body: { cnNumber: string; status: string; note?: string }) {
     return this.delivery.sellerContext(authorization).then(({ seller }) => this.sundarban.updateTracking(seller.id, body.cnNumber, body.status, body.note));
   }
+
+  @Post("batches/:id/returns")
+  returns(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: { itemIds: string[]; note?: string; evidence?: string; returnedAt?: string }) {
+    return this.delivery.sellerContext(authorization).then(({ seller }) => this.sundarban.recordReturn(seller.id, id, body));
+  }
+
+  @Post("batches/:id/import-tracking")
+  importTracking(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: { rows: { cnNumber: string; status: string; note?: string }[] }) {
+    return this.delivery.sellerContext(authorization).then(({ seller }) => this.sundarban.importTracking(seller.id, id, body.rows ?? []));
+  }
+
+  @Post("batches/:id/reconcile-cod")
+  reconcileCod(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: { rows: { invoiceNo: string; settledAmountPaisa: number }[] }) {
+    return this.delivery.sellerContext(authorization).then(({ seller }) => this.sundarban.reconcileCod(seller.id, id, body.rows ?? []));
+  }
+
+  @Post("cost")
+  cost(@Body() body: { weightGrams: number; codAmountPaisa: number; homeDelivery: boolean }) {
+    return this.sundarban.calculateCost(body);
+  }
 }
 
 @Controller("admin/delivery/sundarban")

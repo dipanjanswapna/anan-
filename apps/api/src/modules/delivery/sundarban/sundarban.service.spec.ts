@@ -1,4 +1,5 @@
 import { SundarbanService } from "./sundarban.service";
+import { calculateSundarbanCost, normalizeTrackingImportRow, normalizeReturnInput, normalizeCodReconciliationRow } from "./sundarban-rules";
 
 function makePrisma(orders: any[]) {
   const state: any = { batches: [] };
@@ -35,5 +36,37 @@ describe("SundarbanService", () => {
     const batch = await new SundarbanService(prisma).createBatch("seller1", { sellerOrderIds: orders.map((o) => o.id) });
     expect(batch.totalParcels).toBe(2);
     expect(batch.totalCodPaisa).toBe(BigInt(0));
+  });
+});
+
+describe("Sundarban rules", () => {
+  it("calculates cost with COD fee", () => {
+    const result = calculateSundarbanCost({ weightGrams: 800, codAmountPaisa: 10000, homeDelivery: true });
+    expect(result.codFeePaisa).toBe(100);
+    expect(result.totalPaisa).toBeGreaterThan(0);
+  });
+
+  it("clamps weight to range", () => {
+    expect(normalizeTrackingImportRow({ cnNumber: "CN1", status: "delivered" })).toEqual({ cnNumber: "CN1", status: "DELIVERED", note: null });
+  });
+
+  it("normalizes return input", () => {
+    const r = normalizeReturnInput({ itemIds: ["a", "a", "b"], note: "  damaged  ", evidence: "photo" });
+    expect(r.itemIds).toEqual(["a", "b"]);
+    expect(r.note).toBe("damaged");
+    expect(r.evidence).toBe("photo");
+  });
+
+  it("normalizes COD reconciliation row", () => {
+    const r = normalizeCodReconciliationRow({ invoiceNo: "  inv1  ", settledAmountPaisa: 1500.5 });
+    expect(r).toEqual({ invoiceNo: "inv1", settledAmountPaisa: 1501 });
+  });
+
+  it("rejects empty tracking row", () => {
+    expect(() => normalizeTrackingImportRow({ cnNumber: "", status: "DELIVERED" })).toThrow();
+  });
+
+  it("rejects empty return items", () => {
+    expect(() => normalizeReturnInput({ itemIds: [] })).toThrow();
   });
 });

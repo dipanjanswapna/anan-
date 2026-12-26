@@ -1,5 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../../../database/prisma.service";
+import { calculateSundarbanCost, normalizeTrackingImportRow, normalizeReturnInput, normalizeCodReconciliationRow } from "./sundarban-rules";
 
 const HEADERS = [
   "Invoice No",
@@ -131,6 +132,70 @@ export class SundarbanService {
       await this.prisma.shipmentEvent.create({ data: { shipmentId: item.courierShipmentId, status: status as any, description: note?.slice(0, 500) || "Sundarban manual update", source: "SELLER_MANUAL" } });
     }
     return { cnNumber, status };
+  }
+
+  async recordReturn(sellerId: string, id: string, input: { itemIds: string[]; note?: string; evidence?: string; returnedAt?: string }) {
+    const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId }, include: { items: { include: { sellerOrder: true } } } });
+    if (!batch) throw new Error("Batch not found.");
+    const { itemIds, note, evidence, returnedAt } = normalizeReturnInput(input);
+    const items = batch.items.filter((item: any) => itemIds.includes(item.id));
+    if (items.length !== itemIds.length) throw new Error("Some items were not found in this batch.");
+    const results: { itemId: string; ok: boolean; message: string }[] = [];
+    for (const item of items) {
+      await this.prisma.sundarbanBatchItem.update({ where: { id: item.id }, data: { status: "RETURNED_TO_SELLER" } });
+      results.push({ itemId: item.id, ok: true, message: "Returned to seller." });
+    }
+    await this.prisma.sundarbanBatch.update({ where: { id }, data: { status: "RETURNED", handoverNote: [batch.handoverNote, note, evidence].filter(Boolean).join(" | ") || null } });
+    return { batchId: id, returnedAt: returnedAt ?? new Date(), results };
+  }
+
+  async importTracking(sellerId: string, id: string, rows: { cnNumber: string; status: string; note?: string }[]) {
+    const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId }, include: { items: true } });
+    if (!batch) throw new Error("Batch not found.");
+    const byCn = new Map(batch.items.map((item: any) => [item.cnNumber ?? "", item]));
+    const results: { cnNumber: string; ok: boolean; message: string }[] = [];
+    for (const raw of rows) {
+      const { cnNumber, status, note } = normalizeTrackingImportRow(raw);
+      const item = byCn.get(cnNumber);
+      if (!item) { results.push({ cnNumber, ok: false, message: "CN not in this batch." }); continue; }
+      await this.prisma.sundarbanBatchItem.update({ where: { id: item.id }, data: { status } });
+      if (item.courierShipmentId) {
+        await this.prisma.shipmentEvent.create({ data: { shipmentId: item.courierShipmentId, status: status as any, description: note || "Sundarban tracking import", source: "SELLER_MANUAL" } });
+      }
+      results.push({ cnNumber, ok: true, message: "Status updated." });
+    }
+    return { batchId: id, results };
+  }
+
+  async reconcileCod(sellerId: string, id: string, rows: { invoiceNo: string; settledAmountPaisa: number }[]) {
+    const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId }, include: { items: { include: { sellerOrder: true } } } });
+    if (!batch) throw new Error("Batch not found.");
+    const byInvoice = new Map(batch.items.map((item: any) => [item.sellerOrder?.id ?? "", item]));
+    let matched = 0;
+    let totalSettled = BigInt(0);
+    const results: { invoiceNo: string; ok: boolean; message: string }[] = [];
+    for (const raw of rows) {
+      const { invoiceNo, settledAmountPaisa } = normalizeCodReconciliationRow(raw);
+      const item = byInvoice.get(invoiceNo);
+      if (!item) { results.push({ invoiceNo, ok: false, message: "Invoice not in this batch." }); continue; }
+      const expected = BigInt(item.codAmountPaisa ?? 0);
+      if (BigInt(settledAmountPaisa) !== expected) {
+        results.push({ invoiceNo, ok: false, message: `Mismatch: expected ${expected}, got ${settledAmountPaisa}.` });
+        continue;
+      }
+      await this.prisma.sundarbanBatchItem.update({ where: { id: item.id }, data: { status: "COD_RECONCILED" } });
+      totalSettled += expected;
+      matched += 1;
+      results.push({ invoiceNo, ok: true, message: "Reconciled." });
+    }
+    if (matched === batch.items.length && totalSettled === BigInt(batch.totalCodPaisa ?? 0)) {
+      await this.prisma.sundarbanBatch.update({ where: { id }, data: { status: "COD_RECONCILED" } });
+    }
+    return { batchId: id, matched, totalSettled: totalSettled.toString(), results };
+  }
+
+  calculateCost(input: { weightGrams: number; codAmountPaisa: number; homeDelivery: boolean }) {
+    return calculateSundarbanCost(input);
   }
 
   exportCsv(batch: any): string {
