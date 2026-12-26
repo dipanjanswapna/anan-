@@ -10,6 +10,7 @@ async function getBlogPosts() {
   try {
     const response = await fetch(`${apiUrl}/cms/public/blog`, {
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return { items: [] };
     return (await response.json()) as {

@@ -183,7 +183,7 @@ export type CmsBlogList = {
 
 async function getJson<T>(path: string, revalidate = 60): Promise<T | null> {
   try {
-    const response = await fetch(`${apiUrl}${path}`, { next: { revalidate } });
+    const response = await fetch(`${apiUrl}${path}`, { next: { revalidate }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {

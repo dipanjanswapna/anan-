@@ -36,7 +36,7 @@ export async function getCategoryTree(): Promise<CatalogCategory[]> {
   try {
     // A short window keeps the shop close to the admin panel; a saved category
     // change also clears this cache at once (see the admin categories route).
-    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 60 } });
+    const response = await fetch(`${apiUrl}/catalog/categories`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return [];
     return (await response.json()) as CatalogCategory[];
   } catch {
