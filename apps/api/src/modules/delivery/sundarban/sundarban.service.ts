@@ -36,6 +36,7 @@ export class SundarbanService {
       include: { order: true, items: true },
     });
     if (orders.length !== input.sellerOrderIds.length) throw new Error("Some orders were not found for this seller.");
+    if (orders.length > 200) throw new Error("A Sundarban batch can contain at most 200 parcels.");
     const existing = await this.prisma.sundarbanBatchItem.findMany({ where: { sellerOrderId: { in: input.sellerOrderIds } }, select: { sellerOrderId: true } });
     if (existing.length) throw new Error("One of these orders is already in a Sundarban batch.");
     let totalCod = BigInt(0);
@@ -90,7 +91,7 @@ export class SundarbanService {
   async recordHandover(sellerId: string, id: string, input: { branchId?: string; parcelCount: number; note?: string; handedOverAt?: string }) {
     const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId } });
     if (!batch) throw new Error("Batch not found.");
-    if (input.parcelCount < 1 || input.parcelCount > (batch.totalParcels || 0) + 1000) throw new Error("Parcel count is out of range.");
+    if (input.parcelCount < 1 || input.parcelCount > (batch.totalParcels || 0)) throw new Error("Parcel count is out of range.");
     return this.prisma.sundarbanBatch.update({
       where: { id },
       data: {
@@ -106,7 +107,7 @@ export class SundarbanService {
   async importCn(sellerId: string, id: string, rows: { invoiceNo: string; cnNumber: string }[]) {
     const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId }, include: { items: { include: { sellerOrder: true } } } });
     if (!batch) throw new Error("Batch not found.");
-    const byInvoice = new Map(batch.items.map((item) => [item.sellerOrder?.orderId ?? "", item]));
+    const byInvoice = new Map(batch.items.map((item) => [item.sellerOrder?.id ?? "", item]));
     const results: { invoiceNo: string; ok: boolean; message: string }[] = [];
     for (const row of rows) {
       const item = byInvoice.get(row.invoiceNo);

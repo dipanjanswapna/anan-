@@ -1683,3 +1683,13 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   `CUSTOMER_SMS_CLAIM_LEASE_MINUTES` (default 10) returns to `PENDING`.
   Migration: `20270107000000_sms_sending_claim`. Tests: 5 in
   `customer-sms-dispatcher.spec.ts`. Not applied to a database here.
+
+## KI-109: Sundarban manual courier Phase 1 is unverified
+
+- Evidence: new models `SundarbanBranch`, `SundarbanBatch`, `SundarbanBatchItem` and migration `20270109000000_sundarban_manual_courier`; seller/admin endpoints and proxies; CSV export with the exact 9 columns. Backend compile checks pass (`prisma validate`, `prisma generate`, API `tsc --noEmit`, `nest build`).
+- Risk: migration not applied to any database; no seller/admin browser session; no XLSX template fill; no handover sheet; no cost calculator; no COD reconciliation; no return management; no branch UI; no tracking import UI.
+- Action: apply migration on staging, run seller/admin browser checks, implement remaining Phase 2/3 items, then close or split.
+- ID: KI-109.
+- Fix commit: this branch.
+- Verified: Local typecheck/build only. Not verified: migration, browser, live, staging.
+- State: Open.
