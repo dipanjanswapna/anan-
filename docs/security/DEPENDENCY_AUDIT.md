@@ -29,3 +29,24 @@ Verified with `pnpm install --frozen-lockfile`, `prisma validate`, API typecheck
 - Keep the overrides; do not downgrade them.
 - Plan a dedicated framework/OpenUI upgrade PR for the remaining 1 high and 3 moderate advisories (`zod`/AG-UI, NestJS 11 + `file-type`, `katex`). Test OpenUI assistant rendering and all API auth/storage flows.
 - Do not deploy with the remaining high advisory unmitigated without accepting and tracking the risk.
+
+## 2026-12-26 — critical/high remediation after the new Dependabot alerts
+
+New Dependabot alerts (17:31 UTC) reported critical/high advisories for `Pillow`, `python-multipart`, `vitest`, `vite`, `tinypool`, `picomatch`, `tmp` and `glob`, plus moderate advisories for `@nestjs/core`, `file-type` and `requests`.
+
+### Changes
+- Python (both services): `Pillow==11.0.0 -> 13.0.0`, `python-multipart==0.0.20 -> 0.0.31`; `services/anan-admin-tools/requirements.txt` also `requests==2.32.3 -> 2.33.0`.
+- npm: `apps/web` `vitest ^2.1.8 -> ^4.1.12` and new `vite ^6.4.6` devDependency; root `pnpm.overrides` pinned `vite 6.4.6`, `tinypool 2.1.2`, `minimatch@>=11.0.6 <=11.0.9 -> 11.0.10`, `katex@>=0.11.0 <0.18.2 -> 0.18.2`. Vitest 4 no longer pulls `tinypool`; `@vitest/mocker` is 4.1.12; `esbuild` is 0.25.12/0.28.2.
+- NestJS family upgrade: `@nestjs/common`, `@nestjs/core`, `@nestjs/platform-express` 10.4.22 -> 11.2.15, `@nestjs/config` 3.3.0 -> 4.0.4, `@nestjs/testing` 11.2.15, `@nestjs/cli` 10.4.9 -> 11.0.24, `@nestjs/schematics` 11.1.0. Nest 11 pulls `file-type` 21.3.4 (fixes both file-type advisories) and Express 5.2.1. The only Express 5 route syntax change needed was `@Get("media/*")` -> `@Get("media/*splat")` in `apps/api/src/modules/sellers/product-images.controller.ts`.
+- `webpack` resolved to 5.106.2 (>=5.104.1) and `picomatch` resolved to 4.0.4/4.0.7 (>=4.0.4); `tmp` 0.0.33 and `glob` 10.4.5 are no longer in the tree after the Nest CLI 11 upgrade.
+
+### Results
+- `pnpm audit --prod`: **1 high, 0 critical** (only `zod@3.25.76` via `@openuidev/react-ui > @openuidev/react-headless > @ag-ui/core@0.0.53`, which requires `zod ^3.22.4`).
+- `pnpm audit` (all): **1 high, 4 moderate, 0 critical**. The 4 moderate advisories are dev-only (`glob@13.0.6` and `minimatch@10.2.6` under `@nestjs/cli@11.0.24`).
+- Python: no Dependabot critical/high remains for `Pillow` and `python-multipart` at the pinned versions. Two moderate `Pillow` advisories (`<=13.0.0`) have no patched release yet.
+- Checks: `pnpm install` exit 0; API `tsc --noEmit` 0, `nest build` 0, Jest 57 suites / 344 tests pass; web `tsc --noEmit` 0, Vitest 37/37; Python `unittest` 17/17 (Pillow 13.0.0, python-multipart 0.0.31); admin-tools `pytest` 16/16 (Pillow 13.0.0, python-multipart 0.0.31, requests 2.33.0).
+
+### Remaining risk
+- `zod` high via `@ag-ui/core` needs an upstream upgrade (do not force zod 4 into a `^3.22.4` dependency without testing the OpenUI assistant).
+- Dev-only `glob`/`minimatch` moderate advisories come from the Nest CLI toolchain.
+- Live Python service deploy/Docker rebuild was not run here (no Docker); the pins are verified by installing them locally and running both test suites.

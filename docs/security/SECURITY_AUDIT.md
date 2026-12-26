@@ -34,7 +34,7 @@ Date: 2026-12-15
 - **Dependency overrides:** patched `body-parser`, `lodash`, `form-data` 2.x, `postcss`, `qs`, `deepmerge-ts`, and `effect`; audit fell from 20 to 5 advisories with all builds/tests passing.
 
 ## Remaining findings
-- **P1 — remaining dependency advisory:** one high advisory (`zod@3.25.76` via `@openuidev/react-ui > @ag-ui/core`) and three moderate/low advisories remain. Major upgrades are needed for `zod`/AG-UI and NestJS/`file-type`; see `DEPENDENCY_AUDIT.md`.
+- **P1 — remaining dependency advisory (updated 2026-12-26):** all critical advisories are cleared (`Pillow`, `python-multipart`, `vitest`, `vite`, `tinypool`). `pnpm audit --prod` reports only one high advisory (`zod@3.25.76` via `@openuidev/react-ui > @ag-ui/core`, which requires `zod ^3.22.4`). NestJS 11 (`@nestjs/*` 11.2.15, Express 5, `file-type` 21.3.4) is now in place. Dev-only `glob`/`minimatch` moderate advisories remain under `@nestjs/cli`; two Pillow moderate advisories have no patched release yet. See `DEPENDENCY_AUDIT.md` and `known_issues.md` KI-079.
 - **P2 — Compose/nginx stack not runtime-verified:** no Docker in this workspace, so the rewritten nginx config and proxy routing are static-reviewed only. Verify login/session/admin/assistant through the proxy in staging.
 - **P2 — TLS termination:** the in-repo nginx config still listens on port 80 only; TLS must terminate at an external proxy or load balancer. HSTS is sent by Next.js and only takes effect over HTTPS.
 - **P3 — OpenUI assistant spend control:** every ADMIN can spend Gateway credits; limits are 20 requests/min per Admin in process memory per replica, with no per-user budget or alerting. `THESYS_API_KEY` stays server-side and models are allowlisted (KI-078).
@@ -50,5 +50,6 @@ Date: 2026-12-15
 
 ## Priority
 P0: secret rotation, admin MFA enrolment in production, DB isolation/RLS, backup restore test.
-P1: upgrade the remaining high `zod` advisory, verify the nginx/Compose routing in staging, WAF/rate limits, malware scan, monitoring, dependency scan in CI.
-P2: NestJS 11/`file-type` major upgrade, TLS termination check, OpenUI spend budget, anomaly detection, centralized SIEM, automated posture reports.
+P1: upgrade the remaining high `zod` advisory (upstream `@ag-ui/core` supports zod 3 only), verify the nginx/Compose routing in staging, WAF/rate limits, malware scan, monitoring, dependency scan in CI.
+P2: TLS termination check, OpenUI spend budget, anomaly detection, centralized SIEM, automated posture reports.
+Completed 2026-12-26: critical/high `Pillow`, `python-multipart`, `vitest`, `vite`, `tinypool`, `picomatch`, `tmp`, `glob` remediation; NestJS 11 + `file-type` upgrade.
