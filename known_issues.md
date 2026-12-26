@@ -1693,3 +1693,10 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - Fix commit: this branch.
 - Verified: Local typecheck/build/test + migration applied to Supabase staging + Sundarban tables verified via read-only query. Not verified: browser, live upload, staging full QA.
 - State: Open (partial — migration applied and verified).
+
+## KI-110: Vercel production build hang (RESOLVED)
+
+- Evidence: Production deploys failed with `ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL` because static prerendering of `/cart`, `/checkout`, `/blog`, `/account`, `/sitemap.xml` hung when SiteHeader fetched categories/CMS navigation from a slow Render backend, exceeding the 60s per-page static-generation limit.
+- Fix: mark `/cart`, `/checkout`, `/account`, `/sitemap.xml` `force-dynamic`; add `AbortSignal.timeout(8000)` to category-tree, CMS, blog, stores, digital, sell, social, llms.txt, commerce-policy, platform fetches. Commit `1f062cf` (PR #100) merged to `main`.
+- Verified: local web build passes (163 pages); production deployment `dpl_24rf1RAwaJbPjq9hkzApHHa3VMaJ` state READY, readySubstate PROMOTED, aliases assigned (`anan-web.vercel.app`).
+- State: Resolved.
