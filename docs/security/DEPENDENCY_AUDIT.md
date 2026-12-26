@@ -46,6 +46,11 @@ New Dependabot alerts (17:31 UTC) reported critical/high advisories for `Pillow`
 - Python: no Dependabot critical/high remains for `Pillow` and `python-multipart` at the pinned versions. Two moderate `Pillow` advisories (`<=13.0.0`) have no patched release yet.
 - Checks: `pnpm install` exit 0; API `tsc --noEmit` 0, `nest build` 0, Jest 57 suites / 344 tests pass; web `tsc --noEmit` 0, Vitest 37/37; Python `unittest` 17/17 (Pillow 13.0.0, python-multipart 0.0.31); admin-tools `pytest` 16/16 (Pillow 13.0.0, python-multipart 0.0.31, requests 2.33.0).
 
+### Follow-up after CI (same day)
+- The `Digital provider API boot check` failed on Nest 11: `PathaoHttp` and `SteadfastHttp` declared a plain numeric timeout as a constructor parameter, so the Nest 11 injector treated the emitted `Object` design type as a provider token and the API exited before ready. Both constructors now mark it `@Optional()`; `apps/api/src/modules/delivery/http-clients-di.spec.ts` is the regression test (Nest 11 injector resolves both providers).
+- API boot with the CI mock-supplier environment against a freshly migrated PostgreSQL 19 database: `/api/v1/health/ready` 200, `/api/v1/health/live` alive, 0 ERROR lines.
+- Migration drift closed with `20270111000000_align_courier_mapping_index_name`; a database built from empty with `prisma migrate deploy` now passes `prisma migrate diff --exit-code` (exit 0, "No difference detected").
+
 ### Remaining risk
 - `zod` high via `@ag-ui/core` needs an upstream upgrade (do not force zod 4 into a `^3.22.4` dependency without testing the OpenUI assistant).
 - Dev-only `glob`/`minimatch` moderate advisories come from the Nest CLI toolchain.

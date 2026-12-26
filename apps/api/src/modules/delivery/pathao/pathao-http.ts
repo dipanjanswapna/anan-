@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 
 /**
  * The only place that speaks to the Pathao HTTP API.
@@ -61,7 +61,11 @@ export type PathaoOrderResponse = {
 
 @Injectable()
 export class PathaoHttp {
-  constructor(private readonly timeoutMs = 10_000) {}
+  // The timeout is a plain number, not a Nest provider. @Optional() stops the
+  // Nest injector from trying to resolve the primitive design type, which
+  // fails at boot on Nest 11. The default still applies when Nest passes
+  // undefined; tests can pass an explicit timeout.
+  constructor(@Optional() private readonly timeoutMs = 10_000) {}
 
   async call<T>(
     baseUrl: string,
