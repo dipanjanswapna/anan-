@@ -173,6 +173,17 @@ survives a Render deploy; private objects are unreachable without auth; public
 images load from `media.<domain>` with immutable cache headers; existing local
 tests and new R2 unit tests pass; live smoke against R2 succeeds.
 
+**Phase 1 progress (2026-12-26):** items 1–3 are partly done. `media-url.ts`
+exports `s3ObjectLocation` (path-style bucket paths for `S3_ENDPOINT_URL`,
+virtual-hosted for AWS); `ProductImagesService` signed upload URL, HEAD
+verification and public URLs use it, and `publicMediaUrl` prefers
+`MEDIA_PUBLIC_BASE_URL`; `SellerStoreService.uploadMedia` writes through the
+shared `MediaSweepService.putObject` driver instead of failing in R2 mode.
+Tests: `media-url.spec.ts`, `product-images-r2.spec.ts`,
+`seller-store-media.spec.ts`. Remaining: social worker/preview R2 endpoint,
+CMS media, chat attachments, sweep across public and private buckets, live R2
+smoke.
+
 ## 5. Implementation plan — Phase 2: DNS, TLS, CDN, WAF, rate limits
 
 Prerequisites: own domain (for example `anan.<tld>`), Cloudflare account
