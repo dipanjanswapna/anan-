@@ -134,14 +134,18 @@ export class SundarbanService {
     return { cnNumber, status };
   }
 
-  async recordReturn(sellerId: string, id: string, input: { itemIds: string[]; note?: string; evidence?: string; returnedAt?: string }) {
+  async recordReturn(sellerId: string, id: string, input: { itemIds?: string[]; sellerOrderIds?: string[]; cnNumbers?: string[]; note?: string; evidence?: string; returnedAt?: string }) {
     const batch = await this.prisma.sundarbanBatch.findFirst({ where: { id, sellerId }, include: { items: { include: { sellerOrder: true } } } });
     if (!batch) throw new Error("Batch not found.");
-    const { itemIds, note, evidence, returnedAt } = normalizeReturnInput(input);
-    const items = batch.items.filter((item: any) => itemIds.includes(item.id));
-    if (items.length !== itemIds.length) throw new Error("Some items were not found in this batch.");
+    const { itemIds, sellerOrderIds, cnNumbers, note, evidence, returnedAt } = normalizeReturnInput(input);
+    const resolved = batch.items.filter((item: any) =>
+      itemIds.includes(item.id) ||
+      sellerOrderIds.includes(item.sellerOrderId ?? item.sellerOrder?.id) ||
+      cnNumbers.includes(item.cnNumber),
+    );
+    if (!resolved.length) throw new Error("No matching items found in this batch.");
     const results: { itemId: string; ok: boolean; message: string }[] = [];
-    for (const item of items) {
+    for (const item of resolved) {
       await this.prisma.sundarbanBatchItem.update({ where: { id: item.id }, data: { status: "RETURNED_TO_SELLER" } });
       results.push({ itemId: item.id, ok: true, message: "Returned to seller." });
     }

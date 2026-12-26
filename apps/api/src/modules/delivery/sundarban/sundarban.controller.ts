@@ -46,7 +46,7 @@ export class SellerSundarbanController {
   }
 
   @Post("batches/:id/returns")
-  returns(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: { itemIds: string[]; note?: string; evidence?: string; returnedAt?: string }) {
+  returns(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() body: { itemIds?: string[]; sellerOrderIds?: string[]; cnNumbers?: string[]; note?: string; evidence?: string; returnedAt?: string }) {
     return this.delivery.sellerContext(authorization).then(({ seller }) => this.sundarban.recordReturn(seller.id, id, body));
   }
 

@@ -1,6 +1,25 @@
 import { SundarbanService } from "./sundarban.service";
 import { calculateSundarbanCost, normalizeTrackingImportRow, normalizeReturnInput, normalizeCodReconciliationRow } from "./sundarban-rules";
 
+function makeBatchPrisma(batch: any) {
+  const state: any = { last: batch };
+  return {
+    sellerOrder: { findMany: jest.fn(async () => []) },
+    sundarbanBatchItem: {
+      findMany: jest.fn(async () => []),
+      findFirst: jest.fn(async () => null),
+      update: jest.fn(async ({ where, data }: any) => ({ id: where.id, ...data })),
+    },
+    sundarbanBatch: {
+      create: jest.fn(async ({ data }: any) => ({ id: "b1", ...data, items: data.items.create.map((x: any, i: number) => ({ id: `i${i}`, ...x })) })),
+      findFirst: jest.fn(async ({ where }: any) => (state.last && state.last.id === where.id ? state.last : null)),
+      findMany: jest.fn(async () => []),
+      update: jest.fn(async ({ where, data }: any) => ({ id: where.id, ...data })),
+    },
+    shipmentEvent: { create: jest.fn(async () => ({})) },
+  };
+}
+
 function makePrisma(orders: any[]) {
   const state: any = { batches: [] };
   return {
@@ -39,6 +58,62 @@ describe("SundarbanService", () => {
   });
 });
 
+describe("SundarbanService returns/tracking/reconcile", () => {
+  const batch = {
+    id: "b1",
+    sellerId: "seller1",
+    handoverNote: null,
+    totalCodPaisa: BigInt(20000),
+    items: [
+      { id: "i1", sellerOrderId: "so1", sellerOrder: { id: "so1" }, cnNumber: "CN1", codAmountPaisa: BigInt(10000), courierShipmentId: null },
+      { id: "i2", sellerOrderId: "so2", sellerOrder: { id: "so2" }, cnNumber: "CN2", codAmountPaisa: BigInt(10000), courierShipmentId: null },
+    ],
+    branch: null,
+  };
+
+  it("records return by item ids", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { itemIds: ["i1"], note: "damaged" });
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].itemId).toBe("i1");
+    expect(prisma.sundarbanBatchItem.update).toHaveBeenCalled();
+  });
+
+  it("records return by seller order ids", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { sellerOrderIds: ["so2"] });
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].itemId).toBe("i2");
+  });
+
+  it("records return by CN numbers", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { cnNumbers: ["CN1"] });
+    expect(result.results).toHaveLength(1);
+    expect(result.results[0].itemId).toBe("i1");
+  });
+
+  it("imports tracking by CN", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).importTracking("seller1", "b1", [{ cnNumber: "CN1", status: "delivered" }]);
+    expect(result.results[0].ok).toBe(true);
+    expect(result.results[0].cnNumber).toBe("CN1");
+  });
+
+  it("reconciles COD on exact match", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).reconcileCod("seller1", "b1", [{ invoiceNo: "so1", settledAmountPaisa: 10000 }]);
+    expect(result.matched).toBe(1);
+    expect(result.results[0].ok).toBe(true);
+  });
+
+  it("rejects COD mismatch", async () => {
+    const prisma = makeBatchPrisma(batch) as any;
+    const result = await new SundarbanService(prisma).reconcileCod("seller1", "b1", [{ invoiceNo: "so1", settledAmountPaisa: 5000 }]);
+    expect(result.results[0].ok).toBe(false);
+  });
+});
+
 describe("Sundarban rules", () => {
   it("calculates cost with COD fee", () => {
     const result = calculateSundarbanCost({ weightGrams: 800, codAmountPaisa: 10000, homeDelivery: true });
@@ -55,6 +130,13 @@ describe("Sundarban rules", () => {
     expect(r.itemIds).toEqual(["a", "b"]);
     expect(r.note).toBe("damaged");
     expect(r.evidence).toBe("photo");
+  });
+
+  it("normalizes return input with order and cn", () => {
+    const r = normalizeReturnInput({ sellerOrderIds: ["so1"], cnNumbers: ["CN1"] });
+    expect(r.sellerOrderIds).toEqual(["so1"]);
+    expect(r.cnNumbers).toEqual(["CN1"]);
+    expect(r.itemIds).toEqual([]);
   });
 
   it("normalizes COD reconciliation row", () => {

@@ -39,7 +39,7 @@ Admin (via web proxy `api/admin/delivery/[...path]`):
 
 ## Implemented in Phase 2 (this branch)
 
-- Returns: `POST /sellers/me/delivery/sundarban/batches/:id/returns` sets item status to `RETURNED_TO_SELLER` with note/evidence.
+- Returns: `POST /sellers/me/delivery/sundarban/batches/:id/returns` sets item status to `RETURNED_TO_SELLER` with note/evidence. Accepts `itemIds`, `sellerOrderIds`, or `cnNumbers` (or any combination) to identify items to return.
 - Tracking import: `POST .../import-tracking` accepts `cn,status` CSV lines and updates item status + shipment event.
 - COD reconciliation: `POST .../reconcile-cod` compares settled amounts with `codAmountPaisa`; marks `COD_RECONCILED` on exact match for all items.
 - Cost calculator: `POST /sellers/me/delivery/sundarban/cost` and pure `calculateSundarbanCost` (weight slabs, 1% COD fee, home delivery).
@@ -51,7 +51,7 @@ Admin (via web proxy `api/admin/delivery/[...path]`):
 - XLSX template fill (CSV only; no approved XLSX library).
 - Handover sheet PDF (no PDF library).
 - Reverse pickup wiring (no verified endpoint).
-- Migration apply, browser check, live test.
+- Browser check, live test.
 
 ## Related
 

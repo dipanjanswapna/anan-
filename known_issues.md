@@ -1686,10 +1686,10 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 
 ## KI-109: Sundarban manual courier Phase 1+2 is unverified
 
-- Evidence: new models `SundarbanBranch`, `SundarbanBatch`, `SundarbanBatchItem` and migration `20270109000000_sundarban_manual_courier`; seller/admin endpoints and proxies; CSV export with the exact 9 columns; returns, tracking import, COD reconciliation, cost calculator added. Backend compile checks pass (`prisma validate`, `prisma generate`, API `tsc --noEmit`, `nest build`); Sundarban spec 8 tests pass; web tsc 0, ESLint 0.
-- Risk: migration not applied to any database; no seller/admin browser session; no XLSX template fill (no approved library); no handover sheet PDF (no PDF library).
-- Action: apply migration on staging, run seller/admin browser checks, then close or split.
+- Evidence: new models `SundarbanBranch`, `SundarbanBatch`, `SundarbanBatchItem` and migration `20270109000000_sundarban_manual_courier`; seller/admin endpoints and proxies; CSV export with the exact 9 columns; returns, tracking import, COD reconciliation, cost calculator added; return-by-order/CN now supported. Backend compile checks pass (`prisma validate`, `prisma generate`, API `tsc --noEmit`, `nest build`); Sundarban spec 15 tests pass; web tsc 0, ESLint 0.
+- Risk: migration applied to Supabase staging (2026-12-26); no seller/admin browser session; no XLSX template fill (no approved library); no handover sheet PDF (no PDF library).
+- Action: run seller/admin browser checks, then close or split.
 - ID: KI-109.
 - Fix commit: this branch.
-- Verified: Local typecheck/build/test only. Not verified: migration, browser, live, staging.
-- State: Open.
+- Verified: Local typecheck/build/test + migration applied to Supabase staging. Not verified: browser, live, staging full QA.
+- State: Open (partial — migration applied).

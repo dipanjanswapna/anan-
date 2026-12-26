@@ -24,6 +24,7 @@ export function SellerSundarbanBatches() {
   const [trackingStatus, setTrackingStatus] = useState("IN_TRANSIT");
   const [handoverCount, setHandoverCount] = useState("");
   const [returnItemIds, setReturnItemIds] = useState("");
+  const [returnType, setReturnType] = useState<"item" | "order" | "cn">("item");
   const [returnNote, setReturnNote] = useState("");
   const [trackingImportText, setTrackingImportText] = useState("");
   const [codReconText, setCodReconText] = useState("");
@@ -161,13 +162,17 @@ export function SellerSundarbanBatches() {
 
   async function recordReturn(batch: Batch) {
     const ids = returnItemIds.split(/[\s,]+/).map((v) => v.trim()).filter(Boolean);
-    if (!ids.length) { toast("Enter item ids to return.", "error"); return; }
+    if (!ids.length) { toast("Enter values to return.", "error"); return; }
+    const body: any = { note: returnNote || undefined };
+    if (returnType === "item") body.itemIds = ids;
+    else if (returnType === "order") body.sellerOrderIds = ids;
+    else body.cnNumbers = ids;
     setBusy(`return-${batch.id}`);
     try {
       const response = await fetch(`/api/seller/delivery/sundarban/batches/${batch.id}/returns`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ itemIds: ids, note: returnNote || undefined }),
+        body: JSON.stringify(body),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.message || "Return failed.");
@@ -304,7 +309,12 @@ export function SellerSundarbanBatches() {
 
             <div className="mt-3 grid gap-2 sm:grid-cols-3">
               <div>
-                <textarea value={returnItemIds} onChange={(event) => setReturnItemIds(event.target.value)} rows={2} placeholder="item ids to return" className={`${field} h-auto py-2`} />
+                <select value={returnType} onChange={(event) => setReturnType(event.target.value as any)} className={`${field} mb-1`}>
+                  <option value="item">By item id</option>
+                  <option value="order">By seller order id</option>
+                  <option value="cn">By CN number</option>
+                </select>
+                <textarea value={returnItemIds} onChange={(event) => setReturnItemIds(event.target.value)} rows={2} placeholder={returnType === "item" ? "item ids to return" : returnType === "order" ? "seller order ids to return" : "CN numbers to return"} className={`${field} h-auto py-2`} />
                 <input value={returnNote} onChange={(event) => setReturnNote(event.target.value)} placeholder="Return note" className={`${field} mt-1`} />
                 <button disabled={busy === `return-${batch.id}`} onClick={() => void recordReturn(batch)} className="mt-2 rounded-lg border border-[#EAEAEC] px-3 py-1.5 text-xs font-bold text-[#282C3F]">
                   {busy === `return-${batch.id}` ? "Saving…" : "Record return"}

@@ -54,14 +54,16 @@ export function normalizeTrackingImportRow(input: { cnNumber?: string; status?: 
   return { cnNumber: cn, status, note: noteText ? noteText.slice(0, 500) : null };
 }
 
-export function normalizeReturnInput(input: { itemIds?: string[]; note?: string; evidence?: string; returnedAt?: string }): { itemIds: string[]; note: string | null; evidence: string | null; returnedAt: Date | null } {
-  const ids = Array.from(new Set((input?.itemIds ?? []).map((id) => String(id ?? "").trim()).filter(Boolean)));
-  if (!ids.length) throw new Error("Select at least one item to return.");
+export function normalizeReturnInput(input: { itemIds?: string[]; sellerOrderIds?: string[]; cnNumbers?: string[]; note?: string; evidence?: string; returnedAt?: string }): { itemIds: string[]; sellerOrderIds: string[]; cnNumbers: string[]; note: string | null; evidence: string | null; returnedAt: Date | null } {
+  const itemIds = Array.from(new Set((input?.itemIds ?? []).map((id) => String(id ?? "").trim()).filter(Boolean)));
+  const sellerOrderIds = Array.from(new Set((input?.sellerOrderIds ?? []).map((id) => String(id ?? "").trim()).filter(Boolean)));
+  const cnNumbers = Array.from(new Set((input?.cnNumbers ?? []).map((id) => String(id ?? "").trim()).filter(Boolean)));
+  if (!itemIds.length && !sellerOrderIds.length && !cnNumbers.length) throw new Error("Select at least one item, order, or CN to return.");
   const noteText = String(input?.note ?? "").trim();
   const evidenceText = String(input?.evidence ?? "").trim();
   const returnedAt = input?.returnedAt ? new Date(input.returnedAt) : null;
   if (returnedAt && Number.isNaN(returnedAt.getTime())) throw new Error("Invalid return date.");
-  return { itemIds: ids, note: noteText ? noteText.slice(0, 500) : null, evidence: evidenceText ? evidenceText.slice(0, 1000) : null, returnedAt };
+  return { itemIds, sellerOrderIds, cnNumbers, note: noteText ? noteText.slice(0, 500) : null, evidence: evidenceText ? evidenceText.slice(0, 1000) : null, returnedAt };
 }
 
 export function normalizeCodReconciliationRow(input: { invoiceNo?: string; settledAmountPaisa?: number }): { invoiceNo: string; settledAmountPaisa: number } {
