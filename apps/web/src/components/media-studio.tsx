@@ -612,7 +612,6 @@ function ImageGrid({
         return (
           <figure key={image.id} className={`overflow-hidden rounded-[4px] border bg-white ${image.isPrimary ? "border-[var(--color-brand-primary)]" : "border-[var(--color-border)]"}`}>
             <div className="relative aspect-[4/3] bg-[var(--color-bg-subtle)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={image.publicUrl} alt={image.altText} className="h-full w-full object-cover" />
               {image.isPrimary ? (
                 <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--color-brand-primary)] px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[.05em] text-white">

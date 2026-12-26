@@ -62,7 +62,6 @@ export function TotpSetupDetails({ secret, uri }: { secret: string; uri: string 
         </p>
         <div className="flex flex-col items-center gap-2 rounded-[4px] border border-[#EAEAEC] bg-white p-3">
           {qr ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={qr}
               alt="Authenticator QR code"

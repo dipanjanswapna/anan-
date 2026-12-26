@@ -258,7 +258,6 @@ function LivePreview({
       <div className="p-4">
         <div className="relative aspect-square w-full overflow-hidden rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)]">
           {imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img src={imageUrl} alt="" className="h-full w-full object-cover" />
           ) : (
             <div className="grid h-full place-items-center text-center text-[var(--color-text-muted)]">
