@@ -49,7 +49,7 @@ export type CommercePolicy = {
  */
 export async function getCommercePolicy(): Promise<CommercePolicy | null> {
   try {
-    const response = await fetch(`${apiUrl}/platform/commerce-policy`, { next: { revalidate: 60 } });
+    const response = await fetch(`${apiUrl}/platform/commerce-policy`, { next: { revalidate: 60 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as CommercePolicy;
   } catch {

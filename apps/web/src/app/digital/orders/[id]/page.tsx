@@ -41,7 +41,7 @@ export default async function DigitalOrderPage({ params, searchParams }: { param
   const token = (await cookies()).get("anan_session")?.value;
   if (!token) redirect(`/login?next=${encodeURIComponent(`/digital/orders/${id}`)}`);
 
-  const response = await fetch(`${API}/digital/orders/${encodeURIComponent(id)}`, {
+  const response = await fetch(`${API}/digital/orders/${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(8000),
     headers: { authorization: `Bearer ${token}` },
     cache: "no-store",
   }).catch(() => null);

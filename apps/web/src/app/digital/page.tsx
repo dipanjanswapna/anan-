@@ -45,8 +45,8 @@ const typeIcon: Record<string, string> = {
 
 async function load(query: string) {
   const [products, types] = await Promise.all([
-    fetch(`${API}/digital/products?limit=48&${query}`, { cache: "no-store" }).then((response) => (response.ok ? response.json() : { items: [], total: 0 })).catch(() => ({ items: [], total: 0 })),
-    fetch(`${API}/digital/types`, { cache: "no-store" }).then((response) => (response.ok ? response.json() : { types: [] })).catch(() => ({ types: [] })),
+    fetch(`${API}/digital/products?limit=48&${query}`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).then((response) => (response.ok ? response.json() : { items: [], total: 0 })).catch(() => ({ items: [], total: 0 })),
+    fetch(`${API}/digital/types`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).then((response) => (response.ok ? response.json() : { types: [] })).catch(() => ({ types: [] })),
   ]);
   return { products: (products.items ?? []) as DigitalProduct[], total: Number(products.total ?? 0), types: (types.types ?? []) as DigitalType[] };
 }

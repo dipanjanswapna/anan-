@@ -36,7 +36,7 @@ type CreatorStats = { followers: number; publishedPosts: number; likes: number; 
 
 async function getCreatorStats(handle: string): Promise<CreatorStats | null> {
   try {
-    const response = await fetch(`${apiUrl}/creators/${encodeURIComponent(handle)}/stats`, { next: { revalidate: 30 } });
+    const response = await fetch(`${apiUrl}/creators/${encodeURIComponent(handle)}/stats`, { next: { revalidate: 30 }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) return null;
     return (await response.json()) as CreatorStats;
   } catch {
@@ -48,7 +48,7 @@ async function getCreator(handle: string): Promise<CreatorProfile | null> {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get("anan_session")?.value;
-    const response = await fetch(`${apiUrl}/creators/${encodeURIComponent(handle)}`, {
+    const response = await fetch(`${apiUrl}/creators/${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(8000),
       cache: "no-store",
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });

@@ -32,7 +32,7 @@ type DigitalProduct = {
 const API = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
 
 async function getProduct(slug: string): Promise<DigitalProduct | null> {
-  const response = await fetch(`${API}/digital/products/${encodeURIComponent(slug)}`, { cache: "no-store" }).catch(() => null);
+  const response = await fetch(`${API}/digital/products/${encodeURIComponent(slug)}`, { cache: "no-store", signal: AbortSignal.timeout(8000) }).catch(() => null);
   if (!response || !response.ok) return null;
   const payload = await response.json().catch(() => null);
   return (payload?.product ?? null) as DigitalProduct | null;
