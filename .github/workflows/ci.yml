@@ -132,7 +132,7 @@ jobs:
       - name: Run social media worker unit tests
         run: docker run --rm --entrypoint python anan-social-media-worker:ci -m unittest discover -s tests -v
       - name: Set up Python for auxiliary service tests
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Test Social AI service
