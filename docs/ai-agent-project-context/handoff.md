@@ -5,8 +5,8 @@
 ## Repository and branch state
 
 - Repository: `dipanjanswapna/anan-`
-- `main` HEAD: `eea033f3764dc958b431a9afb25157b98bbc20e6` (PR #108 merged 2026-12-26; all checks green on PR head `07b97b3044f482d74231231d0901bda151d31663`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `eea033f`; PR #109 carries the dependency advisory fix (KI-113). Verify its exact head SHA and CI before merge.
+- `main` HEAD: `c79b82d449684ff83ab700a88656dd239544f81c` (PR #109 merged 2026-12-26T21:19:36Z; all checks green on PR head `1e1b0bc9affd9ec67487cbdf1887cea785b776ab`)
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `c79b82d`; this handoff refresh is a docs-only follow-up PR.
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -101,8 +101,10 @@
 - Docs: `known_issues.md` KI-112, `feature_status.md`,
   `docs/architecture/scaling-and-runtime.md`.
 
-## This round on top of main — dependency advisories (KI-113)
+## Merged on main (PR #109, head `1e1b0bc`, merge `c79b82d`) — dependency advisories (KI-113)
 
+- Merge verified: PR #109 `merged=true`, `mergedAt=2026-12-26T21:19:36Z`, merge commit `c79b82d449684ff83ab700a88656dd239544f81c`; all checks (repository-checks, Playwright, backup drill, empty-database migration, API boot, secrets scan, PR title, Vercel comments, Dependabot config) SUCCESS on head `1e1b0bc`.
+- After merge, the open Dependabot alerts for zod/glob/minimatch are closed; only #166/#102 Pillow remain.
 - Dependabot alerts: #31 `zod` high, #32/#34 `minimatch` moderate,
   #33/#167 `glob` moderate, #166/#102 `Pillow` moderate. The
   `.github/dependabot.yml` draft had an empty `package-ecosystem` and the file
@@ -138,12 +140,13 @@ This round (local VM):
 
 ## Not verified / blocked
 
-- CI on PR #109 head and Dependabot auto-close of alerts #31/#32/#33/#34/#167
-  after the merged lockfile is scanned.
 - Live OpenUI assistant browser flow with zod 4 (only a Node schema smoke check).
 - Pillow 13.1.0 is not on PyPI yet; bump both requirements pins after release.
-- Post-merge Vercel production deploy of `eea033f` and later main; Better Stack
-  homepage monitor recovery; real production slow-API test.
+  Dependabot alerts #166/#102 remain open until then.
+- CI on PR #109 head `1e1b0bc`: all checks SUCCESS; alerts #31/#32/#33/#34/#167
+  closed after the merge scan.
+- Post-merge Vercel production deploy of `c79b82d`; Better Stack homepage
+  monitor recovery; real production slow-API test.
 - Real long-running admin operations (analytics, exports, AI moderation, bulk
   booking) under a >30s API response; browser UI error handling when a proxy
   timeout fires.
@@ -170,19 +173,16 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. Merge PR #109 after CI is green on its exact head; confirm Dependabot alerts
-   #31/#32/#33/#34/#167 close, then check the live OpenUI assistant flow.
-2. Bump both Pillow pins to 13.1.0 after it is published (scheduled 2027-01-02)
-   and close alerts #166/#102 after the scan.
-3. Review long-running admin/AI proxy operations (analytics, exports, image
+1. Check the live OpenUI assistant flow with zod 4.
+2. Review long-running admin/AI proxy operations (analytics, exports, image
    moderation, bulk booking) for a justified longer timeout or async job.
+3. Bump both Pillow pins to 13.1.0 after it is published (scheduled 2027-01-02)
+   and close alerts #166/#102 after the scan.
 4. Continue KI-091 Phase 1: social-media worker/preview R2 endpoint support,
    CMS media and chat attachment storage, sweep across public/private buckets,
    then live R2 smoke when R2 is enabled.
 5. Deploy `20270111000000_align_courier_mapping_index_name` to the configured
    Supabase database with the migration runbook.
-5. Upgrade the remaining high `zod` advisory when `@ag-ui/core` supports zod 4;
-   revisit dev-only `glob`/`minimatch` under `@nestjs/cli`.
 6. Continue KI-099 serviceability input only with a verified provider endpoint;
    never guess one.
 
