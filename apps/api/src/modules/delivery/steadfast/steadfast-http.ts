@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { steadfastAuthHeaders, steadfastBaseUrl } from "./steadfast-rules";
 
 /**
@@ -20,7 +20,9 @@ export type SteadfastCallResult<T> = {
 
 @Injectable()
 export class SteadfastHttp {
-  constructor(private readonly timeoutMs = 10_000) {}
+  // Plain numeric timeout, not a provider: @Optional() keeps the Nest injector
+  // from resolving the primitive design type at boot (Nest 11).
+  constructor(@Optional() private readonly timeoutMs = 10_000) {}
 
   async call<T>(
     method: "GET" | "POST",

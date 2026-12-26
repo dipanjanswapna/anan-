@@ -34,12 +34,26 @@ export type ProviderPermissionRow = {
   updatedByName?: string | null;
 };
 
+export type SellerPermissionOverride = {
+  sellerId: string;
+  storeName: string;
+  sellerStatus: string | null;
+  allowOwnCredentials: boolean | null;
+  allowCentralFallback: boolean | null;
+  allowedProviders: string[];
+  dailyShipmentLimit: number | null;
+  note: string | null;
+  updatedByUserId?: string | null;
+  updatedAt: string;
+};
+
 export type PermissionsPayload = {
   global: GlobalPermissionView;
   globalNote: string | null;
   globalUpdatedAt: string | null;
   globalUpdatedByName?: string | null;
   providers: ProviderPermissionRow[];
+  sellerOverrides: SellerPermissionOverride[];
 };
 
 export type ReviewAction = "APPROVE" | "REJECT" | "SUSPEND" | "REINSTATE" | "REQUEST_CORRECTION";
@@ -105,6 +119,21 @@ export function parsePermissionsPayload(payload: unknown): PermissionsPayload {
       updatedAt: row.updatedAt ?? null,
       updatedByName: row.updatedByName ?? null,
     })),
+    sellerOverrides: Array.isArray(body.sellerOverrides)
+      ? body.sellerOverrides.map((row) => ({
+          sellerId: String(row?.sellerId ?? ""),
+          storeName: String(row?.storeName ?? ""),
+          sellerStatus: row?.sellerStatus ?? null,
+          allowOwnCredentials: row?.allowOwnCredentials ?? null,
+          allowCentralFallback: row?.allowCentralFallback ?? null,
+          allowedProviders: Array.isArray(row?.allowedProviders) ? row.allowedProviders.map((value) => String(value)) : [],
+          dailyShipmentLimit:
+            typeof row?.dailyShipmentLimit === "number" ? row.dailyShipmentLimit : null,
+          note: row?.note ?? null,
+          updatedByUserId: row?.updatedByUserId ?? null,
+          updatedAt: String(row?.updatedAt ?? ""),
+        }))
+      : [],
   };
 }
 

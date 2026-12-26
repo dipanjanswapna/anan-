@@ -77,6 +77,38 @@ describe("permission page loading", () => {
     expect(() => parsePermissionsPayload(null)).toThrow();
   });
 
+  it("reads seller overrides and tolerates a missing list", () => {
+    const payload = parsePermissionsPayload({
+      global: globalPolicy,
+      globalNote: null,
+      globalUpdatedAt: null,
+      providers: [],
+      sellerOverrides: [
+        {
+          sellerId: "seller_1",
+          storeName: "Dhaka Fabrics",
+          sellerStatus: "APPROVED",
+          allowOwnCredentials: false,
+          allowCentralFallback: true,
+          allowedProviders: ["PATHAO"],
+          dailyShipmentLimit: 25,
+          note: "Trusted shop",
+          updatedAt: "2026-12-25T09:00:00.000Z",
+        },
+      ],
+    });
+    expect(payload.sellerOverrides).toHaveLength(1);
+    expect(payload.sellerOverrides[0]).toMatchObject({
+      sellerId: "seller_1",
+      allowOwnCredentials: false,
+      allowCentralFallback: true,
+      allowedProviders: ["PATHAO"],
+      dailyShipmentLimit: 25,
+    });
+    const withoutList = parsePermissionsPayload({ global: globalPolicy, providers: [] });
+    expect(withoutList.sellerOverrides).toEqual([]);
+  });
+
   it("reads the approval queue payload", () => {
     const payload = parseAccountsPayload({ pendingCount: 1, total: 1, accounts: [account()] });
     expect(payload.pendingCount).toBe(1);

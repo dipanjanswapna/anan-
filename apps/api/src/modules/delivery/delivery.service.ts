@@ -2090,16 +2090,12 @@ export class DeliveryService {
     // only when every policy and approval check passes; otherwise the ANAN
     // central account is used when policy allows it. A refusal throws with a
     // typed code, and no booking attempt is written.
-    const resolved = await this.courierPermissions.resolveBookingAccount(seller.id, provider);
-    const sellerAccount = resolved.account;
-    const sellerCreds = this.sellerCouriers.accountCredentials(sellerAccount);
-    const rows = await this.settings();
-    const setting = rows.find((row) => row.provider === provider);
-    const credentialOverrides = sellerCreds
-      ? ({ [provider]: sellerCreds } as Partial<Record<CourierProvider, Record<string, string>>>)
-      : undefined;
     // Pickup: the seller's chosen default pickup wins, then the default flag,
-    // then the oldest active pickup. No pickup means no booking.
+    // then the oldest active pickup. No pickup means no booking. Resolving the
+    // pickup first lets the permission resolver know whether this pickup is
+    // usable for the provider, so a seller account that cannot collect from it
+    // falls through to the ANAN central account (when policy allows) instead
+    // of failing later.
     const [pickupPrefs, pickupRows] = await Promise.all([
       this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id }, select: { defaultPickupAddressId: true } }),
       this.prisma.sellerPickupAddress.findMany({ where: { sellerId: seller.id }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }] }),
@@ -2118,6 +2114,22 @@ export class DeliveryService {
     if (!pickupUsableForBooking(pickup.verificationStatus)) {
       throw new BadRequestException({ code: "PICKUP_NOT_USABLE", message: `This pickup address is ${String(pickup.verificationStatus).toLowerCase()} and cannot be used for booking. Choose another pickup or ask Admin to review it.` });
     }
+    const pickupAllowed = pickupUsableForBooking(pickup.verificationStatus);
+
+    // Permission engine and account resolver. The seller's own account is used
+    // only when every policy and approval check passes; otherwise the ANAN
+    // central account is used when policy allows it. A refusal throws with a
+    // typed code, and no booking attempt is written. The pickup is passed so a
+    // seller account that cannot collect from this pickup falls back to the
+    // central account instead of being used and failing at the provider.
+    const resolved = await this.courierPermissions.resolveBookingAccount(seller.id, provider, { pickupAllowed });
+    const sellerAccount = resolved.account;
+    const sellerCreds = this.sellerCouriers.accountCredentials(sellerAccount);
+    const rows = await this.settings();
+    const setting = rows.find((row) => row.provider === provider);
+    const credentialOverrides = sellerCreds
+      ? ({ [provider]: sellerCreds } as Partial<Record<CourierProvider, Record<string, string>>>)
+      : undefined;
 
     // Recipient: strict normalizer, no fake fallback values, no silent cut.
     const built = buildRecipient(sellerOrder.order.addressSnapshot);

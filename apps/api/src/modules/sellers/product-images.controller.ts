@@ -183,7 +183,7 @@ export class ProductImagesController {
    * attachment, quarantined upload) is answered with 404 here, because it is
    * readable only through the route that checks the reader (KI-061).
    */
-  @Get("media/*")
+  @Get("media/*splat")
   serveLocalMedia(@Req() request: Request, @Res() response: Response) {
     const prefix = request.path.replace(/^\/api\/v1/, "");
     const storageKey = decodeURIComponent(prefix.replace(/^\/media\//, ""));
