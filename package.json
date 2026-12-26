@@ -38,7 +38,7 @@
     "admin:seed": "pnpm --filter @anan/api admin:seed"
   },
   "devDependencies": {
-    "turbo": "^2.3.3",
+    "turbo": "^2.11.17",
     "typescript": "^5.7.2"
   }
 }
