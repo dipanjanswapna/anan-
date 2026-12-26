@@ -5,9 +5,8 @@
 ## Repository and branch state
 
 - Repository: `dipanjanswapna/anan-`
-- `main` HEAD: `76324abe5cb6fa43292fe6156d573dcb22784a35` (PR #105 merged 2026-12-26T20:00:13Z; CI was green on PR head `0dafb585916103d22f1a04b655a0b8499116cd88`)
-- Working branch: `freebuff/418b6db79c0a9ee1b4324115`, PR #106 open against `main` (`https://github.com/dipanjanswapna/anan-/pull/106`)
-- PR #106 carries the homepage timeout incident fix (KI-111); verify its exact head SHA and CI before merge.
+- `main` HEAD: `bf8f887305eded75690faa9296070169f4d556fa` (PR #106 merged 2026-12-26T20:19:43Z; all checks green on PR head `40760b30da59445db80aa222eb714202d6d3b353`)
+- Working branch: `freebuff/418b6db79c0a9ee1b4324115` at `bf8f887`; this handoff refresh is a docs-only follow-up PR.
 - Architecture: Next.js 15 web app + NestJS 11 modular-monolith API (Express 5) + PostgreSQL/Prisma + isolated FastAPI workers.
 - Read [repository map](../architecture/repository-map.md) for physical structure and ownership.
 
@@ -59,8 +58,9 @@
 - Docs: `known_issues.md` KI-091, `feature_status.md`,
   `docs/cloudflare/implementation-plan.md` Phase 1 progress.
 
-## This round on top of main — homepage timeout incident (KI-111)
+## Merged on main (PR #106, head `40760b3`, merge `bf8f887`) — homepage timeout incident (KI-111)
 
+- Merge verified: PR #106 `merged=true`, `mergedAt=2026-12-26T20:19:43Z`, merge commit `bf8f887305eded75690faa9296070169f4d556fa`; all checks (repository-checks, Playwright, backup drill, empty-database migration, API boot, secrets scan, PR title, Vercel comments) SUCCESS on head `40760b3`.
 - Incident: Better Stack monitor `ANAN Web — Homepage` (`https://anan-web.vercel.app/`,
   id `5442378`) reported `Timeout (no headers received)` at 30s from Australia,
   North America and Europe at 2026-12-26 23:02 GMT+6 (17:02 UTC). It was resolved
@@ -107,10 +107,11 @@ Previous (PR #104, head `a84c648`):
 
 ## Not verified / blocked
 
-- CI on the PR #106 head and the post-merge production deploy: check before merge.
-- Vercel runtime logs for the 23:02 GMT+6 incident; Better Stack monitor recovery
-  after this fix deploys; a real production slow-API test.
-- Previous PR #105 head `0dafb58`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title).
+- Post-merge Vercel production deploy of `bf8f887`; Better Stack homepage
+  monitor recovery on the deployed build; real production slow-API test.
+- Vercel runtime logs for the 23:02 GMT+6 incident.
+- CI on PR #106 head `40760b3`: all checks SUCCESS (repository-checks, Digital provider API boot check, Empty-database migration deploy, Backup and restore drill, Playwright storefront and social suites, secret scan, PR title, Vercel Preview Comments).
+- Previous PR #105 head `0dafb58`: all checks SUCCESS (same workflow set).
 - Live R2 smoke (R2 is not enabled in the Cloudflare account; API error `10042`).
 - CMS media (`CmsMediaStorageService`), chat attachments (`ChatService`) and
   social-media worker / preview validation still lack R2 endpoint support.
@@ -131,8 +132,8 @@ deploy and record the deploy.
 
 ## Next best tasks
 
-1. Merge PR #106 after CI is green on its exact head, then verify Better Stack
-   homepage monitor stays `up` on the new Vercel production deployment.
+1. Watch the Vercel production deploy of `bf8f887` and verify Better Stack
+   homepage monitor stays `up`; reopen KI-111 only if it times out again.
 2. Consider adding request timeouts to the Next.js API proxy route handlers under
    `apps/web/src/app/api/**/route.ts`; many still forward to the API without a
    timeout and can hang a browser action until the platform limit.
