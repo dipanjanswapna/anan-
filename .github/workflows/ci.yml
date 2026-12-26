@@ -66,7 +66,7 @@ jobs:
           print("Committed foundation baseline matches the historical schema (ignoring trailing whitespace only).")
           PY
       - name: Archive generated foundation baseline SQL for review
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: anan-foundation-baseline-sql
           path: apps/api/prisma/migrations/20261127000000_foundation_baseline/migration.sql
