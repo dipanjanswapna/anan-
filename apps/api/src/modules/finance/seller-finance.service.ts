@@ -175,12 +175,12 @@ export class SellerFinanceService {
    * retried reference is a no-op through the unique key.
    */
   async recordRefund(tx: Client, sellerOrderId: string, refundPaisa: bigint, reference: string) {
-    if (refundPaisa <= 0n) return { posted: false, reason: "no-refund" };
+    if (refundPaisa <= 0n) return { posted: false, reason: "no-refund", refundPaisa: "0" };
     const order = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
       select: { sellerId: true, orderId: true },
     });
-    if (!order) return { posted: false, reason: "missing-order" };
+    if (!order) return { posted: false, reason: "missing-order", refundPaisa: "0" };
     // Take the seller balance lock before reading the redemption cap and
     // posting the debit. A payout settle for the same seller waits here, so
     // it can never pay a balance this refund was about to reduce.
@@ -190,7 +190,7 @@ export class SellerFinanceService {
       select: { kind: true, amountPaisa: true },
     });
     const sale = rows.find((row) => row.kind === "SALE");
-    if (!sale) return { posted: false, reason: "no-delivery-ledger" };
+    if (!sale) return { posted: false, reason: "no-delivery-ledger", refundPaisa: "0" };
     const grossSalePaisa = sale.amountPaisa > 0n ? sale.amountPaisa : 0n;
     const commissionRow = rows.find((row) => row.kind === "COMMISSION");
     const chargedCommission = commissionRow && commissionRow.amountPaisa < 0n ? -commissionRow.amountPaisa : 0n;
@@ -203,7 +203,7 @@ export class SellerFinanceService {
       .filter((row) => row.kind === "REFUND" && row.amountPaisa < 0n)
       .reduce((total, row) => total + solveRefund(-row.amountPaisa, grossSalePaisa, chargedCommission).refundPaisa, 0n);
     const remainingRefundable = grossSalePaisa > priorRefunded ? grossSalePaisa - priorRefunded : 0n;
-    if (remainingRefundable <= 0n) return { posted: false, reason: "refund-cap-reached" };
+    if (remainingRefundable <= 0n) return { posted: false, reason: "refund-cap-reached", refundPaisa: "0" };
     let cappedRefund = grossSalePaisa > 0n && refundPaisa > remainingRefundable ? remainingRefundable : refundPaisa;
     const priorNetDebit = rows
       .filter((row) => row.kind === "REFUND" && row.amountPaisa < 0n)
@@ -217,7 +217,7 @@ export class SellerFinanceService {
       // Rounding across partials would over-debit the seller. Shrink this
       // refund so its net debit is exactly what remains, and put the rest
       // into the reversed-commission share so refund = debit + share.
-      if (remainingNet <= 0n) return { posted: false, reason: "refund-cap-reached" };
+      if (remainingNet <= 0n) return { posted: false, reason: "refund-cap-reached", refundPaisa: "0" };
       netDebit = remainingNet;
       commissionShare = cappedRefund - netDebit;
       if (commissionShare < 0n) {
@@ -225,7 +225,7 @@ export class SellerFinanceService {
         commissionShare = chargedCommission;
       }
     }
-    if (netDebit <= 0n) return { posted: false, reason: "nothing-to-reverse" };
+    if (netDebit <= 0n) return { posted: false, reason: "nothing-to-reverse", refundPaisa: "0" };
     const ref = ledgerReference(reference);
     try {
       await tx.sellerLedgerEntry.create({
@@ -240,7 +240,7 @@ export class SellerFinanceService {
         },
       });
     } catch (error) {
-      if (isUniqueViolation(error)) return { posted: false, reason: "already-posted" };
+      if (isUniqueViolation(error)) return { posted: false, reason: "already-posted", refundPaisa: "0" };
       throw error;
     }
     await postJournal(tx, refundEntries({
@@ -251,7 +251,7 @@ export class SellerFinanceService {
       sellerDebitPaisa: netDebit,
       commissionReversedPaisa: commissionShare,
     }));
-    return { posted: true, netDebitPaisa: netDebit.toString(), commissionReversedPaisa: commissionShare.toString() };
+    return { posted: true, netDebitPaisa: netDebit.toString(), commissionReversedPaisa: commissionShare.toString(), refundPaisa: cappedRefund.toString() };
   }
 
   /** Backfill legacy delivered orders once, for data created before this ledger. */

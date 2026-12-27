@@ -44,7 +44,7 @@ export class SundarbanService {
     const items = orders.map((order) => {
       const cod = order.order?.paymentMethod === "CASH_ON_DELIVERY" ? BigInt(order.subtotalPaisa ?? 0) : BigInt(0);
       totalCod += cod;
-      const weight = (order.items ?? []).reduce((sum: number, item: any) => sum + (item.quantity ?? 1) * 500, 0); // 500g default per unit until verified
+      const weight = (order.items ?? []).reduce((sum: number, item: any) => sum + Math.max(0, (item.quantity ?? 1) - (item.cancelledQuantity ?? 0)) * 500, 0); // 500g default per unit until verified
       return {
         sellerOrderId: order.id,
         weightGrams: Math.max(200, Math.min(15000, weight)),
@@ -210,7 +210,7 @@ export class SundarbanService {
       const receiver = (addr?.recipientName ?? "").toString().replace(/,/g, " ");
       const phone = (addr?.phone ?? "").toString();
       const address = [addr?.addressLine, addr?.upazila, addr?.district].filter(Boolean).join(" ").replace(/,/g, " ");
-      const desc = item.sellerOrder?.items?.map((i: any) => `${i.productNameEn} x${i.quantity}`).join("; ").replace(/,/g, " ") || "Parcel";
+      const desc = item.sellerOrder?.items?.map((i: any) => `${i.productNameEn} x${Math.max(0, (i.quantity ?? 1) - (i.cancelledQuantity ?? 0))}`).join("; ").replace(/,/g, " ") || "Parcel";
       const weight = ((item.weightGrams ?? 200) / 1000).toFixed(3);
       const cod = item.codAmountPaisa ? (Number(item.codAmountPaisa) / 100).toFixed(2) : "0.00";
       const home = item.homeDelivery ? "Yes" : "No";

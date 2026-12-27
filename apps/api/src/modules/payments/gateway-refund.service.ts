@@ -3,9 +3,12 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
+import { IncidentService } from "../incidents/incident.service";
+import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { BkashClient, BkashError } from "./bkash.client";
 import { SslCommerzClient, SslCommerzError } from "./sslcommerz.client";
 
@@ -67,10 +70,22 @@ export type GatewayRefundRow = {
 export class GatewayRefundService {
   private readonly logger = new Logger(GatewayRefundService.name);
 
+  private async recordIncidentBestEffort(input: Parameters<IncidentService["record"]>[0]): Promise<void> {
+    if (!this.incidents) return;
+    try {
+      await this.incidents.record(input);
+    } catch (error) {
+      this.logger.error(
+        `Could not record refund incident: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sslcommerz: SslCommerzClient,
     private readonly bkash: BkashClient,
+    @Optional() private readonly incidents?: IncidentService,
   ) {}
 
   private clientRef(kind: "return" | "preorder", id: string): string {
@@ -265,6 +280,21 @@ export class GatewayRefundService {
       return { status: "COMPLETED", refund, providerRefundId: refund.providerRefundId };
     }
     if (refund.status === "REVIEW_REQUIRED") {
+      await this.recordIncidentBestEffort({
+        code: "REFUND_FAILED",
+        title: "Gateway refund needs review",
+        message: "This refund needs review before it can be sent again.",
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "GATEWAY_REFUND",
+        relatedEntityId: refund.id,
+        orderId: input.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       return { status: "REVIEW_REQUIRED", refund, message: "This refund needs review before it can be sent again." };
     }
     // One return row = one refund amount. A changed amount on the same
@@ -273,11 +303,45 @@ export class GatewayRefundService {
     const reserved = await this.reservedPaisa(attempt.id, refund.id);
     if (reserved + input.amountPaisa > attempt.amountPaisa) {
       await this.setStatus(refund.id, "FAILED", { failureReason: "Refund exceeds what this payment can still return." });
+      await this.recordIncidentBestEffort({
+        code: "REFUND_FAILED",
+        title: "Gateway refund exceeded available amount",
+        message: "Refund exceeds what this payment can still return.",
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "GATEWAY_REFUND",
+        relatedEntityId: refund.id,
+        orderId: input.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       return { status: "FAILED", refund, message: "Refund exceeds what this payment can still return." };
     }
 
-    if (attempt.provider === "BKASH") return this.sendBkashRefund(attempt, refund, input.returnRequestId);
-    return this.sendSslRefund(attempt, refund, `Return ${input.returnRequestId.slice(-8)}`);
+    const outcome = attempt.provider === "BKASH"
+      ? await this.sendBkashRefund(attempt, refund, input.returnRequestId)
+      : await this.sendSslRefund(attempt, refund, `Return ${input.returnRequestId.slice(-8)}`);
+    if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED") {
+      await this.recordIncidentBestEffort({
+        code: "REFUND_FAILED",
+        title: "Gateway refund failed",
+        message: "message" in outcome ? String((outcome as { message?: string }).message ?? "Gateway refund failed.") : "Gateway refund failed.",
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "GATEWAY_REFUND",
+        relatedEntityId: outcome.refund?.id ?? refund.id,
+        orderId: input.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
+    }
+    return outcome;
   }
 
   private async sendBkashRefund(attempt: AttemptRow, refund: GatewayRefundRow, skuSource: string): Promise<GatewayRefundOutcome> {
@@ -485,9 +549,26 @@ export class GatewayRefundService {
       return { status: "FAILED", refund, message: "Refund exceeds what this payment can still return." };
     }
     const row = attempt as AttemptRow;
-    return row.provider === "BKASH"
-      ? this.sendBkashRefund(row, refund, input.refundId)
-      : this.sendSslRefund(row, refund, `Pre-order ${input.reservationCode}`);
+    const outcome = row.provider === "BKASH"
+      ? await this.sendBkashRefund(row, refund, input.refundId)
+      : await this.sendSslRefund(row, refund, `Pre-order ${input.reservationCode}`);
+    if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED") {
+      await this.recordIncidentBestEffort({
+        code: "REFUND_FAILED",
+        title: "Pre-order gateway refund failed",
+        message: "message" in outcome ? String((outcome as { message?: string }).message ?? "Gateway refund failed.") : "Gateway refund failed.",
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "GATEWAY_REFUND",
+        relatedEntityId: outcome.refund?.id ?? refund.id,
+        paymentId: row.id,
+        provider: row.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
+    }
+    return outcome;
   }
 
   /** Admin status read for one ledger row (used by the review queue). */

@@ -15,6 +15,8 @@ import {
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { IncidentService } from "../incidents/incident.service";
+import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { parsePlatformDateTime } from "../../database/platform-time";
 
 /** A date typed by a person is Dhaka wall-clock time (KI-073); refuse garbage. */
@@ -29,6 +31,8 @@ import { resolveDeliveryRate } from "../customers/delivery-pricing";
 import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
 import { buildQuoteSnapshot } from "./quote-snapshot";
 import { normalizeHandoverNote, normalizePickupBatch } from "./pickup-batch-rules";
+import { shouldMarkCodParentPaid } from "./cod-parent-payment-rules";
+import { aggregateParentOrderStatus } from "../../common/parent-order-status";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
 import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
@@ -137,10 +141,20 @@ export class DeliveryService {
     @Optional() private readonly smsDispatcher?: any,
     @Optional() private readonly metaConversions?: MetaConversionsService,
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly incidents?: IncidentService,
   ) {}
 
   private adminAccess(): AdminAccessService {
     return this.access ?? new AdminAccessService(this.prisma);
+  }
+
+  private async recordIncidentBestEffort(input: Parameters<IncidentService["record"]>[0]): Promise<void> {
+    if (!this.incidents) return;
+    try {
+      await this.incidents.record(input);
+    } catch (error) {
+      this.logger.error(`Could not record delivery incident: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   // ------------------------------------------------------------- sessions
@@ -221,16 +235,17 @@ export class DeliveryService {
   private async syncOrderStatus(tx: Prisma.TransactionClient, orderId: string) {
     const siblings = await tx.sellerOrder.findMany({ where: { orderId }, select: { status: true } });
     if (!siblings.length) return;
-    if (siblings.every((s) => s.status === "DELIVERED")) {
+    const nextStatus = aggregateParentOrderStatus(siblings.map((s) => s.status));
+    if (nextStatus === "DELIVERED") {
       // Cash on delivery is collected at the door. With every parcel
       // delivered the buyer has paid, so the order must not stay "unpaid".
       const order = await tx.order.findUnique({ where: { id: orderId }, select: { paymentMethod: true } });
       await tx.order.update({
         where: { id: orderId },
-        data: { status: "DELIVERED", ...(order?.paymentMethod === "CASH_ON_DELIVERY" ? { paymentStatus: "PAID" as const } : {}) },
+        data: { status: "DELIVERED", ...(shouldMarkCodParentPaid(order?.paymentMethod, true) ? { paymentStatus: "PAID" as const } : {}) },
       });
-    } else if (siblings.some((s) => ["SHIPPED", "DELIVERED"].includes(s.status))) {
-      await tx.order.update({ where: { id: orderId }, data: { status: "SHIPPED" } });
+    } else {
+      await tx.order.update({ where: { id: orderId }, data: { status: nextStatus as any } });
     }
   }
 
@@ -2028,7 +2043,7 @@ export class DeliveryService {
       where: { id: sellerOrderId, sellerId: seller.id },
       include: {
         shipment: true,
-        items: { select: { productNameEn: true, quantity: true } },
+        items: { select: { productNameEn: true, quantity: true, cancelledQuantity: true } },
         order: {
           select: {
             id: true,
@@ -2161,14 +2176,17 @@ export class DeliveryService {
       throw new BadRequestException("Add the parcel weight by marking the parcel ready before booking with this courier.");
     }
     const merchantOrderId = `ANAN-${sellerOrder.id.slice(-10).toUpperCase()}`;
-    const itemDescription = sellerOrder.items.map((i) => `${i.productNameEn} x${i.quantity}`).join(", ").slice(0, 200) || "ANAN order";
+    const itemDescription = sellerOrder.items
+      .map((i) => `${i.productNameEn} x${Math.max(0, i.quantity - (i.cancelledQuantity ?? 0))}`)
+      .join(", ")
+      .slice(0, 200) || "ANAN order";
     // A pre-order that already took an advance only collects the balance at the
     // door, so the courier must never ask for the full price again.
     const codAmountPaisa =
       sellerOrder.order.paymentMethod === "CASH_ON_DELIVERY"
         ? (sellerOrder.order.codDuePaisa ?? sellerOrder.order.totalPaisa)
         : 0n;
-    const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + i.quantity, 0);
+    const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + Math.max(0, i.quantity - (i.cancelledQuantity ?? 0)), 0);
 
     const storeId =
       provider === "PATHAO"
@@ -2254,6 +2272,22 @@ export class DeliveryService {
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
+      if (message.includes("BOOKING_UNKNOWN")) {
+        await this.recordIncidentBestEffort({
+          code: "COURIER_BOOKING_TIMEOUT",
+          title: "Courier booking outcome unknown",
+          message,
+          category: FailureCategory.EXTERNAL_PROVIDER,
+          severity: FailureSeverity.HIGH,
+          subsystem: "delivery",
+          relatedEntityType: "SELLER_ORDER",
+          relatedEntityId: sellerOrderId,
+          orderId: sellerOrder.order.id,
+          provider: String(provider),
+          financialExposure: false,
+          recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+        });
+      }
       throw new ServiceUnavailableException(message);
     }
     await this.prisma.sellerPickupAddress.update({ where: { id: pickup.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
@@ -2277,6 +2311,20 @@ export class DeliveryService {
     if (!booking.consignmentId && !booking.trackingNumber) {
       const message = `${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`;
       await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
+      await this.recordIncidentBestEffort({
+        code: "COURIER_BOOKING_TIMEOUT",
+        title: "Courier booking returned no tracking number",
+        message,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "delivery",
+        relatedEntityType: "SELLER_ORDER",
+        relatedEntityId: sellerOrderId,
+        orderId: sellerOrder.order.id,
+        provider: String(provider),
+        financialExposure: false,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       throw new ServiceUnavailableException(message);
     }
 
@@ -2744,7 +2792,7 @@ export class DeliveryService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const shipment = await tx.courierShipment.findUnique({
         where: { id: shipmentId },
-        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true, order: { select: { id: true, userId: true, user: { select: { phone: true } } } } } } },
+        include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true, order: { select: { id: true, userId: true, paymentMethod: true, user: { select: { phone: true } } } } } } },
       });
       if (!shipment) throw new NotFoundException("Shipment not found.");
       if (shipment.cancelledAt) return shipment;
@@ -2832,10 +2880,15 @@ export class DeliveryService {
           },
         });
         const siblings = await tx.sellerOrder.findMany({ where: { orderId: shipment.sellerOrder.orderId }, select: { status: true } });
-        if (siblings.length && siblings.every((s) => s.status === "DELIVERED")) {
-          await tx.order.update({ where: { id: shipment.sellerOrder.orderId }, data: { status: "DELIVERED" } });
-        } else if (siblings.some((s) => s.status === "SHIPPED" || s.status === "DELIVERED")) {
-          await tx.order.update({ where: { id: shipment.sellerOrder.orderId }, data: { status: "SHIPPED" } });
+        if (siblings.length) {
+          const nextStatus = aggregateParentOrderStatus(siblings.map((s) => s.status));
+          await tx.order.update({
+            where: { id: shipment.sellerOrder.orderId },
+            data: {
+              status: nextStatus as any,
+              ...(shouldMarkCodParentPaid(shipment.sellerOrder.order?.paymentMethod, nextStatus === "DELIVERED") ? { paymentStatus: "PAID" as const } : {}),
+            },
+          });
         }
       }
       // Seller notification for a real status change on a final outcome or a

@@ -36,7 +36,7 @@ export class CustomerCommerceController {
   }
 
   @Post("orders/:id/cancel")
-  cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) { return this.commerce.cancelOrder(authorization, id); }
+  cancelOrder(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input?: { items?: { orderItemId: string; quantity: number }[] }) { return this.commerce.cancelOrder(authorization, id, input); }
 
   @Post("orders/seller-orders/:sellerOrderId/returns")
   requestReturn(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: RequestReturnDto) { return this.commerce.requestReturn(authorization, sellerOrderId, input); }

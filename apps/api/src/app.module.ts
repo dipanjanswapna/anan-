@@ -3,6 +3,8 @@ import { ConfigModule } from "@nestjs/config";
 import * as Joi from "joi";
 import { PrismaModule } from "./database/prisma.module";
 import { HealthModule } from "./modules/health/health.module";
+import { IncidentModule } from "./modules/incidents/incident.module";
+import { RecoveryModule } from "./modules/recovery/recovery.module";
 import { CustomersModule } from "./modules/customers/customers.module";
 import { SellersModule } from "./modules/sellers/sellers.module";
 import { AdminToolsModule } from "./modules/admin-tools/admin-tools.module";
@@ -224,6 +226,8 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
     }),
     PrismaModule,
     HealthModule,
+    IncidentModule,
+    RecoveryModule,
     CustomersModule,
     SellersModule,
     AdminToolsModule,

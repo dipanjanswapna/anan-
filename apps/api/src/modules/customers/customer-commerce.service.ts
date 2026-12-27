@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { validateReturnItems } from "./return-request-rules";
+import { validateCancellationItems } from "../../common/cancellation-rules";
+import { aggregateParentOrderStatus } from "../../common/parent-order-status";
 import { reserveCartStock } from "../../database/cart-stock";
 import { PromotionsService } from "../promotions/promotions.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
@@ -1050,7 +1053,7 @@ export class CustomerCommerceService {
   }
 
 
-  async cancelOrder(authorization: string | undefined, id: string) {
+  async cancelOrder(authorization: string | undefined, id: string, input?: { items?: { orderItemId: string; quantity: number }[] }) {
     const userId = await this.customerId(authorization);
     return withSerializableRetry(this.prisma, async (tx) => {
       const order = await tx.order.findFirst({
@@ -1059,15 +1062,9 @@ export class CustomerCommerceService {
       });
       if (!order) throw new NotFoundException("Order not found.");
       if (order.status === "CANCELLED") return { cancelled: true, replayed: true, message: "This order was already cancelled." };
-      // A captured online payment cannot be released by cancelling the order:
-      // that would restore stock while the money stays with the gateway. Refund
-      // handling is a separate, audited workflow.
       if (order.paymentStatus === "PAID") {
         throw new BadRequestException("This order is already paid online. Please contact support to cancel and refund it.");
       }
-      // The shopper may cancel only while every seller order still waits for
-      // the seller. Once a seller accepts, cancelling belongs to that seller,
-      // so the customer cannot take stock back after packing has started.
       const cancellableStatuses: OrderStatus[] = ["PENDING_ADMIN_CONFIRMATION", "PENDING_SELLER_ACCEPTANCE"];
       const cancellableSellerStatuses = ["AWAITING_ADMIN_CONFIRMATION", "PENDING_ACCEPTANCE"];
       const sellerAccepted = order.sellerOrders.some((item) => !cancellableSellerStatuses.includes(item.status));
@@ -1080,15 +1077,47 @@ export class CustomerCommerceService {
         throw new BadRequestException("This order can no longer be cancelled online. Please contact customer support.");
       }
 
-      for (const sellerOrder of order.sellerOrders) {
-        for (const item of sellerOrder.items) {
-          await restoreOrderItemStock(tx, item);
-        }
+      const allItems = order.sellerOrders.flatMap((sellerOrder) => sellerOrder.items);
+      const available = allItems.map((item) => ({ id: item.id, quantity: item.quantity }));
+      const alreadyCancelled: Record<string, number> = {};
+      for (const item of allItems) alreadyCancelled[item.id] = item.cancelledQuantity ?? 0;
+
+      let validatedItems: { orderItemId: string; quantity: number }[] = [];
+      if (available.length > 0 || (input?.items && input.items.length > 0)) {
+        const validation = validateCancellationItems(available, input?.items, alreadyCancelled);
+        if (!validation.ok) throw new BadRequestException(validation.message);
+        validatedItems = validation.items;
       }
-      // Both transitions are conditional on the state the checks above
-      // observed. If a concurrent payment callback or seller acceptance
-      // moved the order or its seller orders meanwhile, the cancel fails
-      // instead of overwriting the newer state.
+
+      const itemById = new Map(allItems.map((item) => [item.id, item]));
+      for (const line of validatedItems) {
+        const item = itemById.get(line.orderItemId);
+        if (!item) continue;
+        await restoreOrderItemStock(tx, { productId: item.productId, variantId: item.variantId, quantity: line.quantity });
+        await tx.orderItem?.update?.({
+          where: { id: item.id },
+          data: { cancelledQuantity: { increment: line.quantity } },
+        });
+      }
+
+      const fullyCancelled =
+        allItems.length === 0 ||
+        allItems.every((item) => (item.cancelledQuantity ?? 0) + (validatedItems.find((v) => v.orderItemId === item.id)?.quantity ?? 0) >= item.quantity);
+
+      if (!fullyCancelled) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: order.id,
+            actorUserId: userId,
+            actorRole: "CUSTOMER",
+            eventType: "CUSTOMER_PARTIAL_CANCELLED",
+            note: "Customer cancelled part of the order before seller acceptance.",
+            metadata: { restoredStockLines: validatedItems.length, cancelledItems: validatedItems },
+          },
+        });
+        return { cancelled: false, partial: true, cancelledItems: validatedItems, message: "Selected quantities cancelled and reserved stock restored." };
+      }
+
       const claimedSellerOrders = await tx.sellerOrder.updateMany({
         where: { orderId: order.id, status: { in: ["PENDING_ACCEPTANCE", "AWAITING_ADMIN_CONFIRMATION"] } },
         data: { status: "CANCELLED" },
@@ -1098,7 +1127,7 @@ export class CustomerCommerceService {
       }
       const claimedOrder = await tx.order.updateMany({
         where: { id: order.id, status: { in: cancellableStatuses } },
-        data: { status: "CANCELLED" },
+        data: { status: aggregateParentOrderStatus(order.sellerOrders.map(() => "CANCELLED")) as any },
       });
       if (claimedOrder.count !== 1) {
         throw new ConflictException("Order state changed while cancelling.");
@@ -1114,14 +1143,14 @@ export class CustomerCommerceService {
           actorRole: "CUSTOMER",
           eventType: "CUSTOMER_CANCELLED",
           note: "Customer cancelled before seller acceptance.",
-          metadata: { restoredStockLines: order.sellerOrders.reduce((n, sellerOrder) => n + sellerOrder.items.length, 0) },
+          metadata: { restoredStockLines: validatedItems.length },
         },
       });
       return { cancelled: true, replayed: false, message: "Order cancelled and reserved stock restored." };
     });
   }
 
-  async requestReturn(authorization: string | undefined, sellerOrderId: string, input: { reason: string; details?: string }) {
+  async requestReturn(authorization: string | undefined, sellerOrderId: string, input: { reason: string; details?: string; items?: { orderItemId: string; quantity: number }[] }) {
     const userId = await this.customerId(authorization);
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     const details = typeof input.details === "string" ? input.details.trim() : "";
@@ -1131,21 +1160,42 @@ export class CustomerCommerceService {
     return withSerializableRetry(this.prisma, async (tx) => {
       const sellerOrder = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, order: { userId } },
-        include: { order: { select: { id: true } }, returnRequest: true },
+        include: {
+          order: { select: { id: true, paymentStatus: true } },
+          returnRequest: { include: { items: true } },
+          items: { select: { id: true, quantity: true } },
+        },
       });
       if (!sellerOrder) throw new NotFoundException("Order item not found.");
       if (sellerOrder.status !== "DELIVERED") throw new BadRequestException("Returns can only be requested for delivered seller orders.");
+      if (sellerOrder.order.paymentStatus !== "PAID") throw new BadRequestException("Returns can only be requested for paid orders.");
       if (sellerOrder.returnRequest) return { returnRequest: sellerOrder.returnRequest, replayed: true };
       const windowDays = Number(process.env.RETURN_REQUEST_WINDOW_DAYS ?? 7);
       const shipment = await tx.courierShipment.findUnique({ where: { sellerOrderId }, select: { deliveredAt: true } });
       const deliveredOn = shipment?.deliveredAt ?? sellerOrder.updatedAt;
       const deadline = new Date(deliveredOn.getTime() + windowDays * 24 * 60 * 60 * 1000);
       if (new Date() > deadline) throw new BadRequestException("The return request window has expired.");
-      const request = await tx.returnRequest.create({ data: { sellerOrderId, customerId: userId, reason, details: details || null } });
+      const alreadyReturned: Record<string, number> = {};
+      const validation = validateReturnItems(
+        sellerOrder.items.map((item) => ({ id: item.id, quantity: item.quantity })),
+        input.items,
+        alreadyReturned,
+      );
+      if (!validation.ok) throw new BadRequestException(validation.message);
+      const request = await tx.returnRequest.create({
+        data: {
+          sellerOrderId,
+          customerId: userId,
+          reason,
+          details: details || null,
+          items: { create: validation.items.map((item) => ({ orderItemId: item.orderItemId, quantity: item.quantity })) },
+        },
+        include: { items: true },
+      });
       await tx.orderEvent.create({
         data: { orderId: sellerOrder.order.id, actorUserId: userId, actorRole: "CUSTOMER",
           eventType: "CUSTOMER_RETURN_REQUESTED", note: "Customer submitted a return request.",
-          metadata: { sellerOrderId, returnRequestId: request.id, reason } },
+          metadata: { sellerOrderId, returnRequestId: request.id, reason, items: validation.items as any } },
       });
       return { returnRequest: request, replayed: false, message: "Return request submitted for seller review." };
     });

@@ -1,4 +1,5 @@
 import { AuthModule } from "../auth/auth.module";
+import { IncidentModule } from "../incidents/incident.module";
 import { forwardRef, Module } from "@nestjs/common";
 import { FinanceModule } from "../finance/finance.module";
 import { CustomersModule } from "../customers/customers.module";
@@ -31,7 +32,7 @@ import { SundarbanService } from "./sundarban/sundarban.service";
 import { SellerSundarbanController, AdminSundarbanController } from "./sundarban/sundarban.controller";
 
 @Module({
-  imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule)],
+  imports: [AuthModule, FinanceModule, CustomersModule, MetaAdsModule, forwardRef(() => SellersModule), IncidentModule],
   controllers: [
     AdminDeliveryController,
     AdminPathaoController,

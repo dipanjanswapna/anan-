@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AdminLiveQueues } from "@/components/admin-live-queues";
 import { AdminQuickActions } from "@/components/admin-quick-actions";
 import {
-  ArrowRight, BadgePercent, Bell, Crown, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
+  AlertTriangle, ArrowRight, BadgePercent, Bell, Crown, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
   ShoppingBag, Sparkles, Store, Truck, Wallet,
 } from "lucide-react";
 
@@ -24,6 +24,7 @@ const monitoring = [
   { href: "/admin/orders", title: "Orders", detail: "Follow customer orders and seller-level fulfilment.", icon: ShoppingBag },
   { href: "/admin/membership", title: "Membership", detail: "Loyalty tiers and members who may need attention.", icon: Crown },
   { href: "/admin/notifications", title: "Notifications", detail: "Operational alerts for reviews, applications and returns.", icon: Bell },
+  { href: "/admin/incidents", title: "Incidents", detail: "Failure investigations, recovery state and escalation.", icon: AlertTriangle },
   { href: "/admin/social", title: "Social moderation", detail: "Approve community posts, comments and reported content.", icon: Sparkles },
 ];
 

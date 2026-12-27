@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { OutboxEvent, OutboxStatus, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -6,6 +6,8 @@ import { PrismaService } from "../../database/prisma.service";
 import { backoffDelayMs, expiredLeaseCutoff, shouldDeadLetter, truncateError } from "../../database/outbox-policy";
 import { upsertByDedupeKey } from "./dedupe-upsert";
 import { OutboxHandlerRegistry } from "./outbox-handler.registry";
+import { IncidentService } from "../incidents/incident.service";
+import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 
 export interface OutboxDispatchSummary {
   claimed: number;
@@ -41,6 +43,7 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     private readonly registry: OutboxHandlerRegistry,
+    @Optional() private readonly incidents?: IncidentService,
   ) {
     this.enabled = this.config.get<boolean>("OUTBOX_DISPATCHER_ENABLED", true);
     this.pollIntervalMs = this.config.get<number>("OUTBOX_POLL_INTERVAL_MS", 5_000);
@@ -246,6 +249,31 @@ export class OutboxDispatcherService implements OnModuleInit, OnModuleDestroy {
         `Could not raise the dead-letter alert for outbox event ${event.id}; the event is still DEAD_LETTER and visible in admin stats.`,
         error instanceof Error ? error.stack : String(error),
       );
+    }
+
+    // Mirror the dead letter into the failure incident store so operators can
+    // triage it from the incident center. Incident recording is best-effort:
+    // a failed write must not hide the DEAD_LETTER row or its admin alert.
+    if (this.incidents) {
+      try {
+        await this.incidents.record({
+          code: "OUTBOX_DEAD_LETTER",
+          title: `Outbox event dead-lettered: ${event.eventType}`,
+          message,
+          category: FailureCategory.INFRASTRUCTURE,
+          severity: FailureSeverity.HIGH,
+          subsystem: "outbox",
+          relatedEntityType: "OUTBOX_EVENT",
+          relatedEntityId: event.id,
+          financialExposure: false,
+          recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+        });
+      } catch (error) {
+        this.logger.error(
+          `Could not record the dead-letter incident for outbox event ${event.id}.`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
   }
 }

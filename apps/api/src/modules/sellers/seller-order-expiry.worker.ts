@@ -4,6 +4,8 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { WorkerRunner } from "../../database/background-worker";
 import { restoreOrderItemStock } from "../../database/stock-restore";
+import { aggregateParentOrderStatus } from "../../common/parent-order-status";
+import { isPaidExpiryBlocked, paidExpiryDedupeKey } from "./seller-order-expiry-rules";
 
 const EXPIRY_WORKER_LOCK_ID = 71420261129n;
 const EXPIRY_BATCH_SIZE = 100;
@@ -60,10 +62,26 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
   private async expireOne(tx: Prisma.TransactionClient, sellerOrderId: string): Promise<void> {
     const item = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
-      include: { items: true, seller: { select: { storeName: true } }, order: { select: { id: true } } },
+      include: { items: true, seller: { select: { storeName: true } }, order: { select: { id: true, paymentStatus: true } } },
     });
     const now = new Date();
     if (!item || item.status !== "PENDING_ACCEPTANCE" || !item.acceptanceDeadlineAt || item.acceptanceDeadlineAt > now) return;
+
+    // A paid order must not be cancelled and restocked without a refund.
+    // Leave it pending for manual review instead of moving money silently.
+    if (isPaidExpiryBlocked(item.order.paymentStatus)) {
+      await tx.adminNotification.create({
+        data: {
+          type: "SELLER_ORDER_ACCEPTANCE_TIMEOUT_PAID",
+          title: "Paid seller order needs manual review",
+          message: `Seller order ${item.id} for ${item.seller.storeName} passed its 24-hour acceptance deadline, but it is already paid. It was not auto-cancelled.`,
+          targetType: "SELLER_ORDER",
+          targetId: item.id,
+          dedupeKey: paidExpiryDedupeKey(item.id),
+        },
+      });
+      return;
+    }
 
     for (const line of item.items) {
       await restoreOrderItemStock(tx, line);
@@ -88,10 +106,9 @@ export class SellerOrderExpiryWorker implements OnModuleInit, OnModuleDestroy {
       select: { status: true },
     });
     if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-      const hasAcceptedWork = siblings.some((row) => ["ACCEPTED", "PROCESSING", "SHIPPED", "DELIVERED"].includes(row.status));
       await tx.order.update({
         where: { id: item.order.id },
-        data: { status: hasAcceptedWork ? "PROCESSING" : "CANCELLED" },
+        data: { status: aggregateParentOrderStatus(siblings.map((row) => row.status)) as any },
       });
     }
 
