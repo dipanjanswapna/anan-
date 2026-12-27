@@ -52,4 +52,49 @@ describe("recovery service", () => {
     const result = await service.complete("job-1", "worker-1");
     expect(result!.status).toBe("COMPLETED");
   });
+
+  it("claims only a due pending job", async () => {
+    const prisma: any = {
+      recoveryJob: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findUnique: jest.fn().mockResolvedValue({ id: "job-1", status: "PROCESSING", attempts: 1 }),
+        upsert: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+    const service = new RecoveryService(prisma);
+    const claimed = await service.claim("job-1", "worker-1");
+    expect(claimed?.status).toBe("PROCESSING");
+    expect(prisma.recoveryJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "PENDING" }) }),
+    );
+    prisma.recoveryJob.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect(await service.claim("job-1", "worker-2")).toBeNull();
+  });
+
+  it("schedules a retry or dead-letters a failed job", async () => {
+    const base = { id: "job-1", operation: "COURIER_BOOKING_CHECK", attempts: 1, maxAttempts: 5 };
+    const prisma: any = {
+      recoveryJob: {
+        findUnique: jest.fn().mockResolvedValue(base),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        upsert: jest.fn(),
+        findMany: jest.fn(),
+        count: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+    const service = new RecoveryService(prisma);
+    await service.fail("job-1", "worker-1", new Error("temporary"));
+    expect(prisma.recoveryJob.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "PENDING" }) }),
+    );
+    prisma.recoveryJob.findUnique.mockResolvedValueOnce({ ...base, attempts: 5 });
+    await service.fail("job-1", "worker-1", new Error("exhausted"));
+    expect(prisma.recoveryJob.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ status: "DEAD_LETTER" }) }),
+    );
+  });
 });

@@ -5,56 +5,64 @@ Branch: `freebuff/418b6db79c0a9ee1b4324115`
 
 ## Last completed task
 
-Added durable recovery job foundation:
+Added the recovery job processor and the first safe verification handler:
 
-- `RecoveryJob` Prisma model and append-only migration `20270115000000_recovery_jobs`.
-- `RecoveryService` with enqueue, list, detail, claim, complete, fail, and operator retry.
-- `RecoveryController` at `/admin/recovery-jobs` guarded by `PLATFORM_MANAGE`.
-- Web proxy `apps/web/src/app/api/admin/recovery-jobs/[...path]/route.ts`.
-- Pure `common/recovery-policy.ts` with retry classification, backoff, and dead-letter rules (5 tests).
+- `RecoveryHandlerRegistry` maps an operation to the owning feature's safe handler.
+- `RecoveryProcessor` claims due PENDING jobs, reclaims expired leases, runs handlers, completes or fails each job, and never lets one failure stop the batch.
+- `RefundVerifyRecoveryHandler` registers `REFUND_VERIFY` and asks the provider for refund status only. It never sends money or retries a refund.
+- `GatewayRefundService` enqueues `REFUND_VERIFY` for failed or review-required gateway refunds.
+- Expanded tests for the processor and handler (14 focused tests).
 
-Also previously completed in this branch:
+Previously completed in this branch:
 
-- Incident recording wired into payment verification, gateway refunds, and ambiguous courier bookings.
+- Admin recovery jobs page (`/admin/recovery-jobs`) with status filter and retry action, dashboard and nav links.
+- Durable recovery job foundation and incident-to-job wiring.
 
 ## Changed files
 
-- `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/20270115000000_recovery_jobs/migration.sql`
-- `apps/api/src/common/recovery-policy.ts`
-- `apps/api/src/common/recovery-policy.spec.ts`
-- `apps/api/src/modules/recovery/*`
-- `apps/api/src/app.module.ts`
-- `apps/web/src/app/api/admin/recovery-jobs/[...path]/route.ts`
+- `apps/api/src/modules/recovery/recovery.processor.ts`
+- `apps/api/src/modules/recovery/recovery.processor.spec.ts`
+- `apps/api/src/modules/recovery/recovery-handler.registry.ts`
+- `apps/api/src/modules/recovery/recovery.module.ts`
+- `apps/api/src/modules/payments/refund-verify-recovery.handler.ts`
+- `apps/api/src/modules/payments/refund-verify-recovery.handler.spec.ts`
+- `apps/api/src/modules/payments/gateway-refund.service.ts`
+- `apps/api/src/modules/payments/payments.module.ts`
+- `apps/web/src/components/admin-recovery-jobs.tsx`
+- `apps/web/src/app/admin/(console)/recovery-jobs/page.tsx`
+- `apps/web/src/components/workspace/workspace-shell.tsx`
+- `apps/web/src/app/admin/(console)/page.tsx`
+- `apps/api/src/modules/recovery/recovery.service.spec.ts`
 - `docs/FAILURE_RECOVERY_STATUS.md`
 
 ## Database changes
 
-- New `RecoveryJob` table (migration `20270115000000_recovery_jobs`, not yet applied to PostgreSQL).
+None in this slice. `RecoveryJob` migration `20270115000000_recovery_jobs` remains unapplied on PostgreSQL.
 
 ## Tests executed
 
 - API `tsc --noEmit`: 0 errors.
 - `nest build`: 0 errors.
+- Jest recovery + refund handler: 3 suites / 14 tests pass.
 - Web `tsc --noEmit`: 0 errors.
-- Jest recovery-policy + incidents: 8 tests pass.
+- Web ESLint on changed files: 0 errors.
 
 ## Known bugs / unverified
 
 - Migration not replayed on PostgreSQL.
-- Recovery jobs are now created by incident recording (best-effort).
-- Admin recovery UI not built.
-- Browser verification pending.
+- Recovery processor not run against a live database or provider.
+- No payment or courier recovery handler yet.
+- Admin recovery UI not viewed in a signed-in browser.
 
 ## Next exact task
 
-Build an admin recovery job list/retry UI and add focused tests for RecoveryService claim/complete/fail/retry against a Prisma mock. Then wire recovery jobs to actual verification actions (payment reconcile, refund verify, courier booking check).
+Add a safe `PAYMENT_VERIFY` recovery handler that queries the gateway for an attempt status and records the result without marking any order paid. Use it for payment verification review incidents. Add focused tests.
 
 ## Recommended resume commands
 
 ```
 cd apps/api && npx tsc --noEmit
 cd apps/api && npx nest build
-cd apps/api && npx jest --config jest.config.js --runInBand src/common/recovery-policy.spec.ts src/modules/incidents
+cd apps/api && npx jest --config jest.config.js --runInBand src/modules/recovery src/modules/payments/refund-verify-recovery.handler.spec.ts
 cd apps/web && npx tsc --noEmit
 ```

@@ -25,6 +25,7 @@ const monitoring = [
   { href: "/admin/membership", title: "Membership", detail: "Loyalty tiers and members who may need attention.", icon: Crown },
   { href: "/admin/notifications", title: "Notifications", detail: "Operational alerts for reviews, applications and returns.", icon: Bell },
   { href: "/admin/incidents", title: "Incidents", detail: "Failure investigations, recovery state and escalation.", icon: AlertTriangle },
+  { href: "/admin/recovery-jobs", title: "Recovery jobs", detail: "Durable recovery queue for retry and verification work.", icon: RotateCcw },
   { href: "/admin/social", title: "Social moderation", detail: "Approve community posts, comments and reported content.", icon: Sparkles },
 ];
 
