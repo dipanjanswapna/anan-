@@ -27,6 +27,7 @@ secrets/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/blob-report/
+apps/web/e2e/.order-lifecycle-fixtures.json
 
 # Local product media driver (no S3 configured)
 apps/api/.media/

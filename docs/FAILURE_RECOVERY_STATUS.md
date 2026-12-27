@@ -16,9 +16,9 @@ Status values: `VERIFIED_EXISTING`, `PARTIALLY_IMPLEMENTED`, `IMPLEMENTED_UNVERI
 | Order recovery | PARTIALLY_IMPLEMENTED | Order lifecycle docs and tests | Add stuck order detector. |
 | Inventory recovery | PARTIALLY_IMPLEMENTED | Stock restore and cancellation rules | Add reservation reconciliation. |
 | Courier recovery | PARTIALLY_IMPLEMENTED | Courier workers and webhook tests; incident recording on ambiguous booking/no tracking number | Add provider status check before retry. |
-| Refund recovery | IMPLEMENTED_UNVERIFIED | OL-15 rules and tests; incident recording on gateway refund failure/review; `REFUND_VERIFY` recovery job handler (provider status check only, never sends money) | Verify on PostgreSQL and add a live provider check when credentials exist. |
-| COD reconciliation | IMPLEMENTED_UNVERIFIED | OL-16 tests | Verify on PostgreSQL. |
-| Seller ledger immutability | IMPLEMENTED_UNVERIFIED | OL-17 tests | Verify concurrency on PostgreSQL. |
+| Refund recovery | VERIFIED_LOCAL_DB | OL-15 verified on local PostgreSQL 17.12 (`order-lifecycle-db.spec.ts`); incident recording on gateway refund failure/review; `REFUND_VERIFY` recovery job handler (provider status check only, never sends money) | Add a live provider check when credentials exist. |
+| COD reconciliation | VERIFIED_LOCAL_DB | OL-16 verified on local PostgreSQL 17.12 (`order-lifecycle-db.spec.ts`) | None for local DB; no live courier remittance feed by design. |
+| Seller ledger immutability | VERIFIED_LOCAL_DB | OL-17 verified on local PostgreSQL 17.12 including concurrent delivery/refund and DB unique key | Remote concurrency soak remains external. |
 | Durable background processing | PARTIALLY_IMPLEMENTED | Outbox dispatcher; `RecoveryJob` model, migration `20270115000000_recovery_jobs`, `RecoveryService`, admin retry endpoint, recovery policy rules, incident-to-job wiring, `RecoveryProcessor` (lease reclaim, handler registry, `REFUND_VERIFY`) | Add handlers for payment verification and courier booking checks; verify on PostgreSQL. |
 | Admin failure center | PARTIALLY_IMPLEMENTED | Admin incidents page and admin recovery jobs page (list, status filter, retry) with same-origin proxies and nav links | Verify in a signed-in browser and add incident detail/postmortem view. |
 | Monitoring health score | PARTIALLY_IMPLEMENTED | Health/Sentry/uptime | Add metrics aggregation. |
