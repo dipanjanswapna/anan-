@@ -33,7 +33,7 @@ function harness({ claimCount }: { claimCount: number }) {
     id: "so1",
     status: "PENDING_ACCEPTANCE",
     items: [{ productId: "p1", variantId: null, quantity: 1 }],
-    order: { id: "o1" },
+    order: { id: "o1", paymentStatus: "UNPAID" },
     shipment: null,
   };
   const tx = {

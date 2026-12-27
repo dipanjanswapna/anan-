@@ -14,6 +14,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxService } from "../../database/outbox.service";
+import { IncidentService } from "../incidents/incident.service";
+import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { restoreOrderItemStock } from "../../database/stock-restore";
 import { claimOrderPaymentPaid } from "../../database/order-payment";
 import { withSerializableRetry } from "../../database/serializable-retry";
@@ -102,6 +104,7 @@ export class PaymentsService {
     @Optional() private readonly gatewayRefunds?: GatewayRefundService,
     @Optional() private readonly loyalty: LoyaltyService = new LoyaltyService(),
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly incidents?: IncidentService,
   ) {}
 
   private adminAccess(): AdminAccessService {
@@ -119,6 +122,17 @@ export class PaymentsService {
       throw new ServiceUnavailableException("Online payment is temporarily unavailable. Please try again.");
     }
     throw error;
+  }
+
+  private async recordIncidentBestEffort(input: Parameters<IncidentService["record"]>[0]): Promise<void> {
+    if (!this.incidents) return;
+    try {
+      await this.incidents.record(input);
+    } catch (error) {
+      this.logger.error(
+        `Could not record payment incident: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** Public capability probe used by checkout to avoid offering a dead method. */
@@ -230,6 +244,21 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      await this.recordIncidentBestEffort({
+        code: "GATEWAY_UNAVAILABLE",
+        title: "Payment initiation failed",
+        message,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: false,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       this.unavailable(error);
     }
   }
@@ -325,6 +354,21 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      await this.recordIncidentBestEffort({
+        code: "GATEWAY_UNAVAILABLE",
+        title: "Payment initiation failed",
+        message,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: false,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       this.unavailable(error);
     }
   }
@@ -536,6 +580,21 @@ export class PaymentsService {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Validation failed.";
       await this.markNotification(notification.id, "FAILED", message.slice(0, 300), attempt.id);
+      await this.recordIncidentBestEffort({
+        code: "GATEWAY_UNAVAILABLE",
+        title: "Payment validation failed",
+        message,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       // Transient provider trouble: let SSLCommerz retry this IPN.
       if (!(error instanceof SslCommerzError) || error.retryable) {
         throw new ServiceUnavailableException("Payment validation is temporarily unavailable.");
@@ -566,6 +625,21 @@ export class PaymentsService {
         tranId: attempt.tranId,
         valId,
       });
+      await this.recordIncidentBestEffort({
+        code: "PAYMENT_VERIFICATION_FAILED",
+        title: "Payment requires review",
+        message: reason,
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       this.logger.warn(`Payment attempt ${attempt.id} requires review: ${reason}`);
       return { received: true, rejected: true };
     }
@@ -585,6 +659,21 @@ export class PaymentsService {
         tranId: attempt.tranId,
         valId,
         riskLevel: 1,
+      });
+      await this.recordIncidentBestEffort({
+        code: "PAYMENT_VERIFICATION_FAILED",
+        title: "Payment flagged as risky",
+        message: "The gateway flagged this payment as risky. The order was not marked paid.",
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: "SSLCOMMERZ",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
       });
       return { received: true, review: true };
     }
@@ -711,6 +800,21 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      await this.recordIncidentBestEffort({
+        code: "GATEWAY_UNAVAILABLE",
+        title: "Payment initiation failed",
+        message,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: attempt.provider === "BKASH" ? "BKASH" : "SSLCOMMERZ",
+        financialExposure: false,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       this.unavailable(error);
     }
   }
@@ -753,6 +857,21 @@ export class PaymentsService {
         data: { status: "REVIEW_REQUIRED", bkashTrxId: executed!.trxId, failureReason: reason.slice(0, 300) },
       });
       await this.orderEvent(attempt.orderId, "PAYMENT_REVIEW_REQUIRED", "System", reason, { tranId: attempt.tranId, paymentId: pid });
+      await this.recordIncidentBestEffort({
+        code: "PAYMENT_VERIFICATION_FAILED",
+        title: "bKash payment requires review",
+        message: reason,
+        category: FailureCategory.FINANCIAL,
+        severity: FailureSeverity.HIGH,
+        subsystem: "payments",
+        relatedEntityType: "PAYMENT_ATTEMPT",
+        relatedEntityId: attempt.id,
+        orderId: attempt.orderId,
+        paymentId: attempt.id,
+        provider: "BKASH",
+        financialExposure: true,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
       this.logger.warn(`bKash attempt ${attempt.id} requires review: ${reason}`);
       return { received: true, orderId: attempt.orderId, rejected: true, status: "REVIEW_REQUIRED" as const };
     }

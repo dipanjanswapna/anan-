@@ -1426,6 +1426,7 @@ model OrderItem {
   productNameEn    String
   productNameBn    String?
   quantity         Int
+  cancelledQuantity Int            @default(0)
   unitPricePaisa   BigInt
   lineTotalPaisa   BigInt
   discountPaisa    BigInt          @default(0)
@@ -1434,6 +1435,7 @@ model OrderItem {
   sellerOrder      SellerOrder     @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   product          Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
   variant          ProductVariant? @relation(fields: [variantId], references: [id], onDelete: SetNull)
+  returnItems      ReturnRequestItem[]
 
   @@index([orderId])
   @@index([sellerOrderId])
@@ -2216,11 +2218,25 @@ model ReturnRequest {
   updatedAt                 DateTime                 @updatedAt
   sellerOrder               SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   customer                  User                     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items                     ReturnRequestItem[]
   subsidyReversal           DeliverySubsidyReversal?
   returnShipment            ReturnShipment?
 
   @@index([customerId, createdAt])
   @@index([status, createdAt])
+}
+
+model ReturnRequestItem {
+  id               String         @id @default(cuid())
+  returnRequestId  String
+  orderItemId      String
+  quantity         Int
+  createdAt        DateTime       @default(now())
+  returnRequest    ReturnRequest  @relation(fields: [returnRequestId], references: [id], onDelete: Cascade)
+  orderItem        OrderItem      @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+
+  @@unique([returnRequestId, orderItemId])
+  @@index([orderItemId])
 }
 
 /// One row per courier delivery attempt that failed. Reason, time and the
@@ -5598,4 +5614,84 @@ model SundarbanBatchItem {
 
   @@index([batchId])
   @@index([sellerOrderId])
+}
+
+// ---------------------------------------------------------------------------
+// Failure platform incidents
+// ---------------------------------------------------------------------------
+
+model SystemIncident {
+  id                  String           @id @default(cuid())
+  incidentKey         String           @unique
+  category            String
+  severity            String
+  status              String           @default("OPEN")
+  title               String
+  errorCode           String?
+  sanitizedMessage    String?
+  subsystem           String?
+  relatedEntityType   String?
+  relatedEntityId     String?
+  orderId             String?
+  paymentId           String?
+  shipmentId          String?
+  sellerId            String?
+  customerId          String?
+  provider            String?
+  financialExposure   Boolean          @default(false)
+  recoveryPolicy      String?
+  recoveryState       String           @default("NONE")
+  attemptCount        Int              @default(1)
+  firstOccurrenceAt   DateTime         @default(now())
+  lastOccurrenceAt    DateTime         @default(now())
+  escalationRequired  Boolean          @default(false)
+  resolutionEvidence  Json?
+  resolvedAt          DateTime?
+  resolvedByUserId    String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+  actions             IncidentAction[]
+
+  @@index([status, severity, createdAt])
+  @@index([category, createdAt])
+  @@index([relatedEntityType, relatedEntityId])
+  @@index([orderId])
+  @@index([recoveryState, updatedAt])
+}
+
+model IncidentAction {
+  id          String         @id @default(cuid())
+  incidentId  String
+  actorUserId String?
+  action      String
+  note        String?
+  metadata    Json?
+  createdAt   DateTime       @default(now())
+  incident    SystemIncident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+
+  @@index([incidentId, createdAt])
+}
+
+model RecoveryJob {
+  id                String    @id @default(cuid())
+  jobKey            String    @unique
+  operation         String
+  status            String    @default("PENDING")
+  attempts          Int       @default(0)
+  maxAttempts       Int       @default(8)
+  availableAt       DateTime  @default(now())
+  leaseExpiresAt    DateTime?
+  lockedBy          String?
+  relatedEntityType String?
+  relatedEntityId   String?
+  incidentId        String?
+  payload           Json?
+  lastError         String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  completedAt       DateTime?
+
+  @@index([status, availableAt])
+  @@index([operation, createdAt])
+  @@index([relatedEntityType, relatedEntityId])
 }

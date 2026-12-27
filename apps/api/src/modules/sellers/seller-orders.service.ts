@@ -6,6 +6,8 @@ import { restoreOrderItemStock } from "../../database/stock-restore";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { DeliveryService } from "../delivery/delivery.service";
+import { aggregateParentOrderStatus } from "../../common/parent-order-status";
+import { validateCancellationItems } from "../../common/cancellation-rules";
 
 @Injectable()
 export class SellerOrdersService {
@@ -159,14 +161,14 @@ export class SellerOrdersService {
    * Seller-initiated cancellation. Allowed until the parcel is shipped, and
    * always restores the reserved stock so a cancelled line can be sold again.
    */
-  async cancelOrder(authorization: string | undefined, sellerOrderId: string, reasonInput?: string) {
+  async cancelOrder(authorization: string | undefined, sellerOrderId: string, reasonInput?: string, itemsInput?: { orderItemId: string; quantity: number }[]) {
     const { seller, userId } = await this.sellerContext(authorization);
     const reason = (reasonInput ?? "").trim().slice(0, 500);
     if (!reason) throw new ConflictException("Write a reason for cancelling this order.");
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
-        include: { items: true, order: { select: { id: true } }, shipment: { select: { id: true } } },
+        include: { items: true, order: { select: { id: true, paymentStatus: true } }, shipment: { select: { id: true } } },
       });
       if (!item) throw new NotFoundException("Seller order not found.");
       if (!["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING"].includes(item.status)) {
@@ -175,7 +177,49 @@ export class SellerOrdersService {
       if (item.shipment) {
         throw new ConflictException("Cancel the courier booking before you cancel this order.");
       }
-      for (const line of item.items) await restoreOrderItemStock(tx, line);
+      if (item.order.paymentStatus === "PAID") {
+        throw new ConflictException("This order is already paid. Use the refund workflow instead of cancelling it.");
+      }
+
+      const available = item.items.map((line) => ({ id: line.id, quantity: line.quantity }));
+      const alreadyCancelled: Record<string, number> = {};
+      for (const line of item.items) alreadyCancelled[line.id] = line.cancelledQuantity ?? 0;
+      let validatedItems: { orderItemId: string; quantity: number }[] = [];
+      if (available.length > 0 || (itemsInput && itemsInput.length > 0)) {
+        const validation = validateCancellationItems(available, itemsInput, alreadyCancelled);
+        if (!validation.ok) throw new ConflictException(validation.message);
+        validatedItems = validation.items;
+      }
+
+      const itemById = new Map(item.items.map((line) => [line.id, line]));
+      for (const line of validatedItems) {
+        const orderItem = itemById.get(line.orderItemId);
+        if (!orderItem) continue;
+        await restoreOrderItemStock(tx, { productId: orderItem.productId, variantId: orderItem.variantId, quantity: line.quantity });
+        await tx.orderItem?.update?.({
+          where: { id: orderItem.id },
+          data: { cancelledQuantity: { increment: line.quantity } },
+        });
+      }
+
+      const fullyCancelled =
+        item.items.length === 0 ||
+        item.items.every((line) => (line.cancelledQuantity ?? 0) + (validatedItems.find((v) => v.orderItemId === line.id)?.quantity ?? 0) >= line.quantity);
+
+      if (!fullyCancelled) {
+        await tx.orderEvent.create({
+          data: {
+            orderId: item.order.id,
+            actorUserId: userId,
+            actorRole: "SELLER",
+            eventType: "SELLER_ORDER_PARTIAL_CANCELLED",
+            note: `Seller cancelled part of the order: ${reason}`,
+            metadata: { sellerOrderId: item.id, sellerId: seller.id, reason, cancelledItems: validatedItems },
+          },
+        });
+        return { id: item.id, status: item.status, partial: true, cancelledItems: validatedItems };
+      }
+
       const claimedSellerOrder = await tx.sellerOrder.updateMany({
         where: { id: item.id, status: { in: ["PENDING_ACCEPTANCE", "ACCEPTED", "PROCESSING"] } },
         data: { status: "CANCELLED", rejectionReason: reason },
@@ -193,15 +237,14 @@ export class SellerOrdersService {
       });
       const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
       if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-        const allClosed = siblings.every((row) => ["REJECTED", "CANCELLED"].includes(row.status));
         await tx.order.update({
           where: { id: item.order.id },
-          data: { status: allClosed ? "CANCELLED" : "PROCESSING" },
+          data: { status: aggregateParentOrderStatus(siblings.map((row) => row.status)) as any },
         });
       }
       return { id: item.id, status: "CANCELLED" as const };
     });
-    return { sellerOrder: result, message: "Order cancelled and stock restored." };
+    return { sellerOrder: result, message: result && (result as { partial?: boolean }).partial ? "Selected quantities cancelled and stock restored." : "Order cancelled and stock restored." };
   }
 
   async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject", rejectReasonInput?: string) {
@@ -212,10 +255,11 @@ export class SellerOrdersService {
     const result = await withSerializableRetry(this.prisma, async (tx) => {
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
-        include: { items: true, order: { select: { id: true } } },
+        include: { items: true, order: { select: { id: true, paymentStatus: true } } },
       });
       if (!item) throw new NotFoundException("Seller order not found.");
       if (item.status !== "PENDING_ACCEPTANCE") throw new ConflictException("This order is no longer awaiting acceptance.");
+      if (action === "reject" && item.order.paymentStatus === "PAID") throw new ConflictException("This order is already paid. Use the refund workflow instead of rejecting it.");
 
       const expired = action === "accept" && item.acceptanceDeadlineAt !== null && item.acceptanceDeadlineAt <= now;
       const nextStatus = expired ? "CANCELLED" : action === "accept" ? "ACCEPTED" : "REJECTED";
@@ -239,8 +283,7 @@ export class SellerOrdersService {
       });
       const siblings = await tx.sellerOrder.findMany({ where: { orderId: item.order.id }, select: { status: true } });
       if (siblings.every((row) => row.status !== "PENDING_ACCEPTANCE")) {
-        const allRejected = siblings.every((row) => row.status === "REJECTED" || row.status === "CANCELLED");
-        await tx.order.update({ where: { id: item.order.id }, data: { status: allRejected ? "CANCELLED" : "PROCESSING" } });
+        await tx.order.update({ where: { id: item.order.id }, data: { status: aggregateParentOrderStatus(siblings.map((row) => row.status)) as any } });
       }
       return { id: item.id, status: nextStatus, expired };
     });
@@ -510,6 +553,7 @@ export class SellerOrdersService {
       take: 100,
       include: {
         customer: { select: { name: true, phone: true } },
+        items: true,
         sellerOrder: {
           select: {
             id: true, status: true, orderId: true,

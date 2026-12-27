@@ -7,6 +7,8 @@ import { PromotionsService } from "../promotions/promotions.service";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { PaymentsService } from "../payments/payments.service";
+import { computeRefundCap, refundCapExceeded } from "./return-refund-rules";
+import { isFullyRefunded } from "../../common/refund-status-rules";
 
 @Injectable()
 export class AdminNotificationsService {
@@ -70,6 +72,7 @@ export class AdminNotificationsService {
       orderBy: { createdAt: "desc" }, take: 100,
       include: {
         customer: { select: { id: true, name: true, phone: true, email: true } },
+        items: true,
         sellerOrder: {
           include: {
             seller: { select: { storeName: true, storeSlug: true } },
@@ -177,7 +180,10 @@ export class AdminNotificationsService {
     return this.prisma.$transaction(async (tx) => {
       const request = await tx.returnRequest.findUnique({
         where: { id },
-        include: { sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true, totalPaisa: true, deliveryFeePaisa: true } } } } },
+        include: {
+          items: { include: { orderItem: { select: { unitPricePaisa: true } } } },
+          sellerOrder: { select: { id: true, orderId: true, status: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true, seller: { select: { storeName: true } }, order: { select: { userId: true, loyaltyPointsSpent: true, paymentMethod: true, paymentStatus: true, totalPaisa: true, deliveryFeePaisa: true } } } },
+        },
       });
       if (!request) throw new NotFoundException("Return request not found.");
       let status: "APPROVED" | "REJECTED" | "ITEM_RECEIVED" | "REFUNDED";
@@ -190,26 +196,37 @@ export class AdminNotificationsService {
       } else {
         if (request.status !== "ITEM_RECEIVED") throw new ConflictException("The returned item must be received before recording a refund.");
         const amount = BigInt(input.refundAmountPaisa!);
+        if (request.sellerOrder.order.paymentStatus !== "PAID") throw new ConflictException("This order has no captured payment to refund.");
         // Item refund cap = net subtotal + platform-funded share (the amount
         // the sale ledger will reverse). Delivery fee is refundable too, so
         // allow it on top — but never beyond what this buyer paid for this
         // parcel in total. Earlier refunds on this seller order are counted
         // too, so several partial refunds cannot add up past the cap.
-        const itemCap = request.sellerOrder.subtotalPaisa + (request.sellerOrder.platformFundedDiscountPaisa ?? 0n);
-        const parcelPaid = itemCap + (request.sellerOrder.deliveryFeePaisa ?? 0n);
+        const returnedLines = (request.items ?? []).map((line) => ({
+          quantity: line.quantity,
+          unitPricePaisa: line.orderItem.unitPricePaisa,
+        }));
+        const capResult = computeRefundCap({
+          returnedLines,
+          parcelSubtotalPaisa: request.sellerOrder.subtotalPaisa,
+          platformFundedDiscountPaisa: request.sellerOrder.platformFundedDiscountPaisa ?? 0n,
+          deliveryFeePaisa: request.sellerOrder.deliveryFeePaisa ?? 0n,
+          alreadyRefundedPaisa: 0n,
+        });
         const priorRefunds = await tx.returnRequest.aggregate({
           where: { sellerOrderId: request.sellerOrder.id, status: "REFUNDED", id: { not: id } },
           _sum: { refundAmountPaisa: true },
         });
         const alreadyRefunded = priorRefunds._sum.refundAmountPaisa ?? 0n;
-        if (amount > parcelPaid - alreadyRefunded) {
+        if (refundCapExceeded(amount, capResult.capPaisa, alreadyRefunded)) {
           throw new ConflictException(alreadyRefunded > 0n
             ? "Refund amount exceeds what is left to refund for this parcel."
             : "Refund amount cannot exceed what the buyer paid for this parcel.");
         }
-        void itemCap;
         status = "REFUNDED";
-        await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
+        const refundResult = await this.finance.recordRefund(tx, request.sellerOrder.id, amount, input.refundReference!.trim());
+        if (!refundResult?.posted) throw new ConflictException("Refund could not be posted to the seller ledger.");
+        if (BigInt(refundResult.refundPaisa ?? "0") !== amount) throw new ConflictException("Refund amount could not be reconciled with the seller ledger.");
         // COD return: if cash was collected/settled for this parcel, flag
         // the COD row DISPUTED so Admin offsets the seller payable. The
         // seller ledger REFUND row above already debits the seller; this
@@ -329,11 +346,18 @@ export class AdminNotificationsService {
           where: { orderId: request.sellerOrder.orderId },
           select: { id: true, status: true, returnRequest: { select: { status: true } } },
         });
-        const fullyRefunded = siblings.every(
-          (row) => row.id === request.sellerOrder.id || row.status === "CANCELLED" || row.returnRequest?.status === "REFUNDED",
+        const fullyRefunded = isFullyRefunded(
+          siblings.map((row) => ({ id: row.id, status: row.status, hasRefundedReturn: row.returnRequest?.status === "REFUNDED" })),
+          request.sellerOrder.id,
         );
         if (fullyRefunded) {
           await this.promotions.release(tx, `PHYSICAL:${request.sellerOrder.orderId}`, { reason: "ORDER_REFUNDED", refund: true });
+          // A fully refunded online order is no longer paid. Keep the claim
+          // conditional so a concurrent gateway callback cannot be overwritten.
+          await tx.order.updateMany({
+            where: { id: request.sellerOrder.orderId, paymentStatus: "PAID" },
+            data: { paymentStatus: "REFUNDED" },
+          });
         }
       }
       await tx.adminAuditLog.create({

@@ -32,9 +32,9 @@ export class SellerOrdersController {
   cancel(
     @Headers("authorization") authorization: string | undefined,
     @Param("id") id: string,
-    @Body() input: { reason?: string },
+    @Body() input: { reason?: string; items?: { orderItemId: string; quantity: number }[] },
   ) {
-    return this.orders.cancelOrder(authorization, id, input?.reason);
+    return this.orders.cancelOrder(authorization, id, input?.reason, input?.items);
   }
 
   @Get("orders/:id/invoice")
