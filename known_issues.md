@@ -1734,3 +1734,15 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
 - Not verified: live OpenUI assistant browser flow with zod 4 (only a Node schema smoke check); Python service rebuild with a future Pillow release.
 - Next action: bump both Pillow pins when 13.1.0 is on PyPI and close #166/#102 after the scan.
 - State: Open (Pillow only).
+
+## KI-114: Order Lifecycle OL-18 browser E2E is complete (2026-12-27) — resolved
+- Evidence: non-production seed `apps/api/scripts/e2e-seed-order-lifecycle.mjs` and `apps/web/e2e/order-lifecycle.spec.ts`. **20/20 Playwright tests pass** (10 scenarios × desktop + mobile) against the web production build, real API and disposable local PostgreSQL 17.12 with all 132 migrations. Covered: customer own-order and cross-customer refusal, paid-order cancel refusal, seller own-order and cross-seller invoice refusal, admin orders + invoice, customer refused on admin orders, COD collected-but-not-settled, multi-seller order view with partial quantity cancel, seller isolation inside a multi-seller order, duplicate signed RedX webhook no-op, and item-level partial return through seller approval to admin review. OL-15/16/17 remain verified.
+- Remaining note: recording the refund on the admin screen needs step-up authentication, so that one action stays covered by the OL-10/OL-11 service tests, not the browser suite.
+- State: resolved — tracker is 18/18 = 100%.
+- ID: KI-114.
+
+## KI-115: `prisma migrate deploy` uses DIRECT_URL and applied five migrations to Supabase (2026-12-27)
+- Evidence: during local OL-15/16/17 verification the first migrate run had `DATABASE_URL` set to localhost but the environment `DIRECT_URL` still pointed at the Supabase project `hzexprsxswnzigbdskov`. Prisma reported applying `20270111000000_align_courier_mapping_index_name`, `20270112000000_item_level_returns`, `20270113000000_partial_quantity_cancellation`, `20270114000000_system_incidents`, `20270115000000_recovery_jobs` there. These migrations are additive; the local verification rerun explicitly set both `DATABASE_URL` and `DIRECT_URL` to localhost and applied all 132 migrations locally.
+- Risk: human confirmation of the remote database environment and migration state is required before production deploy.
+- Action: confirm whether `hzexprsxswnzigbdskov` is staging or production and verify its `_prisma_migrations`; always set both `DATABASE_URL` and `DIRECT_URL` for local verification.
+- ID: KI-115.

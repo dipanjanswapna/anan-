@@ -51,6 +51,8 @@ jobs:
         run: pnpm --filter @anan/api prisma:generate
       - name: Apply migrations
         run: pnpm --filter @anan/api exec prisma migrate deploy
+      - name: Seed order lifecycle E2E fixtures
+        run: node apps/api/scripts/e2e-seed-order-lifecycle.mjs
       - name: Build API
         run: pnpm --filter @anan/api build
       - name: Start API
