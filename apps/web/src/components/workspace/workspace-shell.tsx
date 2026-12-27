@@ -50,6 +50,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/membership", label: "Membership", icon: Crown },
         { href: "/admin/notifications", label: "Notifications", icon: Bell },
         { href: "/admin/incidents", label: "Incidents", icon: AlertTriangle },
+        { href: "/admin/recovery-jobs", label: "Recovery jobs", icon: RotateCcw },
         { href: "/admin/sessions", label: "Active sessions", icon: MonitorSmartphone },
         { href: "/admin/security", label: "Two-step sign-in", icon: KeyRound },
       ],

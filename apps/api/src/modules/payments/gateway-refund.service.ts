@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { IncidentService } from "../incidents/incident.service";
+import { RecoveryService } from "../recovery/recovery.service";
 import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { BkashClient, BkashError } from "./bkash.client";
 import { SslCommerzClient, SslCommerzError } from "./sslcommerz.client";
@@ -86,7 +87,22 @@ export class GatewayRefundService {
     private readonly sslcommerz: SslCommerzClient,
     private readonly bkash: BkashClient,
     @Optional() private readonly incidents?: IncidentService,
+    @Optional() private readonly recovery?: RecoveryService,
   ) {}
+
+  private async enqueueRefundVerification(refundId: string | null | undefined): Promise<void> {
+    if (!this.recovery || !refundId) return;
+    try {
+      await this.recovery.enqueue({
+        jobKey: `refund-verify:${refundId}`,
+        operation: "REFUND_VERIFY",
+        relatedEntityType: "GATEWAY_REFUND",
+        relatedEntityId: refundId,
+      });
+    } catch (error) {
+      this.logger.error(`Could not enqueue refund verification: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 
   private clientRef(kind: "return" | "preorder", id: string): string {
     const clean = id.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(-24);
@@ -295,6 +311,7 @@ export class GatewayRefundService {
         financialExposure: true,
         recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
       });
+      await this.enqueueRefundVerification(refund.id);
       return { status: "REVIEW_REQUIRED", refund, message: "This refund needs review before it can be sent again." };
     }
     // One return row = one refund amount. A changed amount on the same
@@ -340,6 +357,7 @@ export class GatewayRefundService {
         financialExposure: true,
         recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
       });
+      await this.enqueueRefundVerification(outcome.refund?.id ?? refund.id);
     }
     return outcome;
   }
@@ -541,6 +559,7 @@ export class GatewayRefundService {
       return { status: refund.status === "COMPLETED" ? "COMPLETED" : "ACCEPTED", refund, providerRefundId: refund.providerRefundId };
     }
     if (refund.status === "REVIEW_REQUIRED") {
+      await this.enqueueRefundVerification(refund.id);
       return { status: "REVIEW_REQUIRED", refund, message: "This refund needs review before it can be sent again." };
     }
     const reserved = await this.reservedPaisa(attempt.id, refund.id);
@@ -567,6 +586,7 @@ export class GatewayRefundService {
         financialExposure: true,
         recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
       });
+      await this.enqueueRefundVerification(outcome.refund?.id ?? refund.id);
     }
     return outcome;
   }

@@ -16,11 +16,11 @@ Status values: `VERIFIED_EXISTING`, `PARTIALLY_IMPLEMENTED`, `IMPLEMENTED_UNVERI
 | Order recovery | PARTIALLY_IMPLEMENTED | Order lifecycle docs and tests | Add stuck order detector. |
 | Inventory recovery | PARTIALLY_IMPLEMENTED | Stock restore and cancellation rules | Add reservation reconciliation. |
 | Courier recovery | PARTIALLY_IMPLEMENTED | Courier workers and webhook tests; incident recording on ambiguous booking/no tracking number | Add provider status check before retry. |
-| Refund recovery | IMPLEMENTED_UNVERIFIED | OL-15 rules and tests; incident recording on gateway refund failure/review | Verify on PostgreSQL. |
+| Refund recovery | IMPLEMENTED_UNVERIFIED | OL-15 rules and tests; incident recording on gateway refund failure/review; `REFUND_VERIFY` recovery job handler (provider status check only, never sends money) | Verify on PostgreSQL and add a live provider check when credentials exist. |
 | COD reconciliation | IMPLEMENTED_UNVERIFIED | OL-16 tests | Verify on PostgreSQL. |
 | Seller ledger immutability | IMPLEMENTED_UNVERIFIED | OL-17 tests | Verify concurrency on PostgreSQL. |
-| Durable background processing | PARTIALLY_IMPLEMENTED | Outbox dispatcher; `RecoveryJob` model, migration `20270115000000_recovery_jobs`, `RecoveryService`, admin retry endpoint, recovery policy rules (5 tests) | Wire recovery jobs into incident recording and verify on PostgreSQL. |
-| Admin failure center | MISSING | Admin pages for subsystems only | Build incident UI. |
+| Durable background processing | PARTIALLY_IMPLEMENTED | Outbox dispatcher; `RecoveryJob` model, migration `20270115000000_recovery_jobs`, `RecoveryService`, admin retry endpoint, recovery policy rules, incident-to-job wiring, `RecoveryProcessor` (lease reclaim, handler registry, `REFUND_VERIFY`) | Add handlers for payment verification and courier booking checks; verify on PostgreSQL. |
+| Admin failure center | PARTIALLY_IMPLEMENTED | Admin incidents page and admin recovery jobs page (list, status filter, retry) with same-origin proxies and nav links | Verify in a signed-in browser and add incident detail/postmortem view. |
 | Monitoring health score | PARTIALLY_IMPLEMENTED | Health/Sentry/uptime | Add metrics aggregation. |
 | Disaster recovery proof | BLOCKED | Scripts and runbooks | Run restore drill on PostgreSQL. |
 | Browser E2E lifecycle | BLOCKED | No signed-in session | Run Playwright lifecycle. |
