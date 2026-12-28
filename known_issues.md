@@ -1,3 +1,9 @@
+## KI-122 — Locally stored product images 500 (dot-segment sendFile) + storage env incomplete (2026-12-28)
+
+- Evidence: seller staged uploads (ProductMediaUpload rows, 2026-12-28) showed broken; `GET /api/v1/media/<key>` answered 500, Render log `NotFoundError` from express `send` in `serveLocalMedia`, although the file existed. Root cause: default local root `<cwd>/.media` contains a dot-segment and Express/send refuses dotfile paths unless `dotfiles: "allow"`. Reproduced locally with the repo's express/send versions (404 without, 200 with).
+- Fix: `serveLocalMedia` passes `{ dotfiles: "allow" }` with a 404 error callback (key already validated safe/public/inside-root). Regression `product-images-serve.spec.ts` 2/2.
+- Still open (owner env): production object storage is not configured (`mediaStorage: local_only_degraded`), so uploads live on Render local disk and are lost on redeploy/restart. Supabase bucket `anan-public-media` exists and is public but empty. Owner must set on Render anan-api: `SUPABASE_URL=https://hzexprsxswnzigbdskov.supabase.co`, `SUPABASE_MEDIA_BUCKET=anan-public-media`, `SUPABASE_SERVICE_ROLE_KEY` (from Supabase Dashboard → Project Settings → API keys, entered directly in Render, never chat), then save/deploy and re-upload images lost from local disk. After verifying bucket uploads, set `MEDIA_STORAGE_STRICT=true`.
+
 ## KI-121 — Workspace shell role leak (2026-12-28, fixed in code)
 
 - A signed-in CUSTOMER opening `/admin` saw the admin console shell (menu/counts placeholders); API data was already refused server-side. Fixed on branch `fix/admin-role-guard`: shell gates on session role (admin ADMIN/STAFF, seller SELLER) and redirects wrong-role sessions to `/`. Residual: client-side gate only — server remains authoritative; other signed-in surfaces were not re-audited in this slice.
