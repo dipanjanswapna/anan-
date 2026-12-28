@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "@/components/toast";
 import { LoaderCircle, Plus, Truck } from "lucide-react";
 import { formatTaka } from "@/lib/format";
+import { AdminDeliveryGovernance } from "@/components/delivery-charge-settings";
 
 type Rate = {
   id: string;
@@ -231,6 +232,7 @@ export function AdminDeliveryPricing() {
 
       {tab === "rates" && (
         <div className="mt-5 space-y-3">
+          <AdminDeliveryGovernance />
           {rates.map((rate) => {
             const draft = rateDrafts[rate.division];
             if (!draft) return null;

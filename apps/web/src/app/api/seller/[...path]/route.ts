@@ -56,6 +56,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       (path.length === 4 && path[1] === "courier-accounts" && path[2] === "redx" && path[3] === "pickup-stores" && method === "POST") ||
       (path.length === 4 && path[1] === "courier-accounts" && idPattern.test(path[2]) && path[3] === "test" && method === "POST") ||
       (path.length === 2 && path[1] === "free-rules" && ["GET", "POST"].includes(method)) ||
+      (path.length === 2 && path[1] === "charge-setting" && ["GET", "PATCH"].includes(method)) ||
       (path.length === 3 && path[1] === "free-rules" && idPattern.test(path[2]) && method === "PATCH") ||
       (path.length === 3 && path[1] === "pickup-addresses" && idPattern.test(path[2]) && method === "PATCH") ||
       (path.length === 3 && path[1] === "pickup-addresses" && idPattern.test(path[2]) && method === "DELETE") ||

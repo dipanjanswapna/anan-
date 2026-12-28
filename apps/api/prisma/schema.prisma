@@ -421,6 +421,39 @@ model DeliveryRate {
   updatedAt              DateTime @updatedAt
 }
 
+/// Admin-owned delivery-charge governance (singleton id "platform").
+/// Absence of the row means the editable code defaults in
+/// delivery-charge.ts apply; Admin saving here replaces them.
+model DeliveryChargePolicy {
+  id                      String   @id @default("platform")
+  sellerOverrideAllowed   Boolean  @default(true)
+  sellerMinFeePaisa       BigInt   @default(0)
+  sellerMaxFeePaisa       BigInt   @default(30000)
+  maxDeliveryFeePaisa     BigInt?
+  codFeePaisa             BigInt   @default(0)
+  freeAboveSubtotalPaisa  BigInt?
+  includedWeightGrams     Int      @default(1000)
+  defaultWeightGrams      Int      @default(500)
+  returnSellerFaultPayer  String   @default("SELLER")
+  returnChangeOfMindPayer String   @default("CUSTOMER")
+  updatedByUserId         String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+}
+
+/// Seller per-store delivery mode, valid only inside Admin bounds.
+model SellerDeliverySetting {
+  id                    String        @id @default(cuid())
+  sellerId              String        @unique
+  mode                  String        @default("PLATFORM")
+  insideDhakaFeePaisa   BigInt?
+  outsideDhakaFeePaisa  BigInt?
+  freeAbovePaisa        BigInt?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+  seller                SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+}
+
 /// Hybrid delivery pricing mode per shipment. ANAN_OWN is reserved for the
 /// own-rider network; EXTERNAL_COURIER is the RouteXpress courier flow.
 enum DeliveryMode {
@@ -729,6 +762,7 @@ model SellerProfile {
   chatConversations   Conversation[]
   discountCampaigns   DiscountCampaign[]
   deliveryFreeRules   DeliveryFreeRule[]
+  deliverySetting     SellerDeliverySetting?
   courierAccounts     SellerCourierAccount[]
   courierPermissions  CourierPermission[]
   metaAdAccounts      MetaAdAccount[]
@@ -1244,6 +1278,8 @@ model ProductVariant {
   barcode     String      @unique
   /// Optional per-variant price override in integer paisa.
   pricePaisa  BigInt?
+  /// Per-variant weight override; null falls back to product weight.
+  weightGrams Int?
   stockOnHand Int         @default(0)
   sortOrder   Int         @default(0)
   createdAt   DateTime    @default(now())
@@ -1378,6 +1414,14 @@ model SellerOrder {
   deliveryBaseFeePaisa        BigInt?
   deliverySubsidyPaisa        BigInt?
   billableWeightGrams         Int?
+  /// Delivery-charge snapshot at order time: zone, weight/COD parts,
+  /// who bears the waived part, and why (rule/seller mode/coupon).
+  deliveryZone                String?
+  deliveryWeightFeePaisa      BigInt?
+  deliveryCodFeePaisa         BigInt?
+  deliveryGrossFeePaisa       BigInt?
+  deliveryBearer              String?
+  deliveryReason              String?
   acceptanceDeadlineAt        DateTime?
   loyaltyCreditedAt           DateTime?
   /// Seller-controlled fulfillment: parcel packed and ready for pickup.

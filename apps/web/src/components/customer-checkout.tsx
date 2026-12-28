@@ -25,7 +25,7 @@ import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { clearSocialAttributionToken, socialAttributionToken } from "@/lib/social-attribution";
 import { formatTaka } from "@/lib/format";
-import { deliveryGrossPaisa, sellerDeliveryLabel } from "@/lib/delivery-summary";
+import { deliveryGrossPaisa, sellerDeliveryDetailParts, sellerDeliveryLabel } from "@/lib/delivery-summary";
 import { paymentSummary } from "@/lib/commerce-policy";
 
 type Address = {
@@ -82,6 +82,7 @@ type DeliveryQuote = {
     baseFeePaisa?: string;
     shippingDiscountPaisa?: string;
     subsidy?: { source: string; amountPaisa: string; funding: string } | null;
+    zone?: string; weightFeePaisa?: string; codFeePaisa?: string; billableWeightGrams?: number; freeRemainingPaisa?: string | null; reason?: string;
     freeShippingApplied: boolean;
     minDays: number;
     maxDays: number;
@@ -213,6 +214,13 @@ export function CustomerCheckout() {
   }, []);
 
   const loyaltyPointsFromInput = Math.floor(Number(loyaltyInput) || 0);
+  // COD fee depends on the payment method: re-quote when it changes.
+  const methodSeen = useRef(method);
+  useEffect(() => {
+    if (methodSeen.current === method) return;
+    methodSeen.current = method;
+    if (addressId) void refreshQuote(quote?.promoCode ?? "", true, addressId);
+  }, [method]);
 
   /**
    * Price the cart, delivery and promo on the server. The checkout never adds
@@ -235,7 +243,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout/quote", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId: targetAddressId, ...(code.trim() ? { promoCode: code.trim().toUpperCase() } : {}), ...(loyaltyPointsFromInput > 0 ? { loyaltyPoints: loyaltyPointsFromInput } : {}) }),
+        body: JSON.stringify({ addressId: targetAddressId, paymentMethod: method === "COD" ? "CASH_ON_DELIVERY" : method, ...(code.trim() ? { promoCode: code.trim().toUpperCase() } : {}), ...(loyaltyPointsFromInput > 0 ? { loyaltyPoints: loyaltyPointsFromInput } : {}) }),
       });
       if (response.status === 401) {
         window.location.assign("/login?next=/checkout");
@@ -1063,9 +1071,13 @@ export function CustomerCheckout() {
                           <div key={seller.sellerId} className="flex justify-between gap-2 pl-2 text-[10.5px]">
                             <dt className="min-w-0 text-[#5F636E]">
                               {seller.storeName}
-                              {seller.subsidy
-                                ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}`
-                                : ""}
+                              {sellerDeliveryDetailParts(seller).length ? ` · ${sellerDeliveryDetailParts(seller).join(" · ")}` : seller.subsidy ? ` · ${seller.subsidy.source === "PRODUCT" ? "Product free delivery" : seller.subsidy.source === "COUPON" ? "Coupon free delivery" : "Free over minimum order"}` : ""}
+                              <span className="block text-[9.5px] text-[#94969F]">
+                                Base {formatTaka(seller.baseFeePaisa ?? "0")}
+                                {seller.weightFeePaisa && seller.weightFeePaisa !== "0" ? ` + weight ${formatTaka(seller.weightFeePaisa)}` : ""}
+                                {seller.codFeePaisa && seller.codFeePaisa !== "0" ? ` + COD fee ${formatTaka(seller.codFeePaisa)}` : ""}
+                                {seller.freeRemainingPaisa ? ` · Add ${formatTaka(seller.freeRemainingPaisa)} more from this store for free delivery` : ""}
+                              </span>
                             </dt>
                             <dd className="commerce-tabular shrink-0 text-right text-[#535766]">
                               {label === "Free delivery"
@@ -1107,7 +1119,7 @@ export function CustomerCheckout() {
                 </div>
                 <p className="mt-2.5 text-[10px] leading-4 text-[#5F636E]">
                   {delivery
-                    ? `Delivery ${delivery.minDays}–${delivery.maxDays} days by division, charged per seller. Free delivery applies per seller above its threshold. The server re-prices the cart, promotions and delivery when the order is placed.`
+                    ? `Delivery ${delivery.minDays}–${delivery.maxDays} days, charged per seller parcel by zone and weight. The charge shown here is snapshotted on your order — no extra delivery charge later.`
                     : "Select a delivery address to calculate the delivery fee and total. ANAN re-prices everything on the server when the order is placed."}
                 </p>
                 <div className="mt-3 space-y-1.5 border-t border-[#F0EEF2] pt-3 text-[10.5px] text-[#535766]">

@@ -1,3 +1,9 @@
+## KI-125 - Delivery-charge governance: local Prisma generate blocked, live proof pending deploy (2026-12-28)
+
+- Evidence: `prisma generate` in this VM fails downloading the query engine (ECONNRESET to Prisma CDN, retried), so local API `tsc` cannot see the two new models; CI/Render generate from the schema. Pure quote/governance Jest spec passes locally; web proof is mocked signed-in screenshots.
+- Next action: after merge + Render deploy (migrate deploy applies `20270117000000`), verify live health, admin charge-policy save, seller charge-setting save, and a real checkout quote breakdown; then close.
+- Per-product delivery override intentionally not built (product free-delivery rules cover it); remote-zone pricing not built (no remote district data; outside-Dhaka is one zone until Admin splits rates).
+
 ## KI-124 - E2E wallet smoke matched hidden duplicate copy (2026-12-28, fixed in code)
 
 - Evidence: Storefront & Social E2E failed on every main push since the mocked-auth wallet smoke landed (batch 3, PR #131) while other checks passed: `getByText('Refund credit balance (not spendable yet)')` not visible (desktop + mobile).
