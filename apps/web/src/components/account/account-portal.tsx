@@ -29,6 +29,7 @@ import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/form
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { toast } from "@/components/toast";
 import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
+import { WALLET_NOT_SPENDABLE_NOTICE } from "@/lib/capability-copy";
 import {
   hasActiveOrderHistoryFilters,
   orderHistoryQuery,
@@ -637,7 +638,7 @@ function OverviewSection({ profile, orders, orderTotal, coupons, wallet, address
     },
     {
       label: "Wallet",
-      detail: wallet ? `${formatTaka(wallet.balancePaisa)} available` : "No balance yet",
+      detail: wallet ? `${formatTaka(wallet.balancePaisa)} refund credit (not spendable yet)` : "No balance yet",
       onClick: () => go("wallet"),
     },
     {
@@ -1010,7 +1011,7 @@ function OrdersSection({
                     href={`/orders/${order.id}`}
                     className="py-2.5 text-center text-[11px] font-bold uppercase tracking-[.06em] text-[#535766] transition hover:text-[#C21847]"
                   >
-                    Exchange
+                    Order details
                   </Link>
                   <Link
                     href={`/orders/${order.id}`}
@@ -1474,14 +1475,14 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
   return (
     <div>
       <section className="rounded-[4px] bg-[#F5F5F6] p-4 sm:p-5">
-        <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Available balance</p>
+        <p className="text-[10.5px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Refund credit balance (not spendable yet)</p>
         <p className="mt-1 text-[28px] font-bold leading-none text-[#282C3F]">{formatTaka(wallet.balancePaisa)}</p>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[11.5px] text-[#535766]">
           <span>
             Credited <span className="font-bold text-[#03A685]">{formatTaka(wallet.creditedPaisa)}</span>
           </span>
           <span>
-            Spent <span className="font-bold text-[#C21847]">{formatTaka(wallet.debitedPaisa)}</span>
+            Debited <span className="font-bold text-[#C21847]">{formatTaka(wallet.debitedPaisa)}</span>
           </span>
         </div>
         <p className="mt-2.5 text-[11px] leading-5 text-[#5F636E]">{wallet.notice}</p>
@@ -1529,9 +1530,7 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
         )}
       </div>
 
-      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">
-        Wallet top-ups and checkout payments from the wallet are not enabled in this release.
-      </p>
+      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">{WALLET_NOT_SPENDABLE_NOTICE}</p>
     </div>
   );
 }
@@ -1754,8 +1753,8 @@ function PaymentsSection() {
         <CreditCard className="mx-auto text-[#BFC0C6]" size={24} aria-hidden />
         <p className="mt-2.5 text-[13px] font-bold text-[#282C3F]">No saved cards yet</p>
         <p className="mx-auto mt-1.5 max-w-md text-[11.5px] leading-5 text-[#5F636E]">
-          {paymentText} ANAN never stores your card or wallet password. Gateway payments run on the provider&apos;s hosted
-          page, and no card details are kept on your account.
+          {paymentText} ANAN never stores your card or wallet password. Where a gateway payment is offered at
+          checkout, it runs on the provider&apos;s hosted page; no card details are kept on your account.
         </p>
       </div>
       {available.length ? available.map((method) => (
@@ -1770,8 +1769,8 @@ function PaymentsSection() {
         <div className="mt-4 flex items-center gap-2.5 rounded-[4px] border border-[#EAEAEC] p-3.5">
           <Truck size={16} className="shrink-0 text-[#C21847]" aria-hidden />
           <div>
-            <p className="text-[12px] font-bold text-[#282C3F]">Cash on delivery</p>
-            <p className="mt-0.5 text-[11px] text-[#535766]">Pay the courier when your order arrives.</p>
+            <p className="text-[12px] font-bold text-[#282C3F]">Payment options</p>
+            <p className="mt-0.5 text-[11px] text-[#535766]">Payment options are confirmed at checkout.</p>
           </div>
         </div>
       )}

@@ -235,7 +235,7 @@ export default async function ProductDetailsPage({
 
   // The seller (or Admin on their behalf) chooses the return window per listing;
   // the platform ledger is only the fallback when no window is configured.
-  const returnWindow = product.returnEligible && product.returnDays ? `${product.returnDays} days returns and exchanges` : null;
+  const returnWindow = product.returnEligible && product.returnDays ? `${product.returnDays} days returns` : null;
   const specs = [
     { label: "Product Code", value: product.productCode },
     { label: "Category", value: product.category.nameEn },
@@ -254,7 +254,7 @@ export default async function ProductDetailsPage({
   const trustBadges = [
     { label: approvalPolicy?.status === "LIVE" ? "100% Original Products" : `Original products: ${approvalPolicy ? statusLabel[approvalPolicy.status] : "review pending"}`, tone: approvalPolicy?.status === "LIVE" },
     { label: codPolicy?.status === "LIVE" ? "Pay on delivery available" : "Pay on delivery might be available", tone: codPolicy?.status === "LIVE" },
-    { label: returnWindow ?? "Returns and exchanges per ANAN policy", tone: Boolean(returnWindow) },
+    { label: returnWindow ?? "Returns per ANAN policy", tone: Boolean(returnWindow) },
   ];
 
   return (
@@ -374,7 +374,7 @@ export default async function ProductDetailsPage({
                   <Truck size={14} className="text-[#C21847]" aria-hidden /> Delivery
                 </p>
                 <p className="mt-1.5 text-[11px] leading-5 text-[#535766]">
-                  {codPolicy ? codPolicy.summary : "Cash on delivery across Bangladesh. Fee confirmed at checkout."}
+                  {codPolicy ? codPolicy.summary : "Payment options and delivery fee are confirmed at checkout."}
                 </p>
               </div>
               <div className="rounded-[4px] border border-[#EAEAEC] p-3">

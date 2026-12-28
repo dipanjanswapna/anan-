@@ -20,7 +20,14 @@ import { restoreOrderItemStock } from "../../database/stock-restore";
 import { claimOrderPaymentPaid } from "../../database/order-payment";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { PromotionsService } from "../promotions/promotions.service";
-import { assertPhoneVerified, resolveCustomerId } from "../customers/customer-session";
+import {
+  assertPhoneVerified,
+  lockAdminSessionForWrite,
+  lockSessionForWrite,
+  resolveCustomerId,
+  resolveCustomerSession,
+  type AdminSessionGuard,
+} from "../customers/customer-session";
 import { SslCommerzClient, SslCommerzError, paisaToBdt } from "./sslcommerz.client";
 import { BkashClient, BkashError, bkashGatewayUrl } from "./bkash.client";
 import { GatewayRefundService } from "./gateway-refund.service";
@@ -146,7 +153,7 @@ export class PaymentsService {
   }
 
   async initiate(authorization: string | undefined, orderId: string) {
-    const userId = await resolveCustomerId(this.prisma, authorization);
+    const { sessionId, userId } = await resolveCustomerSession(this.prisma, authorization);
     // A payment may not start for an unverified number, even if a stale order
     // already exists (for example after the number was changed).
     await assertPhoneVerified(this.prisma, userId);
@@ -179,6 +186,9 @@ export class PaymentsService {
       orderBy: { createdAt: "desc" },
     });
     if (active?.gatewayUrl) {
+      // Handing back a live gateway URL is a money step: re-check the
+      // session behind its lock first.
+      await this.prisma.$transaction((tx) => lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" }));
       return {
         attemptId: active.id,
         gatewayUrl: active.gatewayUrl,
@@ -196,14 +206,17 @@ export class PaymentsService {
     const phone = (typeof address.phone === "string" && address.phone.trim()) || order.user.phone || "";
     const email = order.user.email || "customer@anan.example";
 
-    const attempt = await this.prisma.paymentAttempt.create({
-      data: {
-        orderId: order.id,
-        userId,
-        amountPaisa,
-        currency: "BDT",
-        tranId: this.newTranId(),
-      },
+    const attempt = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return tx.paymentAttempt.create({
+        data: {
+          orderId: order.id,
+          userId,
+          amountPaisa,
+          currency: "BDT",
+          tranId: this.newTranId(),
+        },
+      });
     });
     const reference = encodeURIComponent(order.id);
 
@@ -227,9 +240,12 @@ export class PaymentsService {
         productName: "ANAN marketplace order",
         productCategory: "marketplace",
       });
-      const updated = await this.prisma.paymentAttempt.update({
-        where: { id: attempt.id },
-        data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+        return tx.paymentAttempt.update({
+          where: { id: attempt.id },
+          data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+        });
       });
       this.logger.log(`Initiated SSLCommerz attempt ${updated.id} for order ${order.id} (${paisaToBdt(amountPaisa)} BDT).`);
       return {
@@ -244,6 +260,7 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      if (error instanceof UnauthorizedException) throw error;
       await this.recordIncidentBestEffort({
         code: "GATEWAY_UNAVAILABLE",
         title: "Payment initiation failed",
@@ -268,7 +285,7 @@ export class PaymentsService {
    * amount is read from the reservation, so the browser can never set it.
    */
   async initiatePreOrderAdvance(authorization: string | undefined, reservationId: string) {
-    const userId = await resolveCustomerId(this.prisma, authorization);
+    const { sessionId, userId } = await resolveCustomerSession(this.prisma, authorization);
     await assertPhoneVerified(this.prisma, userId);
     const reservation = await this.prisma.preOrderReservation.findFirst({
       where: { id: reservationId, customerId: userId },
@@ -305,6 +322,7 @@ export class PaymentsService {
       orderBy: { createdAt: "desc" },
     });
     if (active?.gatewayUrl) {
+      await this.prisma.$transaction((tx) => lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" }));
       return { attemptId: active.id, gatewayUrl: active.gatewayUrl, amountPaisa: amountPaisa.toString(), currency: "BDT", replayed: true };
     }
 
@@ -313,15 +331,18 @@ export class PaymentsService {
     const customerName =
       (typeof address.recipientName === "string" && address.recipientName.trim()) || customer?.name || "ANAN customer";
     const phone = (typeof address.phone === "string" && address.phone.trim()) || customer?.phone || "";
-    const attempt = await this.prisma.paymentAttempt.create({
-      data: {
-        orderId,
-        userId,
-        amountPaisa,
-        currency: "BDT",
-        tranId: this.newTranId(),
-        preOrderAdvance: true,
-      },
+    const attempt = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return tx.paymentAttempt.create({
+        data: {
+          orderId,
+          userId,
+          amountPaisa,
+          currency: "BDT",
+          tranId: this.newTranId(),
+          preOrderAdvance: true,
+        },
+      });
     });
     const reference = encodeURIComponent(reservation.id);
     try {
@@ -344,9 +365,12 @@ export class PaymentsService {
         productName: `Pre-order advance — ${reservation.campaign.product.nameEn}`.slice(0, 100),
         productCategory: "preorder",
       });
-      const updated = await this.prisma.paymentAttempt.update({
-        where: { id: attempt.id },
-        data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+        return tx.paymentAttempt.update({
+          where: { id: attempt.id },
+          data: { sessionKey: session.sessionKey, gatewayUrl: session.gatewayUrl },
+        });
       });
       return { attemptId: updated.id, gatewayUrl: session.gatewayUrl, amountPaisa: amountPaisa.toString(), currency: "BDT", replayed: false };
     } catch (error) {
@@ -354,6 +378,7 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      if (error instanceof UnauthorizedException) throw error;
       await this.recordIncidentBestEffort({
         code: "GATEWAY_UNAVAILABLE",
         title: "Payment initiation failed",
@@ -378,7 +403,7 @@ export class PaymentsService {
    * `{ gateway: false }` when the money was not collected online, so the
    * Admin keeps the manual refund path.
    */
-  async refundPreOrderAdvance(refundId: string, requestedByUserId?: string) {
+  async refundPreOrderAdvance(refundId: string, requestedByUserId?: string, guard?: AdminSessionGuard) {
     const refund = await this.prisma.preOrderRefund.findUnique({
       where: { id: refundId },
       include: { reservation: { select: { id: true, reservationCode: true, payments: true, orderId: true } } },
@@ -410,6 +435,7 @@ export class PaymentsService {
         bankTranId: payment.gatewayBankTranId,
         attemptId: attempt?.id ?? null,
         requestedByUserId: requestedByUserId ?? refund.reservationId,
+        guard,
       });
       if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED" || outcome.status === "NOT_ELIGIBLE") {
         const message = outcome.status === "NOT_ELIGIBLE" ? outcome.reason : outcome.message;
@@ -418,6 +444,11 @@ export class PaymentsService {
       gatewayRefundId = outcome.refund.id || null;
       providerReference = outcome.providerRefundId ?? providerReference;
     } else {
+      if (guard) {
+        await this.prisma.$transaction((tx) =>
+          lockAdminSessionForWrite(tx, guard.sessionId, ...(guard.permissions ?? [])),
+        );
+      }
       const result = await this.client.refund({
         bankTranId: payment.gatewayBankTranId,
         amountPaisa: refund.amountPaisa,
@@ -428,22 +459,25 @@ export class PaymentsService {
       if (!result.ok) return { gateway: false, message: `The gateway did not accept the refund: ${result.message}` };
       providerReference = result.reference;
     }
-    await this.prisma.preOrderRefund.update({
-      where: { id: refund.id },
-      data: { status: "PAID", reference: providerReference, gatewayRefundRef: providerReference, processedAt: new Date() },
-    });
-    await this.prisma.preOrderPayment.updateMany({
-      where: { reservationId: refund.reservationId, method: "GATEWAY" },
-      data: { refundedPaisa: refund.amountPaisa },
-    });
-    await this.prisma.preOrderEvent.create({
-      data: {
-        campaignId: refund.campaignId,
-        reservationId: refund.reservationId,
-        actorRole: "GATEWAY",
-        action: "REFUND_PAID",
-        summary: `Advance refunded through the gateway (${providerReference ?? "no reference"}).`,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      if (guard) await lockAdminSessionForWrite(tx, guard.sessionId, ...(guard.permissions ?? []));
+      await tx.preOrderRefund.update({
+        where: { id: refund.id },
+        data: { status: "PAID", reference: providerReference, gatewayRefundRef: providerReference, processedAt: new Date() },
+      });
+      await tx.preOrderPayment.updateMany({
+        where: { reservationId: refund.reservationId, method: "GATEWAY" },
+        data: { refundedPaisa: refund.amountPaisa },
+      });
+      await tx.preOrderEvent.create({
+        data: {
+          campaignId: refund.campaignId,
+          reservationId: refund.reservationId,
+          actorRole: "GATEWAY",
+          action: "REFUND_PAID",
+          summary: `Advance refunded through the gateway (${providerReference ?? "no reference"}).`,
+        },
+      });
     });
     return { gateway: true, message: "The gateway accepted the refund." };
   }
@@ -455,7 +489,7 @@ export class PaymentsService {
   }
 
   /** Send one normal-order return refund through the order's own provider. */
-  async gatewayRefundForReturn(input: { orderId: string; returnRequestId: string; amountPaisa: bigint; requestedByUserId: string }) {
+  async gatewayRefundForReturn(input: { orderId: string; returnRequestId: string; amountPaisa: bigint; requestedByUserId: string; guard?: AdminSessionGuard }) {
     if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
     return this.gatewayRefunds.refundOrder(input);
   }
@@ -479,7 +513,7 @@ export class PaymentsService {
   async verifyGatewayRefund(authorization: string | undefined, refundId: string) {
     const ctx = await this.paymentAdminContext(authorization);
     if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
-    const outcome = await this.gatewayRefunds.verifyStuckRefundForAdmin(refundId);
+    const outcome = await this.gatewayRefunds.verifyStuckRefundForAdmin(refundId, { sessionId: ctx.sessionId, permissions: [ADMIN_PERMISSIONS.PAYMENTS_MANAGE] });
     const status = outcome.status;
     const refundRow = "refund" in outcome ? outcome.refund : null;
     return { status, providerRefundId: refundRow?.providerRefundId ?? null, refund: refundRow, message: status === "COMPLETED" ? "Provider confirmed this refund is completed." : status === "ACCEPTED" ? "Provider accepted this refund." : status === "FAILED" ? "Provider says this refund failed." : "Provider has not confirmed this refund yet." };
@@ -490,7 +524,7 @@ export class PaymentsService {
     const ctx = await this.paymentAdminContext(authorization);
     if (!this.gatewayRefunds) throw new ServiceUnavailableException("Gateway refunds are not available.");
     const note = String(input?.note ?? "").trim();
-    const refund = await this.gatewayRefunds.markVerifiedCompletedForAdmin(refundId, note);
+    const refund = await this.gatewayRefunds.markVerifiedCompletedForAdmin(refundId, note, { sessionId: ctx.sessionId, permissions: [ADMIN_PERMISSIONS.PAYMENTS_MANAGE] });
     await this.prisma.adminAuditLog.create({
       data: { actorUserId: ctx.userId, action: "GATEWAY_REFUND_COMPLETED", targetType: "GatewayRefund", targetId: refundId, metadata: { note: note.slice(0, 500) } },
     }).catch(() => undefined);
@@ -580,6 +614,7 @@ export class PaymentsService {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Validation failed.";
       await this.markNotification(notification.id, "FAILED", message.slice(0, 300), attempt.id);
+      if (error instanceof UnauthorizedException) throw error;
       await this.recordIncidentBestEffort({
         code: "GATEWAY_UNAVAILABLE",
         title: "Payment validation failed",
@@ -754,7 +789,7 @@ export class PaymentsService {
   }
 
   async initiateBkash(authorization: string | undefined, orderId: string) {
-    const userId = await resolveCustomerId(this.prisma, authorization);
+    const { sessionId, userId } = await resolveCustomerSession(this.prisma, authorization);
     await assertPhoneVerified(this.prisma, userId);
     const order = await this.prisma.order.findFirst({ where: { id: orderId, userId } });
     if (!order) throw new NotFoundException("Order not found.");
@@ -779,19 +814,26 @@ export class PaymentsService {
       orderBy: { createdAt: "desc" },
     });
     if (active?.bkashPaymentId) {
+      await this.prisma.$transaction((tx) => lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" }));
       try {
         const config = this.bkash.publicConfig();
         return { attemptId: active.id, gatewayUrl: bkashGatewayUrl(config.baseURL, active.bkashPaymentId), paymentId: active.bkashPaymentId, amountPaisa: active.amountPaisa.toString(), currency: "BDT", replayed: true };
       } catch { /* fall through and open a fresh session */ }
     }
-    const attempt = await this.prisma.paymentAttempt.create({
-      data: { orderId: order.id, userId, provider: "BKASH", amountPaisa: order.totalPaisa, currency: "BDT", tranId: this.newTranId() },
+    const attempt = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return tx.paymentAttempt.create({
+        data: { orderId: order.id, userId, provider: "BKASH", amountPaisa: order.totalPaisa, currency: "BDT", tranId: this.newTranId() },
+      });
     });
     try {
       const created = await this.bkash.createPayment({ tranId: attempt.tranId, amountPaisa: attempt.amountPaisa });
-      const updated = await this.prisma.paymentAttempt.update({
-        where: { id: attempt.id },
-        data: { bkashPaymentId: created.paymentId, gatewayUrl: created.gatewayUrl },
+      const updated = await this.prisma.$transaction(async (tx) => {
+        await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+        return tx.paymentAttempt.update({
+          where: { id: attempt.id },
+          data: { bkashPaymentId: created.paymentId, gatewayUrl: created.gatewayUrl },
+        });
       });
       this.logger.log(`Initiated bKash attempt ${updated.id} for order ${order.id} (${paisaToBdt(attempt.amountPaisa)} BDT).`);
       return { attemptId: updated.id, gatewayUrl: created.gatewayUrl, paymentId: created.paymentId, amountPaisa: attempt.amountPaisa.toString(), currency: "BDT", replayed: false };
@@ -800,6 +842,7 @@ export class PaymentsService {
       await this.prisma.paymentAttempt
         .updateMany({ where: { id: attempt.id, status: "INITIATED" }, data: { status: "FAILED", failureReason: message.slice(0, 300) } })
         .catch(() => undefined);
+      if (error instanceof UnauthorizedException) throw error;
       await this.recordIncidentBestEffort({
         code: "GATEWAY_UNAVAILABLE",
         title: "Payment initiation failed",
@@ -916,7 +959,7 @@ export class PaymentsService {
    * reports, it never marks an order paid behind the IPN's back.
    */
   async reconcileAttempt(authorization: string | undefined, attemptId: string) {
-    await this.paymentAdminContext(authorization);
+    const ctx = await this.paymentAdminContext(authorization);
     const attempt = await this.prisma.paymentAttempt.findUnique({ where: { id: attemptId } });
     if (!attempt) throw new NotFoundException("Payment attempt not found.");
     if (attempt.provider === "BKASH") {
@@ -932,7 +975,10 @@ export class PaymentsService {
       const tranMatches = queried!.merchantInvoiceNumber === attempt.tranId;
       const needsReview = providerPaid && (!amountMatches || !tranMatches || queried!.currency !== "BDT");
       if (needsReview && attempt.status !== "PAID") {
-        await this.prisma.paymentAttempt.updateMany({ where: { id: attempt.id, status: { notIn: ["PAID"] } }, data: { status: "REVIEW_REQUIRED", failureReason: "Provider reconciliation needs human review.".slice(0, 300) } });
+        await this.prisma.$transaction(async (tx) => {
+          await lockAdminSessionForWrite(tx, ctx.sessionId, ADMIN_PERMISSIONS.PAYMENTS_MANAGE);
+          await tx.paymentAttempt.updateMany({ where: { id: attempt.id, status: { notIn: ["PAID"] } }, data: { status: "REVIEW_REQUIRED", failureReason: "Provider reconciliation needs human review.".slice(0, 300) } });
+        });
       }
       return { attemptId: attempt.id, provider: "BKASH", tranId: attempt.tranId, localStatus: attempt.status, providerStatus: queried!.transactionStatus, providerPaid, amountMatches, currencyMatches: queried!.currency === "BDT", tranMatches, bankTranId: queried!.trxId, needsReview };
     }
@@ -950,12 +996,15 @@ export class PaymentsService {
     const risk = queried!.riskLevel === 1;
     const needsReview = providerPaid && (!amountMatches || !tranMatches || risk || queried!.currency !== "BDT");
     if (needsReview && attempt.status !== "PAID") {
-      await this.prisma.paymentAttempt.updateMany({
-        where: { id: attempt.id, status: { notIn: ["PAID"] } },
-        data: {
-          status: "REVIEW_REQUIRED",
-          failureReason: "Provider reconciliation needs human review.".slice(0, 300),
-        },
+      await this.prisma.$transaction(async (tx) => {
+        await lockAdminSessionForWrite(tx, ctx.sessionId, ADMIN_PERMISSIONS.PAYMENTS_MANAGE);
+        await tx.paymentAttempt.updateMany({
+          where: { id: attempt.id, status: { notIn: ["PAID"] } },
+          data: {
+            status: "REVIEW_REQUIRED",
+            failureReason: "Provider reconciliation needs human review.".slice(0, 300),
+          },
+        });
       });
     }
     return {
@@ -1214,7 +1263,7 @@ export class PaymentsService {
 
   private async paymentAdminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PAYMENTS_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   /** Payments flagged for review, with the order and buyer context an admin needs. */
@@ -1272,6 +1321,7 @@ export class PaymentsService {
     if (note.length > 500) throw new BadRequestException("Review note must be 500 characters or fewer.");
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PAYMENTS_MANAGE);
       const attempt = await tx.paymentAttempt.findUnique({
         where: { id: attemptId },
         include: { order: { select: { id: true, userId: true, status: true, paymentStatus: true, totalPaisa: true, loyaltyPointsSpent: true } } },

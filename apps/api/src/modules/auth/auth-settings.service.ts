@@ -4,6 +4,7 @@ import { AdminAccessService } from "./admin-access.service";
 import { ADMIN_PERMISSIONS } from "./admin-permissions";
 import { OtpDeliveryService } from "./otp-delivery.service";
 import { readSmsOtpEnabled, SMS_OTP_POLICY_KEY } from "./sms-otp-policy";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 export type SmsOtpStatus = {
   smsOtpEnabled: boolean;
@@ -52,6 +53,7 @@ export class AuthSettingsService {
     }
     const value = { enabled: Boolean(enabled), updatedAt: new Date().toISOString() };
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       await tx.platformPolicy.upsert({
         where: { key: SMS_OTP_POLICY_KEY },
         create: {

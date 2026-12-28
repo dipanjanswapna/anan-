@@ -5,6 +5,7 @@ import { DeliveryModule } from "../delivery/delivery.module";
 import { FinanceModule } from "../finance/finance.module";
 import { CustomersModule } from "../customers/customers.module";
 import { PaymentsModule } from "../payments/payments.module";
+import { StoresModule } from "../stores/stores.module";
 import { SellerApplicationsController } from "./seller-applications.controller";
 import { SellerApplicationsService } from "./seller-applications.service";
 import { SellerOnboardingController } from "./seller-onboarding.controller";
@@ -32,7 +33,7 @@ import { SellerPermissionsController } from "../authorization/seller-permissions
 import { SellerPermissionsService } from "../authorization/seller-permissions.service";
 
 @Module({
-  imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, MediaModule, forwardRef(() => DeliveryModule)],
+  imports: [FinanceModule, AuthModule, CustomersModule, PaymentsModule, MediaModule, StoresModule, forwardRef(() => DeliveryModule)],
   controllers: [
     SellerApplicationsController,
     SellerOnboardingController,

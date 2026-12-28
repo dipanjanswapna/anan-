@@ -203,7 +203,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
               </div>
               <span className="rounded-full bg-white px-3 py-1 text-[10px] font-bold text-[#7b7089] ring-1 ring-[#eee9f3]">{store.productLayout === "LIST" ? "List layout" : "Grid layout"}</span>
             </div>
-            <div className={store.productLayout === "LIST" ? "mt-4 space-y-2" : "mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4"}>
+            <div className={store.productLayout === "LIST" ? "mt-4 space-y-2" : "mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5"}>
               {data.products.map((product, index) => (
                 <CatalogProductCard key={product.id} product={{ ...product, seller: { storeName: store.storeName, storeSlug: store.storeSlug } }} priority={index < 4} />
               ))}
@@ -226,7 +226,7 @@ export default async function StorefrontPage({ params }: { params: Promise<{ sto
               </div>
               <Link href="/digital" className="text-[11px] font-bold" style={{ color: accent }}>Browse all digital <ChevronRight size={12} className="inline" /></Link>
             </div>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {digitalProducts.map((product) => (
                 <Link key={product.id} href={`/digital/${encodeURIComponent(product.slug)}`} className="group overflow-hidden rounded-[4px] border border-[#eee9f3] bg-white transition hover:-translate-y-0.5 hover:shadow-md">
                   <span className="block aspect-[4/3] overflow-hidden bg-[#f5f1fa]">

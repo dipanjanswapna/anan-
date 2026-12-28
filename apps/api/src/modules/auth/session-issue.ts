@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { PrismaService } from "../../database/prisma.service";
+import { lockSessionsForRevoke } from "../customers/customer-session";
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SHORT_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -58,6 +59,14 @@ export async function issueSession(
       });
       const keep = active.slice(0, maxActive - 1).map((row) => row.id);
       if (active.length >= maxActive) {
+        // Evicted sessions take the same per-session lock a guarded write
+        // holds, so eviction cannot commit under an in-flight checkout.
+        if (typeof tx.$executeRaw === "function") {
+          await lockSessionsForRevoke(
+            tx as Parameters<typeof lockSessionsForRevoke>[0],
+            active.filter((row) => !keep.includes(row.id)).map((row) => row.id),
+          );
+        }
         await tx.customerSession.updateMany({
           where: {
             userId,

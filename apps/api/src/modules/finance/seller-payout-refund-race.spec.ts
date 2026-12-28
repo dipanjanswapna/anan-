@@ -20,7 +20,7 @@ import { AdminFinanceService, SellerFinanceService } from "./seller-finance.serv
 type Row = { id: string; amountPaisa: bigint };
 
 const ADMIN_AUTH = "Bearer xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
-const adminGate = () => ({ admin: jest.fn(async () => ({ userId: "admin-1" })) }) as never;
+const adminGate = () => ({ admin: jest.fn(async () => ({ userId: "admin-1", sessionId: "sess-admin" })) }) as never;
 
 /** Minimal Prisma client: one transaction, one fake tx client. */
 function prismaWith(tx: unknown) {
@@ -63,6 +63,7 @@ function auditTx(options: { heldPaisa: bigint; coveragePaisa: bigint; status?: s
       })),
     },
     adminAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
+    customerSession: { findFirst: jest.fn(async () => ({ userId: "admin-1", user: { role: "ADMIN", isActive: true, isSuperAdmin: true, adminPermissions: [] } })) },
   };
   return { tx, calls };
 }
@@ -105,6 +106,12 @@ describe("race: seller payout vs refund", () => {
         count: jest.fn(async () => 0),
         create: jest.fn(async () => ({ id: "po-1", amountPaisa: 50_000n })),
       },
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          userId: "seller-user-1",
+          user: { role: "SELLER", isActive: true, sellerProfile: { id: "seller-1", status: "APPROVED", verified: true } },
+        })),
+      },
       sellerLedgerEntry: {
         findMany: jest.fn(async (): Promise<Row[]> => {
           step.push("sweep");
@@ -113,13 +120,14 @@ describe("race: seller payout vs refund", () => {
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
     };
-    const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
+    const auth = { seller: jest.fn(async () => ({ id: "seller-1", sessionId: "sess-seller" })) };
     const service = new SellerFinanceService(prismaWith(tx) as never, auth as never);
 
     const result = await service.requestPayout(undefined, { method: "BKASH", accountReference: "01700000000" });
 
     expect(result.payout.id).toBe("po-1");
-    expect(step).toEqual(["lock", "sweep"]);
+    // Session lock first, then the seller-balance lock, then the sweep.
+    expect(step).toEqual(["lock", "lock", "sweep"]);
   });
 
   it("locks the seller balance before a refund debits it", async () => {

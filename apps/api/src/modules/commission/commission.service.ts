@@ -5,6 +5,7 @@ import { parsePlatformDateTime } from "../../database/platform-time";
 import { StoreAuth } from "../stores/store-auth.service";
 import { RateNoticeEmailService } from "./rate-notice-email.service";
 import { effectiveCommissionRate } from "../finance/commission-rate";
+import { lockAdminSessionForWrite, recheckAdminSessionForWrite } from "../customers/customer-session";
 
 const POLICY_ID = "platform";
 const MIN_RATE_BPS = 0;
@@ -171,8 +172,11 @@ export class CommissionService {
     const effectiveAt = this.futureDate(input.effectiveAt);
 
     if (effectiveAt) {
-      const schedule = await this.prisma.commissionSchedule.create({
-        data: { scope: "DEFAULT", rateBps: input.rateBps, effectiveAt, reason, createdByUserId: actor.userId },
+      const schedule = await this.prisma.$transaction(async (tx) => {
+        await lockAdminSessionForWrite(tx, actor.sessionId);
+        return tx.commissionSchedule.create({
+          data: { scope: "DEFAULT", rateBps: input.rateBps, effectiveAt, reason, createdByUserId: actor.userId },
+        });
       });
       return {
         scheduled: true,
@@ -184,6 +188,7 @@ export class CommissionService {
 
     const pending: PendingEmail[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const policy = await tx.commissionPolicy.upsert({ where: { id: POLICY_ID }, create: { id: POLICY_ID }, update: {} });
       const oldRateBps = policy.defaultRateBps;
       const changed = oldRateBps !== input.rateBps;
@@ -283,7 +288,9 @@ export class CommissionService {
     if (!store) throw new NotFoundException("Store not found.");
 
     if (effectiveAt) {
-      const schedule = await this.prisma.commissionSchedule.create({
+      const schedule = await this.prisma.$transaction(async (tx) => {
+        await lockAdminSessionForWrite(tx, actor.sessionId);
+        return tx.commissionSchedule.create({
         data: {
           scope: "STORE",
           sellerProfileId: store.id,
@@ -292,6 +299,7 @@ export class CommissionService {
           reason,
           createdByUserId: actor.userId,
         },
+        });
       });
       return {
         scheduled: true,
@@ -306,6 +314,7 @@ export class CommissionService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const saved = await tx.sellerProfile.update({
         where: { id: store.id },
         data: { commissionRateBps: input.rateBps },
@@ -395,8 +404,11 @@ export class CommissionService {
 
   /** Cancel a schedule that has not started yet. Applied rows stay as history. */
   async cancelSchedule(authorization: string | undefined, id: string) {
-    await this.auth.admin(authorization);
-    const removed = await this.prisma.commissionSchedule.deleteMany({ where: { id, appliedAt: null } });
+    const actor = await this.auth.admin(authorization);
+    const removed = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
+      return tx.commissionSchedule.deleteMany({ where: { id, appliedAt: null } });
+    });
     if (!removed.count) throw new NotFoundException("This scheduled change is already applied or does not exist.");
     return { cancelled: true, message: "Scheduled commission change cancelled. The current rate stays in place." };
   }
@@ -410,6 +422,7 @@ export class CommissionService {
     if (!this.email.enabled()) {
       return { sent: false, to: address, message: "Email is not configured. Set RESEND_API_KEY and EMAIL_FROM, then try again." };
     }
+    await recheckAdminSessionForWrite(this.prisma, actor.sessionId);
     const result = await this.email.send({
       email: address,
       storeName: "ANAN test store",

@@ -16,6 +16,11 @@ import {
   totpOtpAuthUri,
   verifyTotp,
 } from "./mfa";
+import {
+  lockAdminSessionForWrite,
+  lockUserSessionsForWrite,
+  revokeSessionsLocked,
+} from "../customers/customer-session";
 
 export interface TotpStatusView {
   enrolled: boolean;
@@ -130,13 +135,6 @@ export class AdminTotpService {
       .catch(() => undefined);
   }
 
-  private async revokeOtherSessions(userId: string, keepSessionId: string) {
-    await this.prisma.customerSession.updateMany({
-      where: { userId, id: { not: keepSessionId }, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
-
   statusView(
     user: {
       mfaEnabled: boolean;
@@ -189,13 +187,15 @@ export class AdminTotpService {
     // A fresh enrolment replaces a pending secret only. An already-enabled
     // account must disable first, so a swapped-in secret can never silently
     // replace the one the owner confirmed.
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { mfaSecret: encryptTotpSecret(secret), mfaEnabled: false, mfaEnrolledAt: null },
+    await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, session.id);
+      await tx.user.update({
+        where: { id: user.id },
+        data: { mfaSecret: encryptTotpSecret(secret), mfaEnabled: false, mfaEnrolledAt: null },
+      });
     });
     await this.audit(user.id, "MFA_ENROL_BEGIN");
     auditAuth(this.logger, "admin.totp.begin", "success", { userId: user.id });
-    void session;
     return {
       secret,
       otpauthUri: totpOtpAuthUri(secret, label),
@@ -230,20 +230,22 @@ export class AdminTotpService {
     const codes = generateRecoveryCodes(10);
     const entries = codes.map((code) => ({ hash: hashRecoveryCode(code), usedAt: null }));
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, session.id, user.id);
+      await lockAdminSessionForWrite(tx, session.id);
+      await tx.user.update({
         where: { id: user.id },
         data: {
           mfaEnabled: true,
           mfaEnrolledAt: now,
           mfaRecoveryCodes: serializeRecoveryCodes(entries),
         },
-      }),
-      this.prisma.adminAuditLog.create({
+      });
+      await tx.adminAuditLog.create({
         data: { actorUserId: user.id, action: "MFA_ENROLLED", targetType: "USER", targetId: user.id },
-      }),
-    ]);
-    await this.revokeOtherSessions(user.id, session.id);
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: session.id } });
+    });
     await this.securityNotice(
       user.id,
       "MFA_ENROLLED",
@@ -294,16 +296,18 @@ export class AdminTotpService {
       auditAuth(this.logger, "admin.totp.disable", "denied", { reason: "wrong-code", userId: user.id });
       throw new UnauthorizedException("That code does not match. Two-step sign-in stays on.");
     }
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, session.id, user.id);
+      await lockAdminSessionForWrite(tx, session.id);
+      await tx.user.update({
         where: { id: user.id },
         data: { mfaSecret: null, mfaEnabled: false, mfaEnrolledAt: null, mfaRecoveryCodes: null },
-      }),
-      this.prisma.adminAuditLog.create({
+      });
+      await tx.adminAuditLog.create({
         data: { actorUserId: user.id, action: "MFA_DISABLED", targetType: "USER", targetId: user.id },
-      }),
-    ]);
-    await this.revokeOtherSessions(user.id, session.id);
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: session.id } });
+    });
     await this.securityNotice(
       user.id,
       "MFA_DISABLED",
@@ -333,13 +337,15 @@ export class AdminTotpService {
     }
     const codes = generateRecoveryCodes(10);
     const entries = codes.map((code) => ({ hash: hashRecoveryCode(code), usedAt: null }));
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: user.id }, data: { mfaRecoveryCodes: serializeRecoveryCodes(entries) } }),
-      this.prisma.adminAuditLog.create({
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, session.id, user.id);
+      await lockAdminSessionForWrite(tx, session.id);
+      await tx.user.update({ where: { id: user.id }, data: { mfaRecoveryCodes: serializeRecoveryCodes(entries) } });
+      await tx.adminAuditLog.create({
         data: { actorUserId: user.id, action: "MFA_RECOVERY_REGENERATED", targetType: "USER", targetId: user.id },
-      }),
-    ]);
-    await this.revokeOtherSessions(user.id, session.id);
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: session.id } });
+    });
     await this.securityNotice(
       user.id,
       "MFA_RECOVERY_REGENERATED",

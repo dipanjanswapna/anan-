@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { toast } from "@/components/toast";
+import { capabilityCopy, PAYOUT_MANUAL_NOTICE, type CapabilityOverviewLike } from "@/lib/capability-copy";
 
 type Entry = {
   id: string; kind: string; amountPaisa: string; description: string; availableAt: string;
@@ -33,7 +34,7 @@ type Payload = {
     commissionRateBps: number;
     grossSalesPaisa: string; commissionPaisa: string; refundsPaisa: string; adjustmentsPaisa: string;
     netEarningsPaisa: string; pendingPaisa: string; availablePaisa: string; inReviewPaisa: string;
-    paidPaisa: string; deliveredOrders: number;
+    paidPaisa: string; codSettledPaisa?: string; deliveredOrders: number;
   };
   entries: Entry[];
   payouts: Payout[];
@@ -62,6 +63,7 @@ export function SellerFinance() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [platform, setPlatform] = useState<CapabilityOverviewLike>(null);
   const [method, setMethod] = useState("BKASH");
   const [accountReference, setAccountReference] = useState("");
   const [note, setNote] = useState("");
@@ -87,6 +89,12 @@ export function SellerFinance() {
   }
 
   useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    void fetch("/api/platform", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (payload) setPlatform(payload as CapabilityOverviewLike); })
+      .catch(() => undefined);
+  }, []);
   useEffect(() => {
     const timer = setInterval(() => { if (!busy) void load(); }, 60000);
     const onVisibility = () => { if (!document.hidden) void load(); };
@@ -135,8 +143,10 @@ try {
           <p className="text-[10px] font-bold uppercase tracking-[.18em] text-brand-600">Money & settlement</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[#271b3b]">Finance</h1>
           <p className="mt-1 text-xs text-[#8d809d]">
-            Delivered orders earn your net share after commission. Funds become available after {data?.settlementHoldDays ?? 7} days.
+            Delivered orders earn your net share after commission. Funds become available after {data?.settlementHoldDays ?? 7} days.{" "}
+            {capabilityCopy(platform, "seller.earnings_release", "Earnings release is tracked in this finance page.")}
           </p>
+          <p className="mt-1 text-xs font-semibold text-[#8d809d]">{PAYOUT_MANUAL_NOTICE}</p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEC] bg-white px-3 py-1.5 text-[11px] font-bold text-[#535766]">
           <BadgeCheck size={13} /> {data?.seller.storeName}
@@ -254,6 +264,7 @@ try {
               ["Available", summary?.availablePaisa ?? "0"],
               ["Held in payout review", summary?.inReviewPaisa ?? "0"],
               ["Already paid", summary?.paidPaisa ?? "0"],
+              ["COD settled (recorded)", summary?.codSettledPaisa ?? "0"],
               ["Refund adjustments", summary?.refundsPaisa ?? "0"],
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between border-b border-dashed border-[#efe9f6] py-1.5 last:border-0">
@@ -270,7 +281,7 @@ try {
             <div className="mt-3 rounded-[10px] border border-[#EAEAEC] bg-white p-3 text-xs text-[#535766]">
               <p className="font-bold">{prettyStatus(openPayout.status)} · {formatTaka(openPayout.amountPaisa)}</p>
               <p className="mt-1">Requested {formatDate(openPayout.requestedAt)} to {openPayout.method} {openPayout.accountReference}.</p>
-              <p className="mt-1 text-[#8d809d]">You can request again after this payout is settled.</p>
+              <p className="mt-1 text-[#8d809d]">You can request again after this payout is settled. {PAYOUT_MANUAL_NOTICE}</p>
             </div>
           ) : available <= 0n ? (
             <p className="mt-3 rounded-[10px] border border-dashed border-[#EAEAEC] bg-white p-3 text-xs text-[#8d809d]">
@@ -293,7 +304,7 @@ try {
                 {busy === "request" ? <LoaderCircle size={14} className="animate-spin" /> : <Banknote size={14} />}
                 Request {formatTaka(summary?.availablePaisa ?? "0")}
               </button>
-              <p className="text-[10px] leading-relaxed text-[#a294b4]">ANAN does not send money automatically. An administrator records the external transfer.</p>
+              <p className="text-[10px] leading-relaxed text-[#a294b4]">{PAYOUT_MANUAL_NOTICE}</p>
             </div>
           )}
         </div>

@@ -23,6 +23,12 @@ import { AuthSettingsService } from "./auth-settings.service";
 import { AuthEmailsService } from "./auth-emails.service";
 import { CustomerTotpService } from "./customer-totp.service";
 import { issueSession, MAX_CUSTOMER_ACTIVE_SESSIONS } from "./session-issue";
+import {
+  lockSessionForWrite,
+  lockUserSessionsForWrite,
+  recheckSessionForWrite,
+  revokeSessionsLocked,
+} from "../customers/customer-session";
 
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MS = 15 * 60 * 1000;
@@ -458,6 +464,11 @@ export class PasswordAuthService {
 
   /** Re-read the signed-in account from a bearer token. */
   async accountFromSession(token: string | undefined) {
+    return (await this.sessionAccount(token)).user;
+  }
+
+  /** Signed-in account plus its session id, for guarded credential writes. */
+  async sessionAccount(token: string | undefined) {
     const match = token?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) throw new UnauthorizedException("Please sign in to continue.");
     const tokenHash = createHash("sha256").update(match[1]).digest("hex");
@@ -466,7 +477,7 @@ export class PasswordAuthService {
       include: { user: true },
     });
     if (!session) throw new UnauthorizedException("Your session has expired. Please sign in again.");
-    return session.user;
+    return { sessionId: session.id, user: session.user };
   }
 
   private hashResetToken(token: string): string {
@@ -569,20 +580,17 @@ export class PasswordAuthService {
     if (spent.count !== 1) {
       throw new BadRequestException("This reset link is invalid, expired, or already used. Request a new one.");
     }
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
         where: { id: row.userId },
         data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
-      }),
-      this.prisma.customerSession.updateMany({
-        where: { userId: row.userId, revokedAt: null },
-        data: { revokedAt: now },
-      }),
-      this.prisma.passwordResetToken.updateMany({
+      });
+      await revokeSessionsLocked(tx, { userId: row.userId }, now);
+      await tx.passwordResetToken.updateMany({
         where: { userId: row.userId, usedAt: null },
         data: { usedAt: now },
-      }),
-    ]);
+      });
+    });
     await this.logIdentity({ userId: row.userId, action: "PASSWORD_RESET", outcome: "success", identifier: row.user.email, ip, detail: "completed" });
     auditAuth(this.logger, "password.reset", "success", { userId: row.userId });
     await this.authEmails?.sendPasswordChanged(row.userId);
@@ -595,7 +603,7 @@ export class PasswordAuthService {
     input: { currentPassword: string; newPassword: string },
     ip?: string | null,
   ) {
-    const current = await this.accountFromSession(authorization);
+    const { sessionId, user: current } = await this.sessionAccount(authorization);
     if (!current.passwordHash) {
       throw new BadRequestException("This account signs in with Google and has no password to change.");
     }
@@ -608,15 +616,11 @@ export class PasswordAuthService {
       throw new BadRequestException("Choose a new password that is different from the current one.");
     }
     const passwordHash = await hashPassword(input.newPassword);
-    const tokenHash = createHash("sha256").update(authorization!.replace(/^Bearer\s+/i, "")).digest("hex");
-    const own = await this.prisma.customerSession.findFirst({ where: { tokenHash }, select: { id: true } });
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: current.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } }),
-      this.prisma.customerSession.updateMany({
-        where: { userId: current.id, revokedAt: null, ...(own ? { id: { not: own.id } } : {}) },
-        data: { revokedAt: new Date() },
-      }),
-    ]);
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, sessionId, current.id);
+      await tx.user.update({ where: { id: current.id }, data: { passwordHash, failedLoginCount: 0, lockedUntil: null } });
+      await revokeSessionsLocked(tx, { userId: current.id, id: { not: sessionId } });
+    });
     await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "success", identifier: current.email, ip, detail: "changed" });
     auditAuth(this.logger, "password.change", "success", { userId: current.id });
     await this.authEmails?.sendPasswordChanged(current.id);
@@ -630,7 +634,7 @@ export class PasswordAuthService {
    * Google-created account later sign in with email + password.
    */
   async setPassword(authorization: string | undefined, input: { newPassword: string; confirmPassword: string }, ip?: string | null) {
-    const current = await this.accountFromSession(authorization);
+    const { sessionId, user: current } = await this.sessionAccount(authorization);
     if (current.passwordHash) {
       throw new BadRequestException("This account already has a password. Use change password instead.");
     }
@@ -639,9 +643,12 @@ export class PasswordAuthService {
     }
     await this.requirePasswordStrength(input.newPassword, current.email);
     const passwordHash = await hashPassword(input.newPassword);
-    await this.prisma.user.update({
-      where: { id: current.id },
-      data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId);
+      await tx.user.update({
+        where: { id: current.id },
+        data: { passwordHash, failedLoginCount: 0, lockedUntil: null },
+      });
     });
     await this.logIdentity({ userId: current.id, action: "PASSWORD_CHANGED", outcome: "success", identifier: current.email, ip, detail: "set-initial" });
     auditAuth(this.logger, "password.set", "success", { userId: current.id });
@@ -674,7 +681,7 @@ export class PasswordAuthService {
 
   /** Unlink Google from the signed-in account. Refused when it is the only sign-in method. */
   async unlinkGoogle(authorization: string | undefined, ip?: string | null, password?: string) {
-    const user = await this.accountFromSession(authorization);
+    const { sessionId, user } = await this.sessionAccount(authorization);
     const full = await this.prisma.user.findUnique({
       where: { id: user.id },
       select: { id: true, email: true, passwordHash: true, googleSub: true, mfaEnabled: true },
@@ -696,9 +703,12 @@ export class PasswordAuthService {
       // For now we rely on the valid session as proof; a stricter flow would
       // ask for a TOTP code here.
     }
-    await this.prisma.user.update({
-      where: { id: full.id },
-      data: { googleSub: null },
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId);
+      await tx.user.update({
+        where: { id: full.id },
+        data: { googleSub: null },
+      });
     });
     await this.logIdentity({ userId: full.id, action: "GOOGLE_UNLINKED", outcome: "success", identifier: full.email, ip });
     auditAuth(this.logger, "google.unlink", "success", { userId: full.id });
@@ -731,25 +741,29 @@ export class PasswordAuthService {
   }
 
   /** Prove the saved number. This also marks a legacy account as verified. */
-  async verifyPhone(userId: string, code: string, ip?: string | null) {
+  async verifyPhone(userId: string, code: string, ip?: string | null, sessionId?: string) {
     if (!(await this.smsOtpEnabled())) {
       throw new ServiceUnavailableException("SMS verification is currently switched off.");
     }
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, normalizedPhone: true } });
     const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
     if (!phone) throw new BadRequestException("Add a mobile number to your account first.");
+    if (sessionId) await recheckSessionForWrite(this.prisma, sessionId);
     await this.otp.consume(phone, OtpPurpose.PHONE_VERIFICATION, code);
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { phoneVerifiedAt: new Date() },
-      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (sessionId) await lockSessionForWrite(tx, sessionId);
+      return tx.user.update({
+        where: { id: userId },
+        data: { phoneVerifiedAt: new Date() },
+        select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+      });
     });
     await this.logIdentity({ userId, action: "PHONE_VERIFIED", outcome: "success", identifier: phone, ip });
     return { user: publicUser(updated), message: "Your mobile number is verified. You can complete your purchase." };
   }
 
   /** Ask for a code for the signed-in account's own number. */
-  async requestOwnPhoneCode(userId: string) {
+  async requestOwnPhoneCode(userId: string, sessionId?: string) {
     if (!(await this.smsOtpEnabled())) {
       throw new ServiceUnavailableException("SMS verification is currently switched off. Your saved number is used for delivery.");
     }
@@ -757,6 +771,7 @@ export class PasswordAuthService {
     const phone = user?.normalizedPhone ?? (user?.phone ? normalizePhoneKey(user.phone) : null);
     if (!phone) throw new BadRequestException("Add a mobile number to your account first.");
     if (user?.phoneVerifiedAt) return { message: "This number is already verified.", alreadyVerified: true };
+    if (sessionId) await recheckSessionForWrite(this.prisma, sessionId);
     await this.otp.request(phone, OtpPurpose.PHONE_VERIFICATION);
     return { message: "If this number can receive messages, a verification code has been sent.", alreadyVerified: false };
   }
@@ -765,7 +780,7 @@ export class PasswordAuthService {
    * Change the saved number. The new number starts unverified, so a purchase
    * must verify it first. The account keeps its id, cart, orders and wallet.
    */
-  async changePhone(userId: string, input: { phone: string; password?: string }, ip?: string | null) {
+  async changePhone(userId: string, input: { phone: string; password?: string }, ip?: string | null, sessionId?: string) {
     const phone = normalizePhoneKey(input.phone);
     if (!isVerifiablePhone(phone)) throw new BadRequestException("Enter a valid mobile number, for example 01712345678.");
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, passwordHash: true, isActive: true } });
@@ -784,17 +799,21 @@ export class PasswordAuthService {
     const taken = await this.prisma.user.findFirst({ where: { normalizedPhone: phone }, select: { id: true } });
     if (taken && taken.id !== userId) throw new BadRequestException("This mobile number is already linked to another account.");
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { phone, normalizedPhone: phone, phoneVerifiedAt: null },
-      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (sessionId) await lockSessionForWrite(tx, sessionId);
+      return tx.user.update({
+        where: { id: userId },
+        data: { phone, normalizedPhone: phone, phoneVerifiedAt: null },
+        select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+      });
     });
     await this.logIdentity({ userId, action: "PHONE_CHANGED", outcome: "success", identifier: phone, ip });
     return { user: publicUser(updated), message: "Number saved. Verify it with a code before your next purchase." };
   }
 
   /** Send the signed email-verification link for the signed-in account. */
-  async requestEmailVerification(userId: string) {
+  async requestEmailVerification(userId: string, sessionId?: string) {
+    if (sessionId) await recheckSessionForWrite(this.prisma, sessionId);
     if (!this.emailVerification) {
       throw new ServiceUnavailableException("Email verification is not available yet. Please try again later.");
     }
@@ -802,7 +821,7 @@ export class PasswordAuthService {
   }
 
   /** Attach the second identity (email) to an existing account after proving the password. */
-  async addEmail(userId: string, input: { email: string; password: string }, ip?: string | null) {
+  async addEmail(userId: string, input: { email: string; password: string }, ip?: string | null, sessionId?: string) {
     const email = normalizeEmail(input.email);
     if (!isEmailShape(email)) throw new BadRequestException("Enter a valid email address.");
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, passwordHash: true } });
@@ -811,10 +830,13 @@ export class PasswordAuthService {
     const taken = await this.prisma.user.findFirst({ where: { normalizedEmail: email }, select: { id: true } });
     if (taken && taken.id !== userId) throw new BadRequestException("This email address is already linked to another account.");
     const previousEmail = user.email;
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: { email, normalizedEmail: email, emailVerifiedAt: null },
-      select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (sessionId) await lockSessionForWrite(tx, sessionId);
+      return tx.user.update({
+        where: { id: userId },
+        data: { email, normalizedEmail: email, emailVerifiedAt: null },
+        select: { id: true, name: true, email: true, phone: true, role: true, isSuperAdmin: true, emailVerifiedAt: true, phoneVerifiedAt: true },
+      });
     });
     await this.logIdentity({ userId, action: "EMAIL_CHANGED", outcome: "success", identifier: email, ip });
     let verificationEmailSent = false;

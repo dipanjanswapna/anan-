@@ -171,11 +171,14 @@ function resetPrisma() {
       },
     },
     customerSession: {
+      // Locked bulk revoke selects target ids first, then writes revokedAt.
+      findMany: async () => [{ id: "sess-1" }, { id: "sess-2" }],
       updateMany: async () => {
         sessionRevocations += 1;
         return { count: 2 };
       },
     },
+    $executeRaw: async () => [{ locked: true }],
     authIdentityLog: { create: async () => ({}) },
     $transaction: async (input: any) => (Array.isArray(input) ? Promise.all(input) : input(prisma)),
   };
@@ -305,7 +308,9 @@ function totpPrisma(options: { mfaEnabled: boolean; secret: string; recoveryCode
     },
     mfaRecoveryUsage: { create: async () => ({}) },
     authIdentityLog: { create: async () => ({}) },
+    $executeRaw: async () => 1,
   };
+  prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
   return { prisma, user, challenges };
 }
 
@@ -348,7 +353,7 @@ describe("Customer TOTP login challenge and recovery", () => {
     const { prisma, user } = totpPrisma({ mfaEnabled: false, secret: encryptTotpSecret(secret), recoveryCodes: null });
     const sessionHash = sha256("s".repeat(48));
     prisma.customerSession = {
-      findFirst: async () => ({ id: "session-1", userId: user.id }),
+      findFirst: async () => ({ id: "session-1", userId: user.id, user: { role: "CUSTOMER", isActive: true } }),
       updateMany: async () => ({ count: 0 }),
     };
     user.passwordHash = await hashPassword(PASSWORD);

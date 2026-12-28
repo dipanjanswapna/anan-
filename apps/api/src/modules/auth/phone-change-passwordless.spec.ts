@@ -12,13 +12,14 @@ function makeService(user: { id: string; passwordHash: string | null; isActive: 
     emailVerifiedAt: new Date(),
     phoneVerifiedAt: null,
   }));
-  const prisma = {
+  const prisma: any = {
     user: {
       findUnique: jest.fn().mockResolvedValue(user),
       findFirst: jest.fn().mockResolvedValue(null),
       update,
     },
     authIdentityLog: { create: jest.fn().mockResolvedValue({}) },
+    $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
   };
   const config = { get: jest.fn() };
   const service = new PasswordAuthService(prisma as never, config as never, {} as never);

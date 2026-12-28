@@ -56,7 +56,7 @@ const isValidPhone = (value: string) => /^\+8801[3-9]\d{8}$/.test(value);
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
 const field =
-  "h-12 w-full rounded-[4px] border border-[var(--color-border-dark)] bg-white px-4 text-[14px] text-[var(--color-text-main)] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--color-brand-primary)] focus:ring-4 focus:ring-[var(--color-brand-primary)]/10";
+  "h-11 w-full rounded-[4px] border border-[var(--color-border-dark)] bg-white px-4 text-[14px] text-[var(--color-text-main)] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--color-brand-primary)] focus:ring-4 focus:ring-[var(--color-brand-primary)]/10";
 const fieldArea =
   "w-full rounded-[4px] border border-[var(--color-border-dark)] bg-white px-4 py-3 text-[14px] text-[var(--color-text-main)] outline-none transition placeholder:text-[#9CA3AF] focus:border-[var(--color-brand-primary)] focus:ring-4 focus:ring-[var(--color-brand-primary)]/10";
 const label = "mb-1.5 block text-[10.5px] font-bold uppercase tracking-[.07em] text-[var(--color-text-sub)]";
@@ -285,9 +285,9 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: "easeOut" }}
-      className="space-y-5"
+      className="space-y-3.5"
     >
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
           <span className={label}>Contact person</span>
           <input
@@ -474,7 +474,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
             Tell us about your business <span className="font-normal text-[var(--color-text-muted)]">(optional)</span>
           </span>
           <textarea
-            rows={4}
+            rows={2}
             maxLength={1000}
             value={form.message}
             onChange={(e) => update("message", e.target.value)}
@@ -485,14 +485,14 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
       </div>
 
       <p className="text-[11px] leading-5 text-[var(--color-text-muted)]">
-        Use at least 12 characters with upper-case and lower-case letters, a number and a symbol. You will use this password to sign in after ANAN approves your application; sign-in stays blocked until approval.
+        Password: 12+ characters with upper/lower-case, a number and a symbol. Sign-in opens after approval.
       </p>
 
       {notice ? <p role="status" className={noticeClass}>{notice}</p> : null}
       {error ? <p role="alert" className={errorClass}>{error}</p> : null}
 
       <p className="text-[11.5px] leading-5 text-[var(--color-text-sub)]">
-        Submitting this form is an application only. ANAN will contact you for identity and business verification. You cannot list products or receive orders until your seller account is verified and approved.
+        Application only — ANAN verifies identity and business before you can list or receive orders.
       </p>
 
       <motion.button
@@ -500,7 +500,7 @@ export function SellerApplicationForm({ config, categories = [] }: Props) {
         disabled={busy}
         whileTap={{ scale: 0.97 }}
         whileHover={{ scale: 1.02 }}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-[4px] bg-[var(--color-brand-primary)] px-6 text-[12px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+        className="flex h-11 w-full items-center justify-center gap-2 rounded-[4px] bg-[var(--color-brand-primary)] px-6 text-[12px] font-bold uppercase tracking-[.06em] text-white shadow-[0_4px_14px_0_rgba(214,28,78,0.35)] transition hover:bg-[var(--color-brand-hover)] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
       >
         {busy && <LoaderCircle size={16} className="animate-spin" aria-hidden />}
         {busy ? "Submitting..." : "Submit seller application"}

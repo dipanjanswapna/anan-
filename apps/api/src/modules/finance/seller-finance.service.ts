@@ -6,6 +6,7 @@ import { StoreAuth } from "../stores/store-auth.service";
 import { effectiveCommissionRate } from "./commission-rate";
 import { lockSellerBalance, payoutCoveragePaisa, payoutEligibleEntryWhere } from "./seller-balance";
 import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
+import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../customers/customer-session";
 
 const PAYOUT_METHODS = ["BKASH", "NAGAD", "ROCKET", "BANK_TRANSFER"] as const;
 const HOLD_DAYS = (() => {
@@ -369,7 +370,8 @@ export class SellerFinanceService {
     const policyDefaultRateBps = commissionPolicy?.defaultRateBps ?? 0;
 
     return {
-      seller,
+      // Never expose the session id in an API response.
+      seller: { id: seller.id, userId: seller.userId, storeName: seller.storeName, storeSlug: seller.storeSlug },
       settlementHoldDays: HOLD_DAYS,
       summary: {
         // The rate that charged the most delivered orders (the snapshot on
@@ -474,9 +476,12 @@ export class SellerFinanceService {
   /** Mark every commission/account notice as read for the signed-in seller. */
   async markNotificationsRead(authorization?: string) {
     const seller = await this.auth.seller(authorization);
-    const result = await this.prisma.sellerNotification.updateMany({
-      where: { sellerProfileId: seller.id, readAt: null },
-      data: { readAt: new Date() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
+      return tx.sellerNotification.updateMany({
+        where: { sellerProfileId: seller.id, readAt: null },
+        data: { readAt: new Date() },
+      });
     });
     return { markedRead: result.count };
   }
@@ -498,6 +503,7 @@ export class SellerFinanceService {
     if (note.length > 500) throw new BadRequestException("Payout note must be 500 characters or fewer.");
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       // Lock the seller balance first: a refund that is still posting either
       // commits before this sweep (so its negative entry is included and the
       // requested amount shrinks) or waits until the entries are claimed.
@@ -1089,15 +1095,23 @@ export class AdminFinanceService {
     if (apply) {
       const sellerService = new SellerFinanceService(this.prisma, this.auth);
       for (const row of missingLedger) {
-        const result = await this.prisma.$transaction((tx) => sellerService.recordDelivered(tx, row.id), { isolationLevel: "Serializable" });
+        const result = await this.prisma.$transaction(async (tx) => {
+          await lockAdminSessionForWrite(tx, actor.sessionId);
+          return sellerService.recordDelivered(tx, row.id);
+        }, { isolationLevel: "Serializable" });
         if ("posted" in result && result.posted) ledgerPosted += 1;
       }
-      proofsPosted = await ensureDeliveryProofs(this.prisma, ids);
+      proofsPosted = await ensureDeliveryProofs(this.prisma, ids, { sessionId: actor.sessionId });
       for (const row of refundOrders) {
-        refundProofsPosted += await ensureRefundProofs(this.prisma, row.id);
+        refundProofsPosted += await ensureRefundProofs(this.prisma, row.id, { sessionId: actor.sessionId });
       }
       // Late courier cost thakle sei proof o post koro.
-      for (const id of ids) await postCourierCostLate(this.prisma, id);
+      for (const id of ids) {
+        await this.prisma.$transaction(async (tx) => {
+          await lockAdminSessionForWrite(tx, actor.sessionId);
+          await postCourierCostLate(tx, id);
+        });
+      }
       await this.prisma.adminAuditLog.create({
         data: {
           actorUserId: actor.userId,
@@ -1144,6 +1158,7 @@ export class AdminFinanceService {
     if (!shipment) throw new NotFoundException("This seller order has no courier shipment yet. Book the parcel first.");
     const previous = shipment.actualCourierChargePaisa;
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const saved = await tx.courierShipment.update({
         where: { id: shipment.id },
         data: { actualCourierChargePaisa: BigInt(value) },
@@ -1196,6 +1211,7 @@ export class AdminFinanceService {
     }
 
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const payout = await tx.sellerPayout.findUnique({ where: { id }, include: { seller: { select: { storeName: true } } } });
       if (!payout) throw new NotFoundException("Payout request not found.");
       // Serialise with every other writer of this seller's balance (refund

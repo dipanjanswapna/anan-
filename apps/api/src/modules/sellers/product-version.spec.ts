@@ -566,6 +566,32 @@ describe("Product Studio media and duplicate detection", () => {
     expect(archived.duplicates).toEqual([]);
   });
 
+  it("re-checks duplicates on create, update and submit without blocking the save", async () => {
+    const { products, images } = makeService();
+    const first = await products.create(SELLER_A, baseInput as any);
+    expect(first.duplicateWarning).toBeNull();
+
+    // Another seller's identical listing must not warn this seller.
+    const otherSeller = await products.create(SELLER_B, { ...baseInput, nameEn: "Leather Wallet" } as any);
+    expect(otherSeller.duplicateWarning).toBeNull();
+
+    const nearDuplicate = await products.create(SELLER_A, { ...baseInput, nameEn: "Cotton Panjabi Eid Edition" } as any);
+    expect(nearDuplicate.product.status).toBe("DRAFT");
+    expect(nearDuplicate.duplicateWarning?.nameEn).toBe("Cotton Panjabi Eid Edition");
+    expect(nearDuplicate.duplicateWarning?.message).toMatch(/possible duplicate/i);
+    expect(nearDuplicate.duplicateWarning?.duplicates.map((row) => row.id)).toEqual([first.product.id]);
+
+    const renamed = await products.update(SELLER_A, nearDuplicate.product.id, { nameEn: "Denim Jacket" } as any);
+    expect(renamed.duplicateWarning).toBeNull();
+    const renamedBack = await products.update(SELLER_A, nearDuplicate.product.id, { nameEn: "Cotton Panjabi" } as any);
+    expect(renamedBack.duplicateWarning?.duplicates.map((row) => row.id)).toEqual([first.product.id]);
+
+    images.push({ productId: nearDuplicate.product.id, altText: "Cotton Panjabi front view" });
+    const submitted = await products.submit(SELLER_A, nearDuplicate.product.id);
+    expect(submitted.product.status).toBe("PENDING_APPROVAL");
+    expect(submitted.duplicateWarning?.duplicates.map((row) => row.id)).toEqual([first.product.id]);
+  });
+
   it("moves pre-draft Media Studio uploads onto the new draft with one default and canonical colours", async () => {
     const { products, stagedUploads, images } = makeService();
     stagedUploads.push(

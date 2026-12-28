@@ -9,6 +9,7 @@ import { LoyaltyService } from "../customers/loyalty.service";
 import { PaymentsService } from "../payments/payments.service";
 import { computeRefundCap, refundCapExceeded } from "./return-refund-rules";
 import { isFullyRefunded } from "../../common/refund-status-rules";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 @Injectable()
 export class AdminNotificationsService {
@@ -26,7 +27,7 @@ export class AdminNotificationsService {
   }
 
   private async authorize(authorization?: string) {
-    await this.adminAccess().anyAdmin(authorization);
+    return this.adminAccess().anyAdmin(authorization);
   }
 
   async list(authorization?: string) {
@@ -46,10 +47,13 @@ export class AdminNotificationsService {
   }
 
   async markRead(authorization: string | undefined, id: string) {
-    await this.authorize(authorization);
-    const result = await this.prisma.adminNotification.updateMany({
-      where: { id, readAt: null },
-      data: { readAt: new Date() },
+    const actor = await this.authorize(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
+      return tx.adminNotification.updateMany({
+        where: { id, readAt: null },
+        data: { readAt: new Date() },
+      });
     });
     if (!result.count) {
       const exists = await this.prisma.adminNotification.findUnique({ where: { id }, select: { id: true, readAt: true } });
@@ -60,7 +64,7 @@ export class AdminNotificationsService {
   }
   private async returnAdminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   async listReturns(authorization?: string, status?: string) {
@@ -161,6 +165,7 @@ export class AdminNotificationsService {
         returnRequestId: id,
         amountPaisa: amount,
         requestedByUserId: actor.userId,
+        guard: { sessionId: actor.sessionId, permissions: [ADMIN_PERMISSIONS.CATALOG_MANAGE] },
       });
       if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED" || outcome.status === "NOT_ELIGIBLE") {
         const message = outcome.status === "NOT_ELIGIBLE" ? outcome.reason : outcome.message;
@@ -178,6 +183,7 @@ export class AdminNotificationsService {
       };
     }
     return this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const request = await tx.returnRequest.findUnique({
         where: { id },
         include: {

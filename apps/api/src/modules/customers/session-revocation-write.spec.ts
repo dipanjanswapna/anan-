@@ -105,4 +105,79 @@ describe("session revocation vs parallel requests", () => {
     expect(result.revoked).toBe(true);
     expect(order).toEqual(["read", "lock", "revoke"]);
   });
+
+  it("revoke-others locks every target session in sorted order before revoking", async () => {
+    const locked: string[] = [];
+    const tx = {
+      $executeRaw: jest.fn(async (_strings: unknown, _cls: unknown, sessionId: string) => {
+        locked.push(sessionId);
+        return [{ locked: true }];
+      }),
+      customerSession: {
+        findMany: jest.fn(async () => [{ id: "sess-b" }, { id: "sess-a" }, { id: "sess-b" }]),
+        // The caller's own session is re-checked live inside the transaction.
+        findFirst: jest.fn(async () => ({ id: "sess-own" })),
+        updateMany: jest.fn(async () => ({ count: 2 })),
+      },
+    };
+    const prisma = {
+      customerSession: {
+        findFirst: jest.fn(async () => ({ id: "sess-own", userId: "user-1" })),
+      },
+      $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+    };
+    const service = new SessionService(prisma as never);
+
+    const result = await service.revokeOtherSessions(TOKEN);
+
+    expect(result.revoked).toBe(2);
+    // Sorted + deduped (own session included for the live re-check), so two
+    // bulk revokes cannot deadlock each other, and a guarded write on either
+    // session serialises against this revoke.
+    expect(locked).toEqual(["sess-a", "sess-b", "sess-own"]);
+    expect(tx.customerSession.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ userId: "user-1", id: { not: "sess-own" }, revokedAt: null }),
+      }),
+    );
+  });
+
+  it("order cancel stops before any write when the session was revoked", async () => {
+    const order: string[] = [];
+    const tx = {
+      ...sessionClient(null, order),
+      order: { findFirst: jest.fn(async () => null) },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+      customerSession: {
+        findFirst: jest.fn(async () => ({ id: "session-1", userId: "user-1" })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+    };
+    const service = new CustomerCommerceService(prisma as never, {} as never, {} as never, {} as never);
+
+    await expect(service.cancelOrder(TOKEN, "order-1")).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(tx.order.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("return request stops before any write when the session was revoked", async () => {
+    const order: string[] = [];
+    const tx = {
+      ...sessionClient(null, order),
+      sellerOrder: { findFirst: jest.fn(async () => null) },
+    };
+    const prisma = {
+      $transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+      customerSession: {
+        findFirst: jest.fn(async () => ({ id: "session-1", userId: "user-1" })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
+    };
+    const service = new CustomerCommerceService(prisma as never, {} as never, {} as never, {} as never);
+
+    await expect(service.requestReturn(TOKEN, "seller-order-1", { reason: "DAMAGED" }))
+      .rejects.toBeInstanceOf(UnauthorizedException);
+    expect(tx.sellerOrder.findFirst).not.toHaveBeenCalled();
+  });
 });

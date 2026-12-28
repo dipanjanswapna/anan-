@@ -405,7 +405,7 @@ export function AdminDeliveryOps() {
                 </div>
               </div>
             ))}
-            {!riders.length && <p className="text-sm text-[#535766]">No riders yet. Add the demo rider with phone 01700000003, or create your first rider above — then sign in from the rider login page with Demo rider.</p>}
+            {!riders.length && <p className="text-sm text-[#535766]">No riders yet. Create your first rider above — the rider then signs in from the rider login page with their phone number and password.</p>}
           </div>
           <p className="flex items-center gap-1.5 text-[12px] text-[#535766]"><Truck size={13} /> Riders sign in at <b>/rider/login</b> (Demo rider button) and update each job: Picked up → Out for delivery → Delivered, or Failed with a reason. Delivered updates seller settlement exactly like a courier delivery.</p>
         </div>

@@ -46,7 +46,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
                       </div>
                     )}
                     <div className="text-[12px] font-bold text-[#282C3F] group-hover:text-[#C21847]">{category.nameEn}</div>
-                    <div className="text-[10px] text-[#5F636E]">{category.productCount ?? 0} items</div>
+                    <div className="text-[10px] text-[#5F636E]">{category.productCount ?? 0} {category.productCount === 1 ? "item" : "items"}</div>
                   </a>
                 ))}
               </div>
@@ -72,7 +72,7 @@ export function CmsHomeSectionsBlock({ sections }: { sections: CmsSection[] }) {
           return (
             <section key={section.id} className="container-shell py-6">
               {heading ? <h2 className="mb-4 text-[18px] font-bold text-[#282C3F]">{heading}</h2> : null}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
                 {section.products.slice(0, 12).map((product, index) => (
                   <CatalogProductCard key={product.id} product={product} priority={index < 4} />
                 ))}

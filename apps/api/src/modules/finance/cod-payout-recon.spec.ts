@@ -145,6 +145,12 @@ describe("race: COD collected vs seller payout reconciliation", () => {
     const tx = {
       $queryRaw: jest.fn(async () => [{ locked: true }]),
       $executeRaw: jest.fn(async () => 0),
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          userId: "seller-user-1",
+          user: { role: "SELLER", isActive: true, sellerProfile: { id: "seller-1", status: "APPROVED", verifiedAt: new Date() } },
+        })),
+      },
       sellerPayout: {
         count: jest.fn(async () => 0),
         create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -161,7 +167,7 @@ describe("race: COD collected vs seller payout reconciliation", () => {
         }),
       },
     };
-    const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
+    const auth = { seller: jest.fn(async () => ({ id: "seller-1", sessionId: "sess-seller" })) };
     const service = new SellerFinanceService({ $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)) } as never, auth as never);
 
     await service.requestPayout(undefined, { method: "BKASH", accountReference: "01700000000" });
@@ -195,7 +201,7 @@ describe("race: COD collected vs seller payout reconciliation", () => {
       sellerNotification: { findMany: jest.fn(async () => []), count: jest.fn(async () => 0) },
     };
     prisma.$transaction = jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(prisma));
-    const auth = { seller: jest.fn(async () => ({ id: "seller-1" })) };
+    const auth = { seller: jest.fn(async () => ({ id: "seller-1", sessionId: "sess-seller" })) };
     const service = new SellerFinanceService(prisma as never, auth as never);
 
     const result = await service.summary(undefined);

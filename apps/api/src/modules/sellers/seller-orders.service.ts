@@ -8,6 +8,7 @@ import { SellerFinanceService } from "../finance/seller-finance.service";
 import { DeliveryService } from "../delivery/delivery.service";
 import { aggregateParentOrderStatus } from "../../common/parent-order-status";
 import { validateCancellationItems } from "../../common/cancellation-rules";
+import { lockSellerSessionForWrite } from "../customers/customer-session";
 
 @Injectable()
 export class SellerOrdersService {
@@ -31,7 +32,7 @@ export class SellerOrdersService {
     });
     if (!session?.user.sellerProfile) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId, seller: session.user.sellerProfile };
+    return { userId: session.userId, sessionId: session.id, seller: session.user.sellerProfile };
   }
 
   async dashboard(authorization?: string) {
@@ -162,10 +163,11 @@ export class SellerOrdersService {
    * always restores the reserved stock so a cancelled line can be sold again.
    */
   async cancelOrder(authorization: string | undefined, sellerOrderId: string, reasonInput?: string, itemsInput?: { orderItemId: string; quantity: number }[]) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const reason = (reasonInput ?? "").trim().slice(0, 500);
     if (!reason) throw new ConflictException("Write a reason for cancelling this order.");
     const result = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
         include: { items: true, order: { select: { id: true, paymentStatus: true } }, shipment: { select: { id: true } } },
@@ -248,11 +250,12 @@ export class SellerOrdersService {
   }
 
   async changeOrderStatus(authorization: string | undefined, sellerOrderId: string, action: "accept" | "reject", rejectReasonInput?: string) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const rejectReason = action === "reject" ? (rejectReasonInput ?? "").trim().slice(0, 500) : "";
     if (action === "reject" && !rejectReason) throw new ConflictException("Write a reason for rejecting this order.");
     const now = new Date();
     const result = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
         include: { items: true, order: { select: { id: true, paymentStatus: true } } },
@@ -293,7 +296,7 @@ export class SellerOrdersService {
     };
   }
   async upsertShipment(authorization: string | undefined, sellerOrderId: string, input: { courierName: string; trackingNumber: string; trackingUrl?: string; estimatedDeliveryAt?: string }) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const order = await this.prisma.sellerOrder.findFirst({
       where: { id: sellerOrderId, sellerId: seller.id },
       select: { id: true, status: true },
@@ -318,6 +321,7 @@ export class SellerOrdersService {
     const estimatedDeliveryAt = input.estimatedDeliveryAt ? new Date(input.estimatedDeliveryAt) : undefined;
     if (estimatedDeliveryAt && Number.isNaN(estimatedDeliveryAt.getTime())) throw new ConflictException("Estimated delivery date is invalid.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
       const shipment = await tx.courierShipment.upsert({
         where: { sellerOrderId },
@@ -342,7 +346,7 @@ export class SellerOrdersService {
   }
 
   async updateShipmentStatus(authorization: string | undefined, sellerOrderId: string, input: { status: "PICKED_UP" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "DELIVERY_FAILED" | "RETURNED"; description?: string }) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const order = await this.prisma.sellerOrder.findFirst({ where: { id: sellerOrderId, sellerId: seller.id }, select: { id: true, orderId: true, order: { select: { paymentMethod: true } } } });
     if (!order) throw new NotFoundException("Seller order not found.");
     const shipment = await this.prisma.courierShipment.findUnique({ where: { sellerOrderId } });
@@ -352,6 +356,7 @@ export class SellerOrdersService {
     const readyOrder = await this.prisma.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { parcelReadyAt: true } });
     if (!readyOrder?.parcelReadyAt) throw new ConflictException("Mark the parcel ready for pickup before updating courier status.");
     const result = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const now = new Date();
       const updated = await tx.courierShipment.update({
         where: { id: shipment.id },
@@ -403,7 +408,7 @@ export class SellerOrdersService {
    * but are saved for the courier and the volumetric charge check.
    */
   async markReadyForPickup(authorization: string | undefined, sellerOrderId: string, input: { weightGrams?: number; lengthCm?: number; widthCm?: number; heightCm?: number; note?: string }) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const num = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.trunc(v) : undefined);
     const weightGrams = num(input.weightGrams);
     const lengthCm = num(input.lengthCm);
@@ -415,6 +420,7 @@ export class SellerOrdersService {
     if (input.heightCm !== undefined && heightCm === undefined) throw new ConflictException("Parcel height must be a positive number of centimetres.");
 
     const result = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const item = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, sellerId: seller.id },
         select: { id: true, status: true, parcelReadyAt: true, orderId: true, shipment: { select: { id: true, provider: true } } },
@@ -576,13 +582,14 @@ export class SellerOrdersService {
     returnRequestId: string,
     input: { decision: "APPROVED" | "REJECTED"; notes?: string },
   ) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const notes = typeof input.notes === "string" ? input.notes.trim() : "";
     if (notes.length > 1000) throw new ConflictException("Seller notes must be 1,000 characters or fewer.");
     if (input.decision !== "APPROVED" && input.decision !== "REJECTED") {
       throw new ConflictException("Choose approve or reject for this return request.");
     }
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const request = await tx.returnRequest.findFirst({
         where: { id: returnRequestId, sellerOrder: { sellerId: seller.id } },
         include: { sellerOrder: { select: { orderId: true, status: true } } },

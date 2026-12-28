@@ -21,15 +21,15 @@ type Order = {
 };
 
 const statusCopy: Record<string, { label: string; tone: string; body: string }> = {
-  PENDING_PAYMENT: { label: "Awaiting payment verification", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "Your order is reserved. Contact ANAN support with this order number to complete payment by bKash/Nagad; delivery starts only after staff verify the reference." },
+  PENDING_PAYMENT: { label: "Awaiting payment verification", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "Your order is reserved. Complete payment using the instructions ANAN gives you for this order number; delivery starts only after staff verify the payment reference manually." },
   PAID: { label: "Paid", tone: "bg-[#EEF4FF] text-[#3155a6]", body: "Payment verified. Fulfilment is starting." },
   QUEUED: { label: "Queued", tone: "bg-[#EEF4FF] text-[#3155a6]", body: "Your order is in the fulfilment queue." },
   PROCESSING: { label: "Processing", tone: "bg-[#EEF4FF] text-[#3155a6]", body: "ANAN is delivering this order now." },
   DELIVERED: { label: "Delivered", tone: "bg-[#E9F8F3] text-[#0b6b56]", body: "Delivery is complete. Keep your code or download link private." },
   PARTIALLY_DELIVERED: { label: "Partially delivered", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "Part of your order is delivered; the rest is still being handled." },
-  REQUIRES_REVIEW: { label: "Under review", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "ANAN is checking this order with the supplier. You will see the result here." },
-  FAILED: { label: "Failed", tone: "bg-[#FFF0F4] text-[#d92c52]", body: "Delivery failed. An ANAN operator will review it for retry or refund." },
-  REFUND_PENDING: { label: "Refund pending", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "A refund is being processed." },
+  REQUIRES_REVIEW: { label: "Under review", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "ANAN is reviewing this order manually. You will see the result here." },
+  FAILED: { label: "Failed", tone: "bg-[#FFF0F4] text-[#d92c52]", body: "Delivery failed. An ANAN operator will review it for a retry or a manual refund record." },
+  REFUND_PENDING: { label: "Refund pending", tone: "bg-[#FFF7E6] text-[#a86a00]", body: "A refund is under manual review. ANAN does not move refund money automatically; keep the reference you are given." },
   REFUNDED: { label: "Refunded", tone: "bg-[#F5F5F6] text-[#535766]", body: "This order was refunded and no further delivery will be made." },
   CANCELLED: { label: "Cancelled", tone: "bg-[#F5F5F6] text-[#535766]", body: "This order was cancelled." },
 };

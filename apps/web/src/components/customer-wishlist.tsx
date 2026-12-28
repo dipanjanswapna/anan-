@@ -88,7 +88,7 @@ export function CustomerWishlist() {
     return (
       <div className="container-shell max-w-5xl py-10">
         <div className="h-8 w-44 animate-pulse rounded-lg bg-[#efe9f7]" />
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[0, 1, 2].map((index) => <div key={index} className="h-64 animate-pulse rounded-[4px] bg-[#f6f2fa]" />)}
         </div>
         <p role="status" className="sr-only">Loading your wishlist</p>
@@ -125,7 +125,7 @@ export function CustomerWishlist() {
           </Link>
         </div>
       ) : (
-        <div className="mt-5 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-5">
           {items.map((item) => {
             const outOfStock = item.product.stockOnHand < 1;
             return (

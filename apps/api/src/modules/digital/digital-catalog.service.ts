@@ -5,6 +5,7 @@ import { CreateDigitalOrderDto, DigitalProductQueryDto } from "./dto/digital.dto
 import { DigitalAuth } from "./digital-auth";
 import { PromotionsService } from "../promotions/promotions.service";
 import { DIGITAL_PRODUCT_INCLUDE, ORDER_INCLUDE, orderView, productView, sanitizeInput } from "./digital-shared";
+import { lockSessionForWrite } from "../customers/customer-session";
 
 function effectiveSubscriptionStatus(status: string, expiresAt: Date): string {
   if (status === "CANCELLED") return "CANCELLED";
@@ -90,7 +91,10 @@ export class DigitalCatalogService {
       where: { userId_idempotencyKey: { userId: customer.userId, idempotencyKey: dto.idempotencyKey } },
       include: ORDER_INCLUDE,
     });
-    if (existing) return { order: orderView(existing, "customer"), duplicate: true };
+    if (existing) {
+      await this.prisma.$transaction((tx) => lockSessionForWrite(tx, customer.sessionId));
+      return { order: orderView(existing, "customer"), duplicate: true };
+    }
 
     const planIds = dto.items.map((item) => item.planId);
     if (new Set(planIds).size !== planIds.length) throw new ConflictException("Each plan can appear only once in an order.");
@@ -126,6 +130,7 @@ export class DigitalCatalogService {
       try {
         const order = await this.prisma.$transaction(
           async (tx) => {
+            await lockSessionForWrite(tx, customer.sessionId);
             const quote = await this.promotions.quote(tx, {
               userId: customer.userId,
               channel: "DIGITAL",

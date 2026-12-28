@@ -11,8 +11,8 @@ Git workflow: work on a short-lived branch, open a pull request into `develop`, 
 | Path | Responsibility |
 |---|---|
 | `apps/web` | Next.js 15 storefront, customer account, seller/Admin UI and same-origin API proxies |
-| `apps/api` | NestJS 10 modular-monolith REST API |
-| `apps/api/prisma` | PostgreSQL schema, append-only migrations and seed |
+| `apps/api` | NestJS 11 modular-monolith REST API |
+| `apps/api/prisma` | PostgreSQL schema, append-only migrations and CMS/promotions seed scripts |
 | `services/social-media-worker` | Isolated FastAPI image/video safety-processing worker |
 | `docs` | Architecture, feature contracts, operations and AI handoff |
 | `.github/workflows` | CI validation |
@@ -26,7 +26,7 @@ Git workflow: work on a short-lived branch, open a pull request into `develop`, 
 
 - Node.js 22+, pnpm 10+
 - Web: Next.js 15 App Router, React 19, TypeScript, Tailwind CSS
-- API: NestJS 10, TypeScript, Prisma 6
+- API: NestJS 11, TypeScript, Prisma 6
 - Database: PostgreSQL 16
 - Media worker: Python/FastAPI, ClamAV, Pillow, FFmpeg/ffprobe, AWS S3 SDK
 - Local runtime: Docker Compose
@@ -59,9 +59,9 @@ docker compose logs -f api web postgres
 docker compose down
 ```
 
-`prisma db seed` fills a disposable local database with the demo storefront and Social Studio: the category tree, four approved stores, thirty-three approved products with artwork and variants, category images, five creators, twelve published posts with images/videos, five active stories, hashtags and engagement. It is idempotent, so it is safe to re-run. The same seed backs the Playwright storefront and social suites in [`apps/web/e2e`](apps/web/e2e/README.md).
+There is no demo catalogue seed: the demo stores/products/creators seed and the Playwright suites that used it were removed with the demo-data cleanup, so a fresh local database starts with an empty catalogue. A fresh smoke suite (`apps/web/e2e/smoke.spec.ts`, see `apps/web/e2e/README.md`) covers home, product-detail variant → bag, search redirect, sign-in pages and `/social` hydration; its product-detail test skips on an empty catalogue. `pnpm --filter @anan/api prisma:seed` runs only the remaining idempotent content seeds (`apps/api/prisma/seed-cms.ts` for hero/banner/pages/sections/blog/navigation/announcement and `seed-promotions.ts` for a campaign and promo code).
 
-The Compose API startup uses `prisma db push` and seeds launch categories for disposable local development only. Production must use reviewed migrations through a single controlled `prisma migrate deploy` release job. Never use `db push` in production.
+The Compose API startup uses `prisma db push` and then that CMS/promotions seed for disposable local development only. Production must use reviewed migrations through a single controlled `prisma migrate deploy` release job. Never use `db push` in production.
 
 ## Important product and safety rules
 

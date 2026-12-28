@@ -25,6 +25,13 @@ function harness(paymentStatus: string) {
     },
   };
   const tx = {
+    $executeRaw: jest.fn(async () => 1),
+    customerSession: {
+      findFirst: jest.fn(async () => ({
+        userId: "admin1",
+        user: { role: "ADMIN", isActive: true, isSuperAdmin: true, adminPermissions: [] },
+      })),
+    },
     returnRequest: {
       findUnique: jest.fn(async () => request),
       update: jest.fn(async () => request),

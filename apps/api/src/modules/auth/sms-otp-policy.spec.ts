@@ -16,6 +16,13 @@ function prismaWithPolicy(value: unknown | null) {
       }),
     },
     adminAuditLog: { create: jest.fn(async () => ({})) },
+    $executeRaw: jest.fn(async () => 1),
+    customerSession: {
+      findFirst: jest.fn(async () => ({
+        userId: "admin-1",
+        user: { role: "ADMIN", isActive: true, isSuperAdmin: true, adminPermissions: [] },
+      })),
+    },
   };
   prisma.$transaction = jest.fn(async (callback: (tx: unknown) => Promise<unknown>) => callback(prisma));
   return prisma as never;
@@ -30,7 +37,7 @@ describe("SMS OTP admin policy", () => {
 
   it("refuses to turn SMS on while the provider is not configured", async () => {
     const prisma = prismaWithPolicy(null);
-    const access = { require: jest.fn(async () => ({ id: "admin-1" })) };
+    const access = { require: jest.fn(async () => ({ id: "admin-1", sessionId: "sess-admin" })) };
     const delivery = { isConfigured: () => false };
     const service = new AuthSettingsService(prisma as never, delivery as never, access as never);
     await expect(service.setSmsOtpEnabled("Bearer token", true)).rejects.toThrow(/not configured/i);
@@ -38,7 +45,7 @@ describe("SMS OTP admin policy", () => {
 
   it("turns SMS off without a provider and records an audit entry", async () => {
     const prisma = prismaWithPolicy({ enabled: true });
-    const access = { require: jest.fn(async () => ({ id: "admin-1" })) };
+    const access = { require: jest.fn(async () => ({ id: "admin-1", sessionId: "sess-admin" })) };
     const delivery = { isConfigured: () => false };
     const service = new AuthSettingsService(prisma as never, delivery as never, access as never);
     const result = await service.setSmsOtpEnabled("Bearer token", false);

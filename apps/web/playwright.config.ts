@@ -1,13 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * End-to-end suites for the storefront and catalogue.
+ * Storefront smoke suite (e2e/smoke.spec.ts; see e2e/README.md).
  *
- * The suite expects a running stack (API on :4000, web on :3001). Demo seed
- * and Playwright specs were removed with the demo data cleanup; add a fresh
- * non-demo suite under apps/web/e2e before running `pnpm --filter @anan/web
- * test:e2e`. Point E2E_BASE_URL / E2E_API_URL at another origin when needed.
+ * Expects a running production web build (default :3001) and an API
+ * (default :4000). Point E2E_BASE_URL / E2E_API_URL at another origin when
+ * needed, e.g. the live API with its demo catalogue. Set
+ * PLAYWRIGHT_CHROMIUM_PATH to reuse an existing Chromium binary instead of
+ * the Playwright-downloaded one.
  */
+const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_PATH;
 const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:3001";
 const origin = new URL(baseURL).origin;
 const cookieConsent = {
@@ -30,6 +32,7 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
   use: {
     baseURL,
+    ...(chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {}),
     // Seed a cookie-consent decision so the bottom banner never covers the
     // mobile action bar or Social rail during interaction tests.
     storageState: {

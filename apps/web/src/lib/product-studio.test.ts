@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  duplicateWarningForName,
+  duplicateWarningText,
+  parseDuplicateWarning,
   productSlug,
   studioChecks,
   studioReadiness,
@@ -133,5 +136,46 @@ describe("studioChecks", () => {
     expect(checks).toContain("Stock is zero. Shoppers cannot order until you add stock.");
     expect(checks).toContain("Product video URL must start with http:// or https://.");
     expect(checks).toContain("Add an SEO title (up to 70 characters).");
+  });
+});
+
+describe("server duplicate warning", () => {
+  const payload = {
+    product: { id: "prod_2" },
+    message: "Product saved.",
+    duplicateWarning: {
+      message: "Possible duplicate product in your store. Check the old listing before you continue.",
+      nameEn: "Cotton Panjabi Eid Edition",
+      duplicates: [
+        { id: "prod_1", nameEn: "Cotton Panjabi", productCode: "ANAN-1", slug: "cotton-panjabi", status: "APPROVED" },
+        { id: 42, nameEn: "Broken row" },
+      ],
+    },
+  };
+
+  it("parses the additive warning field and drops malformed rows", () => {
+    const warning = parseDuplicateWarning(payload);
+    expect(warning?.nameEn).toBe("Cotton Panjabi Eid Edition");
+    expect(warning?.duplicates).toEqual([
+      { id: "prod_1", nameEn: "Cotton Panjabi", productCode: "ANAN-1", slug: "cotton-panjabi", status: "APPROVED" },
+    ]);
+    expect(parseDuplicateWarning({ duplicateWarning: null })).toBeNull();
+    expect(parseDuplicateWarning({})).toBeNull();
+    expect(parseDuplicateWarning(null)).toBeNull();
+    expect(parseDuplicateWarning({ duplicateWarning: { duplicates: [] } })).toBeNull();
+  });
+
+  it("only shows the saved warning while the name still matches", () => {
+    const warning = parseDuplicateWarning(payload);
+    expect(duplicateWarningForName(warning, "  cotton panjabi eid edition ")?.duplicates).toHaveLength(1);
+    expect(duplicateWarningForName(warning, "Denim Jacket")).toBeNull();
+    expect(duplicateWarningForName(null, "Cotton Panjabi")).toBeNull();
+  });
+
+  it("builds a short non-blocking toast line naming the old listing", () => {
+    const warning = parseDuplicateWarning(payload);
+    expect(duplicateWarningText(warning)).toContain("Cotton Panjabi");
+    expect(duplicateWarningText(warning)).toMatch(/saved anyway|check/i);
+    expect(duplicateWarningText(null)).toBe("");
   });
 });

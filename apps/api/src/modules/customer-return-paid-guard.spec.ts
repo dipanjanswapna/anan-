@@ -14,6 +14,9 @@ function harness(paymentStatus: string) {
     items: [{ id: "i1", quantity: 2 }],
   };
   const tx = {
+    // Session-revocation guard: lock + live-session re-check inside the tx.
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: { findFirst: jest.fn(async () => ({ id: "s1", userId: "u1" })) },
     sellerOrder: {
       findFirst: jest.fn(async () => sellerOrder),
     },

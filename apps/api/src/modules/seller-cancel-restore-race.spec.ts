@@ -24,7 +24,7 @@ const SESSION = {
   user: {
     role: "SELLER",
     isActive: true,
-    sellerProfile: { id: "sp1", storeName: "Store", storeSlug: "store" },
+    sellerProfile: { id: "sp1", storeName: "Store", storeSlug: "store", status: "APPROVED", verifiedAt: new Date() },
   },
 };
 
@@ -37,6 +37,8 @@ function harness({ claimCount }: { claimCount: number }) {
     shipment: null,
   };
   const tx = {
+    $executeRaw: jest.fn(async () => 1),
+    customerSession: { findFirst: jest.fn(async () => SESSION) },
     sellerOrder: {
       findFirst: jest.fn(async () => item),
       // The race: the row moved on (for example the seller accepted it

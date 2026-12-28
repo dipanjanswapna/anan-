@@ -65,9 +65,10 @@ the report script above.
 - API session/profile now expose `role` and `emailVerifiedAt`; the portal
   profile shows an "Account type" row, and `/account/security` shows the role
   plus VERIFIED/UNVERIFIED badges per identity.
-- `apps/web/e2e/account.spec.ts` drives sign-in → profile → security page and
-  the signed-out redirect in Chromium (desktop + Pixel 7) via the
-  Storefront & Social E2E workflow.
+- The former `apps/web/e2e/account.spec.ts` (sign-in → profile → security)
+  was removed with the demo data cleanup and has not been replaced; the
+  current `apps/web/e2e/smoke.spec.ts` only proves the sign-in pages render.
+  Signed-in browser coverage is unverified.
 
 ## Tests
 

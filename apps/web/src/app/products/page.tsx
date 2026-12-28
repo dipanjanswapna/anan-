@@ -49,10 +49,10 @@ export async function generateMetadata({ searchParams }: { searchParams: SearchP
   );
   const title = q ? `Search: ${q}` : category ? `${category} products` : "All products";
   const description = q
-    ? `Search ANAN for “${q}” from approved sellers across Bangladesh.`
+    ? `Search ANAN for “${q}” from approved sellers.`
     : category
-      ? `Shop ${category} on ANAN from approved sellers, with cash on delivery across Bangladesh.`
-      : "Browse all approved ANAN products from sellers across Bangladesh, with cash on delivery.";
+      ? `Shop ${category} on ANAN from approved sellers, payment options confirmed at checkout.`
+      : "Browse all approved ANAN products from approved sellers.";
   const canonical = page > 1 ? `/products?category=${encodeURIComponent(category)}&page=${page}` : category ? `/products?category=${encodeURIComponent(category)}` : "/products";
   return {
     title,
@@ -199,7 +199,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
               <p className="mt-0.5 text-[12px] text-[#535766]">
                 {data
                   ? `${resultCount} approved ${resultCount === 1 ? "product" : "products"} from verified sellers`
-                  : "Discover products from approved sellers across Bangladesh"}
+                  : "Discover products from approved sellers"}
                 {activeCategory && activeCategory.level > 1 ? ` · includes subcategories` : ""}
               </p>
             </div>
@@ -380,7 +380,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 xl:grid-cols-4">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4 xl:grid-cols-5">
                   {data.items.map((product, index) => (
                     <CatalogProductCard key={product.id} product={product} priority={index < 4} />
                   ))}

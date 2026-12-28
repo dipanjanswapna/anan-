@@ -1054,8 +1054,12 @@ export class CustomerCommerceService {
 
 
   async cancelOrder(authorization: string | undefined, id: string, input?: { items?: { orderItemId: string; quantity: number }[] }) {
-    const userId = await this.customerId(authorization);
+    const session = await this.customerSession(authorization);
+    const userId = session.userId;
     return withSerializableRetry(this.prisma, async (tx) => {
+      // Re-check the session behind its lock, like checkout: a sign-out that
+      // committed while this request was preparing stops the cancel.
+      await lockSessionForWrite(tx, session.id);
       const order = await tx.order.findFirst({
         where: { id, userId },
         include: { sellerOrders: { include: { items: true } } },
@@ -1151,13 +1155,15 @@ export class CustomerCommerceService {
   }
 
   async requestReturn(authorization: string | undefined, sellerOrderId: string, input: { reason: string; details?: string; items?: { orderItemId: string; quantity: number }[] }) {
-    const userId = await this.customerId(authorization);
+    const session = await this.customerSession(authorization);
+    const userId = session.userId;
     const reason = typeof input.reason === "string" ? input.reason.trim() : "";
     const details = typeof input.details === "string" ? input.details.trim() : "";
     const allowedReasons = ["DAMAGED", "WRONG_ITEM", "MISSING_PARTS", "NOT_AS_DESCRIBED", "OTHER"];
     if (!allowedReasons.includes(reason)) throw new BadRequestException("Choose a valid return reason.");
     if (details.length > 1500) throw new BadRequestException("Return details must be 1,500 characters or fewer.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSessionForWrite(tx, session.id);
       const sellerOrder = await tx.sellerOrder.findFirst({
         where: { id: sellerOrderId, order: { userId } },
         include: {

@@ -9,6 +9,7 @@ import {
   AdminStoreVerificationDto,
 } from "./dto/store.dto";
 import { StoreAuth } from "./store-auth.service";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 const storeSelect = {
   id: true, storeName: true, storeSlug: true, status: true, tagline: true, description: true,
@@ -112,6 +113,7 @@ export class AdminStoresService {
     if (!store) throw new NotFoundException("Store not found.");
     const hidden = ["SUSPENDED", "RESTRICTED", "CLOSED"].includes(input.status);
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const next = await tx.sellerProfile.update({
         where: { id },
         data: {
@@ -144,6 +146,7 @@ export class AdminStoresService {
     if (!latest) throw new ConflictException("This store has no verification request waiting for review.");
     const note = input.note?.trim() || null;
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
       const verification = await tx.storeVerification.update({
         where: { id: latest.id },
         data: {
@@ -180,18 +183,22 @@ export class AdminStoresService {
 
   async setFeatured(authorization: string | undefined, id: string, input: AdminStoreFeatureDto) {
     const actor = await this.auth.admin(authorization);
-    const store = await this.prisma.sellerProfile.update({
-      where: { id },
-      data: { featured: input.featured },
-      select: { id: true, storeName: true, storeSlug: true, featured: true },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: input.featured ? "STORE_FEATURED" : "STORE_UNFEATURED",
-        targetType: "SELLER_STORE",
-        targetId: id,
-      },
+    const store = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
+      const saved = await tx.sellerProfile.update({
+        where: { id },
+        data: { featured: input.featured },
+        select: { id: true, storeName: true, storeSlug: true, featured: true },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: input.featured ? "STORE_FEATURED" : "STORE_UNFEATURED",
+          targetType: "SELLER_STORE",
+          targetId: id,
+        },
+      });
+      return saved;
     });
     return { store, message: input.featured ? "Store featured." : "Store removed from featured." };
   }
@@ -203,30 +210,34 @@ export class AdminStoresService {
       select: { commissionRateBps: true },
     });
     if (!before) throw new NotFoundException("Store not found.");
-    const store = await this.prisma.sellerProfile.update({
-      where: { id },
-      data: { commissionRateBps: input.commissionRateBps },
-      select: { id: true, storeName: true, commissionRateBps: true },
-    });
-    await this.prisma.storeCommissionChange.create({
+    const store = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
+      const saved = await tx.sellerProfile.update({
+        where: { id },
+        data: { commissionRateBps: input.commissionRateBps },
+        select: { id: true, storeName: true, commissionRateBps: true },
+      });
+      await tx.storeCommissionChange.create({
       data: {
         scope: "STORE",
         sellerProfileId: id,
-        storeName: store.storeName,
+        storeName: saved.storeName,
         oldRateBps: before.commissionRateBps,
         newRateBps: input.commissionRateBps,
         reason: "Changed from store management",
         actorUserId: actor.userId,
       },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "STORE_COMMISSION_UPDATED",
-        targetType: "SELLER_STORE",
-        targetId: id,
-        metadata: { commissionRateBps: input.commissionRateBps },
-      },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "STORE_COMMISSION_UPDATED",
+          targetType: "SELLER_STORE",
+          targetId: id,
+          metadata: { commissionRateBps: input.commissionRateBps },
+        },
+      });
+      return saved;
     });
     return {
       store,

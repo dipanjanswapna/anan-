@@ -55,6 +55,7 @@ export class CatalogService {
           descriptionEn: true,
           descriptionBn: true,
           imageUrl: true,
+          bannerUrl: true,
           icon: true,
           seoTitle: true,
           seoDescription: true,
@@ -64,6 +65,7 @@ export class CatalogService {
         by: ["categoryId"],
         where: {
           status: "APPROVED",
+          visibility: "PUBLIC",
           seller: { status: "APPROVED" },
           category: { isActive: true, archivedAt: null },
         },

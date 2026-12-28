@@ -13,8 +13,13 @@ import {
   SUPPLIER_UNCERTAIN_PREFIX,
 } from "./digital-provider";
 import { PromotionsService } from "../promotions/promotions.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import {
+  lockAdminSessionForWrite,
+  recheckAdminSessionForWrite,
+} from "../customers/customer-session";
 
-type Actor = { userId: string | null; role: string };
+type Actor = { userId: string | null; role: string; sessionId?: string };
 
 /** Result of settling one abandoned delivery claim. */
 type ClaimRecoveryOutcome = "requeue" | "review" | "cancelled" | null;
@@ -41,6 +46,13 @@ export class DigitalFulfillmentService {
     private readonly prisma: PrismaService,
     private readonly promotions: PromotionsService,
   ) {}
+
+  /** Re-check an admin actor inside a writing transaction (system actors pass). */
+  private async guardActor(tx: Prisma.TransactionClient, actor: Actor) {
+    if (actor.sessionId) {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
+    }
+  }
 
   async processOrder(orderId: string, actor: Actor) {
     const order = await this.prisma.digitalOrder.findUnique({ where: { id: orderId }, select: { status: true } });
@@ -73,6 +85,7 @@ export class DigitalFulfillmentService {
   private async attemptItem(orderId: string, itemId: string, actor: Actor) {
     const claim = await this.prisma.$transaction(
       async (tx): Promise<ProviderClaim | null> => {
+        await this.guardActor(tx, actor);
         const item = await tx.digitalOrderItem.findFirst({
           where: { id: itemId, orderId },
           include: {
@@ -222,11 +235,17 @@ export class DigitalFulfillmentService {
     if (claim) {
       const adapter = resolveProviderAdapter(claim.supplierKey);
       if (!adapter) {
-        await this.prisma.digitalOrderItem.updateMany({
-          where: { id: itemId, claimOwner: claim.claimToken },
-          data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: "Provider adapter became unavailable.", claimOwner: null, claimExpiresAt: null },
+        await this.prisma.$transaction(async (tx) => {
+          await this.guardActor(tx, actor);
+          await tx.digitalOrderItem.updateMany({
+            where: { id: itemId, claimOwner: claim.claimToken },
+            data: { fulfillmentStatus: "MANUAL_REVIEW", lastError: "Provider adapter became unavailable.", claimOwner: null, claimExpiresAt: null },
+          });
         });
       } else {
+        if (actor.sessionId) {
+          await recheckAdminSessionForWrite(this.prisma, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
+        }
         // The supplier call stays outside the database transaction: no lock is
         // held while a third party is slow, and the claim row is the only thing
         // that marks the attempt as owned.
@@ -245,6 +264,7 @@ export class DigitalFulfillmentService {
     claimToken: string,
   ) {
     await this.prisma.$transaction(async (tx) => {
+      await this.guardActor(tx, actor);
       const item = await tx.digitalOrderItem.findFirst({
         where: { id: itemId, orderId },
         select: { id: true, attempts: true, fulfillmentStatus: true, claimOwner: true, product: { select: { nameEn: true } } },
@@ -372,6 +392,7 @@ export class DigitalFulfillmentService {
     leaseMs: number,
   ): Promise<ClaimRecoveryOutcome> {
     return this.prisma.$transaction(async (tx) => {
+      await this.guardActor(tx, system);
       const item = await tx.digitalOrderItem.findFirst({
         where: { id: candidate.id, orderId: candidate.orderId },
         include: {
@@ -517,6 +538,7 @@ export class DigitalFulfillmentService {
   private async recompute(orderId: string, actor: Actor) {
     await this.prisma.$transaction(
       async (tx) => {
+        await this.guardActor(tx, actor);
         const order = await tx.digitalOrder.findUnique({ where: { id: orderId }, select: { status: true } });
         if (!order) return;
         if (["PENDING_PAYMENT", "REFUND_PENDING", "REFUNDED", "CANCELLED"].includes(order.status)) return;
@@ -543,6 +565,7 @@ export class DigitalFulfillmentService {
 
   async markPaid(orderId: string, actor: Actor, reference?: string) {
     await this.prisma.$transaction(async (tx) => {
+      await this.guardActor(tx, actor);
       const order = await tx.digitalOrder.findUnique({
         where: { id: orderId },
         include: { lines: { select: { lineCostPaisa: true } } },
@@ -591,18 +614,21 @@ export class DigitalFulfillmentService {
         `The supplier may already have delivered ${uncertain.map((item) => item.product.nameEn).join(", ")}. Check the supplier first, then retry with supplier confirmation.`,
       );
     }
-    const reset = await this.prisma.digitalOrderItem.updateMany({
-      where: { id: { in: pending.map((item) => item.id) } },
-      data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0, claimOwner: null, claimExpiresAt: null },
-    });
-    await this.prisma.digitalOrderEvent.create({
-      data: {
-        orderId,
-        actorUserId: actor.userId,
-        actorRole: actor.role,
-        eventType: "RETRY_REQUESTED",
-        note: `${reset.count} item(s) re-queued.${uncertain.length ? ` The operator confirmed the supplier did not deliver ${uncertain.length} item(s).` : ""}`,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardActor(tx, actor);
+      const reset = await tx.digitalOrderItem.updateMany({
+        where: { id: { in: pending.map((item) => item.id) } },
+        data: { fulfillmentStatus: "QUEUED", lastError: null, attempts: 0, claimOwner: null, claimExpiresAt: null },
+      });
+      await tx.digitalOrderEvent.create({
+        data: {
+          orderId,
+          actorUserId: actor.userId,
+          actorRole: actor.role,
+          eventType: "RETRY_REQUESTED",
+          note: `${reset.count} item(s) re-queued.${uncertain.length ? ` The operator confirmed the supplier did not deliver ${uncertain.length} item(s).` : ""}`,
+        },
+      });
     });
     return this.processOrder(orderId, actor);
   }
@@ -647,6 +673,7 @@ export class DigitalFulfillmentService {
   async deliverManually(orderId: string, itemId: string, actor: Actor, note: string) {
     await this.prisma.$transaction(
       async (tx) => {
+        await this.guardActor(tx, actor);
         const item = await tx.digitalOrderItem.findFirst({
           where: { id: itemId, orderId },
           include: { order: { select: { status: true } }, product: { select: { deliveryMode: true } } },
@@ -679,6 +706,7 @@ export class DigitalFulfillmentService {
 
   async refund(orderId: string, actor: Actor, note?: string) {
     await this.prisma.$transaction(async (tx) => {
+      await this.guardActor(tx, actor);
       const order = await tx.digitalOrder.findUnique({ where: { id: orderId }, include: { lines: { select: { id: true, fulfillmentStatus: true } } } });
       if (!order) throw new NotFoundException("Digital order not found.");
       if (!["PAID", "QUEUED", "REQUIRES_REVIEW", "FAILED", "PARTIALLY_DELIVERED", "DELIVERED"].includes(order.status)) {

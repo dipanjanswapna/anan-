@@ -140,7 +140,7 @@ export function ProductPurchaseActions({
                   ? `${variantLabel} is out of stock — choose another option.`
                   : "Out of stock"
                 : variantLabel
-                  ? `${variantLabel} · cash on delivery available`
+                  ? `${variantLabel} · ${paymentText}`
                   : paymentText)}
           </p>
         </div>

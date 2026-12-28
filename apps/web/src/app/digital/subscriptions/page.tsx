@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/site-header";
 import { formatDateTime, formatTaka } from "@/lib/format";
+import { capabilityCopy } from "@/lib/capability-copy";
+import { getPlatformOverview } from "@/lib/platform";
 
 export const metadata = { title: "My subscriptions — ANAN", description: "Track your ANAN digital subscriptions, renewals and expiry dates." , robots: { index: false, follow: false } };
 
@@ -36,6 +38,12 @@ export default async function SubscriptionsPage() {
   if (!token) redirect(`/login?next=${encodeURIComponent("/digital/subscriptions")}`);
   const response = await serverFetch(`${API}/digital/subscriptions`, { headers: { authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null);
   const subscriptions = response?.ok ? ((await response.json()).subscriptions ?? []) as Subscription[] : null;
+  const platform = await getPlatformOverview();
+  const subscriptionsText = capabilityCopy(
+    platform,
+    "digital.subscriptions",
+    "Renewals are recorded only after staff verify payment; no automatic renewal charge is made.",
+  );
 
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
@@ -79,8 +87,8 @@ export default async function SubscriptionsPage() {
                   {subscription.status === "CANCELLED"
                     ? `Cancelled${subscription.cancelledAt ? ` on ${formatDateTime(subscription.cancelledAt)}` : ""}. Delivered access is not revoked by ANAN.`
                     : subscription.autoRenew
-                      ? "Auto-renew consent is recorded. ANAN still verifies each renewal payment before extending the term."
-                      : "No auto-renew. Renewal is arranged with ANAN support and recorded after payment verification."}
+                      ? "Auto-renew consent is recorded, but no automatic charge is made: ANAN staff verify each renewal payment before extending the term."
+                      : "No auto-renew. Renewal is arranged manually and recorded after staff verify payment."}
                 </p>
                 {subscription.renewals.length > 0 && (
                   <div className="mt-2">
@@ -97,7 +105,7 @@ export default async function SubscriptionsPage() {
           </div>
         )}
         <p className="mt-5 rounded-[4px] border border-[#EAEAEC] bg-white px-4 py-3 text-[11px] leading-5 text-[#535766]">
-          Subscriptions are fulfilled only through an authorised provisioning channel. ANAN never asks for your ChatGPT, Claude or Gemini password, and shared accounts are not sold. Need to change or cancel a renewal? <Link href="/help" className="font-extrabold text-[#C21847] hover:underline">Contact support</Link> with your order number.
+          {subscriptionsText} ANAN never asks for your ChatGPT, Claude or Gemini password, and shared accounts are not sold. Need to change or cancel a renewal? <Link href="/help" className="font-extrabold text-[#C21847] hover:underline">Contact support</Link> with your order number.
         </p>
       </div>
     </main>
