@@ -10,7 +10,7 @@ import { SellerPathaoLocations } from "@/components/seller-pathao-locations";
 import { SellerPickupBatches } from "@/components/seller-pickup-batches";
 import { SellerBulkBooking } from "@/components/seller-bulk-booking";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
-import { SellerDeliveryCharge } from "@/components/delivery-charge-settings";
+import { SellerDeliverySystem } from "@/components/seller-delivery-system";
 
 type Identifiers = {
   pathaoStoreId?: string;
@@ -55,7 +55,15 @@ function takaText(paisaText: string | null | undefined) {
   return Number.isFinite(paisa) ? `৳${(paisa / 100).toLocaleString("en-US")}` : null;
 }
 
-export function SellerDelivery() {
+export function SellerDelivery({ section = "anan" }: { section?: "anan" | "mine" }) {
+  const [ownEnabled, setOwnEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const res = await fetch("/api/seller/delivery/own-integration", { cache: "no-store" }).catch(() => null);
+      const payload = res ? await res.json().catch(() => ({})) : {};
+      setOwnEnabled(Boolean(payload.ownIntegrationEnabled));
+    })();
+  }, []);
   const [values, setValues] = useState<Identifiers>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -199,7 +207,7 @@ try {
     <div className="space-y-6 p-4 sm:p-6">
       <header>
         <p className="text-[11px] font-bold uppercase tracking-[.16em] text-brand-600">Seller Centre</p>
-        <h1 className="mt-1 text-2xl font-extrabold text-[#282C3F]">Delivery details</h1>
+        <h1 className="mt-1 text-2xl font-extrabold text-[#282C3F]">{section === "mine" ? "My Courier Partners" : "ANAN Delivery (Admin)"}</h1>
         <p className="mt-1 max-w-2xl text-[12px] leading-5 text-[#535766]">
           Save your courier store IDs once. When the Admin switches a courier on, you can book parcels with it from
           your orders. Pathao needs a store ID plus the recipient city and zone IDs from the Pathao merchant panel;
@@ -209,14 +217,15 @@ try {
 
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
 
-      <SellerDeliveryCharge />
-      <SellerCouriers />
-      <SellerPathaoLocations />
-      <SellerPickupBatches />
-      <SellerBulkBooking />
-      <SellerFreeDelivery />
-      <SellerDeliveryOps />
+      <SellerDeliverySystem section={section} />
+      {section === "anan" ? <SellerFreeDelivery /> : null}
+      {section === "mine" && ownEnabled ? <SellerCouriers /> : null}
+      {section === "mine" && ownEnabled ? <SellerPathaoLocations /> : null}
+      {section === "anan" ? <SellerPickupBatches /> : null}
+      {section === "mine" && ownEnabled ? <SellerBulkBooking /> : null}
+      {section === "anan" ? <SellerDeliveryOps /> : null}
 
+      {section === "mine" && ownEnabled ? (<>
       <section className="rounded-[4px] border border-[#EAEAEC] bg-white p-4">
         <h2 className="flex items-center gap-1.5 text-[13px] font-extrabold text-[#282C3F]"><Truck size={14} className="text-brand-600" /> Pathao</h2>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -348,6 +357,7 @@ try {
       >
         {saving ? <LoaderCircle size={13} className="animate-spin" /> : <Check size={13} />} Save delivery details
       </button>
+      </>) : null}
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { ADMIN_PERMISSIONS } from "../../auth/admin-permissions";
 import { AdminAccessService } from "../../auth/admin-access.service";
 import { RedxAccountsService } from "./redx-accounts.service";
 import { CreateRedxCentralAccountDto, UpdateRedxCentralAccountDto } from "./dto/redx-account.dto";
+import { RedxStoresService } from "./redx-stores.service";
+import { RedxPickupStoreDto } from "../dto/delivery-system.dto";
 
 /**
  * Admin → Delivery management → Courier providers → RedX (central account).
@@ -15,6 +17,7 @@ export class AdminRedxController {
   constructor(
     private readonly accounts: RedxAccountsService,
     private readonly access: AdminAccessService,
+    private readonly storesService: RedxStoresService,
   ) {}
 
   private async actor(authorization?: string) {
@@ -60,6 +63,21 @@ export class AdminRedxController {
   async stores(@Headers("authorization") authorization: string | undefined, @Query("accountId") accountId?: string) {
     await this.actor(authorization);
     return this.accounts.stores(accountId ?? "");
+  }
+
+  @Get("pickup-stores")
+  async pickupStores(@Headers("authorization") authorization?: string) {
+    return this.storesService.adminStores(authorization);
+  }
+
+  @Post("pickup-stores")
+  async createPickupStore(@Headers("authorization") authorization: string | undefined, @Body() input: RedxPickupStoreDto) {
+    return this.storesService.adminCreatePlatformStore(authorization, input);
+  }
+
+  @Get("areas")
+  async areas(@Headers("authorization") authorization: string | undefined, @Query("postCode") postCode?: string, @Query("districtName") districtName?: string) {
+    return this.storesService.adminAreas(authorization, { postCode, districtName });
   }
 
   @Get("health")

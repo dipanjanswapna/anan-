@@ -44,7 +44,8 @@ const quickLinks = [
   { href: "/seller/preorders", label: "Pre-orders", detail: "Campaigns and advance", icon: CalendarClock, tone: "from-[#EEEBFF] to-[#F7F5FF] text-[#5B45B8]" },
   { href: "/seller/returns", label: "Return requests", detail: "After-sales decisions", icon: RotateCcw, tone: "from-[#FFF6E5] to-[#FFFBF4] text-[#A4680A]" },
   { href: "/seller/finance", label: "Finance & payouts", detail: "Earnings and payouts", icon: Wallet, tone: "from-[#E8F8EE] to-[#F5FBF7] text-[#2F8A5B]" },
-  { href: "/seller/delivery", label: "Delivery details", detail: "Couriers and pickup", icon: Truck, tone: "from-[#EAF4FF] to-[#F6FBFF] text-[#1C64A8]" },
+  { href: "/seller/delivery", label: "ANAN Delivery (Admin)", detail: "Platform couriers, fee, shipments", icon: Truck, tone: "from-[#EAF4FF] to-[#F6FBFF] text-[#1C64A8]" },
+  { href: "/seller/delivery/my-couriers", label: "My Courier Partners", detail: "Own couriers, RedX stores, riders", icon: Truck, tone: "from-[#EAF4FF] to-[#F6FBFF] text-[#1C64A8]" },
 ];
 
 const statusTone: Record<string, string> = {

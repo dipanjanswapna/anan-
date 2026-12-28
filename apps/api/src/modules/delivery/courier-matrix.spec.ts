@@ -197,7 +197,7 @@ describe("Steadfast, RedX, CarryBee and EcoCourier mocked payloads", () => {
       cash_collection_amount: "1250",
       value: "1250",
       parcel_weight: "800",
-      pickup_store_id: "777",
+      pickup_store_id: 777,
       paid_return_charge: 0,
     });
     expect(payload.parcel_details_json).toEqual([{ name: "Shirt x2", category: "General", value: 1250 }]);

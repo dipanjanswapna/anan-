@@ -1,3 +1,11 @@
+## KI-126 - Delivery management system residuals (2026-12-28)
+
+- No live courier booking proof: merchant credentials are not in this VM env; RedX/courier paths are mock-tested (RedX HTTP mocked, payload matrix, governance/fee/money specs). Live sandbox proof only if existing Render env credentials work after deploy.
+- RedX webhook token rotation pending: a callback URL with the token visible was pasted in chat (not used/recorded). Owner must rotate `REDX_WEBHOOK_ACCESS_TOKEN` on Render + RedX panel; same for previously pasted Steadfast/Google secrets (KI-105).
+- Courier logo tiles are local text wordmarks (no hotlink); replace with licensed logo files if ANAN obtains them.
+- Courier actual cost shows "not recorded yet" until provider/webhook reports it; payout disbursement still manual record only.
+- Next action: after merge + Render/Vercel deploy, verify live health, migrations applied, admin partners/fee centre, seller two-page split with switch on/off, and one real sandbox booking if credentials exist; then close.
+
 ## KI-125 - Delivery-charge governance: local Prisma generate blocked, live proof pending deploy (2026-12-28)
 
 - Evidence: `prisma generate` in this VM fails downloading the query engine (ECONNRESET to Prisma CDN, retried), so local API `tsc` cannot see the two new models; CI/Render generate from the schema. Pure quote/governance Jest spec passes locally; web proof is mocked signed-in screenshots.

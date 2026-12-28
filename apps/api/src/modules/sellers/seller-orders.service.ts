@@ -290,8 +290,18 @@ export class SellerOrdersService {
       }
       return { id: item.id, status: nextStatus, expired };
     });
+    // Automatic delivery: accepting confirms the parcel. Queue auto-booking
+    // now (booking itself waits for parcel-ready); failures never block
+    // acceptance and surface in the seller delivery dashboard.
+    let autoBooking: unknown = null;
+    if (action === "accept" && !result.expired) {
+      autoBooking = await this.delivery.queueAutoBooking(sellerOrderId, "order-accepted").catch((error) => ({
+        queued: false, message: error instanceof Error ? error.message : "Automatic booking could not be queued.",
+      }));
+    }
     return {
       sellerOrder: result,
+      autoBooking,
       message: result.expired ? "The 24-hour acceptance window expired. The order was cancelled and stock restored." : action === "accept" ? "Order accepted." : "Order rejected and stock restored.",
     };
   }
@@ -473,19 +483,22 @@ export class SellerOrdersService {
       };
     });
 
-    // Seller-authorized automatic booking: only when the seller chose
-    // AUTOMATIC mode with a tested default courier. Failures are reported
-    // in the response and never block the parcel-ready state.
+    // Automatic delivery: parcel-ready is the booking moment. Partner
+    // order = seller preference/own account first, then Admin priority
+    // with zone coverage and fallback; failure waits in the retry queue.
+    // A seller who explicitly chose MANUAL mode is respected inside
+    // queueAutoBooking. Failures are reported, never block parcel-ready.
     let autoBooking: { ok: boolean; message: string } | null = null;
     try {
-      const prefs = await this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: seller.id } });
-      const defaultAccount = prefs?.defaultCourierAccountId
-        ? await this.prisma.sellerCourierAccount.findFirst({ where: { id: prefs.defaultCourierAccountId, sellerId: seller.id, isActive: true, connectionStatus: "CONNECTED" } })
-        : await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: seller.id, isActive: true, connectionStatus: "CONNECTED", isDefault: true } });
-      if (prefs?.bookingMode === "AUTOMATIC" && defaultAccount) {
-        const booked = await this.delivery.bookDelivery(authorization, sellerOrderId, defaultAccount.provider);
-        const tracking = booked && "shipment" in booked ? booked.shipment.trackingNumber : null;
-        autoBooking = { ok: true, message: `Booked automatically with ${defaultAccount.provider}${tracking ? ` · ${tracking}` : ""}.` };
+      const queued = await this.delivery.queueAutoBooking(sellerOrderId, "parcel-ready");
+      if ("booked" in queued && queued.booked) {
+        autoBooking = { ok: true, message: queued.message ?? "Booked automatically." };
+      } else if (queued.queued) {
+        autoBooking = { ok: false, message: "message" in queued && queued.message ? String(queued.message) : "Automatic booking is queued and will retry. You can also book manually." };
+      } else if (queued.reason === "seller-manual-mode") {
+        autoBooking = null;
+      } else if (queued.reason === "already-booked") {
+        autoBooking = { ok: true, message: "This parcel is already booked." };
       }
     } catch (cause) {
       autoBooking = { ok: false, message: cause instanceof Error ? cause.message : "Automatic booking failed." };

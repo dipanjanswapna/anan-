@@ -32,6 +32,33 @@ export class CatalogService {
   }
 
   /**
+   * Product ids covered by an ACTIVE (Admin-approved) product free-delivery
+   * rule right now — the same condition checkout prices, so the storefront
+   * "Free delivery" badge is never shown for a pending/paused offer.
+   * Keys are `${sellerId ?? "*"}:${productId}`.
+   */
+  private async freeDeliveryKeys(): Promise<Set<string>> {
+    const now = new Date();
+    const rules = await this.prisma.deliveryFreeRule.findMany({
+      where: {
+        kind: "PRODUCT", isActive: true, status: "ACTIVE",
+        AND: [
+          { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+          { OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+        ],
+      },
+      select: { sellerId: true, targets: { where: { kind: "PRODUCT", mode: "INCLUDE" }, select: { targetId: true } } },
+    }).catch(() => []);
+    const keys = new Set<string>();
+    for (const rule of rules) for (const t of rule.targets) keys.add(`${rule.sellerId ?? "*"}:${t.targetId}`);
+    return keys;
+  }
+
+  private hasFreeDelivery(keys: Set<string>, productId: string, sellerId?: string | null) {
+    return keys.has(`*:${productId}`) || (sellerId ? keys.has(`${sellerId}:${productId}`) : false);
+  }
+
+  /**
    * Full active catalogue tree, flattened in depth-first display order.
    *
    * Each row carries `parentId` and a 1-based `level` so clients can render a
@@ -294,8 +321,10 @@ export class CatalogService {
         _count: { _all: true },
       }),
     ]);
+    const freeKeys = await this.freeDeliveryKeys();
     return {
       ...productData,
+      freeDelivery: this.hasFreeDelivery(freeKeys, product.id, product.seller.id),
       pricePaisa: product.pricePaisa.toString(),
       compareAtPricePaisa: product.compareAtPricePaisa?.toString() ?? null,
       images: product.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),
@@ -958,7 +987,7 @@ export class CatalogService {
   }
 
   /** Serialises a page the same way for relevance ranking and database paging. */
-  private catalogPage(
+  private async catalogPage(
     items: Array<{
       pricePaisa: bigint;
       compareAtPricePaisa: bigint | null;
@@ -970,6 +999,7 @@ export class CatalogService {
     total: number,
     nextCursor: string | null = null,
   ) {
+    const freeKeys = items.length ? await this.freeDeliveryKeys() : new Set<string>();
     return {
       items: items.map((item) => {
         const { preOrderCampaign, ...rest } = item as typeof item & {
@@ -977,6 +1007,7 @@ export class CatalogService {
         };
         return {
           ...rest,
+          freeDelivery: this.hasFreeDelivery(freeKeys, String(item.id ?? ""), (item.seller as { id?: string } | undefined)?.id),
           pricePaisa: item.pricePaisa.toString(),
           compareAtPricePaisa: item.compareAtPricePaisa?.toString() ?? null,
           images: item.images.map((image) => ({ ...image, url: this.imageUrl(image.storageKey) })),

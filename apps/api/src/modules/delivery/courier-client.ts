@@ -894,7 +894,7 @@ function mapRedxStatus(rawStatus: string, description?: string | null): CourierS
   if (text === "ready-for-delivery" || text === "pickup-pending") return redxOut(raw, "PICKED_UP", description);
   if (text === "delivery-in-progress") return redxOut(raw, "OUT_FOR_DELIVERY", description);
   if (text === "agent-hold") return redxOut(raw, "LABEL_CREATED", description);
-  if (text === "agent-returning") return redxOut(raw, "RETURNED", description);
+  if (text === "agent-returning") return redxOut(raw, "IN_TRANSIT", description ?? "Parcel is returning to the merchant (not yet received).");
   if (text === "agent-area-change") return redxOut(raw, "IN_TRANSIT", description);
   if (text === "paid") return redxOut(raw, "UNKNOWN", description);
   if (text === "delivered" || text === "partial-delivered" || text === "partially-delivered") return redxOut(raw, "DELIVERED", description);

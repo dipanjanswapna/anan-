@@ -4,6 +4,9 @@ import { AssignRiderDto, BookDeliveryDto, CancelDeliveryDto, CreateFreeRuleDto, 
 import { CreatePickupBatchDto, HandoverPickupBatchDto } from "./dto/pickup-batch.dto";
 import { BulkBookDto } from "./dto/bulk-book.dto";
 import { DeliveryService } from "./delivery.service";
+import { DeliverySystemService } from "./delivery-system.service";
+import { AssignManualPartnerDto, DeliveryPartnerDto, MarkManualStatusDto, OverrideRebookDto, FeePreviewDto, RedxPickupStoreDto, RedxParcelUpdateDto } from "./dto/delivery-system.dto";
+import { RedxStoresService } from "./redx/redx-stores.service";
 import { PathaoTrackingWorker } from "./pathao/pathao-tracking.worker";
 import { CustomerSmsDispatcher } from "./customer-sms-dispatcher.service";
 import { Optional } from "@nestjs/common";
@@ -28,6 +31,7 @@ import {
 export class AdminDeliveryController {
   constructor(
     private readonly delivery: DeliveryService,
+    private readonly system: DeliverySystemService,
     @Optional() private readonly pathaoWorker?: PathaoTrackingWorker,
     @Optional() private readonly smsDispatcher?: CustomerSmsDispatcher,
   ) {}
@@ -215,6 +219,78 @@ export class AdminDeliveryController {
     return this.delivery.assignRider(authorization, input.sellerOrderId ?? "", input.riderId, input.note);
   }
 
+
+  // ------------------------------------------ delivery partners registry
+  @Get("partners")
+  partners(@Headers("authorization") authorization?: string) {
+    return this.system.adminPartners(authorization);
+  }
+
+  @Post("partners")
+  createPartner(@Headers("authorization") authorization: string | undefined, @Body() input: DeliveryPartnerDto) {
+    return this.system.adminCreatePartner(authorization, input);
+  }
+
+  @Patch("partners/:id")
+  updatePartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: DeliveryPartnerDto) {
+    return this.system.adminUpdatePartner(authorization, id, input);
+  }
+
+  @Delete("partners/:id")
+  deletePartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.system.adminDeletePartner(authorization, id);
+  }
+
+  @Post("partners/:id/test")
+  testPartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.system.testPartner(authorization, id, "admin");
+  }
+
+  @Get("money")
+  moneyList(@Headers("authorization") authorization?: string) {
+    return this.system.adminMoneyList(authorization);
+  }
+
+  @Get("shipments/:sellerOrderId/full")
+  shipmentFull(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.system.adminShipmentDetailFull(authorization, sellerOrderId);
+  }
+
+  @Get("shipments/:sellerOrderId/label")
+  shipmentLabel(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.system.label(authorization, sellerOrderId, "admin");
+  }
+
+  @Post("shipments/:sellerOrderId/assign-manual")
+  assignManual(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: AssignManualPartnerDto) {
+    return this.system.assignManualPartner(authorization, sellerOrderId, input.partnerId, input.reason, "admin");
+  }
+
+  @Post("shipments/:sellerOrderId/mark")
+  markManual(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: MarkManualStatusDto) {
+    return this.system.markManualStatus(authorization, sellerOrderId, input, "admin");
+  }
+
+  @Post("shipments/:sellerOrderId/override-rebook")
+  overrideRebook(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: OverrideRebookDto) {
+    return this.system.overrideRebook(authorization, sellerOrderId, input, "admin");
+  }
+
+  @Post("fee-preview")
+  feePreview(@Headers("authorization") authorization: string | undefined, @Body() input: FeePreviewDto) {
+    return this.system.feePreview(authorization, "admin", input);
+  }
+
+  @Get("fee-history")
+  feeHistory(@Headers("authorization") authorization?: string) {
+    return this.system.feeHistory(authorization);
+  }
+
+  @Post("auto-booking/process")
+  processQueue(@Headers("authorization") authorization?: string) {
+    return this.system.adminProcessQueue(authorization);
+  }
+
   @Patch("settings/:provider")
   updateSetting(
     @Headers("authorization") authorization: string | undefined,
@@ -280,7 +356,54 @@ export class SellerDeliveryController {
   constructor(
     private readonly delivery: DeliveryService,
     private readonly sellerCouriers: SellerCouriersService,
+    private readonly system: DeliverySystemService,
+    private readonly redxStores: RedxStoresService,
   ) {}
+
+  @Get("own-integration")
+  ownIntegration(@Headers("authorization") authorization?: string) {
+    return this.delivery.sellerOwnIntegrationStatus(authorization);
+  }
+
+  @Get("redx/areas")
+  redxStoreAreas(@Headers("authorization") authorization: string | undefined, @Query("postCode") postCode?: string, @Query("districtName") districtName?: string) {
+    return this.redxStores.sellerAreas(authorization, { postCode, districtName });
+  }
+
+  @Get("redx/pickup-stores")
+  redxSavedStores(@Headers("authorization") authorization?: string) {
+    return this.redxStores.sellerStores(authorization);
+  }
+
+  @Get("redx/pickup-stores/live")
+  redxLiveStores(@Headers("authorization") authorization?: string) {
+    return this.redxStores.sellerLiveStores(authorization);
+  }
+
+  @Post("redx/pickup-stores")
+  createRedxStore(@Headers("authorization") authorization: string | undefined, @Body() input: RedxPickupStoreDto) {
+    return this.redxStores.sellerCreateStore(authorization, input);
+  }
+
+  @Get("redx/pickup-stores/:id")
+  redxStoreInfo(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.redxStores.sellerStoreInfo(authorization, id);
+  }
+
+  @Post("redx/pickup-stores/:id/default")
+  redxStoreDefault(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.redxStores.sellerSetDefaultStore(authorization, id);
+  }
+
+  @Get("shipments/:sellerOrderId/redx-track")
+  redxTrack(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.redxStores.sellerParcelTrack(authorization, sellerOrderId);
+  }
+
+  @Patch("shipments/:sellerOrderId/redx-parcel")
+  redxParcelUpdate(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: RedxParcelUpdateDto) {
+    return this.redxStores.sellerParcelUpdate(authorization, sellerOrderId, input);
+  }
 
   @Get("charge-setting")
   chargeSetting(@Headers("authorization") authorization?: string) {
@@ -555,6 +678,77 @@ export class SellerDeliveryController {
   @Get("return-shipments")
   returnShipments(@Headers("authorization") authorization?: string) {
     return this.delivery.sellerReturnShipments(authorization);
+  }
+
+
+  // ------------------------------ delivery management (dashboard/partners)
+  @Get("dashboard")
+  dashboard(@Headers("authorization") authorization?: string) {
+    return this.system.sellerDashboard(authorization);
+  }
+
+  @Get("partners")
+  partners(@Headers("authorization") authorization?: string) {
+    return this.system.sellerPartners(authorization);
+  }
+
+  @Post("partners")
+  createPartner(@Headers("authorization") authorization: string | undefined, @Body() input: DeliveryPartnerDto) {
+    return this.system.sellerCreatePartner(authorization, input);
+  }
+
+  @Patch("partners/:id")
+  updatePartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: DeliveryPartnerDto) {
+    return this.system.sellerUpdatePartner(authorization, id, input);
+  }
+
+  @Delete("partners/:id")
+  deletePartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.system.sellerDeletePartner(authorization, id);
+  }
+
+  @Post("partners/:id/test")
+  testPartner(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
+    return this.system.testPartner(authorization, id, "seller");
+  }
+
+  @Get("shipments/:sellerOrderId")
+  shipmentDetail(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.system.sellerShipmentDetail(authorization, sellerOrderId);
+  }
+
+  @Get("shipments/:sellerOrderId/label")
+  shipmentLabel(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.system.label(authorization, sellerOrderId, "seller");
+  }
+
+  @Post("shipments/:sellerOrderId/assign-manual")
+  assignManual(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: AssignManualPartnerDto) {
+    return this.system.assignManualPartner(authorization, sellerOrderId, input.partnerId, input.reason, "seller");
+  }
+
+  @Post("shipments/:sellerOrderId/mark")
+  markManual(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: MarkManualStatusDto) {
+    return this.system.markManualStatus(authorization, sellerOrderId, input, "seller");
+  }
+
+  @Post("shipments/:sellerOrderId/override-rebook")
+  overrideRebook(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string, @Body() input: OverrideRebookDto) {
+    return this.system.overrideRebook(authorization, sellerOrderId, input, "seller");
+  }
+
+  @Post("fee-preview")
+  feePreview(@Headers("authorization") authorization: string | undefined, @Body() input: FeePreviewDto) {
+    return this.system.feePreview(authorization, "seller", input);
+  }
+
+  @Post("shipments/:sellerOrderId/auto-book")
+  autoBook(@Headers("authorization") authorization: string | undefined, @Param("sellerOrderId") sellerOrderId: string) {
+    return this.delivery.sellerContext(authorization).then(async ({ seller }) => {
+      const owned = await this.system.sellerShipmentDetail(authorization, sellerOrderId);
+      void seller; void owned;
+      return this.delivery.queueAutoBooking(sellerOrderId, "seller-button");
+    });
   }
 
   @Patch("return-shipments/:id")

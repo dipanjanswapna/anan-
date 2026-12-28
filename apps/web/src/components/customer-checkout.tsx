@@ -81,7 +81,7 @@ type DeliveryQuote = {
     grossFeePaisa?: string;
     baseFeePaisa?: string;
     shippingDiscountPaisa?: string;
-    subsidy?: { source: string; amountPaisa: string; funding: string } | null;
+    subsidy?: { source: string; amountPaisa: string; funding: string; sellerSharePaisa?: string; platformSharePaisa?: string } | null;
     zone?: string; weightFeePaisa?: string; codFeePaisa?: string; billableWeightGrams?: number; freeRemainingPaisa?: string | null; reason?: string;
     freeShippingApplied: boolean;
     minDays: number;
@@ -1078,6 +1078,16 @@ export function CustomerCheckout() {
                                 {seller.codFeePaisa && seller.codFeePaisa !== "0" ? ` + COD fee ${formatTaka(seller.codFeePaisa)}` : ""}
                                 {seller.freeRemainingPaisa ? ` · Add ${formatTaka(seller.freeRemainingPaisa)} more from this store for free delivery` : ""}
                               </span>
+                              {seller.subsidy && seller.subsidy.amountPaisa !== "0" ? (
+                                <span className="block text-[9.5px] font-bold text-[#0b6b56]">
+                                  Waived {formatTaka(seller.subsidy.amountPaisa)} — funded by{" "}
+                                  {seller.subsidy.funding === "SELLER"
+                                    ? "the seller"
+                                    : seller.subsidy.funding === "SHARED"
+                                      ? `seller ${formatTaka(seller.subsidy.sellerSharePaisa ?? "0")} + ANAN ${formatTaka(seller.subsidy.platformSharePaisa ?? "0")}`
+                                      : "ANAN"}
+                                </span>
+                              ) : null}
                             </dt>
                             <dd className="commerce-tabular shrink-0 text-right text-[#535766]">
                               {label === "Free delivery"

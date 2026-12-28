@@ -98,7 +98,13 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
     },
     { label: "Communication", items: [{ href: "/seller/chat", label: "Messages", icon: MessageSquare }] },
     { label: "Money", items: [{ href: "/seller/finance", label: "Finance & payouts", icon: Wallet, exact: true }] },
-    { label: "Delivery", items: [{ href: "/seller/delivery", label: "Delivery details", icon: Truck, exact: true }] },
+    {
+      label: "Delivery",
+      items: [
+        { href: "/seller/delivery", label: "ANAN Delivery (Admin)", icon: Truck, exact: true },
+        { href: "/seller/delivery/my-couriers", label: "My Courier Partners", icon: PackageCheck, exact: true },
+      ],
+    },
     { label: "Account", items: [{ href: "/seller/security", label: "Security", icon: KeyRound, exact: true }] },
   ],
 };
@@ -142,6 +148,22 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   const admin = app === "admin";
 
   const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+  // My Courier Partners disappears entirely when Admin disables seller
+  // own delivery integration (backend enforces it too).
+  const [ownIntegrationEnabled, setOwnIntegrationEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (app !== "seller") return;
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/seller/delivery/own-integration", { cache: "no-store" });
+        if (!alive || !res.ok) return;
+        const payload = await res.json().catch(() => ({}));
+        if (alive) setOwnIntegrationEnabled(Boolean(payload.ownIntegrationEnabled));
+      } catch { /* keep nav as-is on a transient failure */ }
+    })();
+    return () => { alive = false; };
+  }, [app, pathname]);
 
   useEffect(() => {
     let alive = true;
@@ -210,7 +232,12 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     window.location.assign(config.login);
   }
 
-  const groups = navigation[app];
+  const groups = navigation[app]
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.href !== "/seller/delivery/my-couriers" || ownIntegrationEnabled !== false),
+    }))
+    .filter((group) => group.items.length > 0);
 
   if (!authChecked) {
     return (

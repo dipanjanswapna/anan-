@@ -27,6 +27,10 @@ export type CourierPayloadInput = {
   recipientZip?: string | null;
   parcelWeightGrams?: number | null;
   specialInstruction?: string | null;
+  /** Goods value in paisa (RedX `value`); COD amount alone understates prepaid parcels. */
+  parcelValuePaisa?: bigint | null;
+  parcelItems?: Array<{ name: string; quantity: number; valuePaisa: bigint }>;
+  deliveryType?: string;
 };
 
 /** Steadfast documented order body (invoice, recipient, COD, optional note). */
@@ -63,10 +67,16 @@ export function buildRedxPayload(input: CourierPayloadInput): Record<string, unk
     paid_return_charge: 0,
     parcel_weight: String(weightGrams),
     instruction: input.itemDescription.slice(0, 250),
-    value: String(codWholeTaka),
+    value: String(Math.round(Number(input.parcelValuePaisa ?? input.codAmountPaisa) / 100)),
     is_closed_box: true,
-    ...(input.storeId ? { pickup_store_id: input.storeId } : {}),
-    parcel_details_json: [{ name: input.itemDescription.slice(0, 120), category: "General", value: codWholeTaka }],
+    ...(input.deliveryType && ["regular", "reverse", "exchange", "partial"].includes(input.deliveryType) ? { delivery_type: input.deliveryType } : {}),
+    ...(input.storeId ? { pickup_store_id: /^\d+$/.test(String(input.storeId)) ? Number(input.storeId) : input.storeId } : {}),
+    parcel_details_json: input.parcelItems?.length
+      ? input.parcelItems.slice(0, 50).map((item) => ({
+          name: item.name.slice(0, 120), category: "General",
+          value: Math.round(Number(item.valuePaisa) / 100), quantity: Math.max(1, item.quantity),
+        }))
+      : [{ name: input.itemDescription.slice(0, 120), category: "General", value: Math.round(Number(input.parcelValuePaisa ?? input.codAmountPaisa) / 100) }],
   };
 }
 

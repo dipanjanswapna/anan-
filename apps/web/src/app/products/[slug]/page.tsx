@@ -35,6 +35,8 @@ type Product = {
   pricePaisa: string;
   compareAtPricePaisa: string | null;
   stockOnHand: number;
+  /** Admin-approved active product free-delivery rule covers this product. */
+  freeDelivery?: boolean;
   createdAt: string;
   productType: string;
   attributes: { label: string; value: string }[] | null;
@@ -334,6 +336,11 @@ export default async function ProductDetailsPage({
               {discount !== null ? <span className="text-[13px] font-bold text-[#B33E00]">({discount}% OFF)</span> : null}
             </div>
             <p className="mt-0.5 text-[11px] text-[#03A685]">inclusive of all taxes</p>
+            {product.freeDelivery ? (
+              <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wide text-white">
+                <Truck size={13} aria-hidden /> Free delivery · ফ্রি ডেলিভারি
+              </p>
+            ) : null}
 
             {product.preOrder ? <PreOrderReserve productId={product.id} pricePaisa={product.pricePaisa} info={product.preOrder} /> : null}
 

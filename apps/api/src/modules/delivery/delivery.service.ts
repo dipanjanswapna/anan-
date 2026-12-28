@@ -18,6 +18,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { IncidentService } from "../incidents/incident.service";
 import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { parsePlatformDateTime } from "../../database/platform-time";
+import { publicMediaUrl } from "../sellers/media-url";
 
 /** A date typed by a person is Dhaka wall-clock time (KI-073); refuse garbage. */
 function requirePlatformDate(value: string, label: string): Date {
@@ -34,6 +35,8 @@ import {
 } from "./delivery-charge";
 import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
 import { buildQuoteSnapshot } from "./quote-snapshot";
+import { computeDeliveryMoney, splitCodDue } from "./delivery-money";
+import { autoBookBackoffMs, MAX_AUTO_BOOK_ATTEMPTS, rankPartners } from "./delivery-partners";
 import { normalizeHandoverNote, normalizePickupBatch } from "./pickup-batch-rules";
 import { shouldMarkCodParentPaid } from "./cod-parent-payment-rules";
 import { aggregateParentOrderStatus } from "../../common/parent-order-status";
@@ -241,6 +244,44 @@ export class DeliveryService {
       sessionId: session.id,
       seller: { ...session.user.sellerProfile, sessionId: session.id },
     };
+  }
+
+
+  /**
+   * Booking actor: a signed-in seller, or the system auto-booking worker
+   * acting for an approved seller (no session exists there). The system
+   * actor still re-checks seller approval inside every write transaction;
+   * it never widens who may book — only orders of that seller, already
+   * accepted + parcel-ready, reach the provider.
+   */
+  async bookingActorForSeller(sellerId: string) {
+    const seller = await this.prisma.sellerProfile.findFirst({
+      where: { id: sellerId, status: "APPROVED" },
+      select: { id: true, storeName: true, userId: true },
+    });
+    if (!seller) throw new ForbiddenException("Seller is not approved for delivery booking.");
+    return { userId: seller.userId, sessionId: null as string | null, seller: { id: seller.id, storeName: seller.storeName }, system: true as const };
+  }
+
+  private async guardBookingWrite(tx: Prisma.TransactionClient, actor: { sessionId: string | null; seller: { id: string } }) {
+    if (actor.sessionId) {
+      await lockSellerSessionForWrite(tx, actor.sessionId);
+      return;
+    }
+    const seller = await tx.sellerProfile.findFirst({ where: { id: actor.seller.id, status: "APPROVED" }, select: { id: true } });
+    if (!seller) throw new ForbiddenException("Seller is not approved for delivery booking.");
+  }
+
+  private async bookingWriteTx<T>(actor: { sessionId: string | null; seller: { id: string } }, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardBookingWrite(tx, actor);
+      return write(tx);
+    });
+  }
+
+  private async recheckBookingActor(actor: { sessionId: string | null; seller: { id: string } }) {
+    if (actor.sessionId) return recheckSellerWrite(this.prisma, actor.sessionId);
+    return this.prisma.$transaction((tx) => this.guardBookingWrite(tx, actor));
   }
 
   private async customerContext(authorization?: string) {
@@ -964,7 +1005,8 @@ export class DeliveryService {
     return { rule: this.serializeFreeRule(updated) };
   }
 
-  /** Seller: own free-delivery offers for own products only. */
+  /** Seller: own free-delivery offers, targets enriched with product
+   * name/image/price so the UI never shows raw product IDs. */
   async sellerFreeRules(authorization?: string) {
     const { seller } = await this.sellerContext(authorization);
     const rules = await this.prisma.deliveryFreeRule.findMany({
@@ -972,7 +1014,28 @@ export class DeliveryService {
       include: { targets: true },
       orderBy: { createdAt: "desc" },
     });
-    return { rules: rules.map((rule) => this.serializeFreeRule(rule)) };
+    const productIds = [...new Set(rules.flatMap((r) => r.targets.filter((t) => t.kind === "PRODUCT").map((t) => t.targetId)))];
+    const products = productIds.length
+      ? await this.prisma.product.findMany({
+          where: { id: { in: productIds }, sellerId: seller.id },
+          select: {
+            id: true, nameEn: true, nameBn: true, slug: true, pricePaisa: true, status: true, stockOnHand: true,
+            images: { where: { status: "APPROVED" }, orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }], take: 1, select: { storageKey: true, altText: true } },
+          },
+        }).catch(() => [])
+      : [];
+    const byId = new Map(products.map((prod) => [prod.id, prod]));
+    return {
+      rules: rules.map((rule) => ({
+        ...this.serializeFreeRule(rule),
+        products: rule.targets.filter((t) => t.kind === "PRODUCT").map((t) => {
+          const prod = byId.get(t.targetId);
+          return prod
+            ? { id: prod.id, nameEn: prod.nameEn, nameBn: prod.nameBn, slug: prod.slug, pricePaisa: prod.pricePaisa.toString(), status: prod.status, stockOnHand: prod.stockOnHand, imageUrl: prod.images[0] ? publicMediaUrl(prod.images[0].storageKey) : null }
+            : { id: t.targetId, nameEn: "Product no longer available", nameBn: null, slug: "", pricePaisa: "0", status: "MISSING", stockOnHand: 0, imageUrl: null };
+        }),
+      })),
+    };
   }
 
   /** Seller: create an offer for own products; funding must be seller/shared. */
@@ -980,12 +1043,19 @@ export class DeliveryService {
     const { seller, userId, sessionId } = await this.sellerContext(authorization);
     if (input.kind !== "PRODUCT") throw new BadRequestException("Sellers can only create product free-delivery offers.");
     if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
-    const productIds = (input.targets ?? []).filter((t) => t.kind === "PRODUCT").map((t) => t.targetId);
-    if (productIds.length) {
-      const owned = await this.prisma.product.count({ where: { id: { in: productIds }, sellerId: seller.id } });
+    const productIds = [...new Set((input.targets ?? []).filter((t) => t.kind === "PRODUCT").map((t) => t.targetId))];
+    // Validation runs inside the session-guarded write transaction so a
+    // session revoked after the upfront check is refused before anything else.
+    const rule = await sellerWriteTx(this.prisma, sessionId, async (tx) => {
+      if (!productIds.length) {
+        throw new BadRequestException({ message: "Pick at least one of your products for free delivery.", field: "products", fieldErrors: [{ field: "products", messageEn: "Pick at least one of your products.", messageBn: "আপনার অন্তত একটি পণ্য বেছে নিন।" }] });
+      }
+      if (input.funding === "SHARED" && (input.sellerSharePercent === undefined || input.sellerSharePercent < 1 || input.sellerSharePercent > 99)) {
+        throw new BadRequestException({ message: "Shared funding needs your share between 1% and 99%.", field: "sellerSharePercent", fieldErrors: [{ field: "sellerSharePercent", messageEn: "Enter your share between 1% and 99%.", messageBn: "আপনার অংশ ১%–৯৯% লিখুন।" }] });
+      }
+      const owned = await tx.product.count({ where: { id: { in: productIds }, sellerId: seller.id } });
       if (owned !== productIds.length) throw new ForbiddenException("A seller offer may only target the seller's own products.");
-    }
-    const rule = await sellerWriteTx(this.prisma, sessionId, (tx) => tx.deliveryFreeRule.create({
+      return tx.deliveryFreeRule.create({
       data: {
         name: input.name,
         kind: "PRODUCT",
@@ -1003,10 +1073,11 @@ export class DeliveryService {
         startsAt: input.startsAt ? requirePlatformDate(input.startsAt, "The start date") : null,
         endsAt: input.endsAt ? requirePlatformDate(input.endsAt, "The end date") : null,
         createdByUserId: userId,
-        targets: { create: (input.targets ?? []).map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode ?? "INCLUDE" })) },
+        targets: { create: productIds.map((targetId) => ({ kind: "PRODUCT", targetId, mode: "INCLUDE" })) },
       },
       include: { targets: true },
-    }));
+      });
+    });
     return { rule: this.serializeFreeRule(rule) };
   }
 
@@ -1952,6 +2023,24 @@ export class DeliveryService {
     );
   }
 
+  async sellerOwnIntegrationStatus(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const state = await this.courierPermissions.ownIntegrationEnabled(seller.id);
+    return {
+      ownIntegrationEnabled: state.enabled,
+      globalEnabled: state.globalEnabled,
+      sellerOverride: state.sellerOverride,
+      explicitlyOff: state.explicitlyOff,
+      feeSectionVisible: state.feeSectionVisible,
+      messageEn: state.enabled
+        ? "Your own delivery integration is on: connect couriers, create RedX pickup stores and add your own partners."
+        : "ANAN Admin has switched off seller own delivery integration. Delivery runs through ANAN platform partners; you still see shipment status, tracking and finance. Saved accounts/stores/partners are preserved.",
+      messageBn: state.enabled
+        ? "আপনার নিজের ডেলিভারি ইন্টিগ্রেশন চালু আছে।"
+        : "ANAN অ্যাডমিন সেলারের নিজের ডেলিভারি ইন্টিগ্রেশন বন্ধ করেছেন। ডেলিভারি ANAN প্ল্যাটফর্ম পার্টনার দিয়ে হবে; স্ট্যাটাস, ট্র্যাকিং ও ফাইন্যান্স দেখতে পাবেন। সংরক্ষিত অ্যাকাউন্ট/স্টোর/পার্টনার মুছে যায়নি।",
+    };
+  }
+
   async sellerCourierPreferences(authorization?: string) {
     const { seller } = await this.sellerContext(authorization);
     return this.sellerCouriers.preferences(seller);
@@ -1964,26 +2053,31 @@ export class DeliveryService {
 
   async sellerRedxAreas(authorization: string | undefined, filter?: { postCode?: string; districtName?: string }) {
     const { seller } = await this.sellerContext(authorization);
+    await this.courierPermissions.assertOwnIntegration(seller.id);
     return this.sellerCouriers.redxAreas(seller, filter);
   }
 
   async sellerRedxPickupStores(authorization: string | undefined) {
     const { seller } = await this.sellerContext(authorization);
+    await this.courierPermissions.assertOwnIntegration(seller.id);
     return this.sellerCouriers.redxPickupStores(seller);
   }
 
   async sellerRedxChargeQuote(authorization: string | undefined, input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }) {
     const { seller } = await this.sellerContext(authorization);
+    await this.courierPermissions.assertOwnIntegration(seller.id);
     return this.sellerCouriers.redxChargeQuote(seller, input);
   }
 
   async createSellerRedxPickupStore(authorization: string | undefined, input: { name: string; phone: string; address: string; areaId: number }) {
     const { seller } = await this.sellerContext(authorization);
+    await this.courierPermissions.assertOwnIntegration(seller.id);
     return this.sellerCouriers.createRedxPickupStore(seller, input);
   }
 
   async sellerRedxPickupStoreInfo(authorization: string | undefined, storeId: string) {
     const { seller } = await this.sellerContext(authorization);
+    await this.courierPermissions.assertOwnIntegration(seller.id);
     return this.sellerCouriers.redxPickupStoreInfo(seller, storeId);
   }
 
@@ -2191,9 +2285,9 @@ export class DeliveryService {
     sellerCourierAccountId: string | null,
     idempotencyKey: string,
     message: string,
-    sessionId: string,
+    actor: { sessionId: string | null; seller: { id: string } },
   ) {
-    const shipment = await sellerWriteTx(this.prisma, sessionId, async (tx) => {
+    const shipment = await this.bookingWriteTx(actor, async (tx) => {
       const saved = await tx.courierShipment.upsert({
       where: { sellerOrderId },
       create: {
@@ -2227,7 +2321,7 @@ export class DeliveryService {
     });
     const attemptNumber = shipment.bookingAttempts;
     if (attemptNumber >= 3) {
-      await sellerWriteTx(this.prisma, sessionId, (tx) => tx.adminNotification.create({
+      await this.bookingWriteTx(actor, (tx) => tx.adminNotification.create({
         data: {
           type: "COURIER_BOOKING_FAILED",
           title: `${COURIER_LABELS[provider]} booking keeps failing`,
@@ -2253,10 +2347,10 @@ export class DeliveryService {
     provider: CourierProvider;
     sellerCourierAccountId: string | null;
     idempotencyKey: string;
-    sessionId: string;
+    actor: { sessionId: string | null; seller: { id: string } };
   }): Promise<{ replayed: Prisma.CourierShipmentGetPayload<Record<string, never>> } | null> {
     return withSerializableRetry(this.prisma, async (tx) => {
-      await lockSellerSessionForWrite(tx, input.sessionId);
+      await this.guardBookingWrite(tx, input.actor);
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId: input.sellerOrderId } });
       if (existing?.provider && existing.trackingNumber?.trim() && !existing.cancelledAt) {
         return { replayed: existing };
@@ -2312,7 +2406,21 @@ export class DeliveryService {
    * Re-booking the same seller order returns the parcel already booked.
    */
   async bookDelivery(authorization: string | undefined, sellerOrderId: string, providerInput: string, note?: string, pickupAddressId?: string) {
-    const { userId, seller, sessionId } = await this.sellerContext(authorization);
+    const actor = await this.sellerContext(authorization);
+    return this.bookDeliveryAs(actor, sellerOrderId, providerInput, note, pickupAddressId);
+  }
+
+  /** System auto-booking entry: same booking path, approved-seller actor. */
+  async bookDeliveryForSystem(sellerId: string, sellerOrderId: string, providerInput: string, note?: string) {
+    const actor = await this.bookingActorForSeller(sellerId);
+    return this.bookDeliveryAs(actor, sellerOrderId, providerInput, note);
+  }
+
+  private async bookDeliveryAs(
+    actor: { userId: string; sessionId: string | null; seller: { id: string; storeName: string }; system?: boolean },
+    sellerOrderId: string, providerInput: string, note?: string, pickupAddressId?: string,
+  ) {
+    const { userId, seller, sessionId } = actor;
     const provider = parseProvider(providerInput);
     if (!provider) throw new BadRequestException("Choose a delivery partner.");
 
@@ -2320,7 +2428,7 @@ export class DeliveryService {
       where: { id: sellerOrderId, sellerId: seller.id },
       include: {
         shipment: true,
-        items: { select: { productNameEn: true, quantity: true, cancelledQuantity: true } },
+        items: { select: { productNameEn: true, quantity: true, cancelledQuantity: true, lineTotalPaisa: true } },
         order: {
           select: {
             id: true,
@@ -2354,7 +2462,9 @@ export class DeliveryService {
       }
       // Retry cooldown: after repeated failures the seller must wait before
       // the next try. This stops unlimited retries against one courier.
-      const cooldown = this.bookingCooldownSeconds(sellerOrder.shipment.bookingAttempts);
+      // The auto-booking queue has its own backoff; the seller cooldown
+      // must not block a queued system retry or a fallback partner.
+      const cooldown = actor.system ? 0 : this.bookingCooldownSeconds(sellerOrder.shipment.bookingAttempts);
       if (cooldown > 0) {
         const lastAttempt = await this.prisma.courierBookingAttempt.findFirst({
           where: { sellerOrderId, success: false },
@@ -2368,7 +2478,7 @@ export class DeliveryService {
         }
       }
       if (priorProvider !== provider && !sellerOrder.shipment.cancelledAt) {
-        await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`, sessionId).catch(() => undefined);
+        await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`, actor).catch(() => undefined);
       }
     }
     if (!["ACCEPTED", "PROCESSING", "SHIPPED"].includes(sellerOrder.status)) {
@@ -2464,16 +2574,25 @@ export class DeliveryService {
       .slice(0, 200) || "ANAN order";
     // A pre-order that already took an advance only collects the balance at the
     // door, so the courier must never ask for the full price again.
+    // COD cash for THIS parcel only: a multi-seller order's cash due is
+    // split across parcels (splitCodDue), otherwise every courier would
+    // collect the whole order amount from the customer.
+    const codSiblings = sellerOrder.order.paymentMethod === "CASH_ON_DELIVERY" && typeof this.prisma.sellerOrder.findMany === "function"
+      ? await this.prisma.sellerOrder.findMany({
+          where: { orderId: sellerOrder.order.id },
+          select: { id: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true },
+        })
+      : [{ id: sellerOrder.id, subtotalPaisa: sellerOrder.subtotalPaisa, platformFundedDiscountPaisa: sellerOrder.platformFundedDiscountPaisa, deliveryFeePaisa: sellerOrder.deliveryFeePaisa }];
     const codAmountPaisa =
       sellerOrder.order.paymentMethod === "CASH_ON_DELIVERY"
-        ? (sellerOrder.order.codDuePaisa ?? sellerOrder.order.totalPaisa)
+        ? splitCodDue(codSiblings, sellerOrder.order.codDuePaisa ?? sellerOrder.order.totalPaisa, sellerOrder.id)
         : 0n;
     const itemQuantity = sellerOrder.items.reduce((sum, i) => sum + Math.max(0, i.quantity - (i.cancelledQuantity ?? 0)), 0);
 
     const storeId =
       provider === "PATHAO"
         ? await this.pathaoStoreIdFor(resolved.choice.accountType, location.storeId ?? ids.pathaoStoreId, setting?.storeId)
-        : provider === "REDX" ? (location.storeId ?? ids.redxStoreId ?? setting?.storeId ?? "") :
+        : provider === "REDX" ? (location.storeId ?? (await this.defaultRedxStoreId(seller.id)) ?? ids.redxStoreId ?? setting?.storeId ?? "") :
           provider === "CARRYBEE" ? (location.storeId ?? ids.carrybeeStoreId ?? setting?.storeId ?? "") :
             (setting?.storeId ?? "");
     // An empty or invalid Pathao store is refused before any token or booking
@@ -2493,7 +2612,7 @@ export class DeliveryService {
     // token comes from the shared Pathao token service for that scope only.
     const pathaoContext =
       provider === "PATHAO"
-        ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds, { kind: "seller", sessionId })
+        ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds, sessionId ? { kind: "seller", sessionId } : undefined)
         : null;
 
     const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
@@ -2519,6 +2638,12 @@ export class DeliveryService {
       recipientArea: ids.ecourierArea ?? recipient.area ?? recipient.upazila ?? undefined,
       recipientZip: ids.ecourierZip ?? recipient.postalCode ?? undefined,
       parcelWeightGrams: weightGrams,
+      parcelValuePaisa: sellerOrder.subtotalPaisa,
+      parcelItems: sellerOrder.items.map((i) => ({
+        name: i.productNameEn,
+        quantity: Math.max(0, i.quantity - (i.cancelledQuantity ?? 0)),
+        valuePaisa: i.lineTotalPaisa ?? 0n,
+      })).filter((i) => i.quantity > 0),
       recipientAltPhone: recipient.altPhone ?? undefined,
       specialInstruction: recipient.note ?? undefined,
     };
@@ -2542,7 +2667,7 @@ export class DeliveryService {
       provider,
       sellerCourierAccountId: sellerAccount?.id ?? null,
       idempotencyKey,
-      sessionId,
+      actor,
     });
     if (claim?.replayed) {
       const existing = claim.replayed as { provider: CourierProvider };
@@ -2551,7 +2676,7 @@ export class DeliveryService {
     let booking;
     // External provider call: re-check the seller session immediately before
     // sending, so a revoke/suspension mid-request cannot book a new parcel.
-    await recheckSellerWrite(this.prisma, sessionId);
+    await this.recheckBookingActor(actor);
     try {
       booking = provider === "STEADFAST"
         ? await this.bookSteadfastDirect({
@@ -2569,7 +2694,7 @@ export class DeliveryService {
           : await this.client.book(provider, bookingInput, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
-      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, sessionId).catch(() => undefined);
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, actor).catch(() => undefined);
       if (message.includes("BOOKING_UNKNOWN")) {
         await this.recordIncidentBestEffort({
           code: "COURIER_BOOKING_TIMEOUT",
@@ -2588,7 +2713,7 @@ export class DeliveryService {
       }
       throw new ServiceUnavailableException(message);
     }
-    await sellerWriteTx(this.prisma, sessionId, (tx) =>
+    await this.bookingWriteTx(actor, (tx) =>
       tx.sellerPickupAddress.update({ where: { id: pickup.id }, data: { lastUsedAt: new Date() } }),
     ).catch(() => undefined);
     // Paperfly never returns its own charge, so estimate it from the rate
@@ -2610,7 +2735,7 @@ export class DeliveryService {
     const effectiveCharge = booking.deliveryChargePaisa ?? paperflyCharge;
     if (!booking.consignmentId && !booking.trackingNumber) {
       const message = `${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`;
-      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, sessionId).catch(() => undefined);
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, actor).catch(() => undefined);
       await this.recordIncidentBestEffort({
         code: "COURIER_BOOKING_TIMEOUT",
         title: "Courier booking returned no tracking number",
@@ -2628,8 +2753,14 @@ export class DeliveryService {
       throw new ServiceUnavailableException(message);
     }
 
+    const registryPartner = await Promise.resolve()
+      .then(() => this.prisma.deliveryPartner.findFirst({
+        where: { ownerType: "PLATFORM", kind: "BUILTIN", provider },
+        select: { id: true },
+      }))
+      .catch(() => null);
     const shipment = await withSerializableRetry(this.prisma, async (tx) => {
-      await lockSellerSessionForWrite(tx, sessionId);
+      await this.guardBookingWrite(tx, actor);
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
       // Only a different LIVE parcel wins. A failure/claim row (provider
       // set, no tracking) or a cancelled row must be overwritten by this
@@ -2663,6 +2794,8 @@ export class DeliveryService {
           addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,
+          partnerId: registryPartner?.id ?? null,
+          autoBookingStatus: actor.system ? "BOOKED" : undefined,
           bookingAttempts: 1,
           parcelWeightGrams: sellerOrder.parcelWeightGrams ?? undefined,
           parcelLengthCm: sellerOrder.parcelLengthCm ?? undefined,
@@ -2699,6 +2832,9 @@ export class DeliveryService {
           addressSnapshotVersion: sellerOrder.order.addressSnapshotVersion ?? 1,
           bookingReference: merchantOrderId,
           idempotencyKey,
+          partnerId: registryPartner?.id ?? undefined,
+          autoBookingStatus: actor.system ? "BOOKED" : undefined,
+          nextAutoRetryAt: null,
           bookingAttempts: { increment: 1 },
           parcelWeightGrams: sellerOrder.parcelWeightGrams ?? undefined,
           parcelLengthCm: sellerOrder.parcelLengthCm ?? undefined,
@@ -2720,7 +2856,7 @@ export class DeliveryService {
         data: {
           orderId: sellerOrder.order.id,
           actorUserId: userId,
-          actorRole: "SELLER",
+          actorRole: sessionId ? "SELLER" : "SYSTEM",
           eventType: "COURIER_BOOKED",
           note: `${COURIER_LABELS[provider]} parcel booked (${booking.trackingNumber}).`,
           metadata: { sellerOrderId, provider, consignmentId: booking.consignmentId, trackingNumber: booking.trackingNumber },
@@ -2793,9 +2929,195 @@ export class DeliveryService {
     return { shipment, message: `${COURIER_LABELS[provider]} parcel booked. Tracking number ${booking.trackingNumber}.` };
   }
 
+
+  /** Seller default RedX pickup store (pickup_store_id), if mapped. */
+  private async defaultRedxStoreId(sellerId: string): Promise<string | null> {
+    const own = await this.courierPermissions.ownIntegrationEnabled(sellerId).catch(() => ({ enabled: false }));
+    if (!own.enabled) return null;
+    const row = await Promise.resolve()
+      .then(() => this.prisma.sellerRedxPickupStore.findFirst({
+        where: { sellerId }, orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+        select: { redxStoreId: true },
+      }))
+      .catch(() => null);
+    return row?.redxStoreId ?? null;
+  }
+
+  // ------------------------------------------------ automatic delivery
+
+  /** Built-in registry rows mirror CourierSetting enable/mode (one truth). */
+  async ensureBuiltinPartners() {
+    const settings = await this.settings();
+    const existing = await this.prisma.deliveryPartner.findMany({ where: { ownerType: "PLATFORM", kind: "BUILTIN" } });
+    const priorities: Record<string, number> = { STEADFAST: 10, PATHAO: 20, REDX: 30, PAPERFLY: 40, CARRYBEE: 50, ECOURIER: 60 };
+    for (const provider of COURIER_PROVIDERS) {
+      if (existing.some((row) => row.provider === provider)) continue;
+      const setting = settings.find((row) => row.provider === provider);
+      await this.prisma.deliveryPartner.create({
+        data: {
+          ownerType: "PLATFORM", kind: "BUILTIN", provider,
+          name: COURIER_LABELS[provider], phone: "",
+          coverageZones: ["ALL_BANGLADESH"], coverageDistricts: [],
+          enabled: setting?.enabled ?? false, priority: priorities[provider],
+          environment: setting?.environment ?? "production",
+          credentialEnvPrefix: provider,
+        },
+      }).catch(() => undefined);
+    }
+    return this.prisma.deliveryPartner.findMany({ where: { ownerType: "PLATFORM" }, orderBy: [{ priority: "asc" }, { createdAt: "asc" }] });
+  }
+
+  /**
+   * Queue automatic booking for one seller parcel. Called when the seller
+   * accepts (order confirmed; COD confirmed at placement, prepaid confirmed
+   * at payment — acceptance is the first moment a parcel can exist) and
+   * again when the parcel is marked ready. A seller who explicitly chose
+   * MANUAL booking mode is respected; no preference row means automatic.
+   */
+  async queueAutoBooking(sellerOrderId: string, reason: string) {
+    const sellerOrder = await this.prisma.sellerOrder.findUnique({
+      where: { id: sellerOrderId },
+      select: { id: true, sellerId: true, status: true, parcelReadyAt: true, shipment: { select: { id: true, trackingNumber: true, cancelledAt: true, autoBookingStatus: true } }, order: { select: { status: true, paymentMethod: true, paymentStatus: true } } },
+    });
+    if (!sellerOrder || sellerOrder.order.status === "CANCELLED") return { queued: false, reason: "order-cancelled-or-missing" };
+    if (!["ACCEPTED", "PROCESSING"].includes(sellerOrder.status)) return { queued: false, reason: "not-accepted" };
+    if (sellerOrder.order.paymentMethod !== "CASH_ON_DELIVERY" && sellerOrder.order.paymentStatus !== "PAID" && sellerOrder.order.paymentStatus !== "PARTIALLY_PAID") {
+      return { queued: false, reason: "prepaid-not-paid" };
+    }
+    const prefs = await this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: sellerOrder.sellerId }, select: { bookingMode: true } });
+    if (prefs?.bookingMode === "MANUAL") return { queued: false, reason: "seller-manual-mode" };
+    if (sellerOrder.shipment?.trackingNumber?.trim() && !sellerOrder.shipment.cancelledAt) return { queued: false, reason: "already-booked" };
+    await this.ensureBuiltinPartners().catch(() => undefined);
+    const now = new Date();
+    await this.prisma.courierShipment.upsert({
+      where: { sellerOrderId },
+      create: {
+        sellerOrderId, courierName: "Auto-booking queued", trackingNumber: "",
+        status: "LABEL_CREATED", autoBookingStatus: "QUEUED",
+        nextAutoRetryAt: sellerOrder.parcelReadyAt ? now : null,
+        lastAutoBookingError: null,
+      },
+      update: {
+        autoBookingStatus: "QUEUED",
+        ...(sellerOrder.parcelReadyAt ? { nextAutoRetryAt: now } : {}),
+      },
+    });
+    if (sellerOrder.parcelReadyAt) {
+      return this.attemptAutoBook(sellerOrderId, reason);
+    }
+    return { queued: true, reason: "waiting-parcel-ready" };
+  }
+
+  /**
+   * Try partners in rule order: seller's preferred/own account provider
+   * first, then enabled platform partners by Admin priority covering the
+   * zone. Failure falls through to the next partner; total failure waits
+   * in the retry queue with backoff, then stops for manual handling.
+   */
+  async attemptAutoBook(sellerOrderId: string, reason = "auto") {
+    const sellerOrder = await this.prisma.sellerOrder.findUnique({
+      where: { id: sellerOrderId },
+      select: {
+        id: true, sellerId: true, status: true, parcelReadyAt: true, deliveryZone: true,
+        shipment: { select: { id: true, trackingNumber: true, cancelledAt: true, autoBookingAttempts: true } },
+        order: { select: { status: true, addressSnapshot: true } },
+      },
+    });
+    if (!sellerOrder) return { queued: false, reason: "missing" };
+    if (sellerOrder.shipment?.trackingNumber?.trim() && !sellerOrder.shipment.cancelledAt) return { queued: false, reason: "already-booked" };
+    if (!sellerOrder.parcelReadyAt) return { queued: true, reason: "waiting-parcel-ready" };
+    const address = (sellerOrder.order.addressSnapshot ?? {}) as Record<string, unknown>;
+    const district = typeof address.district === "string" ? address.district : null;
+    const zone = sellerOrder.deliveryZone ?? (district?.toLowerCase() === "dhaka" ? "INSIDE_DHAKA" : district ? "OUTSIDE_DHAKA" : null);
+    const [partners, prefs] = await Promise.all([
+      this.ensureBuiltinPartners(),
+      this.prisma.sellerCourierPreferences.findUnique({ where: { sellerId: sellerOrder.sellerId }, select: { defaultCourierAccountId: true } }),
+    ]);
+    const ownIntegration = await this.courierPermissions.ownIntegrationEnabled(sellerOrder.sellerId).catch(() => ({ enabled: false }));
+    let preferredProvider: string | null = null;
+    if (ownIntegration.enabled && prefs?.defaultCourierAccountId) {
+      const account = await this.prisma.sellerCourierAccount.findFirst({ where: { id: prefs.defaultCourierAccountId, sellerId: sellerOrder.sellerId, isActive: true }, select: { provider: true } });
+      preferredProvider = account?.provider ?? null;
+    }
+    if (ownIntegration.enabled && !preferredProvider) {
+      const own = await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: sellerOrder.sellerId, isActive: true, connectionStatus: "CONNECTED", isDefault: true }, select: { provider: true } });
+      preferredProvider = own?.provider ?? null;
+    }
+    const candidates = rankPartners(
+      ownIntegration.enabled ? partners : partners.filter((partner) => partner.ownerType === "PLATFORM"),
+      { sellerId: sellerOrder.sellerId, zone, district, preferredProvider },
+    )
+      .filter((partner) => partner.provider);
+    const errors: string[] = [];
+    for (const partner of candidates) {
+      try {
+        const booked = await this.bookDeliveryForSystem(sellerOrder.sellerId, sellerOrderId, partner.provider!, `Automatic booking (${reason}) via ${partner.name}.`);
+        await this.prisma.courierShipment.updateMany({
+          where: { sellerOrderId },
+          data: { partnerId: partner.id, autoBookingStatus: "BOOKED", nextAutoRetryAt: null, lastAutoBookingError: null },
+        }).catch(() => undefined);
+        return { queued: false, booked: true, provider: partner.provider, partnerId: partner.id, message: booked.message };
+      } catch (error) {
+        errors.push(`${partner.name}: ${error instanceof Error ? error.message.slice(0, 160) : "booking failed"}`);
+      }
+    }
+    const attempts = (sellerOrder.shipment?.autoBookingAttempts ?? 0) + 1;
+    const backoff = attempts >= MAX_AUTO_BOOK_ATTEMPTS ? null : autoBookBackoffMs(attempts);
+    const message = candidates.length
+      ? `Automatic booking failed with every enabled partner. ${errors.join(" | ").slice(0, 420)}`
+      : "No enabled delivery partner covers this destination. Enable a partner in Admin → Delivery → Partners, or book manually.";
+    await this.prisma.courierShipment.upsert({
+      where: { sellerOrderId },
+      create: { sellerOrderId, courierName: "Auto-booking queued", trackingNumber: "", status: "LABEL_CREATED", autoBookingStatus: backoff ? "QUEUED" : "FAILED", autoBookingAttempts: attempts, nextAutoRetryAt: backoff ? new Date(Date.now() + backoff) : null, lastAutoBookingError: message },
+      update: { autoBookingStatus: backoff ? "QUEUED" : "FAILED", autoBookingAttempts: attempts, nextAutoRetryAt: backoff ? new Date(Date.now() + backoff) : null, lastAutoBookingError: message },
+    }).catch(() => undefined);
+    if (!backoff) {
+      await this.prisma.adminNotification.create({
+        data: {
+          type: "AUTO_BOOKING_FAILED", title: "Automatic delivery booking needs manual handling",
+          message: `Seller order ${sellerOrderId}: ${message.slice(0, 300)}`,
+          targetType: "SELLER_ORDER", targetId: sellerOrderId,
+          dedupeKey: `auto-booking-failed:${sellerOrderId}:${attempts}`,
+        },
+      }).catch(() => undefined);
+    }
+    return { queued: Boolean(backoff), booked: false, attempts, message };
+  }
+
+  /** Retry-queue sweep (worker + Admin button). Bounded batch. */
+  async processAutoBookingQueue(limit = 25) {
+    const due = await this.prisma.courierShipment.findMany({
+      where: { autoBookingStatus: "QUEUED", nextAutoRetryAt: { lte: new Date() }, cancelledAt: null },
+      orderBy: { nextAutoRetryAt: "asc" }, take: Math.min(100, Math.max(1, limit)),
+      select: { sellerOrderId: true },
+    });
+    let booked = 0; let failed = 0;
+    for (const row of due) {
+      try {
+        const result = await this.attemptAutoBook(row.sellerOrderId, "retry-queue");
+        if ("booked" in result && result.booked) booked += 1; else failed += 1;
+      } catch { failed += 1; }
+    }
+    return { checked: due.length, booked, failed };
+  }
+
   /** Cancel the courier booking (where the courier supports it) and clear the parcel. */
   async cancelBooking(authorization: string | undefined, sellerOrderId: string, reason?: string) {
-    const { userId, seller, sessionId } = await this.sellerContext(authorization);
+    const actor = await this.sellerContext(authorization);
+    return this.cancelBookingAs(actor, sellerOrderId, reason);
+  }
+
+  /** Admin/system override cancel for rebook/change-partner (audited by caller). */
+  async cancelBookingForSystem(sellerId: string, sellerOrderId: string, reason?: string) {
+    const actor = await this.bookingActorForSeller(sellerId);
+    return this.cancelBookingAs(actor, sellerOrderId, reason);
+  }
+
+  private async cancelBookingAs(
+    actor: { userId: string; sessionId: string | null; seller: { id: string; storeName: string } },
+    sellerOrderId: string, reason?: string,
+  ) {
+    const { userId, seller, sessionId } = actor;
     const shipment = await this.prisma.courierShipment.findFirst({
       where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
       include: { sellerOrder: { select: { orderId: true } } },
@@ -2814,7 +3136,7 @@ export class DeliveryService {
     }
 
     const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
-    await recheckSellerWrite(this.prisma, sessionId);
+    await this.recheckBookingActor(actor);
     try {
       await this.client.cancel(shipment.provider, shipment.consignmentId ?? shipment.trackingNumber, reason?.trim().slice(0, 300) || "Seller cancelled the delivery.", shipment.merchantOrderId ?? undefined, overrides);
     } catch (error) {
@@ -2825,7 +3147,7 @@ export class DeliveryService {
     }
 
     const updated = await withSerializableRetry(this.prisma, async (tx) => {
-      await lockSellerSessionForWrite(tx, sessionId);
+      await this.guardBookingWrite(tx, actor);
       const row = await tx.courierShipment.update({
         where: { id: shipment.id },
         data: {
@@ -2840,9 +3162,9 @@ export class DeliveryService {
         data: {
           orderId: shipment.sellerOrder.orderId,
           actorUserId: userId,
-          actorRole: "SELLER",
+          actorRole: sessionId ? "SELLER" : "SYSTEM",
           eventType: "COURIER_BOOKING_CANCELLED",
-          note: `Seller cancelled the ${COURIER_LABELS[shipment.provider!]} delivery.`,
+          note: `${sessionId ? "Seller" : "Admin/system"} cancelled the ${COURIER_LABELS[shipment.provider!]} delivery.${reason?.trim() ? ` Reason: ${reason.trim().slice(0, 200)}` : ""}`,
           metadata: { sellerOrderId, provider: shipment.provider },
         },
       });
@@ -2925,6 +3247,23 @@ export class DeliveryService {
         deliveryMode: sellerOrder.deliveryMode,
         baseFeePaisa: sellerOrder.deliveryBaseFeePaisa?.toString() ?? null,
         subsidyPaisa: sellerOrder.deliverySubsidyPaisa?.toString() ?? null,
+        // Customer delivery breakdown: what they were charged and why.
+        // Courier actual cost / seller payable are never customer data.
+        deliveryBreakdown: {
+          productPaisa: sellerOrder.subtotalPaisa.toString(),
+          deliveryChargedPaisa: sellerOrder.deliveryFeePaisa.toString(),
+          deliveryGrossPaisa: sellerOrder.deliveryGrossFeePaisa?.toString() ?? null,
+          codFeePaisa: sellerOrder.deliveryCodFeePaisa?.toString() ?? null,
+          weightFeePaisa: sellerOrder.deliveryWeightFeePaisa?.toString() ?? null,
+          zone: sellerOrder.deliveryZone,
+          bearer: sellerOrder.deliveryBearer,
+          reason: sellerOrder.deliveryReason,
+          partnerName: sellerOrder.shipment?.manualPartnerName ?? sellerOrder.shipment?.courierName ?? null,
+          trackingNumber: sellerOrder.shipment?.trackingNumber || null,
+          cashToPayAtDoorPaisa: order.paymentMethod === "CASH_ON_DELIVERY"
+            ? (sellerOrder.codSettlement?.expectedAmountPaisa ?? sellerOrder.shipment?.codAmountPaisa)?.toString() ?? null
+            : "0",
+        },
         billableWeightGrams: sellerOrder.billableWeightGrams,
         rider: sellerOrder.deliveryAssignments?.[0] ? { name: sellerOrder.deliveryAssignments[0].rider.name, status: sellerOrder.deliveryAssignments[0].status } : null,
         shipment: sellerOrder.shipment
@@ -3297,6 +3636,31 @@ export class DeliveryService {
               body: `Order ${shipment.sellerOrder.orderId.slice(-10).toUpperCase()}: ${label} says your parcel is ${statusWords}.${update.description ? ` ${update.description.slice(0, 160)}` : ""}`,
             }],
             skipDuplicates: true,
+          });
+        }
+      }
+      // RedX `paid`: the merchant has been paid for this parcel. That is
+      // remittance evidence for COD already collected — move it to REMITTED
+      // at the collected amount (never invent an amount; a collected-vs-
+      // expected mismatch stays flagged for reconciliation).
+      if (shipment.provider === "REDX" && update.providerStatus.trim().toLowerCase() === "paid") {
+        const cod = await tx.codSettlement.findUnique({ where: { sellerOrderId } });
+        if (cod && ["COLLECTED", "REMITTANCE_PENDING"].includes(cod.status) && cod.collectedAmountPaisa !== null) {
+          const mismatch = cod.collectedAmountPaisa !== cod.expectedAmountPaisa;
+          await tx.codSettlement.updateMany({
+            where: { id: cod.id, status: cod.status },
+            data: {
+              remittedAmountPaisa: cod.collectedAmountPaisa, remittedAt: now,
+              status: mismatch ? "RECONCILIATION_REQUIRED" : "REMITTED",
+              ...(mismatch ? { discrepancyNote: "RedX reported paid, but collected COD differs from expected." } : {}),
+            },
+          });
+          await tx.orderEvent.create({
+            data: {
+              orderId: shipment.sellerOrder.orderId, actorRole: "SYSTEM", eventType: "COD_REMITTED",
+              note: `RedX reported paid; COD remittance recorded at collected amount ${cod.collectedAmountPaisa.toString()} paisa.`,
+              metadata: { sellerOrderId, codSettlementId: cod.id },
+            },
           });
         }
       }
@@ -3869,26 +4233,8 @@ export class DeliveryService {
       where: { orderId: so.orderId },
       select: { id: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, deliveryFeePaisa: true },
     });
-    if (siblings.length <= 1) return (so.order?.codDuePaisa ?? so.order?.totalPaisa) as bigint;
-    const weights = siblings.map((s) => s.subtotalPaisa + (s.platformFundedDiscountPaisa ?? 0n) + s.deliveryFeePaisa);
-    const total = weights.reduce((sum, w) => sum + w, 0n);
-    const codDue = (so.order?.codDuePaisa ?? total) as bigint;
-    if (total <= 0n || codDue <= 0n) return codDue / BigInt(siblings.length);
-    // Proportional split, largest remainder first, so the parts add up
-    // to the order cash due exactly.
-    const raw = weights.map((w) => (codDue * w) / total);
-    const rems = weights.map((w) => (codDue * w) % total);
-    let remainder = codDue - raw.reduce((sum, v) => sum + v, 0n);
-    const order = rems
-      .map((rem, i) => ({ rem, i }))
-      .sort((a, b) => (b.rem > a.rem ? 1 : b.rem < a.rem ? -1 : 0));
-    const extra = new Map<number, bigint>();
-    for (let k = 0; k < Number(remainder); k += 1) {
-      const idx = order[k].i;
-      extra.set(idx, (extra.get(idx) ?? 0n) + 1n);
-    }
-    const myIdx = siblings.findIndex((s) => s.id === so.id);
-    return raw[myIdx] + (extra.get(myIdx) ?? 0n);
+    const total = siblings.reduce((sum, x) => sum + x.subtotalPaisa + (x.platformFundedDiscountPaisa ?? 0n) + x.deliveryFeePaisa, 0n);
+    return splitCodDue(siblings, (so.order?.codDuePaisa ?? total) as bigint, so.id);
   }
 
   private async recordDeliveredEffects(tx: Prisma.TransactionClient, sellerOrderId: string, subtotalPaisa: bigint) {

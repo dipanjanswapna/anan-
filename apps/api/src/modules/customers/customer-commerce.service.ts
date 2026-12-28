@@ -602,11 +602,29 @@ export class CustomerCommerceService {
       await (tx.sellerDeliverySetting?.findMany({
         where: { sellerId: { in: [...groups.keys()] } },
       }).catch(() => []) ?? []);
+    // Governance: when Admin switches seller own-integration OFF (global
+    // or per-seller), the seller fee mode is hidden and the platform rate
+    // prices — saved seller settings are preserved for re-enable.
+    const ownIntegrationRows: Array<{ key: string; allowSellerOwnCredentials: boolean | null; allowSellerCourierConnection: boolean | null }> =
+      await (tx.courierPermission?.findMany({
+        where: { key: { in: ["GLOBAL", ...[...groups.keys()].map((id) => `SELLER:${id}`)] } },
+        select: { key: true, allowSellerOwnCredentials: true, allowSellerCourierConnection: true },
+      }).catch(() => []) ?? []);
+    const globalOwn = ownIntegrationRows.find((row) => row.key === "GLOBAL");
+    // Fee modes follow PR140 defaults (seller override on) until Admin
+    // explicitly switches own-integration off — an absent global row is
+    // not a switch-off for pricing, unlike courier credentials which
+    // default off.
+    const ownIntegrationOn = (sellerId: string) =>
+      !(globalOwn && (globalOwn.allowSellerOwnCredentials === false || globalOwn.allowSellerCourierConnection === false)) &&
+      ownIntegrationRows.find((row) => row.key === `SELLER:${sellerId}`)?.allowSellerOwnCredentials !== false;
     const sellerSettingOf = (sellerId: string): SellerDeliverySetting =>
-      effectiveSellerSetting(
-        sellerSettingRows.find((row) => row.sellerId === sellerId) as SellerDeliverySetting | undefined,
-        deliveryPolicy,
-      );
+      ownIntegrationOn(sellerId)
+        ? effectiveSellerSetting(
+            sellerSettingRows.find((row) => row.sellerId === sellerId) as SellerDeliverySetting | undefined,
+            deliveryPolicy,
+          )
+        : effectiveSellerSetting(undefined, deliveryPolicy);
     for (const group of groups.values()) {
       group.subtotalPaisa = 0n;
       for (const line of group.lines) {
@@ -1439,6 +1457,7 @@ export class CustomerCommerceService {
             seller: { select: { storeName: true, storeSlug: true } },
             items: true,
             shipment: { include: { events: { orderBy: { occurredAt: "asc" } } } },
+            deliverySubsidies: { select: { amountPaisa: true, funding: true, sellerSharePaisa: true, platformSharePaisa: true, source: true } },
             deliveryAssignments: { where: { status: { in: ["ASSIGNED", "PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED"] } }, orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true, rider: { select: { name: true } } } },
             returnRequest: true,
           },
@@ -1480,6 +1499,27 @@ export class CustomerCommerceService {
             storeName: detail?.seller.storeName ?? null,
             storeSlug: detail?.seller.storeSlug ?? null,
             deliveryMode: detail?.deliveryMode ?? null,
+            // Customer delivery breakdown (charged fee + why + partner).
+            // Courier actual cost and seller payable stay server-side.
+            deliveryBreakdown: detail ? {
+              productPaisa: detail.subtotalPaisa.toString(),
+              deliveryChargedPaisa: detail.deliveryFeePaisa.toString(),
+              deliveryGrossPaisa: detail.deliveryGrossFeePaisa?.toString() ?? null,
+              codFeePaisa: detail.deliveryCodFeePaisa?.toString() ?? null,
+              weightFeePaisa: detail.deliveryWeightFeePaisa?.toString() ?? null,
+              zone: detail.deliveryZone, bearer: detail.deliveryBearer, reason: detail.deliveryReason,
+              waivedPaisa: (detail.deliverySubsidies ?? []).reduce((sum, x) => sum + x.amountPaisa, 0n).toString(),
+              waivedFunding: (detail.deliverySubsidies ?? []).length
+                ? { funding: detail.deliverySubsidies[0].funding, source: detail.deliverySubsidies[0].source,
+                    sellerSharePaisa: detail.deliverySubsidies.reduce((sum, x) => sum + x.sellerSharePaisa, 0n).toString(),
+                    platformSharePaisa: detail.deliverySubsidies.reduce((sum, x) => sum + x.platformSharePaisa, 0n).toString() }
+                : null,
+              partnerName: detail.shipment?.manualPartnerName ?? detail.shipment?.courierName ?? null,
+              trackingNumber: detail.shipment?.trackingNumber || null,
+              cashToPayAtDoorPaisa: order.paymentMethod === "CASH_ON_DELIVERY"
+                ? detail.shipment?.codAmountPaisa?.toString() ?? (detail.subtotalPaisa + detail.deliveryFeePaisa).toString()
+                : "0",
+            } : null,
             rider: detail?.deliveryAssignments?.[0] ? { name: detail.deliveryAssignments[0].rider.name, status: detail.deliveryAssignments[0].status } : null,
                         returnRequest: source
               ? { ...source, refundAmountPaisa: source.refundAmountPaisa?.toString() ?? null, subsidyReversalPaisa: source.subsidyReversalPaisa?.toString() ?? null, subsidySellerSharePaisa: source.subsidySellerSharePaisa?.toString() ?? null, subsidyPlatformSharePaisa: source.subsidyPlatformSharePaisa?.toString() ?? null, gatewayRefund: (() => { const row = gatewayRefunds.find((g: { returnRequestId?: string | null }) => g.returnRequestId === source.id); return row ? { status: row.status, provider: row.provider, amountPaisa: row.amountPaisa.toString(), createdAt: row.createdAt.toISOString(), verifiedAt: row.verifiedAt?.toISOString() ?? null } : null; })() }
