@@ -14,6 +14,10 @@ import { CartItemDto } from "./dto/cart-item.dto";
 import { assertPhoneVerified, lockSessionForWrite } from "./customer-session";
 import { CheckoutDto, CheckoutQuoteDto } from "./dto/checkout.dto";
 import { resolveDeliveryRate } from "./delivery-pricing";
+import {
+  DEFAULT_POLICY, deliveryBearer, effectiveSellerSetting, freeDeliveryRemainingPaisa,
+  resolveDeliveryZone, resolveZoneRate, type DeliveryChargePolicy, type SellerDeliverySetting,
+} from "../delivery/delivery-charge";
 import { parseWeightGrams, quotePublicDelivery } from "../delivery/public-delivery-quote";
 import { assertNotPreOrder } from "../preorder/preorder-policy";
 import {
@@ -342,23 +346,7 @@ export class CustomerCommerceService {
       where: { active: true },
       select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
     });
-    const rate = resolveDeliveryRate(rates, division);
-    if (!rate) {
-      return {
-        postcode: code,
-        division: division?.trim() || null,
-        feePaisa: null,
-        feePaisaBase: null,
-        weightFeePaisa: null,
-        feeBeforeDiscountPaisa: null,
-        freeAboveSubtotalPaisa: null,
-        freeShippingApplied: false,
-        billableWeightGrams: null,
-        subsidy: null,
-        minDays: null,
-        maxDays: null,
-      };
-    }
+    const { rate } = resolveZoneRate(rates, resolveDeliveryZone({ division }), division);
     const now = new Date();
     const rules = await this.prisma.deliveryFreeRule.findMany({
       where: {
@@ -379,6 +367,8 @@ export class CustomerCommerceService {
       product: { productId: clamp(productId), variantId: clamp(variantId), categoryId: clamp(categoryId), sellerId: clamp(sellerId) },
       minOrderRules: rules,
       productRules: rules,
+      includedWeightGrams: DEFAULT_POLICY.includedWeightGrams,
+      policyFreeAbovePaisa: DEFAULT_POLICY.freeAboveSubtotalPaisa,
     });
     return {
       postcode: code,
@@ -398,20 +388,22 @@ export class CustomerCommerceService {
     };
   }
 
-  /** Active delivery rate for an address division, read from the delivery table. */
-  private async deliveryRateFor(tx: Prisma.TransactionClient, division: string) {
-    const rates = await tx.deliveryRate.findMany({
-      where: { active: true },
-      // The weight step fee must be selected here: the delivery engine charges
-      // it per started 500 g, and the Admin pricing screen configures it.
-      select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
-    });
-    const rate = resolveDeliveryRate(rates, division);
-    if (!rate) {
-      // Fail closed: a missing rate must not silently ship for free.
-      throw new ServiceUnavailableException("Delivery charges are not configured for this address yet.");
-    }
-    return rate;
+  /** Zone rate + admin policy for an address. Editable code defaults apply
+   *  when Admin has not saved rows yet; checkout never 503s on a missing rate. */
+  private async deliveryRateFor(tx: Prisma.TransactionClient, address: { district: string; division: string }) {
+    const [rates, policyRow] = await Promise.all([
+      tx.deliveryRate.findMany({
+        where: { active: true },
+        select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
+      }),
+      tx.deliveryChargePolicy?.findUnique({ where: { id: "platform" } }).catch(() => null) ?? Promise.resolve(null),
+    ]);
+    const zone = resolveDeliveryZone(address);
+    const { rate, isFallback } = resolveZoneRate(rates, zone, address.division);
+    const policy: DeliveryChargePolicy = policyRow
+      ? { ...policyRow, isFallback: false }
+      : DEFAULT_POLICY;
+    return { rate, zone, policy, isFallback };
   }
 
   /**
@@ -434,7 +426,7 @@ export class CustomerCommerceService {
       where: { userId },
       include: {
         // Purchase-price and stock authority is the exact colour/size row.
-        variant: { select: { id: true, productId: true, colorName: true, size: true, sku: true, stockOnHand: true, pricePaisa: true } },
+        variant: { select: { id: true, productId: true, colorName: true, size: true, sku: true, stockOnHand: true, pricePaisa: true, weightGrams: true } },
         product: {
           include: {
             seller: true,
@@ -453,7 +445,7 @@ export class CustomerCommerceService {
       assertNotPreOrder(item.product.preOrderCampaign?.status);
     }
 
-    const deliveryRate = await this.deliveryRateFor(tx, address.division);
+    const { rate: deliveryRate, zone: deliveryZone, policy: deliveryPolicy } = await this.deliveryRateFor(tx, address);
     // Commission snapshot: a store rate of 0 means "not set", so the store
     // follows the platform default. Snapshotting the effective rate keeps past
     // orders immune to later rate changes and stops a zero-rate store from
@@ -497,6 +489,15 @@ export class CustomerCommerceService {
       couponShippingDiscountPaisa: bigint;
       subsidy: EngineSubsidy | null;
       billableWeightGrams: number;
+      zone: string;
+      weightFeePaisa: bigint;
+      codFeePaisa: bigint;
+      grossFeePaisa: bigint;
+      bearer: string;
+      reason: string;
+      sellerFlatShortfallPaisa: bigint;
+      freeRemainingPaisa: bigint | null;
+      freeThresholdPaisa: bigint | null;
       freeShippingApplied: boolean;
       minDays: number;
       maxDays: number;
@@ -559,6 +560,15 @@ export class CustomerCommerceService {
         couponShippingDiscountPaisa: 0n,
         subsidy: null,
         billableWeightGrams: 0,
+        zone: deliveryZone,
+        weightFeePaisa: 0n,
+        codFeePaisa: 0n,
+        grossFeePaisa: deliveryRate.feePaisa,
+        bearer: "CUSTOMER",
+        reason: "PLATFORM_RATE",
+        sellerFlatShortfallPaisa: 0n,
+        freeRemainingPaisa: null,
+        freeThresholdPaisa: null,
         freeShippingApplied: false,
         minDays: deliveryRate.minDays,
         maxDays: deliveryRate.maxDays,
@@ -588,6 +598,15 @@ export class CustomerCommerceService {
     const priced = new Map(quote.price.lines.map((line) => [line.key, line]));
     let deliveryFeePaisa = 0n;
     const pricedGroups: PricedGroup[] = [];
+    const sellerSettingRows: Array<{ sellerId: string; mode: string; insideDhakaFeePaisa: bigint | null; outsideDhakaFeePaisa: bigint | null; freeAbovePaisa: bigint | null }> =
+      await (tx.sellerDeliverySetting?.findMany({
+        where: { sellerId: { in: [...groups.keys()] } },
+      }).catch(() => []) ?? []);
+    const sellerSettingOf = (sellerId: string): SellerDeliverySetting =>
+      effectiveSellerSetting(
+        sellerSettingRows.find((row) => row.sellerId === sellerId) as SellerDeliverySetting | undefined,
+        deliveryPolicy,
+      );
     for (const group of groups.values()) {
       group.subtotalPaisa = 0n;
       for (const line of group.lines) {
@@ -673,8 +692,20 @@ export class CustomerCommerceService {
             funding: "PLATFORM",
           }
         : null;
+      const sellerSetting = sellerSettingOf(group.sellerId);
+      const policyRule: MinOrderRuleInput | null = deliveryPolicy.freeAboveSubtotalPaisa !== null
+        ? { id: "policy:free-above", thresholdPaisa: deliveryPolicy.freeAboveSubtotalPaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "PLATFORM" }
+        : null;
+      const sellerModeRule: MinOrderRuleInput | null =
+        sellerSetting.mode === "FREE"
+          ? { id: `seller-mode:${group.sellerId}`, thresholdPaisa: 0n, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" }
+          : sellerSetting.mode === "FREE_ABOVE" && sellerSetting.freeAbovePaisa !== null
+            ? { id: `seller-mode:${group.sellerId}`, thresholdPaisa: sellerSetting.freeAbovePaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" }
+            : null;
       const minOrderRules = [
         ...(legacyRule ? [legacyRule] : []),
+        ...(policyRule ? [policyRule] : []),
+        ...(sellerModeRule ? [sellerModeRule] : []),
         ...freeRules.filter((r) => r.kind === "MIN_ORDER").map(toMinOrderRule),
       ];
       const productRules = freeRules.filter((r) => r.kind === "PRODUCT").map(toProductRule);
@@ -688,7 +719,7 @@ export class CustomerCommerceService {
           sellerId: group.sellerId,
           quantity: line.quantity,
           netPaisa: line.lineTotalPaisa - line.discountPaisa,
-          weightGrams: cartItem?.product.weightGrams ?? null,
+          weightGrams: cartItem?.variant?.weightGrams ?? cartItem?.product.weightGrams ?? deliveryPolicy.defaultWeightGrams,
           lengthMm: cartItem?.product.lengthMm ?? null,
           widthMm: cartItem?.product.widthMm ?? null,
           heightMm: cartItem?.product.heightMm ?? null,
@@ -699,10 +730,13 @@ export class CustomerCommerceService {
         const campaign = (quote as { campaign?: CampaignSellerScope }).campaign;
         return campaign?.sellerProfileId ? "SELLER" : "PLATFORM";
       })() as "PLATFORM" | "SELLER";
+      const sellerFlatPaisa = sellerSetting.mode === "OWN_FLAT"
+        ? (deliveryZone === "INSIDE_DHAKA" ? sellerSetting.insideDhakaFeePaisa : sellerSetting.outsideDhakaFeePaisa)
+        : null;
       const pricedDelivery = priceShipmentDelivery({
         lines: engineLines,
         division,
-        feePaisa: deliveryRate.feePaisa,
+        feePaisa: sellerFlatPaisa ?? deliveryRate.feePaisa,
         minOrderRules,
         productRules,
         couponShippingPercent: quote.shippingDiscountPercent ?? 0,
@@ -719,16 +753,48 @@ export class CustomerCommerceService {
             funding: (campaign.sellerProfileId ? "SELLER" : "PLATFORM") as "PLATFORM" | "SELLER",
             combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
           })),
-        weightFeePerStepPaisa: weightFeePerStep,
+        weightFeePerStepPaisa: sellerFlatPaisa !== null ? 0n : weightFeePerStep,
+        includedWeightGrams: deliveryPolicy.includedWeightGrams,
+        maxGrossFeePaisa: deliveryPolicy.maxDeliveryFeePaisa,
       });
-      group.baseFeePaisa = pricedDelivery.baseFeePaisa;
-      group.deliveryFeePaisa = pricedDelivery.finalFeePaisa;
-      group.shippingDiscountPaisa = pricedDelivery.totalSubsidyPaisa;
+      // Platform gross (what the parcel would cost at the admin rate) vs the
+      // seller flat the customer was promised: the seller bears any shortfall.
+      const platformGross = sellerFlatPaisa !== null
+        ? (() => { const w = pricedDelivery.billableWeightGrams > deliveryPolicy.includedWeightGrams
+            ? weightFeePerStep * BigInt(Math.ceil((pricedDelivery.billableWeightGrams - deliveryPolicy.includedWeightGrams) / 500)) : 0n;
+            const g = deliveryRate.feePaisa + w;
+            return deliveryPolicy.maxDeliveryFeePaisa !== null && g > deliveryPolicy.maxDeliveryFeePaisa ? deliveryPolicy.maxDeliveryFeePaisa : g; })()
+        : pricedDelivery.grossFeePaisa;
+      const sellerFlatShortfall = sellerFlatPaisa !== null && platformGross > sellerFlatPaisa ? platformGross - sellerFlatPaisa : 0n;
+      const codFee = !input.paymentMethod || input.paymentMethod === "CASH_ON_DELIVERY" || input.paymentMethod === "COD"
+        ? deliveryPolicy.codFeePaisa : 0n;
+      group.baseFeePaisa = deliveryRate.feePaisa;
+      group.weightFeePaisa = sellerFlatPaisa !== null ? platformGross - deliveryRate.feePaisa : pricedDelivery.weightFeePaisa;
+      group.codFeePaisa = codFee;
+      group.grossFeePaisa = platformGross > (sellerFlatPaisa ?? 0n) ? platformGross : (sellerFlatPaisa ?? platformGross);
+      group.deliveryFeePaisa = pricedDelivery.finalFeePaisa + codFee;
+      group.shippingDiscountPaisa = group.grossFeePaisa > pricedDelivery.finalFeePaisa ? group.grossFeePaisa - pricedDelivery.finalFeePaisa : 0n;
       group.couponShippingDiscountPaisa = pricedDelivery.subsidy?.source === "COUPON" ? pricedDelivery.totalSubsidyPaisa : 0n;
       group.subsidy = pricedDelivery.subsidy;
+      group.sellerFlatShortfallPaisa = sellerFlatShortfall;
       group.billableWeightGrams = pricedDelivery.billableWeightGrams;
       group.freeShippingApplied = pricedDelivery.freeShippingApplied;
-      deliveryFeePaisa += pricedDelivery.finalFeePaisa;
+      const sellerShare = (pricedDelivery.subsidy?.sellerSharePaisa ?? 0n) + sellerFlatShortfall;
+      group.bearer = deliveryBearer({ customerFeePaisa: group.deliveryFeePaisa, sellerSharePaisa: sellerShare, platformSharePaisa: pricedDelivery.subsidy?.platformSharePaisa ?? 0n });
+      group.reason = pricedDelivery.subsidy?.ruleId?.startsWith("seller-mode:")
+        ? (sellerSetting.mode === "FREE" ? "SELLER_FREE" : "SELLER_FREE_ABOVE")
+        : sellerFlatPaisa !== null ? "SELLER_FLAT"
+        : pricedDelivery.subsidy?.ruleId === "policy:free-above" ? "PLATFORM_FREE_ABOVE"
+        : pricedDelivery.subsidy?.ruleId?.startsWith("legacy:") ? "ZONE_FREE_ABOVE"
+        : pricedDelivery.subsidy ? pricedDelivery.subsidy.source : "PLATFORM_RATE";
+      const thresholds = [deliveryPolicy.freeAboveSubtotalPaisa, deliveryRate.freeAboveSubtotalPaisa,
+        sellerSetting.mode === "FREE_ABOVE" ? sellerSetting.freeAbovePaisa : null]
+        .filter((t): t is bigint => t !== null);
+      const nearest = thresholds.length ? thresholds.reduce((a, b) => (a < b ? a : b)) : null;
+      group.freeThresholdPaisa = nearest;
+      group.freeRemainingPaisa = pricedDelivery.finalFeePaisa > 0n
+        ? freeDeliveryRemainingPaisa(group.subtotalPaisa, nearest) : null;
+      deliveryFeePaisa += group.deliveryFeePaisa;
       pricedGroups.push(group);
     }
 
@@ -812,7 +878,7 @@ export class CustomerCommerceService {
         },
         delivery: {
           totalPaisa: priced.deliveryFeePaisa.toString(),
-          grossFeePaisa: priced.groups.reduce((sum, group) => sum + group.deliveryFeePaisa + group.shippingDiscountPaisa, BigInt(0)).toString(),
+          grossFeePaisa: priced.groups.reduce((sum, group) => sum + group.grossFeePaisa + group.codFeePaisa, BigInt(0)).toString(),
           shippingDiscountPaisa: priced.groups.reduce((sum, group) => sum + group.shippingDiscountPaisa, BigInt(0)).toString(),
           minDays,
           maxDays,
@@ -821,7 +887,7 @@ export class CustomerCommerceService {
             storeName: group.storeName,
             subtotalPaisa: group.subtotalPaisa.toString(),
             deliveryFeePaisa: group.deliveryFeePaisa.toString(),
-            grossFeePaisa: (group.deliveryFeePaisa + group.shippingDiscountPaisa).toString(),
+            grossFeePaisa: (group.grossFeePaisa + group.codFeePaisa).toString(),
             baseFeePaisa: group.baseFeePaisa.toString(),
             shippingDiscountPaisa: group.shippingDiscountPaisa.toString(),
             subsidy: group.subsidy
@@ -834,6 +900,13 @@ export class CustomerCommerceService {
                 }
               : null,
             billableWeightGrams: group.billableWeightGrams,
+            zone: group.zone,
+            weightFeePaisa: group.weightFeePaisa.toString(),
+            codFeePaisa: group.codFeePaisa.toString(),
+            bearer: group.bearer,
+            reason: group.reason,
+            freeRemainingPaisa: group.freeRemainingPaisa?.toString() ?? null,
+            freeThresholdPaisa: group.freeThresholdPaisa?.toString() ?? null,
             freeShippingApplied: group.freeShippingApplied,
             minDays: group.minDays,
             maxDays: group.maxDays,
@@ -941,6 +1014,12 @@ export class CustomerCommerceService {
               deliveryBaseFeePaisa: group.baseFeePaisa,
               deliverySubsidyPaisa: group.shippingDiscountPaisa,
               billableWeightGrams: group.billableWeightGrams,
+              deliveryZone: group.zone,
+              deliveryWeightFeePaisa: group.weightFeePaisa,
+              deliveryCodFeePaisa: group.codFeePaisa,
+              deliveryGrossFeePaisa: group.grossFeePaisa,
+              deliveryBearer: group.bearer,
+              deliveryReason: group.reason,
               status: "PENDING_ACCEPTANCE",
               acceptanceDeadlineAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
             },
@@ -948,6 +1027,18 @@ export class CustomerCommerceService {
           await tx.orderItem.createMany({
             data: group.lines.map(({ lineKey: _lineKey, ...line }) => ({ ...line, orderId: created.id, sellerOrderId: sellerOrder.id })),
           });
+          if (group.sellerFlatShortfallPaisa > 0n) {
+            await tx.deliverySubsidy.create({
+              data: {
+                orderId: created.id, sellerOrderId: sellerOrder.id, sellerId: group.sellerId,
+                source: "SELLER_FLAT", ruleId: null, campaignId: null,
+                weightSharePaisa: group.grossFeePaisa, amountPaisa: group.sellerFlatShortfallPaisa,
+                funding: "SELLER", sellerSharePaisa: group.sellerFlatShortfallPaisa, platformSharePaisa: 0n,
+                baseFeePaisa: group.baseFeePaisa, finalFeePaisa: group.deliveryFeePaisa,
+                billableWeightGrams: group.billableWeightGrams,
+              },
+            });
+          }
           if (group.subsidy) {
             await tx.deliverySubsidy.create({
               data: {
@@ -955,7 +1046,7 @@ export class CustomerCommerceService {
                 sellerOrderId: sellerOrder.id,
                 sellerId: group.sellerId,
                 source: group.subsidy.source,
-                ruleId: group.subsidy.ruleId && !group.subsidy.ruleId.startsWith("legacy:") ? group.subsidy.ruleId : null,
+                ruleId: group.subsidy.ruleId && !/^(legacy:|policy:|seller-mode:)/.test(group.subsidy.ruleId) ? group.subsidy.ruleId : null,
                 campaignId: group.subsidy.campaignId && group.subsidy.campaignId !== "coupon" ? group.subsidy.campaignId : null,
                 weightSharePaisa: group.subsidy.weightSharePaisa,
                 amountPaisa: group.subsidy.amountPaisa,

@@ -28,6 +28,10 @@ function requirePlatformDate(value: string, label: string): Date {
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { resolveDeliveryRate } from "../customers/delivery-pricing";
+import {
+  DEFAULT_POLICY, DEFAULT_ZONE_RATES, resolveDeliveryZone, resolveZoneRate, validateSellerSetting,
+  type DeliveryChargePolicy, type SellerDeliverySetting,
+} from "./delivery-charge";
 import { parseWeightGrams, quotePublicDelivery, type PublicDeliveryEstimate } from "./public-delivery-quote";
 import { buildQuoteSnapshot } from "./quote-snapshot";
 import { normalizeHandoverNote, normalizePickupBatch } from "./pickup-batch-rules";
@@ -35,7 +39,7 @@ import { shouldMarkCodParentPaid } from "./cod-parent-payment-rules";
 import { aggregateParentOrderStatus } from "../../common/parent-order-status";
 import { SellerFinanceService } from "../finance/seller-finance.service";
 import { postDeliveryProof } from "../finance/payment-journal";
-import type { CreateFreeRuleDto, UpdateDeliveryRateDto, UpdateFreeRuleDto } from "./dto/delivery.dto";
+import type { CreateFreeRuleDto, UpdateDeliveryChargePolicyDto, UpdateDeliveryRateDto, UpdateFreeRuleDto, UpdateSellerDeliverySettingDto } from "./dto/delivery.dto";
 import { CourierClient, COURIER_WEBHOOK_SECRET_ENV } from "./courier-client";
 import { decryptCredentials } from "./seller-courier-crypto";
 import { MetaConversionsService } from "../meta-ads/meta-conversions.service";
@@ -684,7 +688,9 @@ export class DeliveryService {
     const actor = await this.staffContext(authorization);
     const division = divisionInput.trim().toUpperCase();
     const current = await this.prisma.deliveryRate.findFirst({ where: { division } });
-    if (!current) throw new NotFoundException("Unknown delivery zone.");
+    if (!current && division !== "INSIDE_DHAKA" && division !== "OUTSIDE_DHAKA") {
+      throw new NotFoundException("Unknown delivery zone.");
+    }
     const data: Record<string, unknown> = {};
     if (typeof input.feePaisa === "string") data.feePaisa = BigInt(input.feePaisa);
     if (input.freeAboveSubtotalPaisa === null) data.freeAboveSubtotalPaisa = null;
@@ -694,7 +700,14 @@ export class DeliveryService {
     if (typeof input.maxDays === "number") data.maxDays = input.maxDays;
     if (typeof input.active === "boolean") data.active = input.active;
     const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
-      const saved = await tx.deliveryRate.update({ where: { id: current.id }, data });
+      const fallback = division === "INSIDE_DHAKA" || division === "OUTSIDE_DHAKA" ? DEFAULT_ZONE_RATES[division] : null;
+      const saved = current
+        ? await tx.deliveryRate.update({ where: { id: current.id }, data })
+        : await tx.deliveryRate.create({ data: {
+            division, feePaisa: fallback!.feePaisa, freeAboveSubtotalPaisa: fallback!.freeAboveSubtotalPaisa,
+            weightFeePerStepPaisa: fallback!.weightFeePerStepPaisa ?? 0n,
+            minDays: fallback!.minDays, maxDays: fallback!.maxDays, ...data,
+          } });
       await tx.adminAuditLog.create({
       data: {
         actorUserId: actor.userId,
@@ -707,6 +720,117 @@ export class DeliveryService {
       return saved;
     });
     return { rate: { division: updated.division, feePaisa: updated.feePaisa.toString(), freeAboveSubtotalPaisa: updated.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: updated.weightFeePerStepPaisa.toString(), minDays: updated.minDays, maxDays: updated.maxDays, active: updated.active } };
+  }
+
+
+  // ------------------------------------------ delivery-charge governance
+
+  private serializePolicy(policy: DeliveryChargePolicy) {
+    return {
+      sellerOverrideAllowed: policy.sellerOverrideAllowed,
+      sellerMinFeePaisa: policy.sellerMinFeePaisa.toString(),
+      sellerMaxFeePaisa: policy.sellerMaxFeePaisa.toString(),
+      maxDeliveryFeePaisa: policy.maxDeliveryFeePaisa?.toString() ?? null,
+      codFeePaisa: policy.codFeePaisa.toString(),
+      freeAboveSubtotalPaisa: policy.freeAboveSubtotalPaisa?.toString() ?? null,
+      includedWeightGrams: policy.includedWeightGrams,
+      defaultWeightGrams: policy.defaultWeightGrams,
+      returnSellerFaultPayer: policy.returnSellerFaultPayer,
+      returnChangeOfMindPayer: policy.returnChangeOfMindPayer,
+      isFallback: policy.isFallback,
+    };
+  }
+
+  private async chargePolicy(): Promise<DeliveryChargePolicy> {
+    const row = await this.prisma.deliveryChargePolicy.findUnique({ where: { id: "platform" } }).catch(() => null);
+    return row ? { ...row, isFallback: false } : DEFAULT_POLICY;
+  }
+
+  /** Admin: governance policy + zone rates (fallbacks labelled, not seeded). */
+  async adminChargePolicy(authorization?: string) {
+    await this.staffContext(authorization);
+    const [policy, rates] = await Promise.all([this.chargePolicy(), this.prisma.deliveryRate.findMany({ orderBy: { division: "asc" } })]);
+    const zoneRates = (["INSIDE_DHAKA", "OUTSIDE_DHAKA"] as const).map((zone) => {
+      const row = rates.find((r) => r.division === zone);
+      const rate = row ?? DEFAULT_ZONE_RATES[zone];
+      return {
+        division: zone, feePaisa: rate.feePaisa.toString(),
+        freeAboveSubtotalPaisa: rate.freeAboveSubtotalPaisa?.toString() ?? null,
+        weightFeePerStepPaisa: (rate.weightFeePerStepPaisa ?? 0n).toString(),
+        minDays: rate.minDays, maxDays: rate.maxDays,
+        active: row ? row.active : true, isFallback: !row,
+      };
+    });
+    return { policy: this.serializePolicy(policy), zoneRates };
+  }
+
+  /** Admin: save governance policy (audit-logged). */
+  async updateChargePolicy(authorization: string | undefined, input: UpdateDeliveryChargePolicyDto) {
+    const actor = await this.staffContext(authorization);
+    const current = await this.chargePolicy();
+    const data = {
+      sellerOverrideAllowed: input.sellerOverrideAllowed ?? current.sellerOverrideAllowed,
+      sellerMinFeePaisa: input.sellerMinFeePaisa !== undefined ? BigInt(input.sellerMinFeePaisa) : current.sellerMinFeePaisa,
+      sellerMaxFeePaisa: input.sellerMaxFeePaisa !== undefined ? BigInt(input.sellerMaxFeePaisa) : current.sellerMaxFeePaisa,
+      maxDeliveryFeePaisa: input.maxDeliveryFeePaisa === undefined ? current.maxDeliveryFeePaisa : input.maxDeliveryFeePaisa === null ? null : BigInt(input.maxDeliveryFeePaisa),
+      codFeePaisa: input.codFeePaisa !== undefined ? BigInt(input.codFeePaisa) : current.codFeePaisa,
+      freeAboveSubtotalPaisa: input.freeAboveSubtotalPaisa === undefined ? current.freeAboveSubtotalPaisa : input.freeAboveSubtotalPaisa === null ? null : BigInt(input.freeAboveSubtotalPaisa),
+      includedWeightGrams: input.includedWeightGrams ?? current.includedWeightGrams,
+      defaultWeightGrams: input.defaultWeightGrams ?? current.defaultWeightGrams,
+      returnSellerFaultPayer: input.returnSellerFaultPayer ?? current.returnSellerFaultPayer,
+      returnChangeOfMindPayer: input.returnChangeOfMindPayer ?? current.returnChangeOfMindPayer,
+      updatedByUserId: actor.userId,
+    };
+    if (data.sellerMinFeePaisa > data.sellerMaxFeePaisa) {
+      throw new BadRequestException({ message: "Seller minimum cannot exceed the maximum.", field: "sellerMinFeePaisa" });
+    }
+    const saved = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const row = await tx.deliveryChargePolicy.upsert({ where: { id: "platform" }, create: { id: "platform", ...data }, update: data });
+      await tx.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "DELIVERY_CHARGE_POLICY_UPDATED", targetType: "DeliveryChargePolicy", targetId: "platform", metadata: { ...data, sellerMinFeePaisa: data.sellerMinFeePaisa.toString(), sellerMaxFeePaisa: data.sellerMaxFeePaisa.toString(), maxDeliveryFeePaisa: data.maxDeliveryFeePaisa?.toString() ?? null, codFeePaisa: data.codFeePaisa.toString(), freeAboveSubtotalPaisa: data.freeAboveSubtotalPaisa?.toString() ?? null } } });
+      return row;
+    });
+    return { policy: this.serializePolicy({ ...saved, isFallback: false }) };
+  }
+
+  /** Seller: own delivery mode + admin bounds + missing-weight prompt count. */
+  async sellerChargeSetting(authorization?: string) {
+    const { seller } = await this.sellerContext(authorization);
+    const [policy, setting, missingWeight] = await Promise.all([
+      this.chargePolicy(),
+      this.prisma.sellerDeliverySetting.findUnique({ where: { sellerId: seller.id } }).catch(() => null),
+      this.prisma.product.count({ where: { sellerId: seller.id, status: "APPROVED", weightGrams: null } }),
+    ]);
+    return {
+      policy: this.serializePolicy(policy),
+      setting: {
+        mode: setting?.mode ?? "PLATFORM",
+        insideDhakaFeePaisa: setting?.insideDhakaFeePaisa?.toString() ?? null,
+        outsideDhakaFeePaisa: setting?.outsideDhakaFeePaisa?.toString() ?? null,
+        freeAbovePaisa: setting?.freeAbovePaisa?.toString() ?? null,
+      },
+      productsMissingWeight: missingWeight,
+    };
+  }
+
+  /** Seller: save own mode; field-level errors inside admin bounds. */
+  async updateSellerChargeSetting(authorization: string | undefined, input: UpdateSellerDeliverySettingDto) {
+    const { seller, sessionId } = await this.sellerContext(authorization);
+    const policy = await this.chargePolicy();
+    const setting: SellerDeliverySetting = {
+      mode: input.mode as SellerDeliverySetting["mode"],
+      insideDhakaFeePaisa: input.insideDhakaFeePaisa ? BigInt(input.insideDhakaFeePaisa) : null,
+      outsideDhakaFeePaisa: input.outsideDhakaFeePaisa ? BigInt(input.outsideDhakaFeePaisa) : null,
+      freeAbovePaisa: input.freeAbovePaisa ? BigInt(input.freeAbovePaisa) : null,
+    };
+    const errors = validateSellerSetting(setting, policy);
+    if (errors.length) throw new BadRequestException({ message: errors[0].message, field: errors[0].field, errors });
+    const saved = await sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.sellerDeliverySetting.upsert({
+        where: { sellerId: seller.id },
+        create: { sellerId: seller.id, ...setting },
+        update: { ...setting },
+      }));
+    return { setting: { mode: saved.mode, insideDhakaFeePaisa: saved.insideDhakaFeePaisa?.toString() ?? null, outsideDhakaFeePaisa: saved.outsideDhakaFeePaisa?.toString() ?? null, freeAbovePaisa: saved.freeAbovePaisa?.toString() ?? null } };
   }
 
   private serializeFreeRule(rule: {
@@ -1386,8 +1510,9 @@ export class DeliveryService {
       where: { active: true },
       select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
     });
-    const rate = resolveDeliveryRate(rates as never, divisionInput || undefined);
-    if (!rate) return null;
+    const policy = await this.chargePolicy();
+    const zone = resolveDeliveryZone({ division: divisionInput });
+    const { rate } = resolveZoneRate(rates as never, zone, divisionInput);
     const now = new Date();
     const rules = await this.prisma.deliveryFreeRule.findMany({
       where: {
@@ -1413,6 +1538,9 @@ export class DeliveryService {
       },
       minOrderRules: rules,
       productRules: rules,
+      includedWeightGrams: policy.includedWeightGrams,
+      policyFreeAbovePaisa: policy.freeAboveSubtotalPaisa,
+      maxGrossFeePaisa: policy.maxDeliveryFeePaisa,
     });
     return { rate, estimate, rules };
   }

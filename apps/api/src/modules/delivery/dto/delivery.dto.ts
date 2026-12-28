@@ -516,3 +516,23 @@ export class CreateRedxPickupStoreDto {
   @IsInt() @Min(1)
   areaId!: number;
 }
+
+export class UpdateDeliveryChargePolicyDto {
+  @IsOptional() @IsBoolean() sellerOverrideAllowed?: boolean;
+  @IsOptional() @Matches(/^\d{1,12}$/) sellerMinFeePaisa?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) sellerMaxFeePaisa?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) maxDeliveryFeePaisa?: string | null;
+  @IsOptional() @Matches(/^\d{1,12}$/) codFeePaisa?: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) freeAboveSubtotalPaisa?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(100000) includedWeightGrams?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(100000) defaultWeightGrams?: number;
+  @IsOptional() @IsIn(["SELLER", "CUSTOMER", "PLATFORM"]) returnSellerFaultPayer?: string;
+  @IsOptional() @IsIn(["SELLER", "CUSTOMER", "PLATFORM"]) returnChangeOfMindPayer?: string;
+}
+
+export class UpdateSellerDeliverySettingDto {
+  @IsIn(["PLATFORM", "OWN_FLAT", "FREE", "FREE_ABOVE"]) mode!: string;
+  @IsOptional() @Matches(/^\d{1,12}$/) insideDhakaFeePaisa?: string | null;
+  @IsOptional() @Matches(/^\d{1,12}$/) outsideDhakaFeePaisa?: string | null;
+  @IsOptional() @Matches(/^\d{1,12}$/) freeAbovePaisa?: string | null;
+}

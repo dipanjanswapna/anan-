@@ -53,3 +53,25 @@ export function sellerDeliveryLabel(seller: {
   if (gross > 0n && seller.deliveryFeePaisa === "0") return "Free delivery";
   return seller.deliveryFeePaisa;
 }
+
+export type SellerDeliveryDetail = {
+  zone?: string | null;
+  baseFeePaisa?: string | null;
+  weightFeePaisa?: string | null;
+  codFeePaisa?: string | null;
+  billableWeightGrams?: number | null;
+  freeRemainingPaisa?: string | null;
+  reason?: string | null;
+};
+
+/** Plain-language per-seller breakdown parts (zone, base, weight, COD). */
+export function sellerDeliveryDetailParts(seller: SellerDeliveryDetail): string[] {
+  const parts: string[] = [];
+  if (seller.zone === "INSIDE_DHAKA") parts.push("Inside Dhaka");
+  else if (seller.zone === "OUTSIDE_DHAKA") parts.push("Outside Dhaka");
+  if (seller.reason === "SELLER_FREE") parts.push("Seller free delivery");
+  else if (seller.reason === "SELLER_FREE_ABOVE") parts.push("Seller free over threshold");
+  else if (seller.reason === "SELLER_FLAT") parts.push("Seller's own rate");
+  else if (seller.reason === "PLATFORM_FREE_ABOVE" || seller.reason === "ZONE_FREE_ABOVE") parts.push("Free over threshold");
+  return parts;
+}

@@ -100,6 +100,9 @@ export function quotePublicDelivery(input: {
   };
   minOrderRules: PublicDeliveryRuleRow[];
   productRules: PublicDeliveryRuleRow[];
+  includedWeightGrams?: number;
+  policyFreeAbovePaisa?: bigint | null;
+  maxGrossFeePaisa?: bigint | null;
 }): PublicDeliveryEstimate {
   const { rate } = input;
   const subtotal = input.subtotalPaisa < 0n ? 0n : input.subtotalPaisa;
@@ -120,8 +123,12 @@ export function quotePublicDelivery(input: {
           funding: "PLATFORM",
         }
       : null;
+  const policyRule: MinOrderRuleInput | null = input.policyFreeAbovePaisa != null
+    ? { id: "policy:free-above", thresholdPaisa: input.policyFreeAbovePaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "PLATFORM" }
+    : null;
   const minOrderRules = [
     ...(legacyRule ? [legacyRule] : []),
+    ...(policyRule ? [policyRule] : []),
     ...input.minOrderRules.filter((rule) => rule.kind === "MIN_ORDER" && sellerMatches(rule)).map(toMinOrderRuleInput),
   ];
   const productRules = input.productRules
@@ -151,9 +158,10 @@ export function quotePublicDelivery(input: {
     couponCampaignId: null,
     couponFunding: "PLATFORM",
     weightFeePerStepPaisa: stepFee,
+    includedWeightGrams: input.includedWeightGrams ?? 1000,
+    maxGrossFeePaisa: input.maxGrossFeePaisa ?? null,
   });
-  const weightFeePaisa =
-    stepFee > 0n && priced.billableWeightGrams > 0 ? stepFee * BigInt(Math.ceil(priced.billableWeightGrams / 500)) : 0n;
+  const weightFeePaisa = priced.weightFeePaisa;
   return {
     feePaisa: priced.finalFeePaisa,
     baseFeePaisa: rate.feePaisa,

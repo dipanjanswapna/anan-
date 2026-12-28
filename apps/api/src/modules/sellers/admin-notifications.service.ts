@@ -8,6 +8,7 @@ import { SellerFinanceService } from "../finance/seller-finance.service";
 import { LoyaltyService } from "../customers/loyalty.service";
 import { PaymentsService } from "../payments/payments.service";
 import { computeRefundCap, refundCapExceeded } from "./return-refund-rules";
+import { DEFAULT_POLICY, returnDeliveryPayer } from "../delivery/delivery-charge";
 import { isFullyRefunded } from "../../common/refund-status-rules";
 import { lockAdminSessionForWrite } from "../customers/customer-session";
 
@@ -212,7 +213,9 @@ export class AdminNotificationsService {
           quantity: line.quantity,
           unitPricePaisa: line.orderItem.unitPricePaisa,
         }));
+        const policyRow = await (tx.deliveryChargePolicy?.findUnique({ where: { id: "platform" } }).catch(() => null) ?? Promise.resolve(null));
         const capResult = computeRefundCap({
+          deliveryPayer: returnDeliveryPayer(request.reason, policyRow ? { ...policyRow, isFallback: false } : DEFAULT_POLICY),
           returnedLines,
           parcelSubtotalPaisa: request.sellerOrder.subtotalPaisa,
           platformFundedDiscountPaisa: request.sellerOrder.platformFundedDiscountPaisa ?? 0n,

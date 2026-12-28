@@ -10,6 +10,7 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 2 && path[0] === "settings") return method === "PATCH";
   // Hybrid delivery pricing: zone rates, free-delivery rules, shipments.
   if (path.length === 1 && path[0] === "rates") return method === "GET";
+  if (path.length === 1 && path[0] === "charge-policy") return method === "GET" || method === "PATCH";
   if (path.length === 2 && path[0] === "rates") return method === "PATCH";
   if (path.length === 1 && path[0] === "promotions") return method === "GET" || method === "POST";
   if (path.length === 2 && path[0] === "promotions") return method === "PATCH";

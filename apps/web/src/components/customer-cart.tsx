@@ -22,7 +22,7 @@ import { CART_UPDATED_EVENT } from "@/lib/product-actions";
 import { toast } from "@/components/toast";
 import { discountPercent, formatTaka } from "@/lib/format";
 import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
-import { deliveryGrossPaisa, sellerDeliveryLabel } from "@/lib/delivery-summary";
+import { deliveryGrossPaisa, sellerDeliveryDetailParts, sellerDeliveryLabel } from "@/lib/delivery-summary";
 
 type CartItem = {
   id: string;
@@ -78,6 +78,7 @@ type CartQuote = {
       grossFeePaisa?: string;
       shippingDiscountPaisa?: string;
       subsidy?: { source: string; amountPaisa: string } | null;
+      zone?: string; weightFeePaisa?: string; codFeePaisa?: string; freeRemainingPaisa?: string | null; reason?: string;
       freeShippingApplied: boolean;
     }[];
   };
@@ -631,7 +632,10 @@ export function CustomerCart() {
                         <dt className="min-w-0 text-[#5F636E]">
                           <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#D4D5D9] align-middle" aria-hidden />
                           {seller.storeName}
-                          {seller.subsidy ? ` · ${deliveryOfferLabel(seller.subsidy.source)}` : ""}
+                          {sellerDeliveryDetailParts(seller).length ? ` · ${sellerDeliveryDetailParts(seller).join(" · ")}` : seller.subsidy ? ` · ${deliveryOfferLabel(seller.subsidy.source)}` : ""}
+                          <span className="block text-[9.5px] text-[#94969F]">
+                            {seller.freeRemainingPaisa ? `Add ${formatTaka(seller.freeRemainingPaisa)} more from this store for free delivery` : "Charged per seller parcel"}
+                          </span>
                         </dt>
                         <dd className="commerce-tabular shrink-0 text-right text-[#535766]">
                           {label === "Free delivery"

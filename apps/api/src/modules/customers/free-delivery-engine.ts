@@ -86,6 +86,8 @@ export type CouponDeliveryInput = {
 
 export type DeliveryPricingResult = {
   baseFeePaisa: bigint;
+  weightFeePaisa: bigint;
+  grossFeePaisa: bigint;
   finalFeePaisa: bigint;
   totalSubsidyPaisa: bigint;
   subsidy: DeliverySubsidy | null;
@@ -241,16 +243,25 @@ export function priceShipmentDelivery(input: {
   /** Coupon side of a combination for the typed coupon's shipping benefit. */
   couponCombineWithShippingDiscounts?: boolean;
   weightFeePerStepPaisa: bigint;
+  /** Grams included in the base fee before weight charging starts. */
+  includedWeightGrams?: number;
+  /** Admin cap on the customer-facing gross fee. Null/undefined = no cap. */
+  maxGrossFeePaisa?: bigint | null;
 }) {
   const fee = input.feePaisa;
   const { billableWeightGrams: billable, volumetricWeightGrams: volumetric } = billableWeightGrams(input.lines);
-  const weightFee = input.weightFeePerStepPaisa > 0n && billable > 0
-    ? input.weightFeePerStepPaisa * BigInt(Math.ceil(billable / WEIGHT_STEP_GRAMS))
+  const included = Math.max(0, input.includedWeightGrams ?? 0);
+  const weightFee = input.weightFeePerStepPaisa > 0n && billable > included
+    ? input.weightFeePerStepPaisa * BigInt(Math.ceil((billable - included) / WEIGHT_STEP_GRAMS))
     : 0n;
-  const grossFee = fee + weightFee;
+  const uncappedGross = fee + weightFee;
+  const grossFee = input.maxGrossFeePaisa != null && uncappedGross > input.maxGrossFeePaisa
+    ? input.maxGrossFeePaisa : uncappedGross;
   if (grossFee <= 0n) {
     return {
       baseFeePaisa: fee,
+      weightFeePaisa: weightFee,
+      grossFeePaisa: grossFee,
       finalFeePaisa: 0n,
       totalSubsidyPaisa: 0n,
       subsidy: null,
@@ -366,6 +377,8 @@ export function priceShipmentDelivery(input: {
   const totalSubsidy = winner ? winner.amountPaisa : 0n;
   return {
     baseFeePaisa: fee,
+    weightFeePaisa: weightFee,
+    grossFeePaisa: grossFee,
     finalFeePaisa: grossFee > totalSubsidy ? grossFee - totalSubsidy : 0n,
     totalSubsidyPaisa: totalSubsidy,
     subsidy: winner,

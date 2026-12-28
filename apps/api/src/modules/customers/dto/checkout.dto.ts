@@ -76,4 +76,11 @@ export class CheckoutQuoteDto {
   @Min(1)
   @Max(1_000_000)
   loyaltyPoints?: number;
+
+  /** Chosen payment method so the COD fee in the quote matches checkout. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 40)
+  @Matches(/^[A-Z_]+$/)
+  paymentMethod?: string;
 }

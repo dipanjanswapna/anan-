@@ -26,6 +26,8 @@ export interface RefundCapInput {
   deliveryFeePaisa: bigint;
   /** Sum of refunds already recorded for this seller order (excluding this one). */
   alreadyRefundedPaisa: bigint;
+  /** Admin policy: who pays return delivery. CUSTOMER = delivery fee not refundable. */
+  deliveryPayer?: string;
 }
 
 export interface RefundCapResult {
@@ -56,7 +58,7 @@ export function computeRefundCap(input: RefundCapInput): RefundCapResult {
   const hasLines = returnedLines.length > 0;
   // Legacy / full-parcel fallback: no item lines means the whole parcel.
   if (!hasLines) {
-    const cap = parcelSubtotalPaisa + platformFundedDiscountPaisa + deliveryFeePaisa;
+    const cap = parcelSubtotalPaisa + platformFundedDiscountPaisa + (input.deliveryPayer === "CUSTOMER" ? 0n : deliveryFeePaisa);
     return { capPaisa: cap, isFullParcel: true };
   }
 
@@ -72,7 +74,7 @@ export function computeRefundCap(input: RefundCapInput): RefundCapResult {
   }
 
   // Delivery fee is refundable only when the whole parcel is returned.
-  const deliveryShare = isFullParcel ? deliveryFeePaisa : 0n;
+  const deliveryShare = isFullParcel && input.deliveryPayer !== "CUSTOMER" ? deliveryFeePaisa : 0n;
 
   const cap = returnedMerch + discountShare + deliveryShare;
   return { capPaisa: cap, isFullParcel };

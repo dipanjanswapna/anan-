@@ -10,6 +10,7 @@ import { SellerPathaoLocations } from "@/components/seller-pathao-locations";
 import { SellerPickupBatches } from "@/components/seller-pickup-batches";
 import { SellerBulkBooking } from "@/components/seller-bulk-booking";
 import { SellerDeliveryOps } from "@/components/seller-delivery-ops";
+import { SellerDeliveryCharge } from "@/components/delivery-charge-settings";
 
 type Identifiers = {
   pathaoStoreId?: string;
@@ -208,6 +209,7 @@ try {
 
       {error ? <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">{error}</p> : null}
 
+      <SellerDeliveryCharge />
       <SellerCouriers />
       <SellerPathaoLocations />
       <SellerPickupBatches />
