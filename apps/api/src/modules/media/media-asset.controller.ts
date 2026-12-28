@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query, Req 
 import { Request } from "express";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
-import { MediaAssetService } from "./media-asset.service";
+import { MediaAssetService, type MediaWriteGuard } from "./media-asset.service";
 
 @Controller("media/assets")
 export class MediaAssetController {
@@ -11,8 +11,11 @@ export class MediaAssetController {
     private readonly access: AdminAccessService,
   ) {}
 
-  private async guard(authorization?: string) {
-    await this.access.require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+  /** Upfront CATALOG_MANAGE check; the session id threads into the service
+   * so the write re-checks it in-transaction (KI-116). */
+  private async guard(authorization?: string): Promise<MediaWriteGuard> {
+    const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    return { kind: "admin", sessionId: actor.sessionId };
   }
 
   @Post("upload")
@@ -41,8 +44,7 @@ export class MediaAssetController {
       ownerId?: string | null;
     },
   ) {
-    await this.guard(authorization);
-    return this.service.registerAsset(input);
+    return this.service.registerAsset(input, await this.guard(authorization));
   }
 
   @Get()
@@ -72,20 +74,17 @@ export class MediaAssetController {
 
   @Patch(":id/archive")
   async archive(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    await this.guard(authorization);
-    return this.service.archive(id);
+    return this.service.archive(id, await this.guard(authorization));
   }
 
   @Patch(":id/restore")
   async restore(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    await this.guard(authorization);
-    return this.service.restore(id);
+    return this.service.restore(id, await this.guard(authorization));
   }
 
   @Delete(":id")
   async delete(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    await this.guard(authorization);
-    return this.service.permanentDelete(id);
+    return this.service.permanentDelete(id, await this.guard(authorization));
   }
 
   @Post("track-usage")
@@ -93,8 +92,7 @@ export class MediaAssetController {
     @Headers("authorization") authorization: string | undefined,
     @Body() input: { assetId: string; entityType: string; entityId: string; field: string },
   ) {
-    await this.guard(authorization);
-    return this.service.trackUsage(input.assetId, input.entityType, input.entityId, input.field).then(() => ({ ok: true }));
+    return this.service.trackUsage(input.assetId, input.entityType, input.entityId, input.field, await this.guard(authorization)).then(() => ({ ok: true }));
   }
 
   @Post("remove-usage")
@@ -102,7 +100,6 @@ export class MediaAssetController {
     @Headers("authorization") authorization: string | undefined,
     @Body() input: { assetId: string; entityType: string; entityId: string; field: string },
   ) {
-    await this.guard(authorization);
-    return this.service.removeUsage(input.assetId, input.entityType, input.entityId, input.field).then(() => ({ ok: true }));
+    return this.service.removeUsage(input.assetId, input.entityType, input.entityId, input.field, await this.guard(authorization)).then(() => ({ ok: true }));
   }
 }

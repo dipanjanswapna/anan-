@@ -3,7 +3,7 @@ import { calculateSundarbanCost, normalizeTrackingImportRow, normalizeReturnInpu
 
 function makeBatchPrisma(batch: any) {
   const state: any = { last: batch };
-  return {
+  const prisma: any = {
     sellerOrder: { findMany: jest.fn(async () => []) },
     sundarbanBatchItem: {
       findMany: jest.fn(async () => []),
@@ -17,12 +17,22 @@ function makeBatchPrisma(batch: any) {
       update: jest.fn(async ({ where, data }: any) => ({ id: where.id, ...data })),
     },
     shipmentEvent: { create: jest.fn(async () => ({})) },
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: {
+      findFirst: jest.fn(async () => ({
+        id: "session-1",
+        userId: "seller-user-1",
+        user: { sellerProfile: { id: "seller1", status: "APPROVED", verifiedAt: new Date() } },
+      })),
+    },
   };
+  prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+  return prisma;
 }
 
 function makePrisma(orders: any[]) {
   const state: any = { batches: [] };
-  return {
+  const prisma: any = {
     sellerOrder: {
       findMany: jest.fn(async () => orders),
     },
@@ -38,7 +48,17 @@ function makePrisma(orders: any[]) {
       update: jest.fn(async ({ where, data }: any) => ({ id: where.id, ...data })),
     },
     shipmentEvent: { create: jest.fn(async () => ({})) },
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: {
+      findFirst: jest.fn(async () => ({
+        id: "session-1",
+        userId: "seller-user-1",
+        user: { sellerProfile: { id: "seller1", status: "APPROVED", verifiedAt: new Date() } },
+      })),
+    },
   };
+  prisma.$transaction = async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma);
+  return prisma;
 }
 
 describe("SundarbanService", () => {
@@ -46,13 +66,13 @@ describe("SundarbanService", () => {
     const orders = Array.from({ length: 201 }, (_, i) => ({ id: `so${i}`, sellerId: "seller1", subtotalPaisa: BigInt(1000), order: { paymentMethod: "CASH_ON_DELIVERY" }, items: [{ quantity: 1 }] }));
     const prisma = makePrisma(orders) as any;
     const service = new SundarbanService(prisma);
-    await expect(service.createBatch("seller1", { sellerOrderIds: orders.map((o) => o.id) })).rejects.toThrow(/at most 200/);
+    await expect(service.createBatch({ id: "seller1", sessionId: "session-1" }, { sellerOrderIds: orders.map((o) => o.id) })).rejects.toThrow(/at most 200/);
   });
 
   it("creates a batch within the 200-parcel cap", async () => {
     const orders = Array.from({ length: 2 }, (_, i) => ({ id: `so${i}`, sellerId: "seller1", subtotalPaisa: BigInt(1000), order: { paymentMethod: "PREPAID" }, items: [{ quantity: 2 }] }));
     const prisma = makePrisma(orders) as any;
-    const batch = await new SundarbanService(prisma).createBatch("seller1", { sellerOrderIds: orders.map((o) => o.id) });
+    const batch = await new SundarbanService(prisma).createBatch({ id: "seller1", sessionId: "session-1" }, { sellerOrderIds: orders.map((o) => o.id) });
     expect(batch.totalParcels).toBe(2);
     expect(batch.totalCodPaisa).toBe(BigInt(0));
   });
@@ -73,7 +93,7 @@ describe("SundarbanService returns/tracking/reconcile", () => {
 
   it("records return by item ids", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { itemIds: ["i1"], note: "damaged" });
+    const result = await new SundarbanService(prisma).recordReturn({ id: "seller1", sessionId: "session-1" }, "b1", { itemIds: ["i1"], note: "damaged" });
     expect(result.results).toHaveLength(1);
     expect(result.results[0].itemId).toBe("i1");
     expect(prisma.sundarbanBatchItem.update).toHaveBeenCalled();
@@ -81,35 +101,35 @@ describe("SundarbanService returns/tracking/reconcile", () => {
 
   it("records return by seller order ids", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { sellerOrderIds: ["so2"] });
+    const result = await new SundarbanService(prisma).recordReturn({ id: "seller1", sessionId: "session-1" }, "b1", { sellerOrderIds: ["so2"] });
     expect(result.results).toHaveLength(1);
     expect(result.results[0].itemId).toBe("i2");
   });
 
   it("records return by CN numbers", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).recordReturn("seller1", "b1", { cnNumbers: ["CN1"] });
+    const result = await new SundarbanService(prisma).recordReturn({ id: "seller1", sessionId: "session-1" }, "b1", { cnNumbers: ["CN1"] });
     expect(result.results).toHaveLength(1);
     expect(result.results[0].itemId).toBe("i1");
   });
 
   it("imports tracking by CN", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).importTracking("seller1", "b1", [{ cnNumber: "CN1", status: "delivered" }]);
+    const result = await new SundarbanService(prisma).importTracking({ id: "seller1", sessionId: "session-1" }, "b1", [{ cnNumber: "CN1", status: "delivered" }]);
     expect(result.results[0].ok).toBe(true);
     expect(result.results[0].cnNumber).toBe("CN1");
   });
 
   it("reconciles COD on exact match", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).reconcileCod("seller1", "b1", [{ invoiceNo: "so1", settledAmountPaisa: 10000 }]);
+    const result = await new SundarbanService(prisma).reconcileCod({ id: "seller1", sessionId: "session-1" }, "b1", [{ invoiceNo: "so1", settledAmountPaisa: 10000 }]);
     expect(result.matched).toBe(1);
     expect(result.results[0].ok).toBe(true);
   });
 
   it("rejects COD mismatch", async () => {
     const prisma = makeBatchPrisma(batch) as any;
-    const result = await new SundarbanService(prisma).reconcileCod("seller1", "b1", [{ invoiceNo: "so1", settledAmountPaisa: 5000 }]);
+    const result = await new SundarbanService(prisma).reconcileCod({ id: "seller1", sessionId: "session-1" }, "b1", [{ invoiceNo: "so1", settledAmountPaisa: 5000 }]);
     expect(result.results[0].ok).toBe(false);
   });
 });

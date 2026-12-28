@@ -23,6 +23,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { PhoneVerificationPanel } from "@/components/phone-verification";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { CART_UPDATED_EVENT } from "@/lib/product-actions";
+import { clearSocialAttributionToken, socialAttributionToken } from "@/lib/social-attribution";
 import { formatTaka } from "@/lib/format";
 import { deliveryGrossPaisa, sellerDeliveryLabel } from "@/lib/delivery-summary";
 import { paymentSummary } from "@/lib/commerce-policy";
@@ -368,7 +369,7 @@ export function CustomerCheckout() {
       const response = await fetch("/api/account/me/checkout", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ addressId, idempotencyKey, paymentMethod: method, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}), ...(quote?.loyaltyPointsApplied ? { loyaltyPoints: quote.loyaltyPointsApplied } : {}) }),
+        body: JSON.stringify({ addressId, idempotencyKey, paymentMethod: method, ...(quote?.promoCode ? { promoCode: quote.promoCode } : {}), ...(quote?.loyaltyPointsApplied ? { loyaltyPoints: quote.loyaltyPointsApplied } : {}), ...(socialAttributionToken() ? { attributionToken: socialAttributionToken() } : {}) }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 401) {
@@ -382,6 +383,8 @@ export function CustomerCheckout() {
         return;
       }
       if (!response.ok) throw new Error(data.message || "Unable to place your order.");
+      // The attribution token is single-use; the order now owns it.
+      clearSocialAttributionToken();
       window.dispatchEvent(new Event(CART_UPDATED_EVENT));
       if (data.payment?.requiresOnlinePayment) {
         // The order exists now; the gateway session starts from its server-side

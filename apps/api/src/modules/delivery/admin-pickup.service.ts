@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { ADMIN_REVIEW_DECISIONS, reviewNeedsReason, type AdminReviewDecision } from "./pickup-policy";
+import { adminWriteTx, type AdminWriteActor } from "./session-guard";
 
 /**
  * Admin → Delivery → Seller pickup addresses.
@@ -83,7 +84,8 @@ export class AdminPickupService {
     };
   }
 
-  async review(actorUserId: string, id: string, decisionInput: string, note?: string) {
+  async review(actor: AdminWriteActor, id: string, decisionInput: string, note?: string) {
+    const actorUserId = actor.userId;
     const decision = String(decisionInput ?? "").trim().toUpperCase() as AdminReviewDecision;
     if (!(decision in ADMIN_REVIEW_DECISIONS)) {
       throw new BadRequestException("Decision must be VERIFY, REJECT, FLAG or SUSPEND.");
@@ -96,7 +98,7 @@ export class AdminPickupService {
     if (!row) throw new NotFoundException("Pickup address not found.");
     const next = ADMIN_REVIEW_DECISIONS[decision];
     const now = new Date();
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
       const saved = await tx.sellerPickupAddress.update({
         where: { id },
         data: {

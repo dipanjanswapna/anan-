@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, BadgeCheck, ChartNoAxesCombined, PackageCheck, ShieldCheck } from "lucide-react";
 import { SellerApplicationForm } from "@/components/seller-application-form";
-import { capabilityCopy, PAYOUT_MANUAL_NOTICE } from "@/lib/capability-copy";
+import { capabilityCopy, payoutNotice } from "@/lib/capability-copy";
 import { getPlatformOverview } from "@/lib/platform";
 
 const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").replace(/\/$/, "");
@@ -54,6 +54,7 @@ export default async function SellOnAnanPage() {
     "seller.revenue_model",
     "Fees and commission, if any, are confirmed during onboarding before you sell.",
   );
+  const payoutText = payoutNotice(platform);
   const earningsText = capabilityCopy(
     platform,
     "seller.earnings_release",
@@ -99,7 +100,7 @@ export default async function SellOnAnanPage() {
           <div className="mt-5 rounded-[4px] border border-[var(--color-border)] bg-white p-3.5">
             <h2 className="text-[13px] font-bold text-[var(--color-text-main)]">Earnings and payouts</h2>
             <p className="mt-1 text-[11.5px] leading-5 text-[var(--color-text-sub)]">{earningsText}</p>
-            <p className="mt-2 text-[11.5px] leading-5 text-[var(--color-text-sub)]">{PAYOUT_MANUAL_NOTICE}</p>
+            <p className="mt-2 text-[11.5px] leading-5 text-[var(--color-text-sub)]">{payoutText}</p>
           </div>
         </div>
       </div>

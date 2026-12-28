@@ -13,9 +13,9 @@ export class AdminPickupController {
     private readonly access: AdminAccessService,
   ) {}
 
-  private async actor(authorization?: string): Promise<string> {
+  private async actor(authorization?: string) {
     const admin = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return admin.id;
+    return { userId: admin.id, sessionId: admin.sessionId };
   }
 
   @Get()
@@ -30,7 +30,7 @@ export class AdminPickupController {
     @Param("id") id: string,
     @Body() input: { decision?: string; note?: string },
   ) {
-    const actorUserId = await this.actor(authorization);
-    return this.pickups.review(actorUserId, id, input.decision ?? "", input.note);
+    const actor = await this.actor(authorization);
+    return this.pickups.review(actor, id, input.decision ?? "", input.note);
   }
 }

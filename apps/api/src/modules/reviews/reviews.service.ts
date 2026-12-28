@@ -4,6 +4,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { CreateProductReviewDto, ModerateReviewDto } from "../sellers/dto/product.dto";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { lockAdminSessionForWrite, lockSessionForWrite } from "../customers/customer-session";
 
 
 function maskName(name: string | null): string {
@@ -37,6 +38,20 @@ export class ReviewsService {
     if (!session) return null;
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
     return session.userId;
+  }
+
+  /** Viewer with its session id, for writes that re-check in-transaction. */
+  private async viewerSession(authorization?: string): Promise<{ sessionId: string; userId: string } | null> {
+    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
+    if (!match) return null;
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.customerSession.findFirst({
+      where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
+      select: { id: true, userId: true },
+    });
+    if (!session) return null;
+    await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+    return { sessionId: session.id, userId: session.userId };
   }
 
   private async deliveredPurchase(userId: string, productId: string) {
@@ -148,15 +163,21 @@ export class ReviewsService {
   }
 
   async create(authorization: string | undefined, productId: string, input: CreateProductReviewDto) {
-    const userId = await this.viewerId(authorization);
-    if (!userId) throw new UnauthorizedException("Sign in with the account you ordered from to review this product.");
+    const viewer = await this.viewerSession(authorization);
+    if (!viewer) throw new UnauthorizedException("Sign in with the account you ordered from to review this product.");
+    const userId = viewer.userId;
     if (!input.rating || input.rating < 1 || input.rating > 5) throw new ConflictException("Choose a rating from 1 to 5 stars.");
     const product = await this.prisma.product.findFirst({ where: { id: productId, status: "APPROVED" }, select: { id: true } });
     if (!product) throw new NotFoundException("Product not found");
     const purchase = await this.deliveredPurchase(userId, productId);
     if (!purchase) throw new ForbiddenException("Only customers with a delivered order can review this product.");
     try {
-      const review = await this.prisma.productReview.create({
+      const review = await this.prisma.$transaction(async (tx) => {
+        // KI-116: a session revoked after the upfront check must not post.
+        // No role filter: the upfront viewer check accepts any active role
+        // with a delivered purchase, and the guard must not narrow it.
+        await lockSessionForWrite(tx, viewer.sessionId);
+        return tx.productReview.create({
         data: {
           productId,
           userId,
@@ -168,6 +189,7 @@ export class ReviewsService {
           verifiedPurchaseAt: purchase.sellerOrder.updatedAt,
         },
         select: { id: true, rating: true, title: true, body: true, createdAt: true, verifiedPurchaseAt: true, user: { select: { name: true } } },
+        });
       });
       return { review: this.serialize(review), summary: await this.summary(productId), message: "Thanks — your verified review is live." };
     } catch (error) {
@@ -179,8 +201,7 @@ export class ReviewsService {
   }
 
   private async adminContext(authorization?: string) {
-    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return actor.id;
+    return this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
   }
 
   async adminList(authorization: string | undefined, status: string | undefined) {
@@ -207,10 +228,12 @@ export class ReviewsService {
   }
 
   async moderate(authorization: string | undefined, reviewId: string, input: ModerateReviewDto) {
-    const actorUserId = await this.adminContext(authorization);
+    const actor = await this.adminContext(authorization);
+    const actorUserId = actor.id;
     const review = await this.prisma.productReview.findUnique({ where: { id: reviewId }, select: { id: true, productId: true } });
     if (!review) throw new NotFoundException("Review not found");
     const updated = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const saved = await tx.productReview.update({
         where: { id: reviewId },
         data: { status: input.action === "HIDE" ? "HIDDEN" : "PUBLISHED", adminNote: input.note?.trim().slice(0, 500) || null },

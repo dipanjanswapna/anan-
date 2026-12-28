@@ -12,7 +12,7 @@
     "prisma:generate": "prisma generate",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
-    "prisma:seed": "tsx prisma/seed-cms.ts && tsx prisma/seed-promotions.ts",
+    "prisma:seed": "tsx prisma/seed-cms.ts && tsx prisma/seed-promotions.ts && tsx prisma/seed-capabilities.ts",
     "admin:create": "tsx scripts/admin-create.ts",
     "admin:bootstrap": "tsx scripts/admin-bootstrap.ts",
     "staging:smoke": "node scripts/staging-smoke.mjs"

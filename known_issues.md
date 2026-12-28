@@ -1,3 +1,26 @@
+## KI-119 — Bug-fix batch 6 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-4` (local, not pushed/deployed): private-bucket split for chat/CMS/social-quarantine objects (`6871115`, KI-091; `PRIVATE_S3_BUCKET`/`PRIVATE_S3_ENDPOINT_URL`/`SUPABASE_PRIVATE_MEDIA_BUCKET`, safe fallback to the shared bucket when unset, dual-bucket sweep, worker private-read/public-promote); social sale attribution with creator commission OFF/not payable (`2706d5a`, KI-042; hashed single-use click token carried into checkout, persisted as `SocialSaleAttribution`, admin Attributions tab under `social:moderation`); production local-media preflight + guarded backup/load/inventory drill scripts (`906544e`, KI-091/KI-001/KI-002/KI-008; degraded health flag, boot refusal only via owner opt-in `MEDIA_STORAGE_STRICT=true`).
+- Batch-6 slice 4/4 verification (2026-12-28, local): API Jest 109 suites / 628 tests, web Vitest 8 files / 72 tests, API + web `tsc --noEmit`, ESLint on the 8 batch-6 web files, `nest build`, `next build` (164 pages), social-media-worker Python 23 tests, `node --test scripts/*.test.mjs` 55 tests — all exit 0. UI spot-check: no Add button on `catalog-product-card.tsx`, `/products` grid `lg:grid-cols-4`, home/category grids `lg:grid-cols-5`, announcement/tagline strings absent, `/sell` untouched by batch 6 (diff-name proof). Admin Attributions tab screenshot against the local preview stack (local-only admin, TOTP setup completed locally): `anan-preview/bugfix-batch-6/admin-attributions.png` — commission-off copy + empty state render correctly.
+- Boot regression found and fixed in slice 4 (`0e29af0`): `MediaSweepService`'s `PrismaService | null` constructor union (batch-5 shared object driver, `505f942`) erased Nest DI metadata, so the API crashed at startup with `UnknownDependenciesException` while hand-constructed unit tests stayed green. Fixed with explicit `@Inject(PrismaService)` plus a failing-first DI-resolution spec (`media-sweep-di.spec.ts`); local stack then booted and `/api/v1/health/ready` returned ready. Lesson: a real boot is part of verification for DI-touching changes; unit green is not boot proof.
+- Migration `20270116000000_social_sale_attribution` applied to the local preview PostgreSQL only (133/133 up to date there). Not replayed on an empty database, not applied to staging/production, not deployed. Capability seed (`seed-capabilities.ts`) not run on the live DB.
+- Still open / owner-or-provider blocked: create the private R2/Supabase bucket (no public domain) and set `PRIVATE_S3_BUCKET` (+ `PRIVATE_S3_ENDPOINT_URL` if different) on Render API + social-media worker, or `SUPABASE_PRIVATE_MEDIA_BUCKET`; live private-bucket smoke (chat/CMS/quarantine upload + signed read + sweep); backfill of pre-split objects that exist only in the public bucket / local-only CMS/chat files; only after object storage is verified live, set `MEDIA_STORAGE_STRICT=true`; creator commission decision (`SOCIAL_CREATOR_COMMISSION_ENABLED`/`SOCIAL_CREATOR_COMMISSION_RATE_BPS` stay off/0 until rate, eligibility, returns clawback and payout route are decided — no creator earning may be promised); backup-restore/load/inventory drills not executed against scratch/staging or production (scripts + runbook only); Trust & Safety operations (KI-029, operational); GitHub Actions smoke run unverified; unchanged owner/provider blockers (leaked Steadfast key + Google OAuth secret rotation, admin 2FA enrolment on the real account, live payment/SMS/email/courier proof, wallet top-up/spend, seller payout disbursement).
+- State: Open until merged, migrated and deployed with the live smokes above recorded.
+
+## KI-118 — Bug-fix batch 5 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-4` (local, not pushed/deployed): session-revocation guards for social-studio (53/54; disabled createPost writes nothing), meta-ads (22/22; OAuth callback session-less, hardened with atomic state consume + eligibility re-check), admin-tools (12/12 + job finish), incidents (4), outbox admin (2), platform capability (1; SMS settings already guarded), recovery retry (1); analytics ingest anonymous by design (documented). KI-117 upfront-only list emptied. `social.one_media`/`social.commerce` capability copy corrected (PARTIAL) and wired on /social/create. CMS media + chat attachments routed through shared object driver (KI-091 slice), private cache policy, no public URL.
+- Batch-6 slice 1 progress (2026-12-28, local): private-bucket split in code — `PRIVATE_S3_BUCKET`/`PRIVATE_S3_ENDPOINT_URL`/`SUPABASE_PRIVATE_MEDIA_BUCKET` with safe fallback to the shared bucket when unset; chat/CMS/social-quarantine private, public paths unchanged; dual-bucket sweep; worker R2 endpoint/path-style + private-read/public-promote; API preview accepts configured R2 host for the exact key only. Owner must set the env names (Render API + worker) and create the private bucket with no public domain; live smoke still open (KI-091).
+- Batch-6 slice 3 progress (2026-12-28, local): production local-media preflight (KI-091 plan item 8) — boot `media_storage_degraded` ERROR + `/health/ready` degraded flag when production media is local-only, HTTP 200 preserved so current Render env cannot be crashed; boot refusal only via owner opt-in `MEDIA_STORAGE_STRICT=true`; `prod-preflight.mjs` media rule aligned with runtime driver detection. Guarded drill scripts added (code only, not run live): `db-backup-restore-drill.mjs` (dry-run default, `--execute --confirm-target`, production/managed restore target refused, no override), `media-bucket-inventory.mjs` (read-only prefix counts, no keys), `load-smoke.mjs` (localhost default, remote/production flags, hard caps), shared `drill-guards.mjs` + tests, runbook `docs/operations/drills.md`. KI-008 report now counts legacy unverified accounts. Owner next: configure object storage, verify via inventory + health, then set `MEDIA_STORAGE_STRICT=true`; run restore/load drills against scratch/staging and record results.
+- Still open: read-route incidental writes (lastUsedAt/lastSeenAt, lazy seeds, expiry sweeps, webhooks/cron/workers by design); external-call race narrowed to call duration; capability seed not run on live DB; private bucket not yet created/configured live + live R2 smoke (KI-091); existing local-only CMS/chat files not backfilled; creator commission rule/payout decision (KI-042; attribution recording done in batch-6 slice 2, commission OFF/not payable, migration undeployed); Trust & Safety operations (KI-029, operational); GitHub Actions smoke run unverified; owner/provider blockers unchanged (Steadfast/Google secret rotation, admin 2FA, live payment/SMS/email/courier proof, wallet top-up/spend, payout disbursement, live backup/load drill runs — scripts now exist, runs still open).
+- State: Open until merged and deployed.
+
+## KI-117 — Bug-fix batch 4 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-4` (local, not pushed/deployed): in-transaction session-revocation guards for delivery (68), seller product CRUD/media + admin product review (30), CMS (15), categories (12), chat (11), media (7), reviews (2), cart/wishlist (5); wallet/payout capability seed rows (PARTIAL) + registry-wired honest notices; workspace-shell 429 session-check bounce fixed; true signed-in local browser proof done; CI smoke wiring verified present.
+- Still open: upfront-only session checks in social-studio (54 write routes), meta-ads (22), admin-tools (12), incidents (4), analytics (2), outbox admin (2), platform (2), recovery (1); read-route incidental writes (lastUsedAt/lastSeenAt, delivery lazy CourierSetting seed, CMS public events + schedule worker, webhooks/cron by design); external provider/storage race narrowed to call duration; capability seed not yet run on live DB (runs with `prisma:seed` on deploy if invoked; web fallback copy honest meanwhile); `social.one_media` registry copy stale vs current create UI; GitHub Actions smoke run unverified; owner/provider blockers unchanged (Steadfast/Google secret rotation, admin 2FA, live payment/SMS/email/courier proof, wallet top-up/spend, payout disbursement, media durability, backup/load drills).
+- State: Open until merged and deployed.
+
 ## KI-116 — Bug-fix batch 3 residuals (2026-12-28)
 
 - Fixed in code on branch `fix/incomplete-bugs-batch-1` (local, not pushed/deployed): session-revocation in-transaction guard extended from checkout/cancel/return to money/credential writes (payment initiate, MFS, payout, seller orders, digital, preorder, profile/password/TOTP, admin permission-sensitive writes, promotions, seller store) with sessionId exposed through resolvers; duplicate-product warning now re-checked server-side on save/submit (additive non-blocking `duplicateWarning`) and shown beside the name field; help/sell/digital capability keys wired to the registry with honest wallet/payout notices (no wallet/payout capability row exists yet); mocked-auth signed-in smoke test added (UI rendering only).
@@ -76,6 +99,7 @@
 - **Fix commit:** `47db5d6` (checksum in backup dir) on top of the scripted drill.
 - **Proof:** CI job `Backup and restore drill` green on PR #64 head `3d0f5ff` (real `pg_dump` on PostgreSQL 16 container).
 - **Verified:** CI. Not verified: Local (no `pg_dump` binary in this workspace), Staging, Production.
+- **Update (2026-12-28, batch-6 slice 3, local):** guarded successor `scripts/db-backup-restore-drill.mjs` added (dry-run default, `--execute --confirm-target <drill-db>`, production/managed restore targets refused with no override; pure guards unit-tested, dry-run/refusals verified locally, no live run). Runbook: `docs/operations/drills.md`.
 - **State:** Open — the scripted drill is closed; the on-server run before the first customer is still open.
 
 ### P2 — KI-002 No load test has been run
@@ -93,7 +117,8 @@
 - **Proof:** `docs/development/production-readiness.md`; the load script was
   smoke-tested against a local stub only, never against a running API with PostgreSQL.
 - **Verified:** None. Not verified: Local, CI, Staging, Production (no staging exists).
-- **State:** Open.
+- **Update (2026-12-28, batch-6 slice 3, local):** bounded `scripts/load-smoke.mjs` added (GET-only, localhost default, `--allow-remote`/`--allow-production` gates, concurrency/duration/request caps; verified against a local stub only). Runbook: `docs/operations/drills.md`.
+- **State:** Open — no staging run yet.
 
 ### P2 — KI-003 Notifications exist only inside the Admin console
 - **Evidence:** Admin notifications (`ORDER_PLACED`, `PAYMENT_CONFIRMED`, courier
@@ -174,7 +199,7 @@
 - **Action:** Before a live migration, count `User` rows with a phone and a null `phoneVerifiedAt`, and tell support how to walk a shopper through `/account/security`.
 - **ID:** KI-008.
 - **Fix commit:** c4c6bb7 policy: backfill never touches phoneVerifiedAt.
-- **Proof:** report-duplicate-phones.mjs Local exit 0.
+- **Proof:** report-duplicate-phones.mjs Local exit 0; batch-6 slice 3 (2026-12-28) made it actually count legacy unverified accounts (phone set, `phoneVerifiedAt` null) as documented, plus `--help` (node --check + help verified; no DB run).
 - **Verified:** Local. Not verified: any real migration.
 - **State:** Open; expected behaviour.
 
@@ -587,11 +612,22 @@
   "creator revenue" reporting cannot be built on the current data.
 - **Action:** Carry an attribution token into checkout, persist it on the order, and
   define the commission rule before any creator payout is promised.
+- **Progress (2026-12-28, batch-6 slice 2, local only):** token carried into
+  checkout and persisted as `SocialSaleAttribution` (hashed single-use click
+  token, validated in the order transaction, invalid token never blocks
+  purchase, duplicate checkout cannot double-record); admin list + tab
+  (SOCIAL_MODERATION). Commission is config-gated OFF
+  (`SOCIAL_CREATOR_COMMISSION_ENABLED`/`SOCIAL_CREATOR_COMMISSION_RATE_BPS`,
+  default false/0) and recorded only as `RECORDED_NOT_PAYABLE` when enabled.
+  Still open: owner must decide commission rate/eligibility and payout route
+  before any creator earning is promised; migration
+  `20270116000000_social_sale_attribution` not replayed on a real DB or
+  deployed.
 - **ID:** KI-042.
 - **Fix commit:** `dee1916` (Freebuff integration carries `recordProductClick` and the click/feed writers).
 - **Proof:** Playwright `social.spec.ts` drives the tagged-product journeys in CI; Jest covers the studio service.
 - **Verified:** Local, CI (automated). Not verified: order-level credit (not implemented).
-- **State:** Partially closed — click recording is live in code; sale attribution and creator commission stay open.
+- **State:** Partially closed — click recording and sale attribution are in code (local, undeployed); creator commission rules/payout stay open pending owner decision.
 
 ### P2 — KI-043 Admin RBAC is role-only outside the digital module
 - **Area:** Authorization.
@@ -1486,12 +1522,13 @@ Keep a concise resolved record with former issue/severity, PR/commit, exact CI/t
   - A single public R2 custom domain would expose private prefixes (chat, quarantine, private CMS); public and private buckets must be split.
 - **Impact:** Cloudflare R2 cannot safely serve all ANAN media yet; production media durability is incomplete.
 - **Progress (2026-12-26, this branch):** `media-url.ts` now has one `s3ObjectLocation` builder; `ProductImagesService` signed upload URLs, HEAD verification and `publicMediaUrl` honor `S3_ENDPOINT_URL` with path-style bucket paths and never fall back to an AWS host when an R2 endpoint is configured. `SellerStoreService.uploadMedia` now writes the validated logo/banner bytes through the shared `MediaSweepService.putObject` driver (local, Supabase, S3/R2) instead of returning 503 in non-local mode. Admin direct product upload already uses the same `putObject` driver. Tests: `media-url.spec.ts` (3), `product-images-r2.spec.ts` (4), `seller-store-media.spec.ts` (2). Still open: `CmsMediaStorageService` and `ChatService` local-only writes, social-media worker/preview R2 endpoint support, sweep across both buckets, live R2 smoke.
-- **Action:** Follow `docs/cloudflare/implementation-plan.md` Phase 1: one R2-aware storage layer, public/private buckets, fix CMS/chat/worker paths, extend preflight to refuse local-only media in production, add tests and live R2 smoke.
+- **Progress (2026-12-28, batch-6 slice 1, local):** private-bucket split implemented with safe fallback: chat/CMS via driver `visibility: "private"`, social quarantine signed into the private bucket, worker R2 endpoint/path-style with private quarantine read + public approved promotion, API preview validation accepts the configured endpoint host for the exact key (refuses other hosts/keys), dual-bucket orphan sweep (referenced private objects kept, orphans deleted from their own bucket), private read fallback to pre-split public copies, private delete removes both copies. Env names: `PRIVATE_S3_BUCKET`, optional `PRIVATE_S3_ENDPOINT_URL` (defaults to `S3_ENDPOINT_URL`), or `SUPABASE_PRIVATE_MEDIA_BUCKET` on the Supabase driver; region/credentials shared. Tests: `media-private-bucket.spec.ts` (10), `social-media-storage-r2.spec.ts` (6), worker Python 23; related Jest 10 suites/61, API tsc + nest build 0.
+- **Action:** Owner creates the private bucket (no public domain), sets the env names above on Render API + worker host, then live R2/Supabase smoke (chat send/download, CMS upload/read, social quarantine preview/process, sweep dry-run); backfill or accept read-fallback for pre-split objects; production local-media preflight done in batch-6 slice 3 (warn + health-degraded by default, boot refusal via `MEDIA_STORAGE_STRICT=true` once storage verified — owner sets it).
 - **ID:** KI-091.
 - **Fix commit:** this branch (product/store media R2 slice).
 - **Proof:** `apps/api/src/modules/sellers/media-url.spec.ts`, `product-images-r2.spec.ts`, `seller-store-media.spec.ts` (9 tests pass); API `tsc --noEmit` 0, `nest build` 0; API boot against local PostgreSQL 19 with migrations ready `/api/v1/health/ready` 200 and 0 ERROR lines.
 - **Verified:** Local unit tests, typecheck, build and boot check only. Not verified: live R2 (R2 is not enabled in the Cloudflare account; API returned error `10042`), CMS/chat/worker paths.
-- **State:** Partially fixed — signed product uploads, public media URLs and seller store logo/banner uploads now work with an S3-compatible endpoint; CMS media, chat attachments, social worker and live R2 smoke remain open.
+- **State:** Partially fixed in code — product/store/CMS/chat/social paths are R2-aware with a private-bucket split and dual sweep; remaining: owner bucket/env setup, live R2 smoke, pre-split object backfill decision, owner enabling `MEDIA_STORAGE_STRICT=true` after storage verification.
 
 ### P1 — KI-092 Cloudflare edge security, DNS and Turnstile are not configured
 - **Severity:** P1 (no custom-domain edge protection, no bot challenge, no edge rate limit; site runs on default Vercel/Render hosts).

@@ -72,7 +72,7 @@ describe("central account creation", () => {
   it("refuses an incomplete credential set before touching the database", async () => {
     const prisma = { courierAccount: { findFirst: jest.fn(), findMany: jest.fn() } };
     const { service } = serviceWith(prisma);
-    await expect(service.create("admin_1", { name: "ANAN Pathao", PATHAO_API_KEY: "k" })).rejects.toBeInstanceOf(
+    await expect(service.create({ userId: "admin_1", sessionId: "session-1" }, { name: "ANAN Pathao", PATHAO_API_KEY: "k" })).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(prisma.courierAccount.findFirst).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ describe("central account creation", () => {
     };
     const { service } = serviceWith(prisma);
     await expect(
-      service.create("admin_1", {
+      service.create({ userId: "admin_1", sessionId: "session-1" }, {
         name: "Second",
         PATHAO_API_KEY: "k",
         PATHAO_API_SECRET: "s",

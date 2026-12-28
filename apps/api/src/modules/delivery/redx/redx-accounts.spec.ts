@@ -46,6 +46,14 @@ function make(options: { existing?: Record<string, unknown> | null; stores?: unk
     },
     courierApiHealthLog: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
     adminAuditLog: { create: jest.fn().mockResolvedValue({}) },
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: {
+      findFirst: jest.fn(async () => ({
+        id: "session-1",
+        userId: "admin_1",
+        user: { id: "admin_1", role: "ADMIN", isSuperAdmin: false, adminPermissions: [{ permission: "platform:manage" }] },
+      })),
+    },
     $transaction: async (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
   };
   const client = { redxStores: jest.fn() };
@@ -69,14 +77,14 @@ describe("RedX central account", () => {
 
   it("refuses a missing token and a second central account", async () => {
     const { service } = make({ existing: null });
-    await expect(service.create("admin_1", { name: "ANAN RedX", REDX_API_KEY: "" })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.create({ userId: "admin_1", sessionId: "session-1" }, { name: "ANAN RedX", REDX_API_KEY: "" })).rejects.toBeInstanceOf(BadRequestException);
     const withOne = make().service;
-    await expect(withOne.create("admin_1", { name: "ANAN RedX", REDX_API_KEY: "secret-token-value-123456" })).rejects.toBeInstanceOf(ConflictException);
+    await expect(withOne.create({ userId: "admin_1", sessionId: "session-1" }, { name: "ANAN RedX", REDX_API_KEY: "secret-token-value-123456" })).rejects.toBeInstanceOf(ConflictException);
   });
 
   it("creates the account encrypted and audits it", async () => {
     const { service, prisma } = make({ existing: null });
-    const result = await service.create("admin_1", { name: "ANAN RedX", environment: "production", REDX_API_KEY: "secret-token-value-123456" });
+    const result = await service.create({ userId: "admin_1", sessionId: "session-1" }, { name: "ANAN RedX", environment: "production", REDX_API_KEY: "secret-token-value-123456" });
     expect(result.account.hasToken).toBe(true);
     expect(JSON.stringify(result)).not.toContain("secret-token-value-123456");
     const created = prisma.courierAccount.create.mock.calls[0][0].data;
@@ -89,7 +97,7 @@ describe("RedX central account", () => {
   it("tests the token by reading pickup stores with the account environment and logs health", async () => {
     const { service, client, prisma } = make();
     client.redxStores.mockResolvedValue([{ id: 1, name: "Dhaka" }]);
-    const result = await service.test("admin_1", "redx_acc_1");
+    const result = await service.test({ userId: "admin_1", sessionId: "session-1" }, "redx_acc_1");
     expect(result.ok).toBe(true);
     expect(client.redxStores).toHaveBeenCalledWith({ REDX: { REDX_API_KEY: "token-value", REDX_ENVIRONMENT: "sandbox" } });
     expect(prisma.courierApiHealthLog.create).toHaveBeenCalledWith(
@@ -101,7 +109,7 @@ describe("RedX central account", () => {
   it("records a refused token as FAILED without throwing away the reason", async () => {
     const { service, client, prisma } = make();
     client.redxStores.mockRejectedValue(new Error("redx rejected the request (HTTP 401): Unauthorized"));
-    const result = await service.test("admin_1", "redx_acc_1");
+    const result = await service.test({ userId: "admin_1", sessionId: "session-1" }, "redx_acc_1");
     expect(result.ok).toBe(false);
     expect(prisma.courierAccount.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ lastTestError: expect.stringContaining("401") }) }),
@@ -113,7 +121,7 @@ describe("RedX central account", () => {
     client.redxStores.mockResolvedValue([
       { id: 7, name: "Savar Store", address: "Savar", areaName: "Savar", areaId: 3, phone: "01700000000" },
     ]);
-    const result = await service.syncStores("admin_1", "redx_acc_1");
+    const result = await service.syncStores({ userId: "admin_1", sessionId: "session-1" }, "redx_acc_1");
     expect(result.message).toContain("1 store");
     expect(prisma.redxStore.upsert).toHaveBeenCalledWith(
       expect.objectContaining({

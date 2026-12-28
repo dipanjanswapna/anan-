@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { formatPaisa, type FeedPost } from "./social-format";
+import { recordSocialProductClick } from "@/lib/social-attribution";
 
 export type { FeedPost, PostComment } from "./social-format";
 export { compactNumber, contentTypeLabel, formatPaisa, postMedia, timeAgo } from "./social-format";
@@ -33,7 +34,7 @@ export function ProductChips({ products, postId }: { products: FeedPost["product
           key={product.id}
           href={`/products/${encodeURIComponent(product.slug)}${postId ? `?social=${encodeURIComponent(postId)}&product=${encodeURIComponent(product.id)}` : ""}`}
           onClick={() => {
-            if (postId) fetch(`/api/social/posts/${encodeURIComponent(postId)}/products/${encodeURIComponent(product.id)}/click`, { method: "POST" }).catch(() => undefined);
+            if (postId) recordSocialProductClick(postId, product.id);
           }}
           className="inline-flex items-center gap-1 rounded-[4px] bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 ring-1 ring-brand-100 transition hover:bg-brand-100"
         >

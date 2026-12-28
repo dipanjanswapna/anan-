@@ -12,6 +12,7 @@ const good = {
   ANAN_PUBLIC_API_URL: "https://api.anan.example.com/api/v1",
   CORS_ORIGINS: "https://anan.example.com",
   AWS_S3_BUCKET: "anan-media",
+  AWS_REGION: "auto",
   AWS_ACCESS_KEY_ID: "key",
   AWS_SECRET_ACCESS_KEY: "secret",
   MEDIA_PUBLIC_BASE_URL: "https://media.anan.example.com",
@@ -60,6 +61,28 @@ test("half-configured gateways and couriers are refused", () => {
   assert.ok(errors.some((e) => e.includes("Steadfast webhook secret")));
   assert.ok(errors.some((e) => e.includes("COURIER_CREDENTIAL_SECRET")));
   assert.ok(errors.some((e) => e.includes("Object storage")));
+});
+
+test("local-only production media is refused even with a public base URL", () => {
+  const { AWS_S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, ...rest } = good;
+  const { errors } = checkEnv(rest); // MEDIA_PUBLIC_BASE_URL still set
+  assert.ok(errors.some((e) => e.includes("local-only") && e.includes("AWS_S3_BUCKET")));
+});
+
+test("half-configured S3 (missing region) is refused and names the variable", () => {
+  const { errors } = checkEnv({ ...good, AWS_REGION: "" });
+  assert.ok(errors.some((e) => e.includes("local-only") && e.includes("AWS_REGION")));
+});
+
+test("Supabase Storage alone satisfies the media check", () => {
+  const { AWS_S3_BUCKET, AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, ...rest } = good;
+  const { errors } = checkEnv({
+    ...rest,
+    SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_MEDIA_BUCKET: "media",
+    SUPABASE_SERVICE_ROLE_KEY: "key",
+  });
+  assert.deepEqual(errors, []);
 });
 
 test("SSLCommerz live without credentials is refused", () => {

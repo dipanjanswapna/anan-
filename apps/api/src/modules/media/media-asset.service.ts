@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { PrismaService } from "../../database/prisma.service";
 import { MediaSweepService } from "./media-sweep.service";
@@ -9,6 +9,23 @@ import type { Request } from "express";
 import { streamImageToFile, matchesImageSignature } from "../sellers/stream-image";
 import { publicMediaUrl, mediaStorageIsLocal } from "../sellers/media-url";
 import { extensionForUpload, normalizeContentType } from "./media-file-types";
+import type { Prisma } from "@prisma/client";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+} from "../customers/customer-session";
+
+/**
+ * Actor whose session a media write re-checks inside its transaction
+ * (KI-116). Admin routes pass the CATALOG_MANAGE actor resolved by the
+ * controller; the seller store-logo upload resolves its approved-seller
+ * actor from the bearer token in directUpload. Internal callers without a
+ * route actor (replaceAsset composition) thread the same guard through.
+ */
+export type MediaWriteGuard =
+  | { kind: "admin"; sessionId: string }
+  | { kind: "seller"; sessionId: string };
 
 /** Formats whose magic bytes are verified even in the any-file pipeline. */
 const SIGNATURE_CHECKED_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -38,7 +55,41 @@ export class MediaAssetService {
     private readonly sweep: MediaSweepService,
   ) {}
 
-  async registerAsset(input: RegisterInput) {
+  private async guardWrite(tx: Prisma.TransactionClient, guard?: MediaWriteGuard): Promise<void> {
+    if (!guard) return;
+    if (guard.kind === "admin") {
+      await lockAdminSessionForWrite(tx, guard.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    } else {
+      await lockSellerSessionForWrite(tx, guard.sessionId);
+    }
+  }
+
+  /**
+   * Resolve the direct-upload actor from its bearer token. The two callers
+   * already checked upfront (admin CATALOG_MANAGE in the media controller,
+   * approved seller in the store service); this only identifies which
+   * in-transaction guard matches, and refuses anyone else.
+   */
+  private async uploadGuard(authorization?: string): Promise<MediaWriteGuard> {
+    const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
+    if (!match) throw new UnauthorizedException("A valid session is required.");
+    const tokenHash = createHash("sha256").update(match[1]).digest("hex");
+    const session = await this.prisma.customerSession.findFirst({
+      where: {
+        tokenHash,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        user: { isActive: true, role: { in: ["ADMIN", "STAFF", "SELLER"] } },
+      },
+      select: { id: true, user: { select: { role: true } } },
+    });
+    if (!session) throw new UnauthorizedException("Your session has expired. Please sign in again.");
+    return session.user.role === "SELLER"
+      ? { kind: "seller", sessionId: session.id }
+      : { kind: "admin", sessionId: session.id };
+  }
+
+  async registerAsset(input: RegisterInput, guard?: MediaWriteGuard) {
     if (!input.storageKey || !input.contentType || !input.sizeBytes || !input.fileName) {
       throw new BadRequestException("Missing required fields.");
     }
@@ -46,7 +97,9 @@ export class MediaAssetService {
     if (input.sizeBytes < 1 || input.sizeBytes > MAX_BYTES) throw new BadRequestException("File size out of range.");
     if (input.altText && input.altText.length > 180) throw new BadRequestException("Alt text must be 180 characters or fewer.");
     const url = publicMediaUrl(input.storageKey);
-    const asset = await this.prisma.mediaAsset.create({
+    const asset = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      return tx.mediaAsset.create({
       data: {
         storageKey: input.storageKey,
         url,
@@ -60,11 +113,13 @@ export class MediaAssetService {
         ownerId: input.ownerId ?? null,
         status: "ACTIVE",
       },
+      });
     });
     return asset;
   }
 
   async directUpload(authorization: string | undefined, request: Request, ownerType?: string, ownerId?: string) {
+    const guard = await this.uploadGuard(authorization);
     const rawContentType = request.headers["content-type"];
     const contentType = normalizeContentType(typeof rawContentType === "string" ? rawContentType : "");
     const rawAltText = typeof request.query?.altText === "string" ? (request.query.altText as string).trim() : "";
@@ -101,7 +156,7 @@ export class MediaAssetService {
       }
     }
     try {
-      return await this.registerAsset({ storageKey, contentType, sizeBytes, fileName, altText, ownerType: ownerType ?? null, ownerId: ownerId ?? null });
+      return await this.registerAsset({ storageKey, contentType, sizeBytes, fileName, altText, ownerType: ownerType ?? null, ownerId: ownerId ?? null }, guard);
     } catch (error) {
       await unlink(target).catch(() => undefined);
       await this.sweep.deleteObject(storageKey).catch(() => undefined);
@@ -109,16 +164,22 @@ export class MediaAssetService {
     }
   }
 
-  async trackUsage(assetId: string, entityType: string, entityId: string, field: string) {
-    await this.prisma.mediaUsage.upsert({
-      where: { assetId_entityType_entityId_field: { assetId, entityType, entityId, field } },
-      create: { assetId, entityType, entityId, field },
-      update: {},
+  async trackUsage(assetId: string, entityType: string, entityId: string, field: string, guard?: MediaWriteGuard) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      await tx.mediaUsage.upsert({
+        where: { assetId_entityType_entityId_field: { assetId, entityType, entityId, field } },
+        create: { assetId, entityType, entityId, field },
+        update: {},
+      });
     });
   }
 
-  async removeUsage(assetId: string, entityType: string, entityId: string, field: string) {
-    await this.prisma.mediaUsage.deleteMany({ where: { assetId, entityType, entityId, field } });
+  async removeUsage(assetId: string, entityType: string, entityId: string, field: string, guard?: MediaWriteGuard) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      await tx.mediaUsage.deleteMany({ where: { assetId, entityType, entityId, field } });
+    });
   }
 
   async getUsage(assetId: string) {
@@ -139,27 +200,39 @@ export class MediaAssetService {
     });
   }
 
-  async archive(id: string) {
+  async archive(id: string, guard?: MediaWriteGuard) {
     const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
     if (!asset) throw new NotFoundException("Asset not found.");
     if (asset.status === "DELETED") throw new ConflictException("Asset already deleted.");
-    return this.prisma.mediaAsset.update({ where: { id }, data: { status: "ARCHIVED" } });
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      return tx.mediaAsset.update({ where: { id }, data: { status: "ARCHIVED" } });
+    });
   }
 
-  async restore(id: string) {
+  async restore(id: string, guard?: MediaWriteGuard) {
     const asset = await this.prisma.mediaAsset.findUnique({ where: { id } });
     if (!asset) throw new NotFoundException("Asset not found.");
     if (asset.status === "DELETED") throw new ConflictException("Cannot restore a permanently deleted asset.");
-    return this.prisma.mediaAsset.update({ where: { id }, data: { status: "ACTIVE" } });
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      return tx.mediaAsset.update({ where: { id }, data: { status: "ACTIVE" } });
+    });
   }
 
-  async permanentDelete(id: string) {
+  async permanentDelete(id: string, guard?: MediaWriteGuard) {
     const asset = await this.prisma.mediaAsset.findUnique({ where: { id }, include: { usages: true, variants: true } });
     if (!asset) throw new NotFoundException("Asset not found.");
     if (asset.usages.length > 0) {
       throw new ConflictException(`Asset is still used in ${asset.usages.length} location(s). Remove usage first.`);
     }
-    await this.prisma.mediaAsset.update({ where: { id }, data: { status: "DELETED" } });
+    // Guard + DELETED mark commit together; the storage delete that follows
+    // is external and best-effort with a cleanup-job fallback, so a revoke
+    // after this point cannot resurrect the asset row.
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
+      await tx.mediaAsset.update({ where: { id }, data: { status: "DELETED" } });
+    });
     // Delete from storage (local or R2)
     try {
       await this.sweep.deleteObject(asset.storageKey);
@@ -177,19 +250,19 @@ export class MediaAssetService {
     return { deleted: true, id };
   }
 
-  async replaceAsset(oldId: string, newInput: RegisterInput) {
+  async replaceAsset(oldId: string, newInput: RegisterInput, guard?: MediaWriteGuard) {
     const oldAsset = await this.prisma.mediaAsset.findUnique({ where: { id: oldId }, include: { usages: true } });
     if (!oldAsset) throw new NotFoundException("Old asset not found.");
-    const newAsset = await this.registerAsset(newInput);
+    const newAsset = await this.registerAsset(newInput, guard);
     // Swap usage
     for (const u of oldAsset.usages) {
-      await this.trackUsage(newAsset.id, u.entityType, u.entityId, u.field);
-      await this.removeUsage(oldId, u.entityType, u.entityId, u.field);
+      await this.trackUsage(newAsset.id, u.entityType, u.entityId, u.field, guard);
+      await this.removeUsage(oldId, u.entityType, u.entityId, u.field, guard);
     }
     // Delete old if unreferenced
     const remaining = await this.prisma.mediaUsage.count({ where: { assetId: oldId } });
     if (remaining === 0) {
-      await this.permanentDelete(oldId).catch(() => undefined);
+      await this.permanentDelete(oldId, guard).catch(() => undefined);
     }
     return newAsset;
   }

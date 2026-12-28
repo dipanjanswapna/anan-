@@ -46,6 +46,7 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     else if (key === "admin/user-reports") { upstreamPath = "/admin/social/user-reports"; protectedRoute = true; }
     else if (key === "admin/appeals") { upstreamPath = "/admin/social/appeals"; protectedRoute = true; }
     else if (key === "admin/creators") { upstreamPath = "/admin/social/creators"; protectedRoute = true; }
+    else if (key === "admin/attributions") { upstreamPath = "/admin/social/attributions"; protectedRoute = true; }
     else if (path.length === 2 && path[0] === "creators" && safeSegment(path[1])) upstreamPath = "/creators/" + path[1] + "/stats";
     else if (path.length === 3 && path[0] === "creators" && safeSegment(path[1]) && path[2] === "block-status") { upstreamPath = "/creators/" + path[1] + "/block-status"; protectedRoute = true; }
     else if (path.length === 3 && path[0] === "posts" && safeSegment(path[1]) && path[2] === "comments") upstreamPath = "/social/posts/" + path[1] + "/comments";

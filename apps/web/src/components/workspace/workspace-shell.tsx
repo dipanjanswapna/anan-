@@ -140,24 +140,44 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   const config = apps[app];
   const admin = app === "admin";
 
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+
   useEffect(() => {
     let alive = true;
-    fetch("/api/auth/otp/session", { cache: "no-store" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((payload) => {
+    // Only a definite 401/403 means "signed out". A 429 (rate limit, common
+    // behind shared IPs) or a 5xx must not bounce a signed-in seller/admin to
+    // the login page: retry briefly, then say the check failed.
+    const check = async (attempt: number): Promise<void> => {
+      try {
+        const response = await fetch("/api/auth/otp/session", { cache: "no-store" });
         if (!alive) return;
-        if (payload?.user) {
-          setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
-        } else {
-          // No valid session: send the visitor to the sign-in screen instead of
-          // letting the workspace fetch data and surface "sign-in required".
+        if (response.ok) {
+          const payload = await response.json();
+          if (!alive) return;
+          if (payload?.user) {
+            setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
+            setAuthChecked(true);
+            return;
+          }
           window.location.assign(config.login);
+          return;
         }
+        if (response.status === 401 || response.status === 403) {
+          window.location.assign(config.login);
+          return;
+        }
+        throw new Error(`session check ${response.status}`);
+      } catch {
+        if (!alive) return;
+        if (attempt < 2) {
+          setTimeout(() => void check(attempt + 1), 1500);
+          return;
+        }
+        setSessionCheckFailed(true);
         setAuthChecked(true);
-      })
-      .catch(() => {
-        if (alive) setAuthChecked(true);
-      });
+      }
+    };
+    void check(0);
     return () => {
       alive = false;
     };
@@ -191,6 +211,17 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     );
   }
   if (!session) {
+    if (sessionCheckFailed) {
+      return (
+        <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)]"}`}>
+          <div className="text-center">
+            <p className="text-[13px] font-semibold text-[#282C3F]">We could not check your session.</p>
+            <p className="mt-1 text-[12px] text-[#5F636E]">You are not signed out — the check was rate-limited or the server hiccuped.</p>
+            <button type="button" onClick={() => window.location.reload()} className="cta-outline mt-4">Try again</button>
+          </div>
+        </div>
+      );
+    }
     return null;
   }
 

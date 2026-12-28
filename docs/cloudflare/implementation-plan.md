@@ -154,6 +154,14 @@ and deletes the same way. Target modules and changes:
    - never let production start with local-only media storage (extend
      preflight/media-safety checks to fail when `NODE_ENV=production` and no
      R2/S3 config, instead of warning).
+   - **Done with a deliberate deviation (2026-12-28, batch-6 slice 3):**
+     hard boot refusal by default could crash the current Render service if
+     its env legitimately lacks storage vars, so production local-only media
+     logs a structured `media_storage_degraded` boot ERROR and
+     `/health/ready` reports `degraded: true` (HTTP 200 preserved, it is the
+     Render healthCheckPath); boot refusal is owner opt-in via
+     `MEDIA_STORAGE_STRICT=true` once storage is configured and verified.
+     `scripts/prod-preflight.mjs` hard-fails the same state before deploy.
 
 9. **R2 bucket setup checklist**
    - enable R2 in Cloudflare dashboard;
@@ -183,6 +191,23 @@ Tests: `media-url.spec.ts`, `product-images-r2.spec.ts`,
 `seller-store-media.spec.ts`. Remaining: social worker/preview R2 endpoint,
 CMS media, chat attachments, sweep across public and private buckets, live R2
 smoke.
+
+**Phase 1 progress (2026-12-28, batch-6 slice 1, local only):** CMS media and
+chat attachments write/read/delete through the shared object driver
+(batch 5), and the private-bucket split is implemented: confirmed env names
+`PRIVATE_S3_BUCKET`, optional `PRIVATE_S3_ENDPOINT_URL` (defaults to
+`S3_ENDPOINT_URL`), and `SUPABASE_PRIVATE_MEDIA_BUCKET` for the Supabase
+driver; unset falls back to the shared public bucket so the current Render
+env is unchanged. Chat/CMS/social-quarantine are private-visibility, public
+paths unchanged, private reads fall back to pre-split public copies, private
+deletes remove both copies, and the orphan sweep covers both buckets. The
+social-media worker takes `S3_ENDPOINT_URL`/`PRIVATE_S3_ENDPOINT_URL` with
+path-style addressing, reads quarantine from the private bucket and promotes
+approved media to the public bucket; API preview validation accepts the
+configured endpoint host for the exact quarantine key only. Remaining:
+owner creates the private bucket (no public domain), sets the env names on
+Render API + worker host, live R2 smoke, backfill decision for pre-split
+objects, production local-media preflight (done in slice 3, see item 8 deviation).
 
 ## 5. Implementation plan — Phase 2: DNS, TLS, CDN, WAF, rate limits
 

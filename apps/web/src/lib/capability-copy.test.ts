@@ -4,8 +4,18 @@ import {
   digitalDeliveryLabel,
   digitalSlaText,
   DIGITAL_PAYMENT_NOTICE,
-  PAYOUT_MANUAL_NOTICE,
-  WALLET_NOT_SPENDABLE_NOTICE,
+  PAYOUT_CAPABILITY_KEY,
+  PAYOUT_NOTICE_FALLBACK,
+  WALLET_CAPABILITY_KEY,
+  WALLET_NOTICE_FALLBACK,
+  payoutNotice,
+  SOCIAL_COMMERCE_CAPABILITY_KEY,
+  SOCIAL_COMMERCE_NOTICE_FALLBACK,
+  SOCIAL_MEDIA_CAPABILITY_KEY,
+  SOCIAL_MEDIA_NOTICE_FALLBACK,
+  socialCommerceNotice,
+  socialMediaNotice,
+  walletNotice,
   type CapabilityLike,
 } from "./capability-copy";
 
@@ -43,15 +53,47 @@ describe("capability registry copy", () => {
   });
 });
 
-describe("unbuilt-feature notices", () => {
+describe("wallet/payout registry notices", () => {
+  it("reads the seeded wallet row from the registry when present", () => {
+    const platform = overview([
+      { key: WALLET_CAPABILITY_KEY, status: "PARTIAL", summary: "Registry wallet wording." },
+    ]);
+    expect(walletNotice(platform)).toBe("Registry wallet wording.");
+    expect(WALLET_CAPABILITY_KEY).toBe("customer.wallet_spend");
+  });
+
+  it("reads the seeded payout row from the registry when present", () => {
+    const platform = overview([
+      { key: PAYOUT_CAPABILITY_KEY, status: "PARTIAL", summary: "Registry payout wording." },
+    ]);
+    expect(payoutNotice(platform)).toBe("Registry payout wording.");
+    expect(PAYOUT_CAPABILITY_KEY).toBe("seller.payout_disbursement");
+  });
+
+  it("falls back to the honest notice when the registry cannot be read", () => {
+    expect(walletNotice(null)).toBe(WALLET_NOTICE_FALLBACK);
+    expect(payoutNotice(overview([]))).toBe(PAYOUT_NOTICE_FALLBACK);
+  });
+
+  it("never presents a planned wallet/payout row as available", () => {
+    const platform = overview([
+      { key: WALLET_CAPABILITY_KEY, status: "PLANNED", summary: "Spendable wallet." },
+      { key: PAYOUT_CAPABILITY_KEY, status: "PLANNED", summary: "Automatic payouts." },
+    ]);
+    expect(walletNotice(platform)).toMatch(/not available yet/i);
+    expect(payoutNotice(platform)).toMatch(/not available yet/i);
+  });
+});
+
+describe("unbuilt-feature notice fallbacks", () => {
   it("wallet notice says top-up and spend are not enabled", () => {
-    expect(WALLET_NOT_SPENDABLE_NOTICE).toMatch(/top-ups? .*not enabled/i);
-    expect(WALLET_NOT_SPENDABLE_NOTICE).toMatch(/cannot be spent|not spendable/i);
+    expect(WALLET_NOTICE_FALLBACK).toMatch(/top-ups? .*not enabled/i);
+    expect(WALLET_NOTICE_FALLBACK).toMatch(/cannot be spent|not spendable/i);
   });
 
   it("payout notice says disbursement is a manual record, not automatic", () => {
-    expect(PAYOUT_MANUAL_NOTICE).toMatch(/does not (send|move) money automatically/i);
-    expect(PAYOUT_MANUAL_NOTICE).toMatch(/records? the external transfer/i);
+    expect(PAYOUT_NOTICE_FALLBACK).toMatch(/does not (send|move) money automatically/i);
+    expect(PAYOUT_NOTICE_FALLBACK).toMatch(/records? the external transfer/i);
   });
 
   it("digital payment notice says staff verify payment; no online gateway claim", () => {
@@ -73,5 +115,40 @@ describe("digital delivery copy", () => {
     expect(text).toMatch(/target/i);
     expect(text).toMatch(/staff verify/i);
     expect(text).not.toMatch(/^within/i);
+  });
+});
+
+describe("social registry notices", () => {
+  it("reads the corrected social rows from the registry when present", () => {
+    const platform = overview([
+      { key: SOCIAL_MEDIA_CAPABILITY_KEY, status: "PARTIAL", summary: "Registry media wording." },
+      { key: SOCIAL_COMMERCE_CAPABILITY_KEY, status: "PARTIAL", summary: "Registry commerce wording." },
+    ]);
+    expect(socialMediaNotice(platform)).toBe("Registry media wording.");
+    expect(socialCommerceNotice(platform)).toBe("Registry commerce wording.");
+    expect(SOCIAL_MEDIA_CAPABILITY_KEY).toBe("social.one_media");
+    expect(SOCIAL_COMMERCE_CAPABILITY_KEY).toBe("social.commerce");
+  });
+
+  it("falls back to copy that matches the create UI when the registry cannot be read", () => {
+    expect(socialMediaNotice(null)).toBe(SOCIAL_MEDIA_NOTICE_FALLBACK);
+    expect(SOCIAL_MEDIA_NOTICE_FALLBACK).toMatch(/up to 10 photos, or one video/);
+    expect(socialCommerceNotice(overview([]))).toBe(SOCIAL_COMMERCE_NOTICE_FALLBACK);
+  });
+
+  it("never shows the stale one-media-per-post summary before the corrected seed runs", () => {
+    const platform = overview([
+      { key: SOCIAL_MEDIA_CAPABILITY_KEY, status: "LIVE", summary: "One media item per post." },
+    ]);
+    expect(socialMediaNotice(platform)).toBe(SOCIAL_MEDIA_NOTICE_FALLBACK);
+  });
+
+  it("never presents a planned social row as available", () => {
+    const platform = overview([
+      { key: SOCIAL_MEDIA_CAPABILITY_KEY, status: "PLANNED", summary: "Carousel posts." },
+      { key: SOCIAL_COMMERCE_CAPABILITY_KEY, status: "TARGET", summary: "Shoppable posts." },
+    ]);
+    expect(socialMediaNotice(platform)).toMatch(/not available yet/i);
+    expect(socialCommerceNotice(platform)).toMatch(/not available yet/i);
   });
 });

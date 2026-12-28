@@ -15,6 +15,22 @@
  * Exit code 0 when no duplicate groups exist, 1 when groups are found, so CI
  * can gate a migration run on a clean report. The script is read-only.
  */
+if (process.argv.includes("--help") || process.argv.includes("-h")) {
+  console.log(
+    [
+      "Duplicate-phone + legacy unverified-account report (KI-008). Read-only.",
+      "",
+      "Usage: DATABASE_URL=<...> node scripts/report-duplicate-phones.mjs",
+      "",
+      "Reports duplicate canonical-phone groups for manual operator review",
+      "(never auto-merges) and counts legacy accounts with a phone but no",
+      "phoneVerifiedAt, which must re-verify via OTP before buying.",
+      "Exit 0: no duplicate groups. Exit 1: groups found. Exit 2: failure.",
+    ].join("\n"),
+  );
+  process.exit(0);
+}
+
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -64,7 +80,14 @@ async function main() {
 
   const duplicates = [...groups.entries()].filter(([, members]) => members.length > 1);
 
+  // KI-008: legacy accounts with a phone but no phoneVerifiedAt hit
+  // 403 PHONE_UNVERIFIED at checkout until they pass one OTP. Count them so
+  // support can size the re-verification workload before a migration.
+  const unverified = users.filter((user) => user.phone && !user.phoneVerifiedAt);
   console.log(`Accounts with a phone: ${users.length}`);
+  console.log(
+    `Legacy unverified accounts (phone set, phoneVerifiedAt null; must re-verify before buying): ${unverified.length}`,
+  );
   console.log(`Stored phone not in canonical E.164 form: ${nonCanonical.length} account(s)`);
   console.log(`Duplicate phone groups (same canonical number on 2+ accounts): ${duplicates.length}`);
   for (const [canonical, members] of duplicates) {

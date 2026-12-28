@@ -22,10 +22,30 @@ describe("recovery service", () => {
   it("retries a job by setting it pending", async () => {
     const job = { id: "job-1", status: "DEAD_LETTER" };
     const updated = { ...job, status: "PENDING" };
-    const prisma: any = {
+    const tx: any = {
+      $executeRaw: jest.fn().mockResolvedValue([{ locked: true }]),
+      customerSession: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: "session-1",
+          userId: "admin-1",
+          user: {
+            id: "admin-1",
+            role: "ADMIN",
+            isSuperAdmin: false,
+            adminPermissions: [{ permission: "platform:manage" }],
+          },
+        }),
+      },
       recoveryJob: {
         findUnique: jest.fn().mockResolvedValue(job),
         update: jest.fn().mockResolvedValue(updated),
+      },
+    };
+    const prisma: any = {
+      $transaction: jest.fn(async (fn: any) => fn(tx)),
+      recoveryJob: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
         upsert: jest.fn(),
         updateMany: jest.fn(),
         findMany: jest.fn(),
@@ -33,8 +53,9 @@ describe("recovery service", () => {
       },
     };
     const service = new RecoveryService(prisma);
-    const result = await service.retry("job-1");
+    const result = await service.retry("job-1", "session-1");
     expect(result.status).toBe("PENDING");
+    expect(tx.recoveryJob.update).toHaveBeenCalled();
   });
 
   it("completes an owned processing job", async () => {

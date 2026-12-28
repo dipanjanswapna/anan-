@@ -19,9 +19,19 @@ export function s3StorageConfigured(): boolean {
   );
 }
 
-export function supabaseStorageConfig(): { url: string; bucket: string; key: string } | null {
+/** Public media may be served from a public bucket/domain; private media
+ * (chat attachments, CMS assets, social quarantine) must never be. */
+export type MediaVisibility = "public" | "private";
+
+export function supabaseStorageConfig(
+  visibility: MediaVisibility = "public",
+): { url: string; bucket: string; key: string } | null {
   const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, "");
-  const bucket = process.env.SUPABASE_MEDIA_BUCKET?.trim();
+  // Private split (KI-091): SUPABASE_PRIVATE_MEDIA_BUCKET when set, else the
+  // shared bucket exactly as before, so existing deployments do not break.
+  const bucket =
+    (visibility === "private" ? process.env.SUPABASE_PRIVATE_MEDIA_BUCKET?.trim() : undefined) ||
+    process.env.SUPABASE_MEDIA_BUCKET?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.SUPABASE_SECRET_KEY?.trim();
   if (!url || !bucket || !key) return null;
   return { url, bucket, key };

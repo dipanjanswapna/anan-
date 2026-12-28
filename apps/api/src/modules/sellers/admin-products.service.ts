@@ -5,6 +5,7 @@ import { AdminCreateProductDto, AdminProductQueryDto, PRODUCT_STATUSES, ReviewPr
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { SellerProductsService } from "./seller-products.service";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 const REVIEW_PERMISSION = "PRODUCT_REVIEW";
 
@@ -22,7 +23,13 @@ private adminAccess(): AdminAccessService {
 
   private async adminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
+  }
+
+  /** In-transaction re-check: a session revoked (or CATALOG_MANAGE removed)
+   * after the upfront check must not finish the write. */
+  private async guardWrite(tx: Parameters<typeof lockAdminSessionForWrite>[0], sessionId: string) {
+    await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
   }
 
   private imageUrl(storageKey: string): string | null {
@@ -47,7 +54,7 @@ private adminAccess(): AdminAccessService {
   async create(authorization: string | undefined, input: AdminCreateProductDto) {
     const actor = await this.adminContext(authorization);
     const { sellerId, publishNow, ...product } = input;
-    return this.sellerProducts.createOnBehalfOf(sellerId, actor.userId, product, { role: "ADMIN", publishNow });
+    return this.sellerProducts.createOnBehalfOf(sellerId, actor.userId, product, { role: "ADMIN", publishNow, sessionId: actor.sessionId });
   }
 
   async get(authorization: string | undefined, productId: string) {
@@ -64,10 +71,13 @@ private adminAccess(): AdminAccessService {
   }
 
   async resolveReviewItem(authorization: string | undefined, productId: string, itemId: string) {
-    await this.adminContext(authorization);
-    return this.prisma.productReviewItem.update({
-      where: { id: itemId },
-      data: { resolvedAt: new Date() },
+    const actor = await this.adminContext(authorization);
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor.sessionId);
+      return tx.productReviewItem.update({
+        where: { id: itemId },
+        data: { resolvedAt: new Date() },
+      });
     });
   }
 
@@ -81,18 +91,22 @@ private adminAccess(): AdminAccessService {
     }
     const dueInDays = input.dueInDays ?? 3;
     const dueAt = new Date(Date.now() + dueInDays * 24 * 60 * 60 * 1000);
-    const updated = await this.prisma.product.update({
-      where: { id: productId },
-      data: {
-        assignedReviewerId: input.reviewerUserId,
-        assignedAt: new Date(),
-        reviewPriority: input.priority ?? "NORMAL",
-        reviewDueAt: dueAt,
-      },
-      select: { id: true, assignedReviewerId: true, assignedAt: true, reviewPriority: true, reviewDueAt: true },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId: actor.userId, action: "PRODUCT_ASSIGN_REVIEWER", targetType: "PRODUCT", targetId: productId, metadata: { reviewerUserId: input.reviewerUserId, priority: input.priority ?? "NORMAL" } },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor.sessionId);
+      const saved = await tx.product.update({
+        where: { id: productId },
+        data: {
+          assignedReviewerId: input.reviewerUserId,
+          assignedAt: new Date(),
+          reviewPriority: input.priority ?? "NORMAL",
+          reviewDueAt: dueAt,
+        },
+        select: { id: true, assignedReviewerId: true, assignedAt: true, reviewPriority: true, reviewDueAt: true },
+      });
+      await tx.adminAuditLog.create({
+        data: { actorUserId: actor.userId, action: "PRODUCT_ASSIGN_REVIEWER", targetType: "PRODUCT", targetId: productId, metadata: { reviewerUserId: input.reviewerUserId, priority: input.priority ?? "NORMAL" } },
+      });
+      return saved;
     });
     return { ...updated, assignedAt: updated.assignedAt?.toISOString() ?? null, reviewDueAt: updated.reviewDueAt?.toISOString() ?? null };
   }
@@ -240,7 +254,7 @@ private adminAccess(): AdminAccessService {
 
   async update(authorization: string | undefined, productId: string, input: UpdateProductDto) {
     const actor = await this.adminContext(authorization);
-    return this.sellerProducts.updateOnBehalfOf(productId, actor.userId, input);
+    return this.sellerProducts.updateOnBehalfOf(productId, actor.userId, input, actor.sessionId);
   }
 
   /** Duplicate-name check for the seller chosen in the Admin creator. */
@@ -339,6 +353,7 @@ private adminAccess(): AdminAccessService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor.sessionId);
       const product = await tx.product.findUnique({
         where: { id: productId },
         select: {
@@ -530,11 +545,14 @@ private adminAccess(): AdminAccessService {
     if (typeof input?.evidence === "string") data.evidence = input.evidence;
     if (typeof input?.internalNotes === "string") data.internalNotes = input.internalNotes;
     if (typeof input?.reason === "string") data.reason = input.reason;
-    const updated = await this.prisma.productSuspension.update({ where: { id: sid }, data });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId: actor.userId, action: "PRODUCT_SUSPENSION_UPDATED", targetType: "PRODUCT", targetId: productId, metadata: { suspensionId: sid } },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor.sessionId);
+      const updated = await tx.productSuspension.update({ where: { id: sid }, data });
+      await tx.adminAuditLog.create({
+        data: { actorUserId: actor.userId, action: "PRODUCT_SUSPENSION_UPDATED", targetType: "PRODUCT", targetId: productId, metadata: { suspensionId: sid } },
+      });
+      return updated;
     });
-    return updated;
   }
 
   async getReviewSettings(authorization: string | undefined) {
@@ -559,13 +577,16 @@ private adminAccess(): AdminAccessService {
       bulkApprovalEnabled: input?.bulkApprovalEnabled !== undefined ? !!input.bulkApprovalEnabled : current.bulkApprovalEnabled,
       defaultReviewerUserId: input?.defaultReviewerUserId !== undefined ? (input.defaultReviewerUserId || null) : current.defaultReviewerUserId,
     };
-    await this.prisma.platformPolicy.upsert({
-      where: { key: "product.review.settings" },
-      create: { key: "product.review.settings", area: "PRODUCT_REVIEW", name: "Product review settings", value: next as any },
-      update: { value: next as any },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId: actor.userId, action: "PRODUCT_REVIEW_SETTINGS_UPDATED", targetType: "PLATFORM_POLICY", targetId: "product.review.settings", metadata: next as any },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor.sessionId);
+      await tx.platformPolicy.upsert({
+        where: { key: "product.review.settings" },
+        create: { key: "product.review.settings", area: "PRODUCT_REVIEW", name: "Product review settings", value: next as any },
+        update: { value: next as any },
+      });
+      await tx.adminAuditLog.create({
+        data: { actorUserId: actor.userId, action: "PRODUCT_REVIEW_SETTINGS_UPDATED", targetType: "PLATFORM_POLICY", targetId: "product.review.settings", metadata: next as any },
+      });
     });
     return { ...next, selfApprovalPrevention: true };
   }
@@ -649,6 +670,6 @@ private adminAccess(): AdminAccessService {
 
   async restoreVersion(authorization: string | undefined, productId: string, versionNumber: number) {
     const actor = await this.adminContext(authorization);
-    return this.sellerProducts.restoreVersionOnBehalfOf(productId, actor.userId, versionNumber);
+    return this.sellerProducts.restoreVersionOnBehalfOf(productId, actor.userId, versionNumber, actor.sessionId);
   }
 }

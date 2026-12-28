@@ -201,6 +201,81 @@ class WorkerS3FlowTests(unittest.TestCase):
         self.assertEqual(len(result["sha256"]), 64)
         client.head_object.assert_called_once_with(Bucket="private-bucket", Key=uploaded["key"])
 
+    def test_process_downloads_quarantine_from_private_and_promotes_to_public(self):
+        body = app.ProcessRequest(
+            storageKey="social/quarantine/creator/123e4567-e89b-12d3-a456-426614174000.jpg",
+            mediaType="IMAGE",
+            contentType="image/jpeg",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            source_image = Path(directory) / "input.jpg"
+            Image.new("RGB", (16, 12), (10, 20, 30)).save(source_image, format="JPEG")
+            image_bytes = source_image.read_bytes()
+        body.sizeBytes = len(image_bytes)
+        private_client, public_client = Mock(), Mock()
+        uploaded = {}
+        def download_file(bucket, key, destination):
+            self.assertEqual(bucket, "anan-private-files")
+            Path(destination).write_bytes(image_bytes)
+        def upload_file(filename, bucket, key, ExtraArgs):
+            uploaded.update({"bucket": bucket, "key": key, "size": Path(filename).stat().st_size, "args": ExtraArgs})
+        private_client.download_file.side_effect = download_file
+        public_client.upload_file.side_effect = upload_file
+        public_client.head_object.side_effect = lambda **kwargs: {
+            "ContentLength": uploaded["size"], "ContentType": uploaded["args"]["ContentType"]
+        }
+        completed = subprocess.CompletedProcess(["clamscan"], 0, stdout=b"", stderr=b"")
+        with patch.object(app, "TOKEN", "test-secret"), patch.object(app, "BUCKET", "anan-public-media"), patch.object(app, "PRIVATE_BUCKET", "anan-private-files"), patch.object(app, "REGION", "auto"), patch.object(app.boto3, "client", side_effect=[private_client, public_client]), patch.object(app, "run", return_value=completed):
+            result = app.process_media(body, "test-secret")
+        self.assertEqual(uploaded["bucket"], "anan-public-media")
+        self.assertTrue(result["storageKey"].startswith("social/approved/"))
+        private_client.upload_file.assert_not_called()
+
+
+class WorkerStorageConfigTests(unittest.TestCase):
+    """KI-091: R2 endpoint/path-style config and private/public bucket split."""
+
+    def test_private_bucket_falls_back_to_shared_bucket_when_unset(self):
+        with patch.object(app, "BUCKET", "shared-bucket"), patch.object(app, "PRIVATE_BUCKET", ""):
+            self.assertEqual(app.private_bucket(), "shared-bucket")
+            self.assertEqual(app.public_bucket(), "shared-bucket")
+
+    def test_private_bucket_wins_when_set(self):
+        with patch.object(app, "BUCKET", "anan-public-media"), patch.object(app, "PRIVATE_BUCKET", "anan-private-files"):
+            self.assertEqual(app.private_bucket(), "anan-private-files")
+            self.assertEqual(app.public_bucket(), "anan-public-media")
+
+    def test_r2_endpoint_uses_endpoint_url_and_path_style(self):
+        with patch.object(app, "REGION", "auto"), patch.object(app, "ENDPOINT_URL", "https://account123.r2.cloudflarestorage.com"), patch.object(app, "PRIVATE_ENDPOINT_URL", ""), patch.object(app.boto3, "client") as client:
+            app.s3_client("private", max_attempts=2)
+        kwargs = client.call_args.kwargs
+        self.assertEqual(kwargs["endpoint_url"], "https://account123.r2.cloudflarestorage.com")
+        self.assertEqual(kwargs["region_name"], "auto")
+        self.assertEqual(kwargs["config"].s3, {"addressing_style": "path"})
+
+    def test_aws_default_has_no_endpoint_or_path_style(self):
+        with patch.object(app, "REGION", "ap-south-1"), patch.object(app, "ENDPOINT_URL", ""), patch.object(app, "PRIVATE_ENDPOINT_URL", ""), patch.object(app.boto3, "client") as client:
+            app.s3_client("public")
+        kwargs = client.call_args.kwargs
+        self.assertIsNone(kwargs["endpoint_url"])
+        self.assertFalse(getattr(kwargs["config"], "s3", None))
+
+    def test_preview_presigns_from_private_bucket(self):
+        body = app.ProcessRequest(
+            storageKey="social/quarantine/creator/123e4567-e89b-12d3-a456-426614174000.jpg",
+            mediaType="IMAGE",
+            contentType="image/jpeg",
+        )
+        client = Mock()
+        client.generate_presigned_url.return_value = "https://account123.r2.cloudflarestorage.com/anan-private-files/signed"
+        with patch.object(app, "TOKEN", "test-secret"), patch.object(app, "BUCKET", "anan-public-media"), patch.object(app, "PRIVATE_BUCKET", "anan-private-files"), patch.object(app, "REGION", "auto"), patch.object(app.boto3, "client", return_value=client):
+            result = app.preview_media(body, "test-secret")
+        client.head_object.assert_called_once_with(Bucket="anan-private-files", Key=body.storageKey)
+        client.generate_presigned_url.assert_called_once_with(
+            "get_object", Params={"Bucket": "anan-private-files", "Key": body.storageKey}, ExpiresIn=60
+        )
+        self.assertEqual(result["expiresInSeconds"], 60)
+
 
 if __name__ == "__main__":
     unittest.main()

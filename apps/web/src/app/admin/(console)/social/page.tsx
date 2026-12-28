@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BadgeCheck, ChevronRight, Flag, ShieldAlert, ShieldCheck, Users } from "lucide-react";
+import { formatTaka } from "@/lib/format";
 
 type Overview = {
   pendingPosts: number; openPostReports: number; openCommentReports: number; openUserReports: number; openAppeals: number; unverifiedCreators: number;
@@ -16,7 +17,10 @@ type UserReport = { id: string; reporterUserId: string; reportedUserId: string; 
 type Appeal = { id: string; userId: string; targetType: string; targetId: string; message: string; status: string; createdAt: string };
 type Creator = { id: string; userId: string; handle: string; displayName: string; avatarUrl?: string | null; verifiedAt?: string | null; createdAt: string; user: { isActive: boolean; name: string | null }; _count: { posts: number; followers: number } };
 
-const tabs = ["Overview", "Posts", "Comments", "Post reports", "Comment reports", "Users", "Appeals", "Creators"] as const;
+type Attribution = { id: string; orderId: string; postId: string; productNameEn: string; creatorHandle: string; creatorDisplayName: string; attributedAmountPaisa: string; commissionEnabled: boolean; commissionRateBps: number; commissionPaisa: string; status: string; createdAt: string };
+type AttributionList = { commission: { enabled: boolean; rateBps: number; payable: boolean }; attributions: Attribution[] };
+
+const tabs = ["Overview", "Posts", "Comments", "Post reports", "Comment reports", "Users", "Appeals", "Creators", "Attributions"] as const;
 type Tab = (typeof tabs)[number];
 
 export default function SocialModerationPage() {
@@ -29,6 +33,7 @@ export default function SocialModerationPage() {
   const [userReports, setUserReports] = useState<UserReport[]>([]);
   const [appeals, setAppeals] = useState<Appeal[]>([]);
   const [creators, setCreators] = useState<Creator[]>([]);
+  const [attributionList, setAttributionList] = useState<AttributionList | null>(null);
   const [notes, setNotes] = useState("");
   const [message, setMessage] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -57,8 +62,9 @@ export default function SocialModerationPage() {
       fetch("/api/social/admin/user-reports", { cache: "no-store" }),
       fetch("/api/social/admin/appeals", { cache: "no-store" }),
       fetch("/api/social/admin/creators", { cache: "no-store" }),
+      fetch("/api/social/admin/attributions", { cache: "no-store" }),
     ]);
-    const [overviewResponse, postResponse, reportResponse, commentResponse, commentReportResponse, userReportResponse, appealResponse, creatorResponse] = responses;
+    const [overviewResponse, postResponse, reportResponse, commentResponse, commentReportResponse, userReportResponse, appealResponse, creatorResponse, attributionResponse] = responses;
     if (overviewResponse.ok) setOverview(await overviewResponse.json() as Overview);
     else if ([401, 403].includes(overviewResponse.status)) setMessage("Admin moderation access is required.");
     else setMessage("Could not load moderation data.");
@@ -73,6 +79,7 @@ export default function SocialModerationPage() {
     if (userReportResponse.ok) setUserReports(await userReportResponse.json() as UserReport[]);
     if (appealResponse.ok) setAppeals(await appealResponse.json() as Appeal[]);
     if (creatorResponse.ok) setCreators(await creatorResponse.json() as Creator[]);
+    if (attributionResponse.ok) setAttributionList(await attributionResponse.json() as AttributionList);
   }
   useEffect(() => { void load(); }, []);
 
@@ -230,6 +237,25 @@ export default function SocialModerationPage() {
             </div>
           </article>)}
           {creators.length === 0 ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No creator profiles yet.</p> : null}
+        </div> : null}
+
+        {tab === "Attributions" ? <div className="mt-5 space-y-3">
+          <p className="text-xs leading-5 text-[#5F636E]">
+            Sales credited to a social post through a tagged-product click. Creator commission is{" "}
+            {attributionList?.commission.enabled
+              ? `recording at ${(attributionList.commission.rateBps / 100).toFixed(2)}% for reporting only`
+              : "switched off"}
+            {" "}— amounts below are records, not payable balances. No creator payout exists yet.
+          </p>
+          {(attributionList?.attributions ?? []).map((row) => <article key={row.id} className={card}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-extrabold">@{row.creatorHandle} · {row.creatorDisplayName}</p>
+              <span className="text-[10px] font-bold uppercase tracking-[.08em] text-[#5F636E]">{row.status.replaceAll("_", " ")}</span>
+            </div>
+            <p className="mt-2 text-xs text-[#5F636E]">{row.productNameEn} · order {row.orderId.slice(0, 12)} · post {row.postId.slice(0, 12)} · {new Date(row.createdAt).toLocaleString("en-BD")}</p>
+            <p className="mt-2 text-xs">Attributed sale {formatTaka(row.attributedAmountPaisa)} · recorded commission {formatTaka(row.commissionPaisa)}{row.commissionEnabled ? ` (${(row.commissionRateBps / 100).toFixed(2)}%)` : " (commission off)"}</p>
+          </article>)}
+          {!attributionList?.attributions.length ? <p className="rounded-[4px] border border-dashed border-[#EAEAEC] bg-white py-10 text-center text-sm text-[#5F636E]">No attributed sales yet.</p> : null}
         </div> : null}
       </section>
     </div>

@@ -17,9 +17,9 @@ export class AdminPaperflyController {
     private readonly access: AdminAccessService,
   ) {}
 
-  private async actor(authorization?: string): Promise<string> {
+  private async actor(authorization?: string) {
     const admin = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return admin.id;
+    return { userId: admin.id, sessionId: admin.sessionId };
   }
 
   @Get("accounts")
@@ -30,8 +30,8 @@ export class AdminPaperflyController {
 
   @Post("accounts")
   async create(@Headers("authorization") authorization: string | undefined, @Body() input: CreatePaperflyCentralAccountDto) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.create(actorUserId, input as unknown as Record<string, unknown>);
+    const actor = await this.actor(authorization);
+    return this.accounts.create(actor, input as unknown as Record<string, unknown>);
   }
 
   @Patch("accounts/:id")
@@ -40,14 +40,14 @@ export class AdminPaperflyController {
     @Param("id") id: string,
     @Body() input: UpdatePaperflyCentralAccountDto,
   ) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.update(actorUserId, id, input);
+    const actor = await this.actor(authorization);
+    return this.accounts.update(actor, id, input);
   }
 
   @Post("accounts/:id/test")
   async test(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.test(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.accounts.test(actor, id);
   }
 
   @Get("webhooks")
@@ -67,8 +67,8 @@ export class AdminPaperflyController {
     @Headers("authorization") authorization: string | undefined,
     @Body() input: { accountType: string; paymentReference: string; amountPaisa: string | number; paidAt: string; note?: string },
   ) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.recordRemittance(actorUserId, input);
+    const actor = await this.actor(authorization);
+    return this.accounts.recordRemittance(actor, input);
   }
 
   @Get("health")

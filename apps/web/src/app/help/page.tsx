@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BadgeCheck, ChevronRight, CreditCard, HelpCircle, PackageCheck, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
-import { capabilityCopy, WALLET_NOT_SPENDABLE_NOTICE, type CapabilityOverviewLike } from "@/lib/capability-copy";
+import { capabilityCopy, walletNotice, type CapabilityOverviewLike } from "@/lib/capability-copy";
 import { getPlatformOverview } from "@/lib/platform";
 import { SiteFooter } from "@/components/site-footer";
 
@@ -63,7 +63,7 @@ function buildFaqs(paymentText: string, deliveryText: string, platform: Capabili
   {
     topic: "Payment",
     question: "Can I top up or spend my ANAN wallet?",
-    answer: WALLET_NOT_SPENDABLE_NOTICE,
+    answer: walletNotice(platform),
   },
   {
     topic: "Returns & refunds",

@@ -229,7 +229,8 @@ shell for phone, tablet and laptop. The full specification lives in
   optional `productId`; product tags stay optional for stories by design.
 - Tagged products already rendered on feed cards (`ProductChips`) and reels;
   tapping one records `SocialProductClick` and opens `/products/<slug>`.
-  Order-level attribution and creator earnings remain unimplemented.
+  Order-level attribution is recorded since batch-6 slice 2 (see below);
+  creator earnings remain unimplemented.
 
 ### New composer — `/social/create`
 - Three explicit steps: media → details → share. Post (up to 10 photos or one
@@ -337,4 +338,37 @@ not a feature. One endpoint is now wired end to end.
   decision stays with the human moderator.
 - **Still not built:** the remaining `/v1/*` endpoints of the service (feed
   ranking, analytics, relevance, attribution, media plan) still have no caller.
-  Order-level attribution and creator earnings remain unimplemented.
+  Creator earnings remain unimplemented (attribution recording: see below).
+
+## Social sale attribution, commission OFF (2026-12-28, batch-6 slice 2, KI-042)
+
+- A tagged-product click (`POST /social/posts/:id/products/:productId/click`)
+  now also mints a single-use attribution token (`sat_…`, only its SHA-256
+  hash stored in `SocialAttributionToken`, TTL `SOCIAL_ATTRIBUTION_TOKEN_TTL_DAYS`,
+  default 7). The web app keeps the latest token in localStorage
+  (`anan:social-attribution`, last click wins) and sends it as the optional
+  `attributionToken` checkout field; it is cleared after a placed order.
+- Inside the order transaction the token is validated server-side: exists,
+  not expired/revoked/consumed, post still `PUBLISHED`, product still tagged,
+  the order contains that product, and the buyer is not the creator. Only
+  then is one `SocialSaleAttribution` row written (creator, post, product,
+  order, paisa snapshots; attributed amount = net tagged-line total after
+  promo discount, delivery/loyalty not allocated). The token is consumed
+  atomically and `orderId`/`tokenId` are unique, so a duplicate checkout
+  cannot double-record. An absent/invalid/mismatched token records nothing
+  and never blocks the purchase.
+- Creator commission is **not decided by the owner** and is OFF by default:
+  `SOCIAL_CREATOR_COMMISSION_ENABLED` (default `false`) and
+  `SOCIAL_CREATOR_COMMISSION_RATE_BPS` (default `0`, valid 1–5000 when
+  enabled; malformed values resolve to off). When enabled, the computed
+  amount is recorded only, with status `RECORDED_NOT_PAYABLE` — no wallet
+  credit, payout or money movement exists, and no surface may claim
+  creators earn money yet (`social.commerce` capability stays PARTIAL).
+- Admin visibility: `GET /admin/social/attributions` (SOCIAL_MODERATION)
+  and the Attributions tab on `/admin/social`, read-only.
+- Migration `20270116000000_social_sale_attribution` (two new tables,
+  append-only; SQL verified byte-equal to the Prisma schema diff, replay
+  on a real database not yet run). Owner decisions still needed before any
+  creator earning is promised: commission rate and eligibility rules
+  (returns/cancellations, self-purchase already excluded, attribution
+  window), and the payout route.

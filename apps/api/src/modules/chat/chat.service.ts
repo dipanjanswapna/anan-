@@ -19,12 +19,12 @@ import {
   Prisma,
   UserRole,
 } from "@prisma/client";
+import { ConfigService } from "@nestjs/config";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { PrismaService } from "../../database/prisma.service";
-import { localMediaRoot } from "../sellers/product-images.service";
 import { publicMediaUrl } from "../sellers/media-url";
+import { MediaSweepService } from "../media/media-sweep.service";
 import {
   AdminReportQueryDto,
   AdminReviewReportDto,
@@ -38,7 +38,12 @@ import {
   UpdateConversationDto,
   UploadAttachmentDto,
 } from "./dto/chat.dto";
-import { revokeSessionsLocked } from "../customers/customer-session";
+import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+  lockSessionForWrite,
+  revokeSessionsLocked,
+} from "../customers/customer-session";
 
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024;
@@ -150,6 +155,7 @@ const attachmentSpecs: Record<string, AttachmentSpec> = {
 };
 
 type ChatActor = {
+  sessionId: string;
   userId: string;
   role: UserRole;
   name: string | null;
@@ -206,7 +212,22 @@ export class ChatService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly sweep?: MediaSweepService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
+
+  /**
+   * Attachment bytes go through the shared MediaSweepService object driver
+   * (local disk in development, Supabase Storage or S3/R2 when configured)
+   * so they survive a Render deploy/restart (KI-091). ChatModule does not
+   * import MediaModule; the driver is stateless apart from config, so
+   * build it directly when Nest has not injected one. Attachments are
+   * never given a public URL: reads stay behind attachmentForParticipant /
+   * adminAttachment and fetch bytes with server credentials.
+   */
+  private mediaDriver(): MediaSweepService {
+    return this.sweep ?? new MediaSweepService(this.prisma, this.config ?? new ConfigService());
+  }
 
   private adminAccess(): AdminAccessService {
     return this.access ?? new AdminAccessService(this.prisma);
@@ -252,6 +273,7 @@ export class ChatService {
       data: { lastUsedAt: new Date() },
     });
     return {
+      sessionId: session.id,
       userId: session.user.id,
       role: session.user.role,
       name: session.user.name,
@@ -272,6 +294,43 @@ export class ChatService {
     if (actor.chatBlockedAt) {
       throw new ForbiddenException("Chat has been restricted on this account. Please contact ANAN support.");
     }
+  }
+
+  /**
+   * In-transaction session re-check for chat writes (KI-116): the upfront
+   * actor() check alone leaves a window where a revoke (or a seller
+   * suspension, or a chat block landing mid-request) still lets the write
+   * commit. The guard matching the actor's role runs first inside the
+   * writing transaction, behind the same per-session lock the revoke paths
+   * take. It never widens access: customers re-check as CUSTOMER, sellers
+   * must still be APPROVED, admins still need CATALOG_MANAGE.
+   */
+  private async guardChatWrite(
+    tx: Prisma.TransactionClient,
+    actor: ChatActor,
+    options: { requireCanChat?: boolean } = {},
+  ): Promise<void> {
+    if (actor.role === UserRole.SELLER) {
+      await lockSellerSessionForWrite(tx, actor.sessionId);
+    } else if (actor.role === UserRole.ADMIN || actor.role === UserRole.STAFF) {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    } else {
+      await lockSessionForWrite(tx, actor.sessionId, { role: UserRole.CUSTOMER });
+    }
+    if (options.requireCanChat) {
+      const user = await tx.user.findUnique({
+        where: { id: actor.userId },
+        select: { chatBlockedAt: true },
+      });
+      if (user?.chatBlockedAt) {
+        throw new ForbiddenException("Chat has been restricted on this account. Please contact ANAN support.");
+      }
+    }
+  }
+
+  /** Short re-check transaction for the duplicate-message early return. */
+  private async recheckChatWrite(actor: ChatActor): Promise<void> {
+    await this.prisma.$transaction((tx) => this.guardChatWrite(tx, actor, { requireCanChat: true }));
   }
 
   private async adminActor(authorization?: string): Promise<ChatActor> {
@@ -468,6 +527,7 @@ export class ChatService {
     }
 
     const conversation = await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor, { requireCanChat: true });
       const row = await tx.conversation.upsert({
         where: {
           buyerUserId_sellerId_productId: {
@@ -624,16 +684,17 @@ export class ChatService {
     const actor = await this.actor(authorization);
     const participant = await this.participantOrThrow(actor, conversationId);
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.conversationParticipant.update({
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
+      await tx.conversationParticipant.update({
         where: { id: participant.id },
         data: { lastReadAt: now, lastSeenAt: now, unreadCount: 0 },
-      }),
-      this.prisma.chatNotification.updateMany({
+      });
+      await tx.chatNotification.updateMany({
         where: { userId: actor.userId, conversationId, readAt: null },
         data: { readAt: now },
-      }),
-    ]);
+      });
+    });
     return { conversationId, readAt: now.toISOString() };
   }
 
@@ -674,6 +735,9 @@ export class ChatService {
       include: messageInclude,
     });
     if (existing) {
+      // Idempotent replay writes nothing, but a session revoked since the
+      // upfront check must not keep reading the thread through this route.
+      await this.recheckChatWrite(actor);
       const receipt = conversation.participants.find((item) => item.userId !== actor.userId);
       return {
         message: this.serializeMessage(existing, actor, receipt?.lastReadAt, receipt?.lastSeenAt),
@@ -732,6 +796,7 @@ export class ChatService {
     const now = new Date();
 
     const created = await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor, { requireCanChat: true });
       const message = await tx.chatMessage.create({
         data: {
           conversationId,
@@ -787,7 +852,10 @@ export class ChatService {
       if (input.hidden) data.archivedAt = new Date();
     }
     if (!Object.keys(data).length) throw new BadRequestException("Nothing to update.");
-    await this.prisma.conversationParticipant.update({ where: { id: participant.id }, data });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
+      await tx.conversationParticipant.update({ where: { id: participant.id }, data });
+    });
     return { conversationId, archived: input.archived ?? Boolean(participant.archivedAt), hidden: input.hidden ?? Boolean(participant.hiddenAt) };
   }
 
@@ -795,9 +863,12 @@ export class ChatService {
     const actor = await this.actor(authorization);
     this.assertCanChat(actor);
     const participant = await this.participantOrThrow(actor, conversationId);
-    await this.prisma.conversationParticipant.update({
-      where: { id: participant.id },
-      data: { typingAt: typing ? new Date() : null, lastSeenAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor, { requireCanChat: true });
+      await tx.conversationParticipant.update({
+        where: { id: participant.id },
+        data: { typingAt: typing ? new Date() : null, lastSeenAt: new Date() },
+      });
     });
     return { conversationId, typing };
   }
@@ -808,20 +879,23 @@ export class ChatService {
     const conversation = await this.loadConversation(conversationId);
     const otherUserId = actor.role === UserRole.SELLER ? conversation.buyerUserId : conversation.seller.userId;
     if (otherUserId === actor.userId) throw new BadRequestException("You cannot block yourself.");
-    await this.prisma.chatBlock.upsert({
-      where: { blockerUserId_blockedUserId: { blockerUserId: actor.userId, blockedUserId: otherUserId } },
-      create: { blockerUserId: actor.userId, blockedUserId: otherUserId, reason: input.reason?.trim().slice(0, 300) || null },
-      update: { reason: input.reason?.trim().slice(0, 300) || null },
-    });
-    await this.prisma.chatAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "CHAT_USER_BLOCKED",
-        targetType: "User",
-        targetId: otherUserId,
-        conversationId,
-        metadata: { participantId: participant.id },
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
+      await tx.chatBlock.upsert({
+        where: { blockerUserId_blockedUserId: { blockerUserId: actor.userId, blockedUserId: otherUserId } },
+        create: { blockerUserId: actor.userId, blockedUserId: otherUserId, reason: input.reason?.trim().slice(0, 300) || null },
+        update: { reason: input.reason?.trim().slice(0, 300) || null },
+      });
+      await tx.chatAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "CHAT_USER_BLOCKED",
+          targetType: "User",
+          targetId: otherUserId,
+          conversationId,
+          metadata: { participantId: participant.id },
+        },
+      });
     });
     return { conversationId, blocked: true };
   }
@@ -831,15 +905,18 @@ export class ChatService {
     await this.participantOrThrow(actor, conversationId);
     const conversation = await this.loadConversation(conversationId);
     const otherUserId = actor.role === UserRole.SELLER ? conversation.buyerUserId : conversation.seller.userId;
-    await this.prisma.chatBlock.deleteMany({ where: { blockerUserId: actor.userId, blockedUserId: otherUserId } });
-    await this.prisma.chatAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "CHAT_USER_UNBLOCKED",
-        targetType: "User",
-        targetId: otherUserId,
-        conversationId,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
+      await tx.chatBlock.deleteMany({ where: { blockerUserId: actor.userId, blockedUserId: otherUserId } });
+      await tx.chatAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "CHAT_USER_UNBLOCKED",
+          targetType: "User",
+          targetId: otherUserId,
+          conversationId,
+        },
+      });
     });
     return { conversationId, blocked: false };
   }
@@ -868,39 +945,41 @@ export class ChatService {
       });
       if (!message) throw new BadRequestException("The reported message is not in this conversation.");
     }
-    const report = await this.prisma.chatReport.create({
-      data: {
-        conversationId,
-        reporterUserId: actor.userId,
-        reportedUserId,
-        messageId: input.messageId ?? null,
-        reason: input.reason as ChatReportReason,
-        details: input.details?.trim().slice(0, 2000) || null,
-      },
-      select: { id: true, status: true, createdAt: true },
-    });
-    await this.prisma.$transaction([
-      this.prisma.chatAuditLog.create({
+    const report = await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
+      const created = await tx.chatReport.create({
+        data: {
+          conversationId,
+          reporterUserId: actor.userId,
+          reportedUserId,
+          messageId: input.messageId ?? null,
+          reason: input.reason as ChatReportReason,
+          details: input.details?.trim().slice(0, 2000) || null,
+        },
+        select: { id: true, status: true, createdAt: true },
+      });
+      await tx.chatAuditLog.create({
         data: {
           actorUserId: actor.userId,
           action: "CHAT_REPORT_FILED",
           targetType: "ChatReport",
-          targetId: report.id,
+          targetId: created.id,
           conversationId,
           metadata: { reason: input.reason, participantId: participant.id, messageId: input.messageId ?? null },
         },
-      }),
-      this.prisma.adminNotification.create({
+      });
+      await tx.adminNotification.create({
         data: {
           type: "CHAT_REPORT",
           title: "New chat safety report",
           message: `A ${input.reason.replaceAll("_", " ").toLowerCase()} report needs review.`,
           targetType: "ChatReport",
-          targetId: report.id,
-          dedupeKey: `chat-report:${report.id}`,
+          targetId: created.id,
+          dedupeKey: `chat-report:${created.id}`,
         },
-      }),
-    ]);
+      });
+      return created;
+    });
     return { report: { ...report, createdAt: report.createdAt.toISOString() } };
   }
 
@@ -913,14 +992,17 @@ export class ChatService {
     });
     if (!message) throw new NotFoundException("Message not found.");
     await this.participantOrThrow(actor, message.conversationId);
-    const existing = await this.prisma.chatMessageReaction.findUnique({
-      where: { messageId_userId_emoji: { messageId, userId: actor.userId, emoji: input.emoji } },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor, { requireCanChat: true });
+      const existing = await tx.chatMessageReaction.findUnique({
+        where: { messageId_userId_emoji: { messageId, userId: actor.userId, emoji: input.emoji } },
+      });
+      if (existing) {
+        await tx.chatMessageReaction.delete({ where: { id: existing.id } });
+      } else {
+        await tx.chatMessageReaction.create({ data: { messageId, userId: actor.userId, emoji: input.emoji } });
+      }
     });
-    if (existing) {
-      await this.prisma.chatMessageReaction.delete({ where: { id: existing.id } });
-    } else {
-      await this.prisma.chatMessageReaction.create({ data: { messageId, userId: actor.userId, emoji: input.emoji } });
-    }
     const reactions = await this.prisma.chatMessageReaction.findMany({
       where: { messageId },
       select: { emoji: true, userId: true },
@@ -959,23 +1041,32 @@ export class ChatService {
       .replace(/[^\w.\- ()&]/g, "_")
       .slice(0, 140) || `attachment.${spec.extension}`;
     const storageKey = `chat/${actor.userId}/${randomUUID()}.${spec.extension}`;
-    const root = path.resolve(localMediaRoot());
-    const target = path.resolve(root, storageKey);
-    if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid attachment path.");
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, buffer);
-    const attachment = await this.prisma.chatAttachment.create({
-      data: {
-        uploaderUserId: actor.userId,
-        storageKey,
-        fileName: safeName,
-        mimeType: contentType,
-        sizeBytes: buffer.length,
-        kind: spec.kind,
-        status: "READY",
-      },
-      select: { id: true, fileName: true, mimeType: true, sizeBytes: true, kind: true },
-    });
+    // The object write is external to the database transaction, so re-check
+    // before it and again inside the transaction that records the
+    // attachment; a revoke landing in between removes the orphaned object.
+    await this.recheckChatWrite(actor);
+    await this.mediaDriver().putObject(storageKey, buffer, contentType, { cacheControl: "private, no-store", visibility: "private" });
+    let attachment;
+    try {
+      attachment = await this.prisma.$transaction(async (tx) => {
+        await this.guardChatWrite(tx, actor, { requireCanChat: true });
+        return tx.chatAttachment.create({
+          data: {
+            uploaderUserId: actor.userId,
+            storageKey,
+            fileName: safeName,
+            mimeType: contentType,
+            sizeBytes: buffer.length,
+            kind: spec.kind,
+            status: "READY",
+          },
+          select: { id: true, fileName: true, mimeType: true, sizeBytes: true, kind: true },
+        });
+      });
+    } catch (error) {
+      await this.mediaDriver().deleteObject(storageKey, { visibility: "private" }).catch(() => undefined);
+      throw error;
+    }
     return {
       attachment: { ...attachment, url: `/api/chat/attachments/${encodeURIComponent(attachment.id)}` },
       validation: "File type and signature validated",
@@ -998,15 +1089,16 @@ export class ChatService {
   }
 
   private async readAttachment(storageKey: string, fileName: string, mimeType: string, kind: ChatAttachmentKind) {
-    const root = path.resolve(localMediaRoot());
-    const target = path.resolve(root, storageKey);
-    if (!target.startsWith(root + path.sep)) throw new NotFoundException("Attachment not found.");
+    // Callers have already done the participant/admin access check; bytes
+    // are fetched with server credentials, never via a public URL.
+    let buffer: Buffer | null;
     try {
-      const buffer = await readFile(target);
-      return { buffer, fileName, mimeType, kind };
+      buffer = await this.mediaDriver().getObject(storageKey, { visibility: "private" });
     } catch {
-      throw new NotFoundException("The attachment file is no longer available.");
+      buffer = null;
     }
+    if (!buffer) throw new NotFoundException("The attachment file is no longer available.");
+    return { buffer, fileName, mimeType, kind };
   }
 
   async unreadSummary(authorization: string | undefined) {
@@ -1182,6 +1274,7 @@ export class ChatService {
     const notes = input.notes?.trim().slice(0, 2000) || null;
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      await this.guardChatWrite(tx, actor);
       await tx.chatReport.update({
         where: { id: reportId },
         data: {

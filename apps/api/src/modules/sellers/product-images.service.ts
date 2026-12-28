@@ -18,6 +18,14 @@ import { mediaStorageIsLocal, s3StorageConfigured, publicMediaUrl, s3ObjectLocat
 import { streamImageToFile } from "./stream-image";
 import { MediaSweepService } from "../media/media-sweep.service";
 import { MAX_PRODUCT_IMAGES, type UpdateProductImageDto } from "./dto/product-image.dto";
+import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+  recheckAdminSessionForWrite,
+} from "../customers/customer-session";
+
+/** Session to re-check inside the writing transaction (seller or Admin actor). */
+type ActorGuard = { asAdmin: boolean; sessionId: string };
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
@@ -134,12 +142,31 @@ export class ProductImagesService {
     const seller = session?.user.sellerProfile;
     if (!seller) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { id: seller.id, userId: session.userId };
+    return { id: seller.id, userId: session.userId, sessionId: session.id };
   }
 
   private async adminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
+  }
+
+  /** In-transaction re-check: a session revoked (seller suspended / Admin
+   * permission removed) after the upfront check must not finish the write. */
+  private async guardWrite(tx: Parameters<typeof lockSellerSessionForWrite>[0], guard: ActorGuard) {
+    if (guard.asAdmin) {
+      await lockAdminSessionForWrite(tx, guard.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    } else {
+      await lockSellerSessionForWrite(tx, guard.sessionId);
+    }
+  }
+
+  /** Pre-send re-check for external storage writes that cannot share the DB tx. */
+  private async recheckWrite(guard: ActorGuard) {
+    if (guard.asAdmin) {
+      await recheckAdminSessionForWrite(this.prisma, guard.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    } else {
+      await this.prisma.$transaction((tx) => lockSellerSessionForWrite(tx, guard.sessionId));
+    }
   }
 
   private signKey(secret: string, date: string, region: string) {
@@ -237,6 +264,9 @@ export class ProductImagesService {
       select: { id: true },
     });
     if (!product) throw new NotFoundException("Product not found in your store.");
+    // Issuing a signed upload URL is an external capability grant: re-check
+    // the session immediately before it (completeUpload re-checks again).
+    await this.recheckWrite({ asAdmin: false, sessionId: seller.sessionId });
     const storageKey = `products/${seller.id}/${product.id}/${randomUUID()}.${EXTENSIONS[input.contentType]}`;
     if (!s3StorageConfigured()) {
       // Local and Supabase Storage drivers: the browser streams the bytes to the /direct/stream route.
@@ -279,8 +309,10 @@ export class ProductImagesService {
     altText: string;
     colorName: string | null;
     reviewedByUserId: string | null;
+    guard: ActorGuard;
   }) {
     return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, input.guard);
       const count = await tx.productImage.count({ where: { productId: input.productId } });
       if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
       // The first photo is the default picture everywhere in the app.
@@ -312,6 +344,7 @@ export class ProductImagesService {
     altText: string;
     colorName: string | null;
     reviewedByUserId: string | null;
+    guard: ActorGuard;
   }) {
     const image = await this.createImageRecord(input);
     return {
@@ -365,6 +398,8 @@ export class ProductImagesService {
     });
     const existing = await this.prisma.productImage.count({ where: { productId: placement.product.id } });
     if (existing >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
+    const guard: ActorGuard = { asAdmin, sessionId: (admin ?? seller)!.sessionId };
+    await this.recheckWrite(guard);
     const sizeBytes = await this.storeStream(request, placement.storageKey, contentType);
     try {
       return await this.registerDirectImage({
@@ -375,6 +410,7 @@ export class ProductImagesService {
         altText: placement.altText,
         colorName: placement.colorName,
         reviewedByUserId: admin?.userId ?? null,
+        guard,
       });
     } catch (error) {
       // The record was refused (for example the image cap raced): remove the stored file.
@@ -405,8 +441,10 @@ export class ProductImagesService {
       if (existing.productId !== productId) throw new ConflictException("This image key is already associated with another product.");
       return { image: { ...existing, publicUrl: this.publicUrl(existing.storageKey) }, message: "Image upload already registered." };
     }
+    await this.recheckWrite({ asAdmin: false, sessionId: seller.sessionId });
     await this.verifyUploadedObject(input.storageKey, input.contentType, input.sizeBytes);
     const image = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { asAdmin: false, sessionId: seller.sessionId });
       const count = await tx.productImage.count({ where: { productId } });
       if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
       const primary = await tx.productImage.count({ where: { productId, isPrimary: true } });
@@ -426,7 +464,8 @@ export class ProductImagesService {
    */
   private async imageTarget(authorization: string | undefined, productId: string, imageId: string, asAdmin: boolean) {
     const seller = asAdmin ? null : await this.sellerContext(authorization);
-    if (asAdmin) await this.adminContext(authorization);
+    const admin = asAdmin ? await this.adminContext(authorization) : null;
+    const guard: ActorGuard = { asAdmin, sessionId: (admin ?? seller)!.sessionId };
     const product = await this.prisma.product.findFirst({
       where: asAdmin ? { id: productId } : { id: productId, sellerId: seller!.id },
       select: { id: true, status: true, variants: { select: { colorName: true } }, _count: { select: { images: true } } },
@@ -437,7 +476,7 @@ export class ProductImagesService {
       select: { id: true, isPrimary: true, sortOrder: true },
     });
     if (!image) throw new NotFoundException("Image not found.");
-    return { product, image };
+    return { product, image, guard };
   }
 
   private async imageList(productId: string) {
@@ -450,8 +489,13 @@ export class ProductImagesService {
 
   /** Make one picture the default picture across the catalogue. */
   async setPrimaryImage(authorization: string | undefined, productId: string, imageId: string, asAdmin = false) {
-    await this.imageTarget(authorization, productId, imageId, asAdmin);
+    const { guard } = await this.imageTarget(authorization, productId, imageId, asAdmin);
+    return this.applyPrimaryImage(productId, imageId, guard);
+  }
+
+  private async applyPrimaryImage(productId: string, imageId: string, guard: ActorGuard) {
     await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
       await tx.productImage.updateMany({ where: { productId, isPrimary: true }, data: { isPrimary: false } });
       await tx.productImage.update({ where: { id: imageId }, data: { isPrimary: true } });
     }, { isolationLevel: "Serializable" });
@@ -463,25 +507,32 @@ export class ProductImagesService {
    * assign a colour gallery, or reorder with its neighbour.
    */
   async updateImage(authorization: string | undefined, productId: string, imageId: string, input: UpdateProductImageDto, asAdmin = false) {
-    const { product, image } = await this.imageTarget(authorization, productId, imageId, asAdmin);
-    if (input.action === "primary") return this.setPrimaryImage(authorization, productId, imageId, asAdmin);
+    const { product, guard } = await this.imageTarget(authorization, productId, imageId, asAdmin);
+    if (input.action === "primary") return this.applyPrimaryImage(productId, imageId, guard);
 
     if (input.action === "alt") {
       const altText = this.cleanAltText(input.altText);
-      await this.prisma.productImage.update({ where: { id: imageId }, data: { altText } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
+        await tx.productImage.update({ where: { id: imageId }, data: { altText } });
+      });
       return { images: await this.imageList(productId), message: "Alt text updated." };
     }
 
     if (input.action === "colour") {
       const colours = Array.from(new Set(product.variants.map((variant) => variant.colorName)));
       const colorName = this.canonicalColour(this.cleanColorName(input.colorName), colours);
-      await this.prisma.productImage.update({ where: { id: imageId }, data: { colorName } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
+        await tx.productImage.update({ where: { id: imageId }, data: { colorName } });
+      });
       return { images: await this.imageList(productId), message: colorName ? `Picture assigned to ${colorName}.` : "Picture moved to the general gallery." };
     }
 
     if (input.action === "move") {
       const direction = input.direction === "up" ? -1 : 1;
       await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
         const rows = await tx.productImage.findMany({
           where: { productId },
           orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
@@ -508,11 +559,12 @@ export class ProductImagesService {
    * once no database row points at it (KI-060).
    */
   async removeImage(authorization: string | undefined, productId: string, imageId: string, asAdmin = false) {
-    const { product, image } = await this.imageTarget(authorization, productId, imageId, asAdmin);
+    const { product, image, guard } = await this.imageTarget(authorization, productId, imageId, asAdmin);
     if (product._count.images <= 1 && (product.status === "APPROVED" || product.status === "PENDING_APPROVAL")) {
       throw new ConflictException("A live or submitted listing needs at least one picture.");
     }
     await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, guard);
       await tx.productImage.delete({ where: { id: imageId } });
       if (image.isPrimary) {
         const next = await tx.productImage.findFirst({
@@ -552,10 +604,10 @@ export class ProductImagesService {
   private async stageOwner(authorization: string | undefined, asAdmin: boolean) {
     if (asAdmin) {
       const actor = await this.adminContext(authorization);
-      return { ownerUserId: actor.userId, scope: "ADMIN" as const };
+      return { ownerUserId: actor.userId, scope: "ADMIN" as const, sessionId: actor.sessionId };
     }
     const seller = await this.sellerContext(authorization);
-    return { ownerUserId: seller.userId, scope: "SELLER" as const };
+    return { ownerUserId: seller.userId, scope: "SELLER" as const, sessionId: seller.sessionId };
   }
 
   private stageToken(raw: unknown) {
@@ -590,9 +642,12 @@ export class ProductImagesService {
     const existing = await this.prisma.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token } });
     if (existing >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
     const storageKey = `products/staging/${owner.ownerUserId}/${randomUUID()}.${EXTENSIONS[contentType]}`;
+    const guard: ActorGuard = { asAdmin, sessionId: owner.sessionId };
+    await this.recheckWrite(guard);
     const sizeBytes = await this.storeStream(request, storageKey, contentType);
     try {
       const image = await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
         const count = await tx.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token } });
         if (count >= MAX_PRODUCT_IMAGES) throw new ConflictException(`A product can have at most ${MAX_PRODUCT_IMAGES} images.`);
         const primary = await tx.productMediaUpload.count({ where: { ownerUserId: owner.ownerUserId, scope: owner.scope, token, isPrimary: true } });
@@ -630,9 +685,11 @@ export class ProductImagesService {
   async updateStagedMedia(authorization: string | undefined, imageId: string, input: UpdateProductImageDto, asAdmin = false) {
     const owner = await this.stagedTarget(authorization, imageId, asAdmin);
     const { ownerUserId, scope, image } = owner;
+    const guard: ActorGuard = { asAdmin, sessionId: owner.sessionId };
     const token = image.token;
     if (input.action === "primary") {
       await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
         await tx.productMediaUpload.updateMany({ where: { ownerUserId, scope, token, isPrimary: true }, data: { isPrimary: false } });
         await tx.productMediaUpload.update({ where: { id: imageId }, data: { isPrimary: true } });
       }, { isolationLevel: "Serializable" });
@@ -640,17 +697,24 @@ export class ProductImagesService {
     }
     if (input.action === "alt") {
       const altText = this.cleanAltText(input.altText);
-      await this.prisma.productMediaUpload.update({ where: { id: imageId }, data: { altText } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
+        await tx.productMediaUpload.update({ where: { id: imageId }, data: { altText } });
+      });
       return { images: await this.stagedList(ownerUserId, scope, token), message: "Alt text updated." };
     }
     if (input.action === "colour") {
       const colorName = this.cleanColorName(input.colorName);
-      await this.prisma.productMediaUpload.update({ where: { id: imageId }, data: { colorName } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
+        await tx.productMediaUpload.update({ where: { id: imageId }, data: { colorName } });
+      });
       return { images: await this.stagedList(ownerUserId, scope, token), message: colorName ? `Picture assigned to ${colorName}.` : "Picture moved to the general gallery." };
     }
     if (input.action === "move") {
       const direction = input.direction === "up" ? -1 : 1;
       await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, guard);
         const rows = await tx.productMediaUpload.findMany({
           where: { ownerUserId, scope, token },
           orderBy: [{ isPrimary: "desc" }, { sortOrder: "asc" }, { createdAt: "asc" }],
@@ -670,9 +734,10 @@ export class ProductImagesService {
   }
 
   async removeStagedMedia(authorization: string | undefined, imageId: string, asAdmin = false) {
-    const { ownerUserId, scope, image } = await this.stagedTarget(authorization, imageId, asAdmin);
+    const { ownerUserId, scope, image, sessionId } = await this.stagedTarget(authorization, imageId, asAdmin);
     const token = image.token;
     await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { asAdmin, sessionId });
       await tx.productMediaUpload.delete({ where: { id: imageId } });
       if (image.isPrimary) {
         const next = await tx.productMediaUpload.findFirst({

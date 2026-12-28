@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Award, Clock3, Crown, Sparkles } from "lucide-react";
 import { formatTaka } from "@/lib/format";
+import { capabilityCopy, type CapabilityOverviewLike } from "@/lib/capability-copy";
 
 type Tier = "BRONZE" | "SILVER" | "GOLD" | "PLATINUM";
 type Entry = { id: string; type: string; points: number; amountPaisa: string; description: string; createdAt: string };
@@ -21,6 +22,14 @@ export function CustomerMembership() {
   const [data, setData] = useState<Payload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [platform, setPlatform] = useState<CapabilityOverviewLike>(null);
+
+  useEffect(() => {
+    void fetch("/api/platform", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (payload) setPlatform(payload as CapabilityOverviewLike); })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     void (async () => {
@@ -58,7 +67,7 @@ export function CustomerMembership() {
           <div className="mt-5"><div className="flex items-center justify-between gap-2 text-[10.5px]"><span className="font-bold text-white/85">{next ? "Progress to " + names[next] : "Highest tier unlocked"}</span><span className="text-white/65">{progress.toFixed(0)}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-white/20"><div className="h-full rounded-full bg-white transition-all" style={{ width: progress + "%" }} /></div><p className="mt-2 text-[10px] text-white/65">{next ? formatTaka(m.spendToNextTierPaisa) + " more delivered spend to reach " + names[next] : "Thank you for being a Platinum member."}</p></div>
         </section>
         <section className="mt-4 grid gap-3 sm:grid-cols-2">
-          <article className="rounded-[4px] border border-[#EAEAEC] bg-white p-4"><div className="flex items-center gap-2 text-brand-700"><Sparkles size={16}/><h2 className="text-[12px] font-extrabold text-[#282C3F]">How to earn points</h2></div><p className="mt-2 text-[12px] leading-5 text-[#535766]">{m.earnRule ?? "Points are credited once when a seller order is marked delivered."}</p><p className="mt-2 text-[12px] leading-5 text-[#535766]">{m.redemptionRule ?? "Points are spent at checkout, capped at the goods total after discounts"}.</p><p className="mt-2 text-[10px] font-bold text-[#5F636E]">{m.expiryRule ?? "Points expire after the membership window"}. Cancelled and undelivered orders do not earn points.</p></article>
+          <article className="rounded-[4px] border border-[#EAEAEC] bg-white p-4"><div className="flex items-center gap-2 text-brand-700"><Sparkles size={16}/><h2 className="text-[12px] font-extrabold text-[#282C3F]">How to earn points</h2></div><p className="mt-2 text-[12px] leading-5 text-[#535766]">{m.earnRule ?? "Points are credited once when a seller order is marked delivered."}</p><p className="mt-2 text-[12px] leading-5 text-[#535766]">{m.redemptionRule ?? "Points are spent at checkout, capped at the goods total after discounts"}.</p><p className="mt-2 text-[10px] font-bold text-[#5F636E]">{m.expiryRule ?? "Points expire after the membership window"}. Cancelled and undelivered orders do not earn points.</p>{capabilityCopy(platform, "growth.loyalty_earn", "") ? <p className="mt-2 text-[11px] leading-5 text-[#535766]">{capabilityCopy(platform, "growth.loyalty_earn", "")}</p> : null}{capabilityCopy(platform, "growth.loyalty_redemption", "") ? <p className="mt-1 text-[11px] leading-5 text-[#535766]">{capabilityCopy(platform, "growth.loyalty_redemption", "")}</p> : null}</article>
           <article className="rounded-[4px] border border-[#EAEAEC] bg-white p-4"><div className="flex items-center gap-2 text-brand-700"><Crown size={16}/><h2 className="text-[12px] font-extrabold text-[#282C3F]">Membership tiers</h2></div><div className="mt-3 space-y-2">{data.tierBenefits.map((tier) => <div key={tier.tier}><div className="flex items-center justify-between text-[10.5px]"><span className={tier.tier === m.tier ? "font-extrabold text-brand-700" : "font-semibold text-[#535766]"}>{icons[tier.tier]} {names[tier.tier]}{tier.tier === m.tier ? " · You" : ""}</span><span className="font-bold text-[#535766]">{formatTaka(tier.minimumSpendPaisa)}+</span></div><p className="mt-0.5 text-[10px] leading-4 text-[#8f849e]">{tier.benefits.join(" · ")}</p></div>)}</div><p className="mt-3 text-[10px] leading-4 text-[#8f849e]">Tiers are a status label from your delivered spend. Every tier earns points at the same rate today; a higher tier does not add a discount or free delivery.</p></article>
         </section>
         <section className="mt-4 rounded-[4px] border border-[#EAEAEC] bg-white p-4 sm:p-5"><div className="flex items-center justify-between"><div><h2 className="text-[14px] font-extrabold text-[#282C3F]">Points activity</h2><p className="mt-0.5 text-[10.5px] text-[#5F636E]">Your latest 25 membership transactions</p></div><Clock3 size={17} className="text-[#5F636E]"/></div>

@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { PrismaService } from "../../../database/prisma.service";
+import { adminWriteTx, guardedLogWrite, recheckAdminWrite, type AdminWriteActor } from "../session-guard";
 import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto";
 import { PathaoHttp, type PathaoStoreRow } from "./pathao-http";
 import { PathaoTokenService, centralScopeKey, type TokenScope } from "./pathao-token.service";
@@ -120,7 +121,7 @@ export class PathaoAccountsService {
     return { accounts: await Promise.all(rows.map((row) => this.view(row))) };
   }
 
-  async create(actorUserId: string, input: Record<string, string | boolean | undefined>) {
+  async create(actor: AdminWriteActor, input: Record<string, string | boolean | undefined>) {
     const missing = missingPathaoFields(input);
     if (missing.length) {
       throw new BadRequestException(`Enter all four Pathao merchant fields: ${missing.join(", ")}.`);
@@ -136,7 +137,7 @@ export class PathaoAccountsService {
       PATHAO_USERNAME: String(input.PATHAO_USERNAME ?? ""),
       PATHAO_PASSWORD: String(input.PATHAO_PASSWORD ?? ""),
     });
-    const row = await this.prisma.$transaction(async (tx) => {
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
       const created = await tx.courierAccount.create({
         data: {
           provider: "PATHAO",
@@ -146,12 +147,12 @@ export class PathaoAccountsService {
           credentialsEncrypted: encrypted,
           encryptedFields: fields.join(","),
           isDefault: input.isDefault === true,
-          createdByUserId: actorUserId,
+          createdByUserId: actor.userId,
         },
       });
       await tx.adminAuditLog.create({
         data: {
-          actorUserId,
+          actorUserId: actor.userId,
           action: "COURIER_ACCOUNT_CREATED",
           targetType: "CourierAccount",
           targetId: created.id,
@@ -166,9 +167,10 @@ export class PathaoAccountsService {
     };
   }
 
-  async update(actorUserId: string, id: string, input: { name?: string; environment?: string; isActive?: boolean; isDefault?: boolean }) {
+  async update(actor: AdminWriteActor, id: string, input: { name?: string; environment?: string; isActive?: boolean; isDefault?: boolean }) {
     const row = await this.requireRow(id);
-    const updated = await this.prisma.courierAccount.update({
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierAccount.update({
       where: { id: row.id },
       data: {
         ...(input.name !== undefined ? { name: input.name.trim() } : {}),
@@ -177,14 +179,16 @@ export class PathaoAccountsService {
         ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
       },
     });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId,
-        action: "COURIER_ACCOUNT_UPDATED",
-        targetType: "CourierAccount",
-        targetId: row.id,
-        metadata: { provider: "PATHAO", fields: Object.keys(input) },
-      },
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "COURIER_ACCOUNT_UPDATED",
+          targetType: "CourierAccount",
+          targetId: row.id,
+          metadata: { provider: "PATHAO", fields: Object.keys(input) },
+        },
+      });
+      return saved;
     });
     return { account: await this.view(updated as AccountRow), message: "Pathao account updated." };
   }
@@ -193,21 +197,33 @@ export class PathaoAccountsService {
    * Prove the credentials: get a token, then read the store list. Reading the
    * store list books nothing, so a test can never create a parcel.
    */
-  async test(actorUserId: string, id: string) {
+  async test(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     const started = Date.now();
+    await recheckAdminWrite(this.prisma, actor);
     try {
-      const { token } = await this.tokens.accessToken(this.scope(row));
+      const { token } = await this.tokens.accessToken(this.scope(row), { kind: "admin", sessionId: actor.sessionId });
       const result = await this.http.stores(pathaoBaseUrl(row.environment), token);
       const latencyMs = Date.now() - started;
-      await this.prisma.courierAccount.update({
-        where: { id: row.id },
-        data: {
-          lastTestedAt: new Date(),
-          lastTestError: result.ok ? null : result.message,
-        },
+      await adminWriteTx(this.prisma, actor, async (tx) => {
+        await tx.courierAccount.update({
+          where: { id: row.id },
+          data: {
+            lastTestedAt: new Date(),
+            lastTestError: result.ok ? null : result.message,
+          },
+        });
+        await tx.adminAuditLog.create({
+          data: {
+            actorUserId: actor.userId,
+            action: "COURIER_ACCOUNT_TESTED",
+            targetType: "CourierAccount",
+            targetId: row.id,
+            metadata: { provider: "PATHAO", ok: result.ok, statusCode: result.statusCode },
+          },
+        });
       });
-      await this.logHealth({
+      await this.logHealth(actor, {
         accountId: row.id,
         action: "ACCOUNT_TEST",
         ok: result.ok,
@@ -215,15 +231,6 @@ export class PathaoAccountsService {
         latencyMs,
         errorCode: result.ok ? null : "PATHAO_TEST_FAILED",
         message: result.message,
-      });
-      await this.prisma.adminAuditLog.create({
-        data: {
-          actorUserId,
-          action: "COURIER_ACCOUNT_TESTED",
-          targetType: "CourierAccount",
-          targetId: row.id,
-          metadata: { provider: "PATHAO", ok: result.ok, statusCode: result.statusCode },
-        },
       });
       const fresh = await this.requireRow(row.id);
       return {
@@ -235,9 +242,12 @@ export class PathaoAccountsService {
         account: await this.view(fresh),
       };
     } catch (error) {
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
       const message = error instanceof Error ? error.message.slice(0, 300) : "Pathao test failed.";
-      await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: message } });
-      await this.logHealth({
+      await adminWriteTx(this.prisma, actor, (tx) =>
+        tx.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: message } }),
+      );
+      await this.logHealth(actor, {
         accountId: row.id,
         action: "ACCOUNT_TEST",
         ok: false,
@@ -251,24 +261,27 @@ export class PathaoAccountsService {
   }
 
   /** Force a token rotation, for a token that is stuck or near expiry. */
-  async refresh(actorUserId: string, id: string) {
+  async refresh(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     // Deleting the stored expiry makes the token service refresh or sign in.
-    await this.prisma.pathaoToken.updateMany({
-      where: { accountKey: centralScopeKey(row.id) },
-      data: { expiresAt: new Date(Date.now() - 1000) },
-    });
-    const { health } = await this.tokens.accessToken(this.scope(row));
-    await this.logHealth({ accountId: row.id, action: "TOKEN_REFRESH", ok: true, statusCode: 200, latencyMs: null, errorCode: null, message: null });
-    await this.prisma.adminAuditLog.create({
+    await adminWriteTx(this.prisma, actor, (tx) =>
+      tx.pathaoToken.updateMany({
+        where: { accountKey: centralScopeKey(row.id) },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      }),
+    );
+    await recheckAdminWrite(this.prisma, actor);
+    const { health } = await this.tokens.accessToken(this.scope(row), { kind: "admin", sessionId: actor.sessionId });
+    await adminWriteTx(this.prisma, actor, (tx) => tx.adminAuditLog.create({
       data: {
-        actorUserId,
+        actorUserId: actor.userId,
         action: "COURIER_TOKEN_REFRESHED",
         targetType: "CourierAccount",
         targetId: row.id,
         metadata: { provider: "PATHAO" },
       },
-    });
+    }));
+    await this.logHealth(actor, { accountId: row.id, action: "TOKEN_REFRESH", ok: true, statusCode: 200, latencyMs: null, errorCode: null, message: null });
     return { token: await this.tokens.state(this.scope(row)), health, message: "Pathao token refreshed." };
   }
 
@@ -301,14 +314,15 @@ export class PathaoAccountsService {
    * missing from the list keeps its submitted state; it is never marked approved
    * because an ANAN Admin clicked something.
    */
-  async syncStores(actorUserId: string, id: string) {
+  async syncStores(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     const started = Date.now();
-    const { token } = await this.tokens.accessToken(this.scope(row));
+    await recheckAdminWrite(this.prisma, actor);
+    const { token } = await this.tokens.accessToken(this.scope(row), { kind: "admin", sessionId: actor.sessionId });
     const result = await this.http.stores(pathaoBaseUrl(row.environment), token);
     const latencyMs = Date.now() - started;
     if (!result.ok) {
-      await this.logHealth({
+      await this.logHealth(actor, {
         accountId: row.id,
         action: "STORE_SYNC",
         ok: false,
@@ -324,10 +338,11 @@ export class PathaoAccountsService {
 
     const now = new Date();
     let approved = 0;
+    await adminWriteTx(this.prisma, actor, async (tx) => {
     for (const store of list) {
       const parsed = parseStoreRow(store);
       if (!parsed) continue;
-      const existing = await this.prisma.pathaoStore.findFirst({
+      const existing = await tx.pathaoStore.findFirst({
         where: { accountId: row.id, storeId: parsed.storeId },
       });
       const approvalState = storeApprovalFromEvidence({
@@ -336,7 +351,7 @@ export class PathaoAccountsService {
         previousState: existing?.approvalState,
       });
       if (approvalState === "APPROVED") approved += 1;
-      await this.prisma.pathaoStore.upsert({
+      await tx.pathaoStore.upsert({
         where: { accountId_storeId: { accountId: row.id, storeId: parsed.storeId } },
         create: {
           accountId: row.id,
@@ -368,7 +383,17 @@ export class PathaoAccountsService {
         },
       });
     }
-    await this.logHealth({
+    await tx.adminAuditLog.create({
+      data: {
+        actorUserId: actor.userId,
+        action: "COURIER_STORES_SYNCED",
+        targetType: "CourierAccount",
+        targetId: row.id,
+        metadata: { provider: "PATHAO", returned: list.length, approved },
+      },
+    });
+    });
+    await this.logHealth(actor, {
       accountId: row.id,
       action: "STORE_SYNC",
       ok: true,
@@ -376,15 +401,6 @@ export class PathaoAccountsService {
       latencyMs,
       errorCode: null,
       message: `${list.length} store(s) returned`,
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId,
-        action: "COURIER_STORES_SYNCED",
-        targetType: "CourierAccount",
-        targetId: row.id,
-        metadata: { provider: "PATHAO", returned: list.length, approved },
-      },
     });
     return {
       ...(await this.stores(row.id)),
@@ -399,7 +415,7 @@ export class PathaoAccountsService {
    * list is then synced when `syncAfterSubmit` is not false.
    */
   async createStore(
-    actorUserId: string,
+    actor: AdminWriteActor,
     id: string,
     input: {
       name: string; contactName: string; contactNumber: string; secondaryContact?: string;
@@ -419,39 +435,29 @@ export class PathaoAccountsService {
       select: { id: true, storeId: true },
     });
     if (duplicate) throw new ConflictException("A Pathao store with this name already exists for this account.");
-    const { token } = await this.tokens.accessToken(this.scope(row));
+    await recheckAdminWrite(this.prisma, actor);
+    const { token } = await this.tokens.accessToken(this.scope(row), { kind: "admin", sessionId: actor.sessionId });
     const started = Date.now();
     const result = await this.http.createStore(pathaoBaseUrl(row.environment), token, payload);
     const latencyMs = Date.now() - started;
-    await this.logHealth({
-      accountId: row.id,
-      action: "STORE_CREATE",
-      ok: result.ok,
-      statusCode: result.statusCode,
-      latencyMs,
-      errorCode: result.ok ? null : "PATHAO_STORE_CREATE_FAILED",
-      message: result.ok ? "Pathao accepted the store request" : result.message,
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId,
-        action: result.ok ? "COURIER_STORE_CREATED" : "COURIER_STORE_CREATE_FAILED",
-        targetType: "CourierAccount",
-        targetId: row.id,
-        metadata: { provider: "PATHAO", ok: result.ok, statusCode: result.statusCode },
-      },
-    });
-    if (!result.ok) {
-      throw new BadRequestException(`Pathao did not create the store: ${result.message ?? "no reason given"}`);
-    }
     const data = result.data ?? {};
     const createdId = String(data.store_id ?? "").trim();
     const now = new Date();
-    if (createdId) {
+    await adminWriteTx(this.prisma, actor, async (tx) => {
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: result.ok ? "COURIER_STORE_CREATED" : "COURIER_STORE_CREATE_FAILED",
+          targetType: "CourierAccount",
+          targetId: row.id,
+          metadata: { provider: "PATHAO", ok: result.ok, statusCode: result.statusCode },
+        },
+      });
+      if (result.ok && createdId) {
       // Creating a store returns "wait for approval". Only the provider store
       // list is evidence of activation, so a new row is never APPROVED here,
       // even when the creation reply carries an is_active flag.
-      await this.prisma.pathaoStore.upsert({
+      await tx.pathaoStore.upsert({
         where: { accountId_storeId: { accountId: row.id, storeId: createdId } },
         create: {
           accountId: row.id,
@@ -468,11 +474,24 @@ export class PathaoAccountsService {
         },
         update: { lastSyncedAt: now },
       });
+      }
+    });
+    await this.logHealth(actor, {
+      accountId: row.id,
+      action: "STORE_CREATE",
+      ok: result.ok,
+      statusCode: result.statusCode,
+      latencyMs,
+      errorCode: result.ok ? null : "PATHAO_STORE_CREATE_FAILED",
+      message: result.ok ? "Pathao accepted the store request" : result.message,
+    });
+    if (!result.ok) {
+      throw new BadRequestException(`Pathao did not create the store: ${result.message ?? "no reason given"}`);
     }
     let syncNote = "";
     if (input.syncAfterSubmit !== false) {
       try {
-        await this.syncStores(actorUserId, row.id);
+        await this.syncStores(actor, row.id);
         syncNote = " The provider store list was synced.";
       } catch {
         syncNote = " The store was sent to Pathao, but the store list sync failed. Run Sync stores again.";
@@ -507,23 +526,27 @@ export class PathaoAccountsService {
    * Bounded: at most 100 cities, 30 zones per city, 100 areas per zone. A
    * provider failure stops that branch and keeps existing cached rows.
    */
-  async syncLocations(actorUserId: string, id: string) {
+  async syncLocations(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
-    const { token } = await this.tokens.accessToken(this.scope(row));
+    await recheckAdminWrite(this.prisma, actor);
+    const { token } = await this.tokens.accessToken(this.scope(row), { kind: "admin", sessionId: actor.sessionId });
     const baseUrl = pathaoBaseUrl(row.environment);
     const started = Date.now();
     const cities = await this.http.cities(baseUrl, token);
     if (!cities.ok || !cities.data) {
-      await this.logHealth({ accountId: row.id, action: "LOCATION_SYNC", ok: false, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: "PATHAO_LOCATION_SYNC_FAILED", message: cities.message });
+      await this.logHealth(actor, { accountId: row.id, action: "LOCATION_SYNC", ok: false, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: "PATHAO_LOCATION_SYNC_FAILED", message: cities.message });
       throw new BadRequestException(`Pathao did not return the city list: ${cities.message ?? "no reason given"}`);
     }
     const now = new Date();
+    // Each cache row is its own guarded write: external zone/area calls are
+    // interleaved with saves, so no transaction is held across a provider
+    // call, and a revoke mid-sync stops the next save (and the sync).
     const save = async (kind: string, providerId: number, parentId: number | null, name: string) => {
-      await this.prisma.pathaoLocationCache.upsert({
+      await adminWriteTx(this.prisma, actor, (tx) => tx.pathaoLocationCache.upsert({
         where: { kind_providerId: { kind, providerId } },
         create: { kind, providerId, parentId, name },
         update: { parentId, name },
-      });
+      }));
     };
     let zonesSaved = 0;
     let areasSaved = 0;
@@ -542,10 +565,11 @@ export class PathaoAccountsService {
         }
       }
     }
-    await this.logHealth({ accountId: row.id, action: "LOCATION_SYNC", ok: true, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: null, message: `${cities.data.length} cities, ${zonesSaved} zones, ${areasSaved} areas` });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "PATHAO_LOCATIONS_SYNCED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "PATHAO", cities: cities.data.length, zones: zonesSaved, areas: areasSaved } },
-    });
+    const cityCount = cities.data.length;
+    await adminWriteTx(this.prisma, actor, (tx) => tx.adminAuditLog.create({
+      data: { actorUserId: actor.userId, action: "PATHAO_LOCATIONS_SYNCED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "PATHAO", cities: cityCount, zones: zonesSaved, areas: areasSaved } },
+    }));
+    await this.logHealth(actor, { accountId: row.id, action: "LOCATION_SYNC", ok: true, statusCode: cities.statusCode, latencyMs: Date.now() - started, errorCode: null, message: `${cities.data.length} cities, ${zonesSaved} zones, ${areasSaved} areas` });
     return { ...(await this.locations()), syncedAt: now.toISOString(), message: `Pathao locations synced: ${cities.data.length} cities, ${zonesSaved} zones, ${areasSaved} areas.` };
   }
 
@@ -572,7 +596,7 @@ export class PathaoAccountsService {
     };
   }
 
-  private async logHealth(input: {
+  private async logHealth(actor: AdminWriteActor, input: {
     accountId: string;
     action: string;
     ok: boolean;
@@ -581,8 +605,8 @@ export class PathaoAccountsService {
     errorCode: string | null;
     message: string | null;
   }) {
-    try {
-      await this.prisma.courierApiHealthLog.create({
+    await guardedLogWrite(
+      () => adminWriteTx(this.prisma, actor, (tx) => tx.courierApiHealthLog.create({
         data: {
           provider: "PATHAO",
           action: input.action,
@@ -593,11 +617,9 @@ export class PathaoAccountsService {
           message: input.message?.slice(0, 300) ?? null,
           accountId: input.accountId,
         },
-      });
-    } catch (error) {
-      // A health row must never fail the Admin action it describes.
-      this.logger.warn(`Pathao health log failed: ${error instanceof Error ? error.message : "unknown error"}`);
-    }
+      })),
+      (error) => this.logger.warn(`Pathao health log failed: ${error instanceof Error ? error.message : "unknown error"}`),
+    );
   }
 
   /** Decrypted credentials for the provider call, never for a response. */

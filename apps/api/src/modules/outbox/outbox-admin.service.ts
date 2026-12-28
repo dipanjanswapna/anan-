@@ -7,6 +7,7 @@ import { OutboxStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { OutboxDispatchSummary, OutboxDispatcherService } from "./outbox-dispatcher.service";
+import { lockAdminSessionForWrite, recheckAdminSessionForWrite } from "../customers/customer-session";
 
 const OUTBOX_STATUSES: OutboxStatus[] = [
   OutboxStatus.PENDING,
@@ -27,9 +28,9 @@ export class OutboxAdminService {
     return this.access ?? new AdminAccessService(this.prisma);
   }
 
-  private async authorize(authorization?: string): Promise<{ userId: string }> {
+  private async authorize(authorization?: string): Promise<{ userId: string; sessionId: string }> {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   async list(authorization: string | undefined, status?: string, pageValue = "1") {
@@ -100,6 +101,9 @@ export class OutboxAdminService {
   async replay(authorization: string | undefined, id: string) {
     const actor = await this.authorize(authorization);
     return this.prisma.$transaction(async (tx) => {
+      // Mirror the upfront PLATFORM_MANAGE check inside the writing
+      // transaction: a revoked session must not requeue the event.
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const event = await tx.outboxEvent.findUnique({ where: { id }, select: { id: true, status: true, eventType: true } });
       if (!event) throw new NotFoundException("Outbox event not found.");
       if (event.status !== OutboxStatus.DEAD_LETTER) {
@@ -132,7 +136,12 @@ export class OutboxAdminService {
   }
 
   async dispatchNow(authorization?: string): Promise<OutboxDispatchSummary> {
-    await this.authorize(authorization);
+    const actor = await this.authorize(authorization);
+    // The sweep's side effects are external sends (email/SMS handlers), so
+    // they cannot share a database transaction: re-check the session
+    // immediately before triggering it. The dispatcher's own timer sweep
+    // is a cron exception with no user session.
+    await recheckAdminSessionForWrite(this.prisma, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
     return this.dispatcher.runOnce();
   }
 }

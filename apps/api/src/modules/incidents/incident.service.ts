@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 import { RecoveryService } from "../recovery/recovery.service";
 import { classifyFailure, FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import {
@@ -54,6 +56,11 @@ export class IncidentService {
   /**
    * Record a failure. Repeated failures with the same correlation key update
    * the existing incident instead of creating duplicates.
+   *
+   * Session-guard exception: this is a system/worker write (delivery,
+   * payments and outbox dead-letter paths call it with no user session), so
+   * there is no session to re-check. The admin transition routes below are
+   * guarded in-transaction instead.
    */
   async record(input: RecordIncidentInput) {
     const classification = classifyFailure({
@@ -225,7 +232,7 @@ export class IncidentService {
   async transition(
     id: string,
     to: IncidentStatus,
-    input: { actorUserId?: string; note?: string; evidence?: Prisma.InputJsonValue },
+    input: { actorUserId?: string; sessionId: string; note?: string; evidence?: Prisma.InputJsonValue },
   ) {
     const incident = await this.prisma.systemIncident.findUnique({ where: { id } });
     if (!incident) throw new NotFoundException("Incident not found.");
@@ -236,6 +243,10 @@ export class IncidentService {
       throw new BadRequestException("A resolution note or evidence is required.");
     }
     return this.prisma.$transaction(async (tx) => {
+      // Mirror the controller's upfront PLATFORM_MANAGE check inside the
+      // writing transaction: a session revoked (or permission removed)
+      // after that check must not land the transition.
+      await lockAdminSessionForWrite(tx, input.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const updated = await tx.systemIncident.update({
         where: { id },
         data: {
@@ -258,6 +269,10 @@ export class IncidentService {
     });
   }
 
+  /**
+   * Session-guard exception: no route calls this; it is the recovery
+   * processor's outcome callback and runs without a user session.
+   */
   async recordRecoveryOutcome(
     id: string,
     outcome: "RETRY_SCHEDULED" | "RECOVERED" | "FAILED" | "MANUAL_REQUIRED",

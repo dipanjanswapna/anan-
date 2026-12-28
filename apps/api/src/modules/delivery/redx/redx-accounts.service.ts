@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { PrismaService } from "../../../database/prisma.service";
+import { adminWriteTx, guardedLogWrite, recheckAdminWrite, type AdminWriteActor } from "../session-guard";
 import { CourierClient } from "../courier-client";
 import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto";
 import {
@@ -108,7 +109,7 @@ export class RedxAccountsService {
     return { accounts: await Promise.all(rows.map((row) => this.view(row))) };
   }
 
-  async create(actorUserId: string, input: Record<string, unknown>) {
+  async create(actor: AdminWriteActor, input: Record<string, unknown>) {
     const missing = missingRedxFields(input);
     if (missing.length) throw new BadRequestException("Enter the RedX API access token.");
     const environment = normalizeRedxEnvironment(input.environment);
@@ -117,7 +118,7 @@ export class RedxAccountsService {
     if (existing) throw new ConflictException("A central RedX account already exists. Edit it instead of adding a second one.");
     const token = String(input.REDX_API_KEY ?? "").trim();
     const { encrypted, fields } = encryptCredentials({ REDX_API_KEY: token, REDX_ENVIRONMENT: environment });
-    const row = await this.prisma.$transaction(async (tx) => {
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
       const created = await tx.courierAccount.create({
         data: {
           provider: "REDX",
@@ -127,12 +128,12 @@ export class RedxAccountsService {
           credentialsEncrypted: encrypted,
           encryptedFields: fields.join(","),
           isDefault: input.isDefault === true,
-          createdByUserId: actorUserId,
+          createdByUserId: actor.userId,
         },
       });
       await tx.adminAuditLog.create({
         data: {
-          actorUserId,
+          actorUserId: actor.userId,
           action: "COURIER_ACCOUNT_CREATED",
           targetType: "CourierAccount",
           targetId: created.id,
@@ -144,7 +145,7 @@ export class RedxAccountsService {
     return { account: await this.view(row as AccountRow), message: "RedX account saved. Run a connection test to prove the token." };
   }
 
-  async update(actorUserId: string, id: string, input: { name?: string; environment?: string; isActive?: boolean; isDefault?: boolean }) {
+  async update(actor: AdminWriteActor, id: string, input: { name?: string; environment?: string; isActive?: boolean; isDefault?: boolean }) {
     const row = await this.requireRow(id);
     let credentialsEncrypted: string | undefined;
     let environment: RedxEnvironment | undefined;
@@ -157,7 +158,8 @@ export class RedxAccountsService {
       const current = decryptCredentials(row.credentialsEncrypted);
       credentialsEncrypted = encryptCredentials({ ...current, REDX_ENVIRONMENT: next }).encrypted;
     }
-    const updated = await this.prisma.courierAccount.update({
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierAccount.update({
       where: { id: row.id },
       data: {
         ...(input.name !== undefined ? { name: input.name.trim().slice(0, 80) } : {}),
@@ -167,14 +169,16 @@ export class RedxAccountsService {
         ...(input.isDefault !== undefined ? { isDefault: input.isDefault } : {}),
       },
     });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId,
-        action: "COURIER_ACCOUNT_UPDATED",
-        targetType: "CourierAccount",
-        targetId: row.id,
-        metadata: { provider: "REDX", fields: Object.keys(input) },
-      },
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "COURIER_ACCOUNT_UPDATED",
+          targetType: "CourierAccount",
+          targetId: row.id,
+          metadata: { provider: "REDX", fields: Object.keys(input) },
+        },
+      });
+      return saved;
     });
     return { account: await this.view(updated as AccountRow), message: "RedX account updated." };
   }
@@ -188,25 +192,31 @@ export class RedxAccountsService {
   }
 
   /** Prove the token: read `GET /pickup/stores`. Books nothing, creates nothing. */
-  async test(actorUserId: string, id: string) {
+  async test(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     const started = Date.now();
+    await recheckAdminWrite(this.prisma, actor);
     try {
       const stores = await this.client.redxStores({ REDX: this.credentialOverrides(row) });
       const latencyMs = Date.now() - started;
-      await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: null } });
-      await this.logHealth({ accountId: row.id, action: "ACCOUNT_TEST", ok: true, statusCode: 200, latencyMs, errorCode: null, message: `${stores.length} store(s) returned` });
-      await this.prisma.adminAuditLog.create({
-        data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", ok: true } },
+      await adminWriteTx(this.prisma, actor, async (tx) => {
+        await tx.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: null } });
+        await tx.adminAuditLog.create({
+          data: { actorUserId: actor.userId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", ok: true } },
+        });
       });
+      await this.logHealth(actor, { accountId: row.id, action: "ACCOUNT_TEST", ok: true, statusCode: 200, latencyMs, errorCode: null, message: `${stores.length} store(s) returned` });
       return { ok: true, message: "RedX accepted the token and returned the pickup store list.", account: await this.view(await this.requireRow(row.id)) };
     } catch (error) {
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
       const message = (error instanceof Error ? error.message : "RedX refused the token.").slice(0, 300);
-      await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: message } });
-      await this.logHealth({ accountId: row.id, action: "ACCOUNT_TEST", ok: false, statusCode: null, latencyMs: Date.now() - started, errorCode: "REDX_TEST_FAILED", message });
-      await this.prisma.adminAuditLog.create({
-        data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", ok: false } },
+      await adminWriteTx(this.prisma, actor, async (tx) => {
+        await tx.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: message } });
+        await tx.adminAuditLog.create({
+          data: { actorUserId: actor.userId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", ok: false } },
+        });
       });
+      await this.logHealth(actor, { accountId: row.id, action: "ACCOUNT_TEST", ok: false, statusCode: null, latencyMs: Date.now() - started, errorCode: "REDX_TEST_FAILED", message });
       return { ok: false, message: `RedX refused the test: ${message}`, account: await this.view(await this.requireRow(row.id)) };
     }
   }
@@ -230,21 +240,23 @@ export class RedxAccountsService {
   }
 
   /** Read `GET /pickup/stores` and record what the provider returned. */
-  async syncStores(actorUserId: string, id: string) {
+  async syncStores(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     const started = Date.now();
     let raw: Array<{ id: number; name: string; address: string; areaName?: string; areaId?: number; phone?: string }>;
+    await recheckAdminWrite(this.prisma, actor);
     try {
       raw = await this.client.redxStores({ REDX: this.credentialOverrides(row) });
     } catch (error) {
       const message = (error instanceof Error ? error.message : "RedX did not return the store list.").slice(0, 300);
-      await this.logHealth({ accountId: row.id, action: "STORE_SYNC", ok: false, statusCode: null, latencyMs: Date.now() - started, errorCode: "REDX_STORE_SYNC_FAILED", message });
+      await this.logHealth(actor, { accountId: row.id, action: "STORE_SYNC", ok: false, statusCode: null, latencyMs: Date.now() - started, errorCode: "REDX_STORE_SYNC_FAILED", message });
       throw new BadRequestException(`RedX did not return the store list: ${message}`);
     }
     const parsed = parseRedxStoreRows(raw);
     const now = new Date();
+    await adminWriteTx(this.prisma, actor, async (tx) => {
     for (const store of parsed) {
-      await this.prisma.redxStore.upsert({
+      await tx.redxStore.upsert({
         where: { accountId_storeId: { accountId: row.id, storeId: store.storeId } },
         create: {
           accountId: row.id,
@@ -266,10 +278,11 @@ export class RedxAccountsService {
         },
       });
     }
-    await this.logHealth({ accountId: row.id, action: "STORE_SYNC", ok: true, statusCode: 200, latencyMs: Date.now() - started, errorCode: null, message: `${parsed.length} store(s) returned` });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "COURIER_STORES_SYNCED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", returned: parsed.length } },
+    await tx.adminAuditLog.create({
+      data: { actorUserId: actor.userId, action: "COURIER_STORES_SYNCED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "REDX", returned: parsed.length } },
     });
+    });
+    await this.logHealth(actor, { accountId: row.id, action: "STORE_SYNC", ok: true, statusCode: 200, latencyMs: Date.now() - started, errorCode: null, message: `${parsed.length} store(s) returned` });
     return { ...(await this.stores(row.id)), message: `Store list synced. ${parsed.length} store(s) returned.` };
   }
 
@@ -295,7 +308,7 @@ export class RedxAccountsService {
     };
   }
 
-  private async logHealth(input: {
+  private async logHealth(actor: AdminWriteActor, input: {
     accountId: string;
     action: string;
     ok: boolean;
@@ -304,8 +317,8 @@ export class RedxAccountsService {
     errorCode: string | null;
     message: string | null;
   }) {
-    try {
-      await this.prisma.courierApiHealthLog.create({
+    await guardedLogWrite(
+      () => adminWriteTx(this.prisma, actor, (tx) => tx.courierApiHealthLog.create({
         data: {
           provider: "REDX",
           action: input.action,
@@ -316,9 +329,8 @@ export class RedxAccountsService {
           message: input.message?.slice(0, 300) ?? null,
           accountId: input.accountId,
         },
-      });
-    } catch (error) {
-      this.logger.warn(`RedX health log failed: ${error instanceof Error ? error.message : "unknown error"}`);
-    }
+      })),
+      (error) => this.logger.warn(`RedX health log failed: ${error instanceof Error ? error.message : "unknown error"}`),
+    );
   }
 }

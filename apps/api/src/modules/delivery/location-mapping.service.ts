@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { PrismaService } from "../../database/prisma.service";
 import { geoUnitName } from "../../common/bd-geo";
 import { COURIER_PROVIDERS, parseProvider, type CourierProvider } from "./courier-providers";
+import { adminWriteTx, type AdminWriteActor } from "./session-guard";
 
 /**
  * Admin location mapping: maps one ANAN geo unit (district, upazila or
@@ -90,14 +91,18 @@ export class LocationMappingService {
     return { providers: COURIER_PROVIDERS, mappings: rows.map((row) => this.view(row)) };
   }
 
-  async create(actorUserId: string, input: MappingInput) {
+  async create(actor: AdminWriteActor, input: MappingInput) {
+    const actorUserId = actor.userId;
     const data = this.clean(input);
     try {
-      const row = await this.prisma.courierLocationMapping.create({
-        data: { ...data, verifiedAt: new Date(), verifiedByUserId: actorUserId, source: "ADMIN" },
-      });
-      await this.prisma.adminAuditLog.create({
-        data: { actorUserId, action: "COURIER_LOCATION_MAPPING_CREATED", targetType: "CourierLocationMapping", targetId: row.id, metadata: { provider: row.provider, level: row.level, ananGeoId: row.ananGeoId, ananName: row.ananName } },
+      const row = await adminWriteTx(this.prisma, actor, async (tx) => {
+        const created = await tx.courierLocationMapping.create({
+          data: { ...data, verifiedAt: new Date(), verifiedByUserId: actorUserId, source: "ADMIN" },
+        });
+        await tx.adminAuditLog.create({
+          data: { actorUserId, action: "COURIER_LOCATION_MAPPING_CREATED", targetType: "CourierLocationMapping", targetId: created.id, metadata: { provider: created.provider, level: created.level, ananGeoId: created.ananGeoId, ananName: created.ananName } },
+        });
+        return created;
       });
       return { mapping: this.view(row), message: "Location mapping saved." };
     } catch (error) {
@@ -108,7 +113,8 @@ export class LocationMappingService {
     }
   }
 
-  async update(actorUserId: string, id: string, input: Partial<MappingInput>) {
+  async update(actor: AdminWriteActor, id: string, input: Partial<MappingInput>) {
+    const actorUserId = actor.userId;
     const current = await this.prisma.courierLocationMapping.findUnique({ where: { id } });
     if (!current) throw new NotFoundException("Location mapping not found.");
     const merged = this.clean({
@@ -122,19 +128,25 @@ export class LocationMappingService {
       providerAreaName: input.providerAreaName !== undefined ? input.providerAreaName : current.providerAreaName,
       status: input.status ?? current.status,
     });
-    const row = await this.prisma.courierLocationMapping.update({ where: { id }, data: { ...merged, verifiedAt: new Date(), verifiedByUserId: actorUserId } });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "COURIER_LOCATION_MAPPING_UPDATED", targetType: "CourierLocationMapping", targetId: row.id, metadata: { provider: row.provider, status: row.status, level: row.level, ananGeoId: row.ananGeoId } },
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const updated = await tx.courierLocationMapping.update({ where: { id }, data: { ...merged, verifiedAt: new Date(), verifiedByUserId: actorUserId } });
+      await tx.adminAuditLog.create({
+        data: { actorUserId, action: "COURIER_LOCATION_MAPPING_UPDATED", targetType: "CourierLocationMapping", targetId: updated.id, metadata: { provider: updated.provider, status: updated.status, level: updated.level, ananGeoId: updated.ananGeoId } },
+      });
+      return updated;
     });
     return { mapping: this.view(row), message: "Location mapping updated." };
   }
 
-  async remove(actorUserId: string, id: string) {
+  async remove(actor: AdminWriteActor, id: string) {
+    const actorUserId = actor.userId;
     const current = await this.prisma.courierLocationMapping.findUnique({ where: { id } });
     if (!current) throw new NotFoundException("Location mapping not found.");
-    await this.prisma.courierLocationMapping.delete({ where: { id } });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "COURIER_LOCATION_MAPPING_DELETED", targetType: "CourierLocationMapping", targetId: id, metadata: { provider: current.provider, level: current.level, ananGeoId: current.ananGeoId } },
+    await adminWriteTx(this.prisma, actor, async (tx) => {
+      await tx.courierLocationMapping.delete({ where: { id } });
+      await tx.adminAuditLog.create({
+        data: { actorUserId, action: "COURIER_LOCATION_MAPPING_DELETED", targetType: "CourierLocationMapping", targetId: id, metadata: { provider: current.provider, level: current.level, ananGeoId: current.ananGeoId } },
+      });
     });
     return { id, message: "Location mapping removed." };
   }
