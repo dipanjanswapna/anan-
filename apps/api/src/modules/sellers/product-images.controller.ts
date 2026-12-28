@@ -212,6 +212,14 @@ export class ProductImagesController {
     // Object keys are random UUIDs: a key never changes its bytes, so the
     // browser may keep a public photo forever and skip the round trip.
     response.setHeader("Cache-Control", localMediaCacheControl(storageKey));
-    response.sendFile(target);
+    // The default local root is `<cwd>/.media`: Express/send refuses paths
+    // containing a dot-segment unless dotfiles are allowed, which turned
+    // every locally stored image into a 500. The key was already validated
+    // above (safe, public prefix, inside root), so allowing it is safe.
+    response.sendFile(target, { dotfiles: "allow" }, (error) => {
+      if (error && !response.headersSent) {
+        response.status(404).json({ message: "Media not found." });
+      }
+    });
   }
 }
