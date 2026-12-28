@@ -95,6 +95,41 @@ function parseProviders(value: string): string[] {
 export class CourierPermissionsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Master governance switch for seller-owned delivery integration
+   * (own courier credentials, own RedX pickup stores, own rider/partner).
+   * Global OFF disables it for every seller; a per-seller override of
+   * false disables it for that seller even when global is on. Existing
+   * seller data is preserved inactive and in-flight parcels keep
+   * tracking/webhooks; re-enabling restores access. Seller fee modes
+   * (PR140 pricing) are a separate governance axis and stay governed by
+   * DeliveryChargePolicy.sellerOverrideAllowed.
+   */
+  async ownIntegrationEnabled(sellerId: string): Promise<{ enabled: boolean; globalEnabled: boolean; sellerOverride: boolean | null; explicitlyOff: boolean; feeSectionVisible: boolean }> {
+    const [global, sellerRow] = await Promise.all([
+      this.globalPolicy(),
+      this.prisma.courierPermission.findUnique({ where: { key: sellerKey(sellerId) }, select: { allowSellerOwnCredentials: true } }).catch(() => null),
+    ]);
+    const globalEnabled = global.allowSellerOwnCredentials && global.allowSellerCourierConnection;
+    const sellerOverride = sellerRow?.allowSellerOwnCredentials ?? null;
+    // Fee-mode section: hidden only on an explicit Admin switch-off
+    // (global row saved with a false flag, or per-seller false), because
+    // PR140 fee override defaults on while courier credentials default off.
+    const globalRow = await this.prisma.courierPermission.findUnique({ where: { key: globalKey() }, select: { allowSellerOwnCredentials: true, allowSellerCourierConnection: true } }).catch(() => null);
+    const explicitlyOff = Boolean(globalRow && (globalRow.allowSellerOwnCredentials === false || globalRow.allowSellerCourierConnection === false)) || sellerOverride === false;
+    return { enabled: globalEnabled && sellerOverride !== false, globalEnabled, sellerOverride, explicitlyOff, feeSectionVisible: !explicitlyOff };
+  }
+
+  async assertOwnIntegration(sellerId: string): Promise<void> {
+    const state = await this.ownIntegrationEnabled(sellerId);
+    if (!state.enabled) {
+      throw new ForbiddenException({
+        code: "SELLER_OWN_INTEGRATION_DISABLED",
+        message: "Seller own delivery integration is switched off by ANAN Admin. Delivery runs through ANAN platform partners only; your saved accounts, stores and partners are preserved and will return if Admin re-enables it.",
+      });
+    }
+  }
+
   // --------------------------------------------------------------- reading
 
   async globalPolicy(): Promise<GlobalCourierPolicy> {
@@ -289,11 +324,20 @@ export class CourierPermissionsService {
     };
     // Undefined fields must not overwrite a stored value.
     const clean = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
-    const row = await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.upsert({
-      where: { key: globalKey() },
-      create: { key: globalKey(), scope: "GLOBAL", ...clean, updatedByUserId: actorUserId },
-      update: clean,
-    }));
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierPermission.upsert({
+        where: { key: globalKey() },
+        create: { key: globalKey(), scope: "GLOBAL", ...clean, updatedByUserId: actorUserId },
+        update: clean,
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId, action: "SELLER_OWN_INTEGRATION_GLOBAL_UPDATED", targetType: "CourierPermission", targetId: globalKey(),
+          metadata: { allowSellerOwnCredentials: saved.allowSellerOwnCredentials, allowSellerCourierConnection: saved.allowSellerCourierConnection, note: input.note?.slice(0, 300) ?? null },
+        },
+      });
+      return saved;
+    });
     return { global: mergeGlobalPolicy(row), updatedAt: row.updatedAt.toISOString() };
   }
 
@@ -330,14 +374,18 @@ export class CourierPermissionsService {
       !input.allowedProviders?.length &&
       input.dailyShipmentLimit === null;
     if (clears) {
-      await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.deleteMany({ where: { key: sellerKey(sellerId) } }));
+      await adminWriteTx(this.prisma, actor, async (tx) => {
+        await tx.courierPermission.deleteMany({ where: { key: sellerKey(sellerId) } });
+        await tx.adminAuditLog.create({ data: { actorUserId, action: "SELLER_OWN_INTEGRATION_OVERRIDE_CLEARED", targetType: "SellerProfile", targetId: sellerId, metadata: { storeName: seller.storeName } } });
+      });
       return { sellerId, cleared: true, message: "Seller override removed. The global policy applies." };
     }
 
     const allowedProviders = (input.allowedProviders ?? [])
       .map((value) => String(value).trim().toUpperCase())
       .filter((value) => (COURIER_PROVIDERS as readonly string[]).includes(value));
-    const row = await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.upsert({
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierPermission.upsert({
       where: { key: sellerKey(sellerId) },
       create: {
         key: sellerKey(sellerId),
@@ -358,7 +406,10 @@ export class CourierPermissionsService {
         ...(input.note !== undefined ? { note: input.note?.slice(0, 500) || null } : {}),
         updatedByUserId: actorUserId,
       },
-    }));
+      });
+      await tx.adminAuditLog.create({ data: { actorUserId, action: "SELLER_OWN_INTEGRATION_OVERRIDE_UPDATED", targetType: "SellerProfile", targetId: sellerId, metadata: { storeName: seller.storeName, allowOwnCredentials: saved.allowSellerOwnCredentials, note: input.note?.slice(0, 300) ?? null } } });
+      return saved;
+    });
     return {
       sellerId,
       storeName: seller.storeName,

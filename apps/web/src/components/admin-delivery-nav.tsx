@@ -15,6 +15,8 @@ type DeliveryNavItem = { label: string; href?: string; detail: string };
 
 const ITEMS: DeliveryNavItem[] = [
   { label: "Delivery dashboard", href: "/admin/delivery", detail: "Courier switches and parcel counts" },
+  { label: "Partners & money", href: "/admin/delivery/partners", detail: "Partner registry, seller integration switch, per-order money" },
+  { label: "Fee control centre", href: "/admin/delivery/fee-centre", detail: "Zone rates, bounds, live preview, change history" },
   { label: "Courier providers", href: "/admin/delivery", detail: "API keys, mode and pickup store" },
   { label: "Central accounts", href: "/admin/delivery/pathao", detail: "ANAN-owned Pathao account and stores" },
   { label: "RedX account", href: "/admin/delivery/redx", detail: "ANAN-owned RedX account and pickup stores" },
@@ -24,9 +26,9 @@ const ITEMS: DeliveryNavItem[] = [
   { label: "Courier permissions", href: "/admin/delivery/permissions", detail: "Global and provider switches" },
   { label: "Seller account approvals", href: "/admin/delivery/approvals", detail: "Review seller courier accounts" },
   { label: "Seller courier accounts", href: "/admin/delivery", detail: "Connected status in the operations panel" },
-  { label: "Pickup locations", detail: "Admin pickup store registry (later phase)" },
+  { label: "Pickup locations", href: "/admin/delivery/redx", detail: "Platform RedX pickup stores" },
   { label: "Shipments", href: "/admin/delivery", detail: "Parcel list in the pricing panel" },
-  { label: "Tracking monitor", detail: "Live tracking board (later phase)" },
+  { label: "Tracking monitor", href: "/admin/delivery/partners", detail: "Shipment status and money board" },
   { label: "Returns & RTO", href: "/admin/returns", detail: "Return and dispute queue" },
   { label: "COD reconciliation", href: "/admin/delivery", detail: "COD settlement tab" },
   { label: "Booking failures", href: "/admin/delivery/booking-failures", detail: "Failed and retried courier bookings" },

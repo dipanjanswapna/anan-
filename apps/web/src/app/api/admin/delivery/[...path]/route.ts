@@ -46,6 +46,17 @@ const allowed = (path: string[], method: string) => {
   if (path.length === 1 && path[0] === "booking-failures") return method === "GET";
   if (path[0] === "sundarban") return method === "GET" || method === "POST" || method === "PATCH";
   if (path.length === 1 && path[0] === "worker-health") return method === "GET";
+  // Delivery management system: partner registry, money, shipment detail,
+  // fee centre preview/history, auto-booking queue.
+  if (path.length === 1 && path[0] === "partners") return method === "GET" || method === "POST";
+  if (path.length === 2 && path[0] === "partners") return method === "PATCH" || method === "DELETE";
+  if (path.length === 3 && path[0] === "partners" && path[2] === "test") return method === "POST";
+  if (path.length === 1 && path[0] === "money") return method === "GET";
+  if (path.length === 3 && path[0] === "shipments" && ["full", "label"].includes(path[2])) return method === "GET";
+  if (path.length === 3 && path[0] === "shipments" && ["assign-manual", "mark", "override-rebook"].includes(path[2])) return method === "POST";
+  if (path.length === 1 && path[0] === "fee-preview") return method === "POST";
+  if (path.length === 1 && path[0] === "fee-history") return method === "GET";
+  if (path.length === 2 && path[0] === "auto-booking" && path[1] === "process") return method === "POST";
   if (path.length === 1 && path[0] === "riders") return method === "GET" || method === "POST";
   if (path.length === 2 && path[0] === "riders") return method === "PATCH";
   return false;

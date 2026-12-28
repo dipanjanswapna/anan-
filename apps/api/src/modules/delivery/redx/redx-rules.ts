@@ -87,3 +87,58 @@ export function savedRedxFields(encryptedFields: string): string[] {
     .map((name) => name.trim())
     .filter((name) => (REDX_CREDENTIAL_FIELDS as readonly string[]).includes(name));
 }
+
+/** RedX delivery types from the OpenAPI document. */
+export const REDX_DELIVERY_TYPES = ["regular", "reverse", "exchange", "partial"] as const;
+export type RedxDeliveryType = (typeof REDX_DELIVERY_TYPES)[number];
+
+/** Webhook/tracking statuses documented by RedX, mapped in courier-client. */
+export const REDX_STATUSES = [
+  "ready-for-delivery", "delivery-in-progress", "delivered", "agent-hold",
+  "agent-returning", "returned", "agent-area-change", "paid",
+] as const;
+
+export type RedxStoreFieldError = { field: string; messageEn: string; messageBn: string };
+
+/** Inline field validation for the pickup-store create form. */
+export function validateRedxStoreInput(input: { name?: string; phone?: string; address?: string; areaId?: number }): RedxStoreFieldError[] {
+  const errors: RedxStoreFieldError[] = [];
+  if ((input.name ?? "").trim().length < 2) {
+    errors.push({ field: "name", messageEn: "Give the pickup store a name (at least 2 characters).", messageBn: "পিকআপ স্টোরের নাম দিন (কমপক্ষে ২ অক্ষর)।" });
+  }
+  const phone = (input.phone ?? "").replace(/[^\d+]/g, "");
+  const normalized = phone.startsWith("+880") ? `0${phone.slice(4)}` : phone.startsWith("880") ? `0${phone.slice(3)}` : phone;
+  if (!/^01[3-9]\d{8}$/.test(normalized)) {
+    errors.push({ field: "phone", messageEn: "Enter a valid Bangladeshi mobile number, e.g. 01XXXXXXXXX.", messageBn: "সঠিক বাংলাদেশি মোবাইল নম্বর দিন, যেমন 01XXXXXXXXX।" });
+  }
+  if ((input.address ?? "").trim().length < 8) {
+    errors.push({ field: "address", messageEn: "Write the full pickup address (house/road/area) so the rider can find it.", messageBn: "রাইডার যাতে খুঁজে পায়, পুরো পিকআপ ঠিকানা লিখুন (বাসা/রোড/এলাকা)।" });
+  }
+  if (!input.areaId || !Number.isFinite(input.areaId) || input.areaId <= 0) {
+    errors.push({ field: "areaId", messageEn: "Search and pick the RedX area for this store.", messageBn: "খুঁজে এই স্টোরের RedX এলাকা বেছে নিন।" });
+  }
+  return errors;
+}
+
+export type RedxTrackEvent = { status: string | null; messageEn: string | null; messageBn: string | null; at: string | null };
+
+/** Parse GET /parcel/track/:id rows (message_en/message_bn kept as-is). */
+export function parseRedxTrack(data: unknown): RedxTrackEvent[] {
+  const rows = Array.isArray(data)
+    ? data
+    : Array.isArray((data as { tracking?: unknown[] })?.tracking)
+      ? (data as { tracking: unknown[] }).tracking
+      : Array.isArray((data as { events?: unknown[] })?.events)
+        ? (data as { events: unknown[] }).events
+        : [];
+  return rows.filter((r) => r && typeof r === "object").map((item) => {
+    const row = item as Record<string, unknown>;
+    const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null);
+    return {
+      status: text(row.status),
+      messageEn: text(row.message_en ?? row.messageEn ?? row.message),
+      messageBn: text(row.message_bn ?? row.messageBn),
+      at: text(row.time ?? row.created_at ?? row.updated_at ?? row.timestamp),
+    };
+  });
+}

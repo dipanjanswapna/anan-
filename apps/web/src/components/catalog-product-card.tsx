@@ -16,6 +16,8 @@ export type CatalogProduct = {
   pricePaisa: string;
   compareAtPricePaisa: string | null;
   stockOnHand: number;
+  /** True only while an Admin-approved active product free-delivery rule covers it. */
+  freeDelivery?: boolean;
   category: { nameEn: string; nameBn?: string | null; slug: string };
   seller: { storeName: string; storeSlug: string };
   images?: { url: string | null; altText: string }[];
@@ -76,6 +78,11 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
             {discount !== null ? (
               <span className="rounded-[4px] bg-white/95 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[.03em] text-[#C21847] shadow-sm">
                 {discount}% off
+              </span>
+            ) : null}
+            {product.freeDelivery ? (
+              <span className="rounded-[4px] bg-emerald-600/95 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[.05em] text-white shadow-sm">
+                Free delivery
               </span>
             ) : null}
             {preOrderRunning ? (

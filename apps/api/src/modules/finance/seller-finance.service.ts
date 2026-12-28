@@ -91,7 +91,12 @@ export class SellerFinanceService {
       where: { sellerOrderId, kind: "SALE" },
       select: { id: true },
     });
-    if (existing) return { posted: false, reason: "already-posted" };
+    if (existing) {
+      // Legacy delivered orders posted SALE/COMMISSION before the
+      // seller-borne delivery debit existed; backfill only that debit.
+      const debited = await this.postSellerBorneDeliveryDebit(tx, sellerOrderId, order.sellerId);
+      return { posted: false, reason: "already-posted", sellerBorneDeliveryPaisa: debited.toString() };
+    }
 
     // Commission base: the discounted line value the seller really earns, plus
     // any discount ANAN paid for (platform campaigns, loyalty points). A
@@ -125,9 +130,40 @@ export class SellerFinanceService {
       ],
       skipDuplicates: true,
     });
+    // Seller-borne delivery (seller free-delivery / flat-rate shortfall,
+    // PR140) is debited here, once, so seller payable really is
+    // product − commission − seller-borne delivery. Before this, the
+    // subsidy row existed but no ledger debit did, and ANAN silently
+    // absorbed the seller's promised free delivery.
+    const sellerBorne = await this.postSellerBorneDeliveryDebit(tx, sellerOrderId, order.sellerId);
     // Freeze the split in the payment proof journal in the same transaction.
     await postDeliveryProof(tx, sellerOrderId);
-    return { posted: true, commissionPaisa: commission.toString() };
+    return { posted: true, commissionPaisa: commission.toString(), sellerBorneDeliveryPaisa: sellerBorne.toString() };
+  }
+
+  /** Debit the seller share of waived delivery once (unique reference). */
+  private async postSellerBorneDeliveryDebit(tx: Client, sellerOrderId: string, sellerId: string): Promise<bigint> {
+    const aggregate = (tx as { deliverySubsidy?: { aggregate?: unknown } }).deliverySubsidy?.aggregate;
+    if (typeof aggregate !== "function") return 0n;
+    const agg = await tx.deliverySubsidy.aggregate({
+      where: { sellerOrderId },
+      _sum: { sellerSharePaisa: true },
+    });
+    const sellerBorne = agg._sum.sellerSharePaisa ?? 0n;
+    if (sellerBorne <= 0n) return 0n;
+    await tx.sellerLedgerEntry.createMany({
+      data: [{
+        sellerId,
+        sellerOrderId,
+        kind: "ADJUSTMENT",
+        reference: "delivery-subsidy",
+        amountPaisa: -sellerBorne,
+        availableAt: this.holdUntil(new Date()),
+        description: `Seller-borne delivery charge (free/flat-rate shortfall): ${sellerBorne.toString()} paisa deducted from seller payable.`,
+      }],
+      skipDuplicates: true,
+    });
+    return sellerBorne;
   }
 
   /**
@@ -146,6 +182,15 @@ export class SellerFinanceService {
     // Same seller lock as a payout request/settle: the debit and any payout
     // that is preparing to pay this seller cannot interleave.
     await lockSellerBalance(tx, order.sellerId);
+    // The seller share is already debited at delivery
+    // (reference "delivery-subsidy"); debiting the reversal share again
+    // would charge the seller twice for one waived fee. Legacy orders
+    // delivered before that debit keep the reversal debit below.
+    const deliveryDebit = await tx.sellerLedgerEntry.findFirst({
+      where: { sellerOrderId, kind: "ADJUSTMENT", reference: "delivery-subsidy" },
+      select: { id: true },
+    });
+    if (deliveryDebit) return { posted: false, reason: "already-debited-at-delivery" };
     const ref = ledgerReference(reference);
     try {
       await tx.sellerLedgerEntry.create({

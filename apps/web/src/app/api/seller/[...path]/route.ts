@@ -70,9 +70,36 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
       (path.length === 3 && path[1] === "orders" && path[2] === "bulk-book" && method === "POST") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "booking-history" && method === "GET") ||
       (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "delivery-failure" && method === "POST") ||
-      (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "retry-delivery" && method === "POST");
+      (path.length === 4 && path[1] === "orders" && idPattern.test(path[2]) && path[3] === "retry-delivery" && method === "POST") ||
+      // Delivery management system: dashboard, partners, shipments, fee
+      // preview, own-integration status, RedX pickup stores.
+      (path.length === 2 && ["dashboard", "own-integration"].includes(path[1]) && method === "GET") ||
+      (path.length === 2 && path[1] === "fee-preview" && method === "POST") ||
+      (path.length === 2 && path[1] === "partners" && ["GET", "POST"].includes(method)) ||
+      (path.length === 3 && path[1] === "partners" && idPattern.test(path[2]) && ["PATCH", "DELETE"].includes(method)) ||
+      (path.length === 4 && path[1] === "partners" && idPattern.test(path[2]) && path[3] === "test" && method === "POST") ||
+      (path.length === 3 && path[1] === "shipments" && idPattern.test(path[2]) && method === "GET") ||
+      (path.length === 4 && path[1] === "shipments" && idPattern.test(path[2]) && path[3] === "label" && method === "GET") ||
+      (path.length === 4 && path[1] === "shipments" && idPattern.test(path[2]) && ["assign-manual", "mark", "override-rebook", "auto-book"].includes(path[3]) && method === "POST") ||
+      (path.length === 4 && path[1] === "shipments" && idPattern.test(path[2]) && path[3] === "redx-track" && method === "GET") ||
+      (path.length === 4 && path[1] === "shipments" && idPattern.test(path[2]) && path[3] === "redx-parcel" && method === "PATCH") ||
+      (path.length === 3 && path[1] === "redx" && path[2] === "areas" && method === "GET") ||
+      (path.length === 3 && path[1] === "redx" && path[2] === "pickup-stores" && ["GET", "POST"].includes(method)) ||
+      (path.length === 4 && path[1] === "redx" && path[2] === "pickup-stores" && path[3] === "live" && method === "GET") ||
+      (path.length === 4 && path[1] === "redx" && path[2] === "pickup-stores" && idPattern.test(path[3]) && method === "GET") ||
+      (path.length === 5 && path[1] === "redx" && path[2] === "pickup-stores" && idPattern.test(path[3]) && path[4] === "default" && method === "POST");
     if (!allowed) return NextResponse.json({ message: "Not allowed." }, { status: 405 });
-    if (path.length === 2) upstreamPath = `/sellers/me/delivery/${path[1]}`;
+    if (["dashboard", "own-integration", "fee-preview", "partners", "shipments", "redx"].includes(path[1])) {
+      upstreamPath = `/sellers/me/delivery/${path.slice(1).map(encodeURIComponent).join("/")}`;
+      const allowedQuery = new URLSearchParams();
+      for (const key of ["districtName", "postCode"]) {
+        const value = request.nextUrl.searchParams.get(key);
+        if (value) allowedQuery.set(key, value);
+      }
+      const query = allowedQuery.toString();
+      search = query ? `?${query}` : "";
+    }
+    else if (path.length === 2) upstreamPath = `/sellers/me/delivery/${path[1]}`;
     else if (path[1] === "free-rules") upstreamPath = `/sellers/me/delivery/free-rules/${path[2]}`;
     else if (path[1] === "pickup-addresses") upstreamPath = `/sellers/me/delivery/pickup-addresses/${path[2]}${path[3] === "default" ? "/default" : ""}`;
     else if (path[1] === "pathao-locations") upstreamPath = "/sellers/me/delivery/pathao-locations";

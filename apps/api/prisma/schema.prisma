@@ -771,6 +771,8 @@ model SellerProfile {
   pickupAddresses     SellerPickupAddress[]
   sundarbanBatches    SundarbanBatch[]
   courierPreferences  SellerCourierPreferences?
+  deliveryPartners    DeliveryPartner[]
+  redxPickupStores    SellerRedxPickupStore[]
   codSettlements      CodSettlement[]
   preOrderCampaigns   PreOrderCampaign[]
   createdAt           DateTime                  @default(now())
@@ -1748,12 +1750,23 @@ model CourierShipment {
   actualCourierChargePaisa    BigInt?
   /// Snapshot of the customer delivery charge for this shipment.
   customerDeliveryChargePaisa BigInt?
+  /// Registry partner that carries this parcel (built-in or custom/manual).
+  partnerId                   String?
+  /// Snapshot of a manual partner's name/phone at assignment time.
+  manualPartnerName           String?
+  manualPartnerPhone          String?
+  /// Auto-booking queue state: QUEUED | BOOKED | FAILED | MANUAL | null.
+  autoBookingStatus           String?
+  autoBookingAttempts         Int                      @default(0)
+  nextAutoRetryAt             DateTime?
+  lastAutoBookingError        String?
   createdAt                   DateTime                 @default(now())
   updatedAt                   DateTime                 @updatedAt
   sellerOrder                 SellerOrder              @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
   sellerCourierAccount        SellerCourierAccount?    @relation(fields: [sellerCourierAccountId], references: [id], onDelete: SetNull)
   pickupAddress               SellerPickupAddress?     @relation(fields: [pickupAddressId], references: [id], onDelete: SetNull)
   pickupBatch                 PickupBatch?             @relation(fields: [pickupBatchId], references: [id], onDelete: SetNull)
+  partner                     DeliveryPartner?         @relation(fields: [partnerId], references: [id], onDelete: SetNull)
   events                      ShipmentEvent[]
 
   @@index([status, updatedAt])
@@ -1761,6 +1774,8 @@ model CourierShipment {
   @@index([provider, consignmentId])
   @@index([provider, trackingNumber])
   @@index([pickupBatchId])
+  @@index([partnerId, status])
+  @@index([autoBookingStatus, nextAutoRetryAt])
 }
 
 /// Seller bulk pickup request and handover record. The courier pickup API is
@@ -2158,6 +2173,32 @@ model RedxStore {
 
 /// One line per provider call that matters: test, token refresh, store sync.
 /// No request body, header or credential is ever written here.
+/// Seller ↔ RedX pickup store mapping. The store lives on RedX (created via
+/// POST /pickup/store); this row records which seller it belongs to, whether
+/// it was created with the seller's own RedX token or the ANAN platform
+/// account, and which one is the seller default for booking
+/// (`pickup_store_id`). No token is ever stored here.
+model SellerRedxPickupStore {
+  id           String        @id @default(cuid())
+  sellerId     String
+  redxStoreId  String
+  name         String
+  phone        String        @default("")
+  address      String        @default("")
+  areaId       Int?
+  areaName     String?
+  /// SELLER (own RedX account) | PLATFORM (ANAN central account)
+  accountType  String        @default("SELLER")
+  environment  String        @default("production")
+  isDefault    Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  seller       SellerProfile @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@unique([sellerId, redxStoreId, accountType])
+  @@index([sellerId, isDefault])
+}
+
 model CourierApiHealthLog {
   id         String          @id @default(cuid())
   provider   CourierProvider
@@ -2191,6 +2232,50 @@ model CourierAccountApproval {
   account     SellerCourierAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
   @@index([accountId, createdAt])
+}
+
+/// Delivery partner registry (Admin platform partners + seller own partners).
+/// BUILTIN rows wrap a CourierProvider booked through the courier client;
+/// CUSTOM_MANUAL rows are an own rider fleet / local courier assigned by
+/// hand. Credentials are never stored here: built-in credentials stay in the
+/// encrypted courier-account rows / server env, and `credentialEnvPrefix`
+/// records only the env-var NAME prefix, never a secret value.
+model DeliveryPartner {
+  id                    String           @id @default(cuid())
+  /// PLATFORM | SELLER
+  ownerType             String           @default("PLATFORM")
+  sellerId              String?
+  /// BUILTIN | CUSTOM_MANUAL
+  kind                  String           @default("CUSTOM_MANUAL")
+  provider              CourierProvider?
+  name                  String
+  phone                 String           @default("")
+  /// INSIDE_DHAKA | OUTSIDE_DHAKA | ALL_BANGLADESH
+  coverageZones         String[]         @default(["ALL_BANGLADESH"])
+  /// When non-empty, only these districts are covered.
+  coverageDistricts     String[]         @default([])
+  baseRateInsidePaisa   BigInt?
+  baseRateOutsidePaisa  BigInt?
+  enabled               Boolean          @default(true)
+  /// Lower is tried first in auto-booking.
+  priority              Int              @default(100)
+  /// sandbox | production
+  environment           String           @default("production")
+  /// Env-var name prefix only (e.g. STEADFAST). Never a secret value.
+  credentialEnvPrefix   String?
+  notes                 String?
+  lastTestedAt          DateTime?
+  lastTestStatus        String?
+  lastTestMessage       String?
+  createdByUserId       String?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  seller                SellerProfile?   @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  shipments             CourierShipment[]
+
+  @@index([ownerType, enabled, priority])
+  @@index([sellerId, enabled])
+  @@index([provider])
 }
 
 model CourierSetting {

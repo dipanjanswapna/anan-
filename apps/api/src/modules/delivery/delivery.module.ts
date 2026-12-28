@@ -7,6 +7,8 @@ import { SellersModule } from "../sellers/sellers.module";
 import { CourierClient } from "./courier-client";
 import { AdminDeliveryController, BuyerDeliveryController, DeliveryController, RiderController, SellerDeliveryController } from "./delivery.controller";
 import { DeliveryService } from "./delivery.service";
+import { DeliverySystemService } from "./delivery-system.service";
+import { AutoBookingWorker } from "./auto-booking.worker";
 import { SellerCouriersService } from "./seller-couriers.service";
 import { CourierPermissionsService } from "./courier-permissions.service";
 import { MetaAdsModule } from "../meta-ads/meta.module";
@@ -15,6 +17,8 @@ import { PathaoTokenService } from "./pathao/pathao-token.service";
 import { PathaoAccountsService } from "./pathao/pathao-accounts.service";
 import { AdminPathaoController } from "./pathao/pathao.controller";
 import { RedxAccountsService } from "./redx/redx-accounts.service";
+import { RedxHttp } from "./redx/redx-http";
+import { RedxStoresService } from "./redx/redx-stores.service";
 import { AdminRedxController } from "./redx/redx.controller";
 import { PaperflyAccountsService } from "./paperfly/paperfly-accounts.service";
 import { AdminPaperflyController } from "./paperfly/paperfly.controller";
@@ -50,6 +54,8 @@ import { SellerSundarbanController, AdminSundarbanController } from "./sundarban
   ],
   providers: [
     DeliveryService,
+    DeliverySystemService,
+    AutoBookingWorker,
     CourierClient,
     SellerCouriersService,
     CourierPermissionsService,
@@ -57,6 +63,8 @@ import { SellerSundarbanController, AdminSundarbanController } from "./sundarban
     PathaoTokenService,
     PathaoAccountsService,
     RedxAccountsService,
+    RedxHttp,
+    RedxStoresService,
     PaperflyAccountsService,
     PaperflyTrackingWorker,
     SteadfastHttp,
@@ -67,6 +75,6 @@ import { SellerSundarbanController, AdminSundarbanController } from "./sundarban
     AdminPickupService,
     SundarbanService,
   ],
-  exports: [DeliveryService, SellerCouriersService, CourierPermissionsService],
+  exports: [DeliveryService, DeliverySystemService, SellerCouriersService, CourierPermissionsService],
 })
 export class DeliveryModule {}
