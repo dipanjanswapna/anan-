@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
@@ -154,6 +154,8 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
   const [duplicateWarning, setDuplicateWarning] = useState<DuplicateWarning | null>(null);
+  const [validationRequest, setValidationRequest] = useState(0);
+  const pendingSubmitRef = useRef(false);
 
   const loadHistory = async () => {
     const data = await api(`/api/seller/products/${productId}/changelog`);
@@ -308,6 +310,14 @@ export function SellerProductEditor({ productId, categories, created = false }: 
             )}
             duplicateLookup={(name) => lookupDuplicates(`/api/seller/products/duplicates?name=${encodeURIComponent(name)}&excludeId=${product.id}`)}
             duplicateWarning={duplicateWarning}
+            validationRequest={validationRequest}
+            onValidationResult={(errors) => {
+              if (!pendingSubmitRef.current) return;
+              pendingSubmitRef.current = false;
+              // Invalid: the builder has marked the fields in red and
+              // scrolled to the first problem; nothing is sent to Admin.
+              if (!errors.length) void lifecycle("submit");
+            }}
           />
         )}
         {locked && error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}
@@ -336,7 +346,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
           )}
           <div className="mt-4 space-y-2">
             {canSubmit && (
-              <button onClick={() => void lifecycle("submit")} disabled={lifecycleBusy !== "" || imageCount < 1} className="inline-flex w-full items-center justify-center gap-2 rounded-[4px] bg-brand-600 px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
+              <button onClick={() => { setError(""); pendingSubmitRef.current = true; setValidationRequest((n) => n + 1); }} disabled={lifecycleBusy !== ""} className="inline-flex w-full items-center justify-center gap-2 rounded-[4px] bg-brand-600 px-4 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50">
                 <Send size={14} aria-hidden /> {lifecycleBusy === "submit" ? "Submitting…" : "Submit for review"}
               </button>
             )}
@@ -350,7 +360,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
                 <RotateCcw size={14} aria-hidden /> Restore as draft
               </button>
             )}
-            {canSubmit && imageCount < 1 && <p className="text-[11px] text-[#5F636E]">Add at least one image before submitting.</p>}
+            {canSubmit && <p className="text-[11px] text-[#5F636E]">Save changes first, then submit. Anything missing is marked in red in the form.</p>}
           </div>
         </section>
 
