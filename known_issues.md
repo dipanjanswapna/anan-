@@ -1,3 +1,9 @@
+## KI-123 - Product form validation was a top banner, not field-level (2026-12-28, fixed in code)
+
+- Evidence: seller submitting for review with a 14-character description got one big banner ("Description is only 14 characters... Fix the highlighted section, then save again") with nothing actually highlighted; Submit for review also sent the request and failed server-side instead of marking the field first.
+- Fix: branch `fix/product-form-inline-validation` - `product-form-validation.ts` field errors (save vs review modes), red border + small fix-it note under each invalid field (name, category, required attributes, variants, images, price/compare-at/cost, size chart, short/full/SEO description, SEO title), live 14/70-style counters, one-line summary with scroll-to-first, pre-submit validation, server-message-to-field mapping. Draft save remains allowed with review-only problems.
+- Residual: submit-for-review still acts on the saved listing, so unsaved edits must be saved first (button hint says so; a server refusal still maps inline). Admin product builder shares the inline validation but has no submit-for-review validation request wired.
+
 ## KI-122 — Locally stored product images 500 (dot-segment sendFile) + storage env incomplete (2026-12-28)
 
 - Evidence: seller staged uploads (ProductMediaUpload rows, 2026-12-28) showed broken; `GET /api/v1/media/<key>` answered 500, Render log `NotFoundError` from express `send` in `serveLocalMedia`, although the file existed. Root cause: default local root `<cwd>/.media` contains a dot-segment and Express/send refuses dotfile paths unless `dotfiles: "allow"`. Reproduced locally with the repo's express/send versions (404 without, 200 with).

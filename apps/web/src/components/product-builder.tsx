@@ -28,6 +28,15 @@ import {
   type StudioReadinessInput,
   type StudioStepId,
 } from "@/lib/product-studio";
+import {
+  DESCRIPTION_MIN,
+  effectiveDescription,
+  mapServerErrorToField,
+  validateProductForm,
+  type ProductFieldError,
+  type ProductFieldId,
+  type ProductFormInput,
+} from "@/lib/product-form-validation";
 
 export type BuilderCategory = { id: string; nameEn: string; nameBn: string | null; slug: string; parentId: string | null; level?: number };
 
@@ -186,6 +195,20 @@ const compactInput =
 
 const secondaryButton =
   "inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[var(--color-border-dark)] bg-white px-3 py-2 text-[11px] font-bold uppercase tracking-[.05em] text-[var(--color-text-main)] transition hover:border-[var(--color-text-main)] disabled:cursor-not-allowed disabled:opacity-40";
+
+const invalidInput = "field-input border-red-500 ring-2 ring-red-200";
+const invalidCompactInput = `${compactInput} border-red-500 ring-2 ring-red-200`;
+
+/** Small red fix-it note shown directly under the field with the problem. */
+function FieldErrorText({ error }: { error?: ProductFieldError }) {
+  if (!error) return null;
+  return (
+    <span role="alert" className="mt-1.5 flex items-start gap-1 text-[11px] font-semibold leading-4 text-red-600">
+      <AlertCircle size={12} className="mt-0.5 shrink-0" aria-hidden />
+      <span>{error.message}</span>
+    </span>
+  );
+}
 
 /** Common garment colours, ready to pick. Any other colour can be added by
  * name and a swatch, so a seller never has to type hex codes by hand. */
@@ -411,6 +434,8 @@ export function ProductBuilder({
   duplicateLookup,
   duplicateWarning,
   reviewHighlights,
+  validationRequest = 0,
+  onValidationResult,
 }: {
   categories: BuilderCategory[];
   product?: BuilderProduct | null;
@@ -432,6 +457,10 @@ export function ProductBuilder({
   duplicateWarning?: DuplicateWarning | null;
   /** Field names flagged by reviewers; matching inputs get a highlight. */
   reviewHighlights?: Set<string>;
+  /** Increment to run review validation (mark fields, scroll to first problem). */
+  validationRequest?: number;
+  /** Called after a validationRequest with the review field errors (empty = ready). */
+  onValidationResult?: (errors: ProductFieldError[]) => void;
 }) {
   const editing = Boolean(product);
   const isFlagged = (field: string) => (reviewHighlights ? reviewHighlights.has(field.toLowerCase().replace(/\s+/g, "")) : false);
@@ -514,6 +543,10 @@ export function ProductBuilder({
   const [customColour, setCustomColour] = useState({ name: "", hex: "#282C3F" });
   const [sizeDraft, setSizeDraft] = useState("");
   const [localError, setLocalError] = useState("");
+  const [saveAttempted, setSaveAttempted] = useState(false);
+  const [reviewAttempted, setReviewAttempted] = useState(false);
+  const [touchedFields, setTouchedFields] = useState<Set<string>>(new Set());
+  const [serverFieldError, setServerFieldError] = useState<ProductFieldError | null>(null);
   const [duplicates, setDuplicates] = useState<DuplicateMatch[]>([]);
   const duplicateLookupRef = useRef(duplicateLookup);
   duplicateLookupRef.current = duplicateLookup;
@@ -646,6 +679,80 @@ export function ProductBuilder({
   };
   const readiness = studioReadiness(readinessInput);
   const checks = studioChecks(readinessInput);
+
+  const missingRequiredDef = attributeDefs.find(
+    (definition) => definition.isRequired && !(attributeValues[definition.id] ?? "").trim(),
+  );
+  const sizeChartInvalid = chartEnabled && (!chartHeaders.some((header) => header.trim()) || !chartRows.some((row) => row.size.trim()));
+  const formInput: ProductFormInput = {
+    nameEn,
+    categoryId,
+    attributeState,
+    missingRequiredAttribute: missingRequiredDef?.labelEn ?? null,
+    pricePaisa,
+    compareRaw: compareAt,
+    comparePaisa,
+    costRaw: cost,
+    costPaisa,
+    variantsValid,
+    sizeChartInvalid,
+    seoTitle,
+    seoDescription,
+    shortDescriptionEn,
+    descriptionEn,
+    mediaCount,
+  };
+  const saveErrors = validateProductForm(formInput, "save");
+  const reviewErrors = validateProductForm(formInput, "review");
+  const descriptionState = effectiveDescription({ seoDescription, shortDescriptionEn, descriptionEn });
+  // Errors shown inline: everything after a save/review attempt, otherwise
+  // only fields the seller has already touched — and a mapped server refusal.
+  const shownFieldErrors = (() => {
+    const base = reviewAttempted
+      ? reviewErrors
+      : saveAttempted
+        ? [...saveErrors, ...reviewErrors.filter((e) => touchedFields.has(e.field))]
+        : reviewErrors.filter((e) => touchedFields.has(e.field));
+    const merged = [...base];
+    if (serverFieldError && !merged.some((e) => e.field === serverFieldError.field)) merged.push(serverFieldError);
+    return merged;
+  })();
+  const errorFor = (field: ProductFieldId) => shownFieldErrors.find((e) => e.field === field);
+  const markTouched = (field: string) =>
+    setTouchedFields((current) => (current.has(field) ? current : new Set(current).add(field)));
+
+  function focusFieldError(error: ProductFieldError) {
+    setActiveStep(error.step);
+    if (typeof window !== "undefined") {
+      window.setTimeout(() => {
+        const el = document.querySelector<HTMLElement>(`[data-field="${error.field}"]`);
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        el?.focus({ preventScroll: true });
+      }, 60);
+    }
+  }
+
+  // A server refusal that names a field becomes that field's inline error.
+  useEffect(() => {
+    if (!error) return;
+    const mapped = mapServerErrorToField(error);
+    if (mapped) {
+      setServerFieldError(mapped);
+      setReviewAttempted(true);
+    }
+  }, [error]);
+
+  const reviewErrorsRef = useRef(reviewErrors);
+  reviewErrorsRef.current = reviewErrors;
+  const onValidationResultRef = useRef(onValidationResult);
+  onValidationResultRef.current = onValidationResult;
+  useEffect(() => {
+    if (!validationRequest) return;
+    setReviewAttempted(true);
+    const errors = reviewErrorsRef.current;
+    if (errors.length) focusFieldError(errors[0]);
+    onValidationResultRef.current?.(errors);
+  }, [validationRequest]);
   const stepReady = (id: StudioStepId) => readiness.steps.some((step) => step.id === id && step.complete);
   const previewColours = Array.from(
     new Map(
@@ -722,46 +829,12 @@ export function ProductBuilder({
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setLocalError("");
-    if (nameEn.trim().length < 3) {
-      focusStep("basic");
-      return setLocalError("Enter a product name of at least 3 characters.");
-    }
-    if (!categoryId) {
-      focusStep("category");
-      return setLocalError("Choose a Mother Category, then a Category, then a Subcategory.");
-    }
-    if (attributeState === "loading") {
-      focusStep("category");
-      return setLocalError("Category fields are still loading. Try saving again in a moment.");
-    }
-    if (attributeState === "error") {
-      focusStep("category");
-      return setLocalError("Category fields could not be loaded. Refresh the page before saving.");
-    }
-    const missingRequired = attributeDefs.find((definition) => definition.isRequired && !(attributeValues[definition.id] ?? "").trim());
-    if (missingRequired) {
-      focusStep("category");
-      return setLocalError(`${missingRequired.labelEn} is required for this category.`);
-    }
-    if (pricePaisa === null || pricePaisa < 100) {
-      focusStep("pricing");
-      return setLocalError("Enter a price of at least ৳1.");
-    }
-    if (compareAt.trim() && comparePaisa === null) {
-      focusStep("pricing");
-      return setLocalError("The compare-at price is not a valid amount.");
-    }
-    if (comparePaisa !== null && comparePaisa <= pricePaisa) {
-      focusStep("pricing");
-      return setLocalError("The compare-at price must be higher than the selling price.");
-    }
-    if (cost.trim() && costPaisa === null) {
-      focusStep("pricing");
-      return setLocalError("The cost price is not a valid amount.");
-    }
-    if (!variantsValid) {
-      focusStep("variants");
-      return setLocalError("Each variant needs a colour, a size, whole-number stock and a unique colour × size combination. Variant prices must be at least ৳1 when set.");
+    setSaveAttempted(true);
+    // Draft saving is blocked only by save rules, never by review rules
+    // (description length, picture) — those are marked inline instead.
+    if (saveErrors.length) {
+      focusFieldError(saveErrors[0]);
+      return;
     }
 
     const variants = variantRows.map((row) => ({
@@ -784,11 +857,6 @@ export function ProductBuilder({
             .map((row) => ({ size: row.size.trim(), cells: headers.map((_, index) => (row.cells[index] ?? "").trim()) })),
         }
       : null;
-    if (sizeChart && (!sizeChart.headers.length || !sizeChart.rows.length)) {
-      focusStep("shipping");
-      return setLocalError("A size chart needs at least one measurement column and one size row, or turn it off.");
-    }
-
     const payload: ProductPayload = {
       nameEn: nameEn.trim(),
       nameBn: nameBn.trim() || undefined,
@@ -837,7 +905,8 @@ export function ProductBuilder({
     void onSubmit(payload);
   }
 
-  const shownError = localError || error;
+  const unmappedServerError = error && !mapServerErrorToField(error) ? error : "";
+  const shownError = localError || unmappedServerError;
   const slug = editing && product?.slug ? product.slug : productSlug(nameEn);
 
   return (
@@ -942,21 +1011,27 @@ export function ProductBuilder({
             </div>
           </div>
 
-          {(shownError || message) && (
-            <div className="grid gap-2">
-              {shownError ? (
-                <p role="alert" className="flex items-start gap-2 rounded-[4px] border border-[#FFD0C2] bg-[#FFF4F0] p-3 text-xs leading-5 text-[#B23B1F]">
-                  <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden />
-                  {shownError}
-                </p>
-              ) : null}
-              {message ? (
-                <p role="status" className="rounded-[4px] border border-[#BFE5D9] bg-[#EFFAF6] p-3 text-xs leading-5 text-[#116B56]">
-                  {message}
-                </p>
-              ) : null}
-            </div>
-          )}
+          {shownFieldErrors.length ? (
+            <button
+              type="button"
+              onClick={() => focusFieldError(shownFieldErrors[0])}
+              className="flex w-fit items-center gap-1.5 text-[11.5px] font-bold text-red-600 underline-offset-2 hover:underline"
+            >
+              <AlertCircle size={13} aria-hidden />
+              {shownFieldErrors.length} thing{shownFieldErrors.length === 1 ? "" : "s"} to fix — marked in red below. Tap to go to the first.
+            </button>
+          ) : null}
+          {shownError ? (
+            <p role="alert" className="flex items-start gap-2 text-[11.5px] font-semibold leading-5 text-red-600">
+              <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
+              {shownError}
+            </p>
+          ) : null}
+          {message ? (
+            <p role="status" className="rounded-[4px] border border-[#BFE5D9] bg-[#EFFAF6] p-3 text-xs leading-5 text-[#116B56]">
+              {message}
+            </p>
+          ) : null}
 
           <section id="product-studio-step" className="anan-panel min-w-0" aria-labelledby="product-studio-step-title">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] px-4 py-4 sm:px-6">
@@ -991,12 +1066,16 @@ export function ProductBuilder({
                         <input
                           value={nameEn}
                           onChange={(event) => setNameEn(event.target.value)}
+                          onBlur={() => markTouched("nameEn")}
                           maxLength={160}
+                          data-field="nameEn"
                           aria-required="true"
+                          aria-invalid={Boolean(errorFor("nameEn"))}
                           aria-describedby={shownDuplicates.length ? "duplicate-product-warning" : undefined}
                           placeholder="e.g. Handwoven cotton panjabi"
-                          className={isFlagged("nameen") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}
+                          className={errorFor("nameEn") ? invalidInput : isFlagged("nameen") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}
                         />
+                        <FieldErrorText error={errorFor("nameEn")} />
                         <span className="field-hint flex justify-between gap-2">
                           <span>At least 3 characters.</span>
                           <span>{nameEn.length}/160</span>
@@ -1046,11 +1125,12 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Short description (English)
-                      <input value={shortDescriptionEn} onChange={(event) => setShortDescriptionEn(event.target.value)} maxLength={400} placeholder="One line that sells it: fabric, fit, finish" className={isFlagged("shortdescriptionen") || isFlagged("shortdescription") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
+                      <input value={shortDescriptionEn} onChange={(event) => { setShortDescriptionEn(event.target.value); setServerFieldError(null); }} onBlur={() => markTouched("shortDescriptionEn")} maxLength={400} data-field="shortDescriptionEn" aria-invalid={Boolean(errorFor("shortDescriptionEn"))} placeholder="One line that sells it: fabric, fit, finish" className={errorFor("shortDescriptionEn") ? invalidInput : isFlagged("shortdescriptionen") || isFlagged("shortdescription") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
-                        <span>Shown on cards and in search.</span>
-                        <span>{shortDescriptionEn.length}/400</span>
+                        <span>Shown on cards and in search. At least {DESCRIPTION_MIN} characters to submit for review.</span>
+                        <span className={shortDescriptionEn.trim().length >= DESCRIPTION_MIN ? "font-bold text-[var(--color-success)]" : "font-bold text-red-600"}>{shortDescriptionEn.trim().length}/{DESCRIPTION_MIN}</span>
                       </span>
+                      <FieldErrorText error={errorFor("shortDescriptionEn")} />
                     </label>
                     <label className="field-label">
                       Short description (বাংলা)
@@ -1064,8 +1144,12 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Description (English)
-                      <textarea value={descriptionEn} onChange={(event) => setDescriptionEn(event.target.value)} rows={5} maxLength={5000} placeholder="Materials, fit, what's included, care instructions…" className={isFlagged("descriptionen") || isFlagged("description") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
-                      <span className="field-hint">{descriptionEn.length}/5000</span>
+                      <textarea value={descriptionEn} onChange={(event) => { setDescriptionEn(event.target.value); setServerFieldError(null); }} onBlur={() => markTouched("descriptionEn")} rows={5} maxLength={5000} data-field="descriptionEn" aria-invalid={Boolean(errorFor("descriptionEn"))} placeholder="Materials, fit, what's included, care instructions…" className={errorFor("descriptionEn") ? `${invalidInput} resize-y` : isFlagged("descriptionen") || isFlagged("description") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
+                      <span className="field-hint flex justify-between gap-2">
+                        <span>{descriptionState.source === "descriptionEn" ? `Used in search results — at least ${DESCRIPTION_MIN} characters to submit.` : "Full details for the product page."}</span>
+                        <span className={descriptionState.source === "descriptionEn" ? (descriptionState.text.length >= DESCRIPTION_MIN ? "font-bold text-[var(--color-success)]" : "font-bold text-red-600") : undefined}>{descriptionState.source === "descriptionEn" ? `${descriptionState.text.length}/${DESCRIPTION_MIN}` : `${descriptionEn.length}/5000`}</span>
+                      </span>
+                      <FieldErrorText error={errorFor("descriptionEn")} />
                     </label>
                     <label className="field-label">
                       Description (বাংলা)
@@ -1138,7 +1222,10 @@ export function ProductBuilder({
                           value={categoryId && categoryId !== branchId ? categoryId : ""}
                           disabled={!branchId}
                           onChange={(event) => setCategoryId(event.target.value)}
-                          className="field-input disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-muted)]"
+                          onBlur={() => markTouched("category")}
+                          data-field="category"
+                          aria-invalid={Boolean(errorFor("category"))}
+                          className={errorFor("category") ? `${invalidInput} disabled:bg-[var(--color-bg-subtle)]` : "field-input disabled:bg-[var(--color-bg-subtle)] disabled:text-[var(--color-text-muted)]"}
                         >
                           <option value="">Choose Subcategory</option>
                           {categories.filter((category) => category.parentId === branchId).map((category) => (
@@ -1152,6 +1239,7 @@ export function ProductBuilder({
                         Selected: {categoryPath}
                       </p>
                     ) : null}
+                    <FieldErrorText error={errorFor("category")} />
                   </div>
 
                   <div>
@@ -1180,7 +1268,7 @@ export function ProductBuilder({
                           Category fields could not be loaded. Refresh this page before saving.
                         </p>
                       ) : attributeDefs.length ? (
-                        <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-2" data-field="attributes">
                           {attributeDefs.map((definition) => {
                             const value = attributeValues[definition.id] ?? "";
                             const update = (next: string) => setAttributeValues((current) => ({ ...current, [definition.id]: next }));
@@ -1196,7 +1284,7 @@ export function ProductBuilder({
                               return (
                                 <label key={definition.id} className="field-label">
                                   {label}
-                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} className="field-input">
+                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} aria-invalid={Boolean(definition.isRequired && !value.trim() && errorFor("attributes"))} className={definition.isRequired && !value.trim() && errorFor("attributes") ? invalidInput : "field-input"}>
                                     <option value="">Choose {definition.labelEn.toLowerCase()}</option>
                                     {definition.options.map((option) => (
                                       <option key={option.id} value={option.value}>{option.labelEn}</option>
@@ -1229,7 +1317,7 @@ export function ProductBuilder({
                               return (
                                 <label key={definition.id} className="field-label">
                                   {label}
-                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} className="field-input">
+                                  <select value={value} onChange={(event) => update(event.target.value)} aria-required={definition.isRequired} aria-invalid={Boolean(definition.isRequired && !value.trim() && errorFor("attributes"))} className={definition.isRequired && !value.trim() && errorFor("attributes") ? invalidInput : "field-input"}>
                                     <option value="">Choose yes or no</option>
                                     <option value="true">Yes</option>
                                     <option value="false">No</option>
@@ -1262,8 +1350,9 @@ export function ProductBuilder({
                                   onChange={(event) => update(event.target.value)}
                                   type={definition.type === "NUMBER" ? "number" : definition.type === "DATE" ? "date" : "text"}
                                   aria-required={definition.isRequired}
+                                  aria-invalid={Boolean(definition.isRequired && !value.trim() && errorFor("attributes"))}
                                   maxLength={definition.type === "TEXT" ? 1000 : undefined}
-                                  className="field-input"
+                                  className={definition.isRequired && !value.trim() && errorFor("attributes") ? invalidInput : "field-input"}
                                 />
                               </label>
                             );
@@ -1274,6 +1363,7 @@ export function ProductBuilder({
                           This category has no extra fields. You can continue to the next section.
                         </p>
                       )}
+                      <FieldErrorText error={errorFor("attributes")} />
                     </div>
                   </div>
                 </>
@@ -1298,6 +1388,9 @@ export function ProductBuilder({
                     <p className="mt-1">
                       You can save a draft without pictures, but publishing needs at least one valid picture, a default picture and Admin approval.
                     </p>
+                    <span data-field="images" tabIndex={-1} className="block outline-none">
+                      <FieldErrorText error={errorFor("images")} />
+                    </span>
                   </div>
                 </div>
               ) : null}
@@ -1467,6 +1560,9 @@ export function ProductBuilder({
                       </p>
                     ) : null}
                   </div>
+                  <span data-field="variants" tabIndex={-1} className="block outline-none">
+                    <FieldErrorText error={errorFor("variants")} />
+                  </span>
                 </>
               ) : null}
 
@@ -1475,18 +1571,21 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-3">
                     <label className="field-label">
                       Selling price (৳) *
-                      <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="decimal" aria-required="true" placeholder="2200" className={isFlagged("price") || isFlagged("pricepaisa") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
+                      <input value={price} onChange={(event) => setPrice(event.target.value)} onBlur={() => markTouched("price")} inputMode="decimal" data-field="price" aria-required="true" aria-invalid={Boolean(errorFor("price"))} placeholder="2200" className={errorFor("price") ? invalidInput : isFlagged("price") || isFlagged("pricepaisa") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">What the customer pays.</span>
+                      <FieldErrorText error={errorFor("price")} />
                     </label>
                     <label className="field-label">
                       Regular price / compare-at (৳)
-                      <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} inputMode="decimal" placeholder="2500" className={isFlagged("compareat") || isFlagged("compareatprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
+                      <input value={compareAt} onChange={(event) => setCompareAt(event.target.value)} onBlur={() => markTouched("compareAt")} inputMode="decimal" data-field="compareAt" aria-invalid={Boolean(errorFor("compareAt"))} placeholder="2500" className={errorFor("compareAt") ? invalidInput : isFlagged("compareat") || isFlagged("compareatprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Optional. Shown struck through; must be higher than the selling price.</span>
+                      <FieldErrorText error={errorFor("compareAt")} />
                     </label>
                     <label className="field-label">
                       Cost price (৳)
-                      <input value={cost} onChange={(event) => setCost(event.target.value)} inputMode="decimal" placeholder="1500" className={isFlagged("cost") || isFlagged("costprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
+                      <input value={cost} onChange={(event) => setCost(event.target.value)} onBlur={() => markTouched("cost")} inputMode="decimal" data-field="cost" aria-invalid={Boolean(errorFor("cost"))} placeholder="1500" className={errorFor("cost") ? invalidInput : isFlagged("cost") || isFlagged("costprice") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint">Private to you and Admin. Never shown to shoppers.</span>
+                      <FieldErrorText error={errorFor("cost")} />
                     </label>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1582,6 +1681,9 @@ export function ProductBuilder({
                       <input type="checkbox" checked={chartEnabled} onChange={(event) => setChartEnabled(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--color-brand-primary)]" />
                       Show a size chart on this product
                     </label>
+                    <span data-field="sizeChart" tabIndex={-1} className="block outline-none">
+                      <FieldErrorText error={errorFor("sizeChart")} />
+                    </span>
                     {chartEnabled ? (
                       <div className="mt-3 grid gap-3">
                         <div className="flex flex-wrap items-center gap-3">
@@ -1662,19 +1764,21 @@ export function ProductBuilder({
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       SEO title
-                      <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} maxLength={70} placeholder={nameEn.slice(0, 70) || "Product title for search"} className={isFlagged("seotitle") || isFlagged("title") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
+                      <input value={seoTitle} onChange={(event) => setSeoTitle(event.target.value)} onBlur={() => markTouched("seoTitle")} maxLength={70} data-field="seoTitle" aria-invalid={Boolean(errorFor("seoTitle"))} placeholder={nameEn.slice(0, 70) || "Product title for search"} className={errorFor("seoTitle") ? invalidInput : isFlagged("seotitle") || isFlagged("title") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
                       <span className="field-hint flex justify-between gap-2">
                         <span>Up to 70 characters.</span>
-                        <span>{seoTitle.length}/70</span>
+                        <span className={(seoTitle.trim() || nameEn.trim()).length > 70 ? "font-bold text-red-600" : undefined}>{(seoTitle.trim() || nameEn.trim()).length}/70</span>
                       </span>
+                      <FieldErrorText error={errorFor("seoTitle")} />
                     </label>
                     <label className="field-label">
                       Meta description
-                      <textarea value={seoDescription} onChange={(event) => setSeoDescription(event.target.value)} rows={3} maxLength={320} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className={isFlagged("seodescription") || isFlagged("metadescription") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
+                      <textarea value={seoDescription} onChange={(event) => { setSeoDescription(event.target.value); setServerFieldError(null); }} onBlur={() => markTouched("seoDescription")} rows={3} maxLength={320} data-field="seoDescription" aria-invalid={Boolean(errorFor("seoDescription"))} placeholder={shortDescriptionEn.slice(0, 320) || "One or two sentences for search results"} className={errorFor("seoDescription") ? `${invalidInput} resize-y` : isFlagged("seodescription") || isFlagged("metadescription") ? "field-input resize-y ring-2 ring-amber-400 border-amber-400" : "field-input resize-y"} />
                       <span className="field-hint flex justify-between gap-2">
-                        <span>Up to 320 characters.</span>
-                        <span>{seoDescription.length}/320</span>
+                        <span>Between {DESCRIPTION_MIN} and 320 characters if you write one.</span>
+                        <span className={seoDescription.trim() ? (seoDescription.trim().length >= DESCRIPTION_MIN ? "font-bold text-[var(--color-success)]" : "font-bold text-red-600") : undefined}>{seoDescription.trim().length}/{DESCRIPTION_MIN}</span>
                       </span>
+                      <FieldErrorText error={errorFor("seoDescription")} />
                     </label>
                   </div>
                   <div className="rounded-[4px] border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4">
@@ -1759,7 +1863,7 @@ export function ProductBuilder({
       <div className="safe-bottom sticky bottom-0 z-20 flex flex-col gap-2 border-t border-[var(--color-border)] bg-white/95 px-4 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
         <p className="text-[10.5px] leading-4 text-[var(--color-text-sub)] sm:max-w-lg">
           Nothing is public until the listing has a picture and Admin approves it. You can save a draft at any time.
-          {shownError ? " Fix the highlighted section, then save again." : ""}
+          {shownFieldErrors.length ? " Fix the fields marked in red, then save again." : ""}
         </p>
         <button type="submit" disabled={busy || !categories.length} className="cta-primary min-h-[44px] w-full disabled:cursor-not-allowed sm:w-auto">
           {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden /> : <Save size={14} aria-hidden />}
