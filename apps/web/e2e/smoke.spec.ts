@@ -183,7 +183,9 @@ test.describe("signed-in account smoke (mocked auth)", () => {
     // Commerce policy is deliberately unmocked (404): the payments section
     // must fall back to no-promise copy, never claim cash on delivery.
     await page.goto("/account?section=payments");
-    await expect(page.getByText("Payment options are confirmed at checkout.").first()).toBeVisible();
+    await expect(
+      page.getByText("Payment options are confirmed at checkout.").filter({ visible: true }).first(),
+    ).toBeVisible();
     await expect(page.getByText("Pay the courier when your order arrives.")).toHaveCount(0);
 
     // Read-only: the mocked signed-in flow must not write anywhere.
