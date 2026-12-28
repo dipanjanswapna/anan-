@@ -1,3 +1,10 @@
+## KI-124 - E2E wallet smoke matched hidden duplicate copy (2026-12-28, fixed in code)
+
+- Evidence: Storefront & Social E2E failed on every main push since the mocked-auth wallet smoke landed (batch 3, PR #131) while other checks passed: `getByText('Refund credit balance (not spendable yet)')` not visible (desktop + mobile).
+- Root cause: account portal renders content twice (mobile `lg:hidden`, desktop `hidden lg:block`), so the text exists twice in the DOM, one copy `display:none`; bare `getByText` matches both. Reproduced locally against production build + live site: locator count 2, first copy zero-size/hidden, second visible.
+- Fix: branch `fix/e2e-ci` - wallet assertions filter `{ visible: true }`. Assertion strength unchanged (visible honest copy still required).
+- Residual: duplicate responsive rendering remains (a11y/SEO weight); not changed in this slice.
+
 ## KI-123 - Product form validation was a top banner, not field-level (2026-12-28, fixed in code)
 
 - Evidence: seller submitting for review with a 14-character description got one big banner ("Description is only 14 characters... Fix the highlighted section, then save again") with nothing actually highlighted; Submit for review also sent the request and failed server-side instead of marking the field first.
