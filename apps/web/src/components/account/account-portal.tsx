@@ -24,6 +24,7 @@ import {
   Wallet as WalletIcon,
   X,
 } from "lucide-react";
+import { ChangePhoneForm } from "@/components/phone-verification";
 import { useEffect, useState, type FormEvent } from "react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
@@ -49,6 +50,7 @@ type Profile = {
   phoneVerifiedAt?: string | null;
   emailVerifiedAt?: string | null;
   role?: string | null;
+  hasPassword?: boolean;
 };
 
 type Address = {
@@ -1720,8 +1722,8 @@ function ProfileSection({
             </label>
           </div>
           <p className="mt-2 text-[10.5px] leading-4 text-[#5F636E]">
-            Changing your mobile number needs a fresh OTP, so it stays locked. Adding a new email clears its verified
-            status until it is verified again.
+            Adding a new email clears its verified status until it is verified again. Mobile number is edited
+            below — a new number needs a fresh OTP before your next order.
           </p>
           <div className="mt-3 flex gap-2">
             <button type="submit" disabled={saving} className={pinkButton}>
@@ -1738,6 +1740,18 @@ function ProfileSection({
           <Pencil size={14} aria-hidden /> Edit
         </button>
       )}
+      <div className="mt-4">
+        <ChangePhoneForm
+          currentPhone={profile.phone}
+          hasPassword={profile.hasPassword !== false}
+          onSaved={() => {
+            void fetch("/api/account/me", { cache: "no-store" })
+              .then((response) => (response.ok ? response.json() : null))
+              .then((data) => { if (data?.user) setProfile({ ...profile, ...data.user }); })
+              .catch(() => undefined);
+          }}
+        />
+      </div>
     </div>
   );
 }
