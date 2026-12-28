@@ -165,9 +165,19 @@ test.describe("signed-in account smoke (mocked auth)", () => {
     });
 
     await page.goto("/account?section=wallet");
-    await expect(page.getByText("Refund credit balance (not spendable yet)")).toBeVisible();
-    await expect(page.getByText(/Wallet top-ups are not enabled/)).toBeVisible();
-    await expect(page.getByText(/cannot be spent at checkout yet/)).toBeVisible();
+    // The account portal renders its content twice (mobile `lg:hidden` and
+    // desktop `hidden lg:block` copies), so every text exists twice in the
+    // DOM with one copy display:none. Assert on the visible copy only —
+    // a bare getByText matches both and fails strict-mode/visibility.
+    await expect(
+      page.getByText("Refund credit balance (not spendable yet)").filter({ visible: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/Wallet top-ups are not enabled/).filter({ visible: true }).first(),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/cannot be spent at checkout yet/).filter({ visible: true }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: /top up|add money/i })).toHaveCount(0);
 
     // Commerce policy is deliberately unmocked (404): the payments section
