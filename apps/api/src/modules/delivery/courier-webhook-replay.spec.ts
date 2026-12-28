@@ -18,25 +18,34 @@ import { DeliveryService } from "./delivery.service";
 const SECRET = "test-webhook-secret";
 const headers = { "x-steadfast-signature": "sig" };
 
-type EventRow = { id: string; processed: boolean };
+type EventRow = { id: string; processed: boolean; error?: string | null };
 
 function webhookService(options: { apply: jest.Mock }) {
   const rows: EventRow[] = [];
   let createCalls = 0;
   const prisma: any = {
     courierWebhookEvent: {
-      create: async () => {
+      create: async ({ data }: any) => {
         createCalls += 1;
         if (createCalls > 1) throw Object.assign(new Error("unique"), { code: "P2002" });
-        const row = { id: "evt-1", processed: false };
+        const row = { id: "evt-1", processed: false, error: data?.error ?? null };
         rows.push(row);
         return row;
       },
-      findFirst: async () => rows[0] ?? null,
+      findFirst: async () => (rows[0] ? { ...rows[0] } : null),
       // A finished event is marked processed, so its retry is a duplicate.
       update: async ({ where, data }: any) => {
         const row = rows.find((entry) => entry.id === where.id);
         if (row && typeof data?.processed === "boolean") row.processed = data.processed;
+        if (row && "error" in (data ?? {})) row.error = data.error;
+        return { count: 1 };
+      },
+      // Conditional claim takeover (batch-7): only the exact error value read.
+      updateMany: async ({ where, data }: any) => {
+        const row = rows.find((entry) => entry.id === where.id);
+        if (!row || row.processed !== where.processed) return { count: 0 };
+        if ("error" in where && (row.error ?? null) !== where.error) return { count: 0 };
+        if ("error" in (data ?? {})) row.error = data.error;
         return { count: 1 };
       },
     },

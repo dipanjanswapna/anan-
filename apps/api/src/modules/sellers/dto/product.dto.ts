@@ -491,6 +491,14 @@ export class AdminCreateProductDto extends CreateProductDto {
   publishNow?: boolean;
 }
 
+/** Bulk CSV import body. The byte/row bounds and per-row validation live in
+ * product-bulk-csv.ts; this only caps the raw string at the API boundary. */
+export class BulkImportProductsDto {
+  @IsString()
+  @Length(1, 300_000)
+  csv!: string;
+}
+
 export const REVIEW_ACTIONS = ["APPROVE", "REQUEST_CHANGES", "REJECT", "SUSPEND", "RESTORE", "ARCHIVE"] as const;
 
 export class ReviewProductDto {

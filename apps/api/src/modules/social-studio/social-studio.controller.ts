@@ -362,8 +362,8 @@ export class SocialStudioController {
   reviewComment(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialCommentDto) { return this.social.reviewComment(auth, id, input); }
 
   @Get("admin/social/reports")
-  moderationReports(@Headers("authorization") auth: string | undefined, @Query("status") status?: string) {
-    return this.social.moderationReports(auth, status);
+  moderationReports(@Headers("authorization") auth: string | undefined, @Query("status") status?: string, @Query("reason") reason?: string) {
+    return this.social.moderationReports(auth, status, reason);
   }
 
   @Patch("admin/social/reports/:id/review")
@@ -395,7 +395,7 @@ export class SocialStudioController {
   adminOverview(@Headers("authorization") auth: string | undefined) { return this.social.adminOverview(auth); }
 
   @Get("admin/social/comment-reports")
-  adminCommentReports(@Headers("authorization") auth: string | undefined) { return this.social.adminCommentReports(auth); }
+  adminCommentReports(@Headers("authorization") auth: string | undefined, @Query("status") status?: string, @Query("reason") reason?: string) { return this.social.adminCommentReports(auth, status, reason); }
 
   @Patch("admin/social/comment-reports/:id/review")
   reviewCommentReport(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: { action?: "DISMISS" | "HIDE_COMMENT"; notes?: string }) {
@@ -403,7 +403,7 @@ export class SocialStudioController {
   }
 
   @Get("admin/social/user-reports")
-  adminUserReports(@Headers("authorization") auth: string | undefined) { return this.social.adminUserReports(auth); }
+  adminUserReports(@Headers("authorization") auth: string | undefined, @Query("status") status?: string, @Query("reason") reason?: string) { return this.social.adminUserReports(auth, status, reason); }
 
   @Patch("admin/social/user-reports/:id/review")
   reviewUserReport(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialUserReportDto) {
@@ -411,7 +411,7 @@ export class SocialStudioController {
   }
 
   @Get("admin/social/appeals")
-  adminAppeals(@Headers("authorization") auth: string | undefined) { return this.social.adminAppeals(auth); }
+  adminAppeals(@Headers("authorization") auth: string | undefined, @Query("status") status?: string) { return this.social.adminAppeals(auth, status); }
 
   @Patch("admin/social/appeals/:id/review")
   reviewAppeal(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialAppealDto) {

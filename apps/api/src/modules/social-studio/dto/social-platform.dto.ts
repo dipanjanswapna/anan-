@@ -10,6 +10,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -91,7 +92,7 @@ export class ReportSocialUserDto {
 export class CreateSocialAppealDto {
   @IsIn(["POST", "COMMENT", "ACCOUNT"]) targetType!: string;
   @IsString() @MaxLength(64) targetId!: string;
-  @IsString() @MaxLength(2000) message!: string;
+  @IsString() @MinLength(1) @MaxLength(2000) message!: string;
 }
 
 export class CreateSocialCollaborationDto {

@@ -115,6 +115,11 @@ async function forward(request: NextRequest, context: Context, method: "GET" | "
     }
     const query = allowed.toString();
     search = query ? `?${query}` : "";
+  }
+  if (path.length === 2 && path[0] === "products" && path[1] === "export" && method === "GET") {
+    upstreamPath = "/sellers/me/products/export";
+  } else if (path.length === 2 && path[0] === "products" && path[1] === "import" && method === "POST") {
+    upstreamPath = "/sellers/me/products/import";
   } else if (path.length === 2 && path[0] === "products" && idPattern.test(path[1]) && (method === "GET" || method === "PATCH" || method === "DELETE")) {
     upstreamPath = `/sellers/me/products/${path[1]}`;
   }

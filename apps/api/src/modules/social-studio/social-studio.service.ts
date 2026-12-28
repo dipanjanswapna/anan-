@@ -22,7 +22,16 @@ import {
   lockSessionForWrite,
   recheckAdminSessionForWrite,
   recheckSessionForWrite,
+  revokeSessionsLocked,
 } from "../customers/customer-session";
+import {
+  SOCIAL_APPEAL_STATUSES,
+  SOCIAL_REPORT_REASONS,
+  SOCIAL_REPORT_STATUSES,
+  moderationPriority,
+  moderationSlaTargetHours,
+  sortByModerationPriority,
+} from "./social-moderation-queue";
 
 /**
  * Caller identity for a social write. `role` is the role the upfront check
@@ -242,6 +251,63 @@ export class SocialStudioService {
   private async logModeration(adminUserId: string, targetType: string, targetId: string, action: string, notes?: string | null, metadata?: Record<string, unknown>, client: Pick<PrismaService, "socialModerationAction" | "adminAuditLog"> = this.prisma) {
     await client.socialModerationAction.create({ data: { adminUserId, targetType, targetId, action, notes: notes?.trim() || null, metadata: (metadata ?? undefined) as never } });
     await client.adminAuditLog.create({ data: { actorUserId: adminUserId, action: "SOCIAL_" + action, targetType, targetId, metadata: { notes: notes?.trim() || null, ...(metadata ?? {}) } } });
+  }
+
+  /**
+   * Adverse or reporter-adverse decisions must carry a human reason: it is
+   * stored on the review row, both audit logs and the notification the
+   * affected person receives, so an unexplained hide/warn/suspend/dismiss
+   * cannot be committed. Checked inside the writing transaction, after the
+   * session guard, so a revoked session is still refused as revoked.
+   */
+  private requireModerationReason(notes?: string | null): string {
+    const reason = notes?.trim();
+    if (!reason) throw new BadRequestException("A moderation reason is required for this decision.");
+    if (reason.length > 1000) throw new BadRequestException("Moderation reason is too long.");
+    return reason;
+  }
+
+  /** In-app moderation notice, written in the same transaction as the decision. */
+  private async notifyModeration(
+    tx: Pick<PrismaService, "socialNotification">,
+    adminUserId: string,
+    recipientUserId: string,
+    message: string,
+    postId?: string,
+  ) {
+    await tx.socialNotification.create({
+      data: { recipientUserId, actorUserId: adminUserId, postId: postId ?? null, type: "MODERATION", message },
+    });
+  }
+
+  /**
+   * Social moderation may only suspend customer/seller accounts. Suspending
+   * an ADMIN/STAFF account from the social queue would let a
+   * SOCIAL_MODERATION-only staff member lock out administrators.
+   */
+  private async assertSocialSuspendable(
+    tx: Pick<PrismaService, "user">,
+    userId: string,
+  ): Promise<{ id: string; role: string }> {
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+    if (!user) throw new NotFoundException("User not found.");
+    if (user.role !== "CUSTOMER" && user.role !== "SELLER") {
+      throw new ForbiddenException("Admin and staff accounts cannot be suspended from Social moderation.");
+    }
+    return user;
+  }
+
+  private queueFilter(status: string | undefined, reason: string | undefined) {
+    if (status && !(SOCIAL_REPORT_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException("Invalid report status.");
+    }
+    if (reason && !(SOCIAL_REPORT_REASONS as readonly string[]).includes(reason)) {
+      throw new BadRequestException("Invalid report reason.");
+    }
+    return {
+      status: (status ?? "OPEN") as "OPEN" | "DISMISSED" | "ACTION_TAKEN",
+      ...(reason ? { reason: reason as never } : {}),
+    };
   }
 
   private async syncTaxonomy(context: SocialUserContext, postId: string, creatorUserId: string, caption: string | null) {
@@ -1044,10 +1110,11 @@ export class SocialStudioService {
     if (!["APPROVE", "REJECT"].includes(input.action) || (input.notes?.length ?? 0) > 1000) throw new BadRequestException("Invalid moderation decision.");
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
+      const reason = input.action === "REJECT" ? this.requireModerationReason(input.notes) : input.notes?.trim() || null;
+      const candidate = await tx.socialPost.findUnique({ where: { id }, select: { status: true, mediaUrl: true, creatorProfileId: true, creator: { select: { userId: true } } } });
+      if (!candidate) throw new NotFoundException("Post not found.");
+      if (candidate.status !== "PENDING_REVIEW") throw new ConflictException("Only pending posts can be reviewed.");
       if (input.action === "APPROVE") {
-        const candidate = await tx.socialPost.findUnique({ where: { id }, select: { status: true, mediaUrl: true, creatorProfileId: true, creator: { select: { userId: true } } } });
-        if (!candidate) throw new NotFoundException("Post not found.");
-        if (candidate.status !== "PENDING_REVIEW") throw new ConflictException("Only pending posts can be reviewed.");
         if (candidate.mediaUrl.includes("/social/quarantine/")) {
           throw new ConflictException("This media is still quarantined. It must pass the media safety pipeline before publication.");
         }
@@ -1064,22 +1131,17 @@ export class SocialStudioService {
         data: {
           status: input.action === "APPROVE" ? "PUBLISHED" : "REJECTED",
           publishedAt: input.action === "APPROVE" ? new Date() : null,
-          moderationNotes: input.notes?.trim() || null, reviewedAt: new Date(), reviewedByUserId: adminUserId,
+          moderationNotes: reason, reviewedAt: new Date(), reviewedByUserId: adminUserId,
         },
       });
-      if (!result.count) {
-        const exists = await tx.socialPost.findUnique({ where: { id }, select: { id: true } });
-        if (!exists) throw new NotFoundException("Post not found.");
-        throw new ConflictException("Only pending posts can be reviewed.");
-      }
+      if (!result.count) throw new ConflictException("Only pending posts can be reviewed.");
       const updated = await tx.socialPost.findUniqueOrThrow({ where: { id } });
-      await tx.socialModerationAction.create({ data: {
-        adminUserId, targetType: "SocialPost", targetId: id, action: "POST_" + input.action, notes: input.notes?.trim() || null,
-      } });
-      await tx.adminAuditLog.create({ data: {
-        actorUserId: adminUserId, action: "SOCIAL_POST_" + input.action, targetType: "SocialPost", targetId: id,
-        metadata: { notes: input.notes?.trim() || null },
-      } });
+      await this.logModeration(adminUserId, "SocialPost", id, "POST_" + input.action, reason, undefined, tx);
+      await this.notifyModeration(tx, adminUserId, candidate.creator.userId,
+        input.action === "APPROVE"
+          ? "Your post passed moderation and is now live."
+          : `Your post was not approved. Reason: ${reason} You can edit it, resubmit, or appeal from your profile.`,
+        id);
       return updated;
     });
   }
@@ -1161,17 +1223,29 @@ export class SocialStudioService {
     return { blocked: false, handle: handle.toLowerCase() };
   }
 
-  async moderationReports(authorization: string | undefined, status?: string) {
+  async moderationReports(authorization: string | undefined, status?: string, reason?: string) {
     await this.adminContext(authorization);
-    if (status && !["OPEN", "DISMISSED", "ACTION_TAKEN"].includes(status)) throw new BadRequestException("Invalid report status.");
-    return this.prisma.socialPostReport.findMany({
-      where: status ? { status: status as "OPEN" | "DISMISSED" | "ACTION_TAKEN" } : { status: "OPEN" },
-      orderBy: { createdAt: "asc" }, take: 100,
+    const where = this.queueFilter(status, reason);
+    const rows = await this.prisma.socialPostReport.findMany({
+      where, orderBy: { createdAt: "asc" }, take: 100,
       select: {
-        id: true, reason: true, details: true, status: true, createdAt: true,
+        id: true, reason: true, details: true, status: true, createdAt: true, postId: true,
+        reviewNotes: true, reviewedAt: true,
         post: { select: { id: true, mediaType: true, mediaUrl: true, caption: true, status: true, creator: { select: { handle: true, displayName: true } } } },
       },
     });
+    const openCounts = rows.length
+      ? await this.prisma.socialPostReport.groupBy({
+          by: ["postId"], where: { status: "OPEN", postId: { in: [...new Set(rows.map((row) => row.postId))] } },
+          _count: { _all: true },
+        })
+      : [];
+    const counts = new Map(openCounts.map((row) => [row.postId, row._count._all]));
+    const now = new Date();
+    return sortByModerationPriority(rows.map((row) => ({
+      ...row,
+      queue: moderationPriority(row.reason, row.createdAt, now, counts.get(row.postId) ?? 1),
+    })));
   }
 
   async reviewReport(authorization: string | undefined, id: string, input: { action: "DISMISS" | "HIDE_POST"; notes?: string }) {
@@ -1179,27 +1253,42 @@ export class SocialStudioService {
     const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
-      const report = await tx.socialPostReport.findUnique({ where: { id }, select: { id: true, postId: true, status: true } });
+      const reason = this.requireModerationReason(input.notes);
+      const report = await tx.socialPostReport.findUnique({
+        where: { id },
+        select: { id: true, postId: true, status: true, reporterUserId: true, post: { select: { creator: { select: { userId: true } } } } },
+      });
       if (!report) throw new NotFoundException("Report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
+      let hidden = false;
       if (input.action === "HIDE_POST") {
-        await tx.socialPost.updateMany({ where: { id: report.postId, status: "PUBLISHED" }, data: { status: "HIDDEN" } });
+        const result = await tx.socialPost.updateMany({
+          where: { id: report.postId, status: "PUBLISHED" },
+          data: { status: "HIDDEN", moderationNotes: reason, reviewedAt: new Date(), reviewedByUserId: adminUserId },
+        });
+        hidden = result.count > 0;
       }
       const updated = await tx.socialPostReport.update({
         where: { id },
         data: {
           status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN",
-          reviewNotes: input.notes?.trim() || null, reviewedByUserId: adminUserId, reviewedAt: new Date(),
+          reviewNotes: reason, reviewedByUserId: adminUserId, reviewedAt: new Date(),
         },
         select: { id: true, status: true, reviewNotes: true, reviewedAt: true },
       });
-      await tx.adminAuditLog.create({
-        data: {
-          actorUserId: adminUserId, action: "SOCIAL_REPORT_" + input.action,
-          targetType: "SocialPostReport", targetId: id,
-          metadata: { postId: report.postId, notes: input.notes?.trim() || null },
-        },
-      });
+      await this.logModeration(adminUserId, "SocialPostReport", id, "REPORT_" + input.action, reason, { postId: report.postId }, tx);
+      await this.notifyModeration(tx, adminUserId, report.reporterUserId,
+        input.action === "DISMISS"
+          ? "Your report was reviewed and no policy violation was found, so no action was taken. Thank you for reporting."
+          : hidden
+            ? "Your report was reviewed and the post has been hidden. Thank you for reporting."
+            : "Your report was reviewed and action has been taken. Thank you for reporting.",
+        report.postId);
+      if (hidden) {
+        await this.notifyModeration(tx, adminUserId, report.post.creator.userId,
+          `Your post was hidden by moderation. Reason: ${reason} You can appeal from your profile.`,
+          report.postId);
+      }
       return updated;
     });
   }
@@ -1482,12 +1571,15 @@ export class SocialStudioService {
     const status = input.action === "APPROVE" ? "PUBLISHED" : input.action === "HIDE" ? "HIDDEN" : "REMOVED";
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
-      const comment = await tx.socialPostComment.findUnique({ where: { id }, select: { id: true, status: true, post: { select: { creator: { select: { userId: true } } } } } });
+      const reason = input.action === "APPROVE" ? input.notes?.trim() || null : this.requireModerationReason(input.notes);
+      const comment = await tx.socialPostComment.findUnique({ where: { id }, select: { id: true, status: true, userId: true, postId: true, post: { select: { creator: { select: { userId: true } } } } } });
       if (!comment) throw new NotFoundException("Comment not found.");
       if (comment.status !== "PENDING_REVIEW") throw new ConflictException("Only pending comments can be reviewed.");
-      const updated = await tx.socialPostComment.update({ where: { id }, data: { status, moderationNote: input.notes?.trim() || null, reviewedAt: new Date(), reviewedByUserId: adminUserId }, select: { id: true, status: true, reviewedAt: true } });
+      const updated = await tx.socialPostComment.update({ where: { id }, data: { status, moderationNote: reason, reviewedAt: new Date(), reviewedByUserId: adminUserId }, select: { id: true, status: true, reviewedAt: true } });
       if (status === "PUBLISHED") await tx.socialNotification.create({ data: { recipientUserId: comment.post.creator.userId, actorUserId: adminUserId, type: "NEW_COMMENT", message: "A new comment on your post was approved." } });
-      await tx.adminAuditLog.create({ data: { actorUserId: adminUserId, action: "SOCIAL_COMMENT_" + input.action, targetType: "SocialPostComment", targetId: id, metadata: { notes: input.notes?.trim() || null } } });
+      else await this.notifyModeration(tx, adminUserId, comment.userId,
+        `Your comment was ${status === "HIDDEN" ? "hidden" : "removed"} by moderation. Reason: ${reason}`, comment.postId);
+      await this.logModeration(adminUserId, "SocialPostComment", id, "COMMENT_" + input.action, reason, undefined, tx);
       return updated;
     });
   }
@@ -1920,17 +2012,44 @@ export class SocialStudioService {
   async createAppeal(authorization: string | undefined, input: CreateSocialAppealDto) {
     const context = await this.userContext(authorization);
     const { userId } = context;
-    const target = input.targetType === "POST"
-      ? await this.prisma.socialPost.findFirst({ where: { id: input.targetId, creator: { userId } }, select: { id: true } })
-      : input.targetType === "COMMENT"
-        ? await this.prisma.socialPostComment.findFirst({ where: { id: input.targetId, userId }, select: { id: true } })
-        : await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
-    if (!target) throw new NotFoundException("The content you are appealing was not found.");
-    const existing = await this.prisma.socialAppeal.findFirst({ where: { userId, targetType: input.targetType, targetId: input.targetId, status: "OPEN" }, select: { id: true } });
-    if (existing) throw new ConflictException("You already have an open appeal for this decision.");
+    const message = input.message?.trim() ?? "";
+    if (!message) throw new BadRequestException("Explain why this decision should be reviewed.");
+    if (!["POST", "COMMENT", "ACCOUNT"].includes(input.targetType)) throw new BadRequestException("Invalid appeal target.");
+    // Appeals exist to challenge an adverse decision on your own content.
+    // Anything else (someone else's content, a live post, an arbitrary
+    // account id) is refused instead of entering the queue.
+    if (input.targetType === "POST") {
+      const post = await this.prisma.socialPost.findFirst({
+        where: { id: input.targetId, creator: { userId } }, select: { id: true, status: true },
+      });
+      if (!post) throw new NotFoundException("The content you are appealing was not found.");
+      if (!["REJECTED", "HIDDEN"].includes(post.status)) {
+        throw new ConflictException("Only a rejected or hidden post can be appealed.");
+      }
+    } else if (input.targetType === "COMMENT") {
+      const comment = await this.prisma.socialPostComment.findFirst({
+        where: { id: input.targetId, userId }, select: { id: true, status: true },
+      });
+      if (!comment) throw new NotFoundException("The content you are appealing was not found.");
+      if (!["HIDDEN", "REMOVED"].includes(comment.status)) {
+        throw new ConflictException("Only a hidden or removed comment can be appealed.");
+      }
+    } else if (input.targetId !== userId) {
+      throw new NotFoundException("The content you are appealing was not found.");
+    }
+    await this.enforceSocialRateLimit(context, "APPEAL", 5);
     return this.prisma.$transaction(async (tx) => {
       await this.guardUserWrite(tx, context);
-      return tx.socialAppeal.create({ data: { userId, targetType: input.targetType, targetId: input.targetId, message: input.message.trim().slice(0, 2000) } });
+      // One open appeal per decision, even under concurrent submits: the
+      // per-target advisory lock serialises the check-then-create.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(831712::int, hashtext(${`social-appeal:${userId}:${input.targetType}:${input.targetId}`}))`;
+      const existing = await tx.socialAppeal.findFirst({
+        where: { userId, targetType: input.targetType, targetId: input.targetId, status: "OPEN" }, select: { id: true },
+      });
+      if (existing) throw new ConflictException("You already have an open appeal for this decision.");
+      return tx.socialAppeal.create({
+        data: { userId, targetType: input.targetType, targetId: input.targetId, message: message.slice(0, 2000) },
+      });
     });
   }
 
@@ -1987,7 +2106,25 @@ export class SocialStudioService {
 
   async adminOverview(authorization: string | undefined) {
     await this.adminContext(authorization);
-    const [pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions] = await Promise.all([
+    const now = new Date();
+    const breachedWhere = (hours: number, reasons: string[]) => ({
+      status: "OPEN" as const,
+      reason: { in: reasons as never[] },
+      createdAt: { lte: new Date(now.getTime() - hours * 3_600_000) },
+    });
+    const urgent = ["VIOLENCE", "SEXUAL_CONTENT"];
+    const high = ["HATE", "HARASSMENT"];
+    const standard = SOCIAL_REPORT_REASONS.filter((r) => !urgent.includes(r) && !high.includes(r));
+    const breachedIn = async (table: { count: (args: never) => Promise<number> }) => {
+      const counts = await Promise.all([
+        table.count({ where: breachedWhere(moderationSlaTargetHours("VIOLENCE"), urgent) } as never),
+        table.count({ where: breachedWhere(moderationSlaTargetHours("HATE"), high) } as never),
+        table.count({ where: breachedWhere(moderationSlaTargetHours("SPAM"), standard) } as never),
+      ]);
+      return counts.reduce((sum, n) => sum + n, 0);
+    };
+    const [pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions,
+      breachedPost, breachedComment, breachedUser, oldestPost, oldestComment, oldestUser] = await Promise.all([
       this.prisma.socialPost.count({ where: { status: "PENDING_REVIEW" } }),
       this.prisma.socialPostReport.count({ where: { status: "OPEN" } }),
       this.prisma.socialCommentReport.count({ where: { status: "OPEN" } }),
@@ -1995,16 +2132,52 @@ export class SocialStudioService {
       this.prisma.socialAppeal.count({ where: { status: "OPEN" } }),
       this.prisma.creatorProfile.count({ where: { verifiedAt: null, user: { isActive: true } } }),
       this.prisma.socialModerationAction.findMany({ orderBy: { createdAt: "desc" }, take: 20 }),
+      breachedIn(this.prisma.socialPostReport as never),
+      breachedIn(this.prisma.socialCommentReport as never),
+      breachedIn(this.prisma.socialUserReport as never),
+      this.prisma.socialPostReport.aggregate({ where: { status: "OPEN" }, _min: { createdAt: true } }),
+      this.prisma.socialCommentReport.aggregate({ where: { status: "OPEN" }, _min: { createdAt: true } }),
+      this.prisma.socialUserReport.aggregate({ where: { status: "OPEN" }, _min: { createdAt: true } }),
     ]);
-    return { pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions };
+    const oldest = [oldestPost._min.createdAt, oldestComment._min.createdAt, oldestUser._min.createdAt]
+      .filter((d): d is Date => Boolean(d))
+      .sort((a, b) => a.getTime() - b.getTime())[0];
+    const configured = this.socialAi.configured;
+    return {
+      pendingPosts, openPostReports, openCommentReports, openUserReports, openAppeals, unverifiedCreators, recentActions,
+      queueHealth: {
+        slaBreachedReports: breachedPost + breachedComment + breachedUser,
+        oldestOpenReportAgeHours: oldest ? Math.max(0, Math.floor((now.getTime() - oldest.getTime()) / 3_600_000)) : null,
+      },
+      moderationAssistant: {
+        configured,
+        mode: configured ? "ADVISORY" : "MANUAL",
+        note: configured
+          ? "Advisory risk scores only; every enforcement decision is made by a human moderator."
+          : "No moderation assistant is configured (SOCIAL_AI_URL unset): reports wait in the manual human queue and nothing is auto-hidden or auto-approved.",
+      },
+    };
   }
 
-  async adminCommentReports(authorization: string | undefined) {
+  async adminCommentReports(authorization: string | undefined, status?: string, reason?: string) {
     await this.adminContext(authorization);
-    return this.prisma.socialCommentReport.findMany({
-      where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100,
+    const where = this.queueFilter(status, reason);
+    const rows = await this.prisma.socialCommentReport.findMany({
+      where, orderBy: { createdAt: "asc" }, take: 100,
       include: { comment: { select: { id: true, body: true, status: true, createdAt: true, user: { select: { name: true } }, post: { select: { id: true, creator: { select: { handle: true } } } } } } },
     });
+    const openCounts = rows.length
+      ? await this.prisma.socialCommentReport.groupBy({
+          by: ["commentId"], where: { status: "OPEN", commentId: { in: [...new Set(rows.map((row) => row.commentId))] } },
+          _count: { _all: true },
+        })
+      : [];
+    const counts = new Map(openCounts.map((row) => [row.commentId, row._count._all]));
+    const now = new Date();
+    return sortByModerationPriority(rows.map((row) => ({
+      ...row,
+      queue: moderationPriority(row.reason, row.createdAt, now, counts.get(row.commentId) ?? 1),
+    })));
   }
 
   async reviewCommentReport(authorization: string | undefined, id: string, input: { action: "DISMISS" | "HIDE_COMMENT"; notes?: string }) {
@@ -2012,21 +2185,52 @@ export class SocialStudioService {
     const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
-      const report = await tx.socialCommentReport.findUnique({ where: { id }, select: { id: true, commentId: true, status: true } });
+      const reason = this.requireModerationReason(input.notes);
+      const report = await tx.socialCommentReport.findUnique({
+        where: { id },
+        select: { id: true, commentId: true, status: true, reporterUserId: true, comment: { select: { userId: true, postId: true } } },
+      });
       if (!report) throw new NotFoundException("Comment report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
-      if (input.action === "HIDE_COMMENT") await tx.socialPostComment.update({ where: { id: report.commentId }, data: { status: "HIDDEN" } });
+      if (input.action === "HIDE_COMMENT") {
+        await tx.socialPostComment.update({
+          where: { id: report.commentId },
+          data: { status: "HIDDEN", moderationNote: reason, reviewedAt: new Date(), reviewedByUserId: adminUserId },
+        });
+      }
       const updated = await tx.socialCommentReport.update({
-        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() },
+        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: reason, reviewedByUserId: adminUserId, reviewedAt: new Date() },
       });
-      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialCommentReport", targetId: id, action: input.action, notes: cleanText(input.notes, 1000) } });
+      await this.logModeration(adminUserId, "SocialCommentReport", id, "COMMENT_REPORT_" + input.action, reason, { commentId: report.commentId }, tx);
+      await this.notifyModeration(tx, adminUserId, report.reporterUserId,
+        input.action === "DISMISS"
+          ? "Your comment report was reviewed and no policy violation was found, so no action was taken. Thank you for reporting."
+          : "Your comment report was reviewed and the comment has been hidden. Thank you for reporting.",
+        report.comment.postId);
+      if (input.action === "HIDE_COMMENT") {
+        await this.notifyModeration(tx, adminUserId, report.comment.userId,
+          `Your comment was hidden by moderation. Reason: ${reason}`, report.comment.postId);
+      }
       return updated;
     });
   }
 
-  async adminUserReports(authorization: string | undefined) {
+  async adminUserReports(authorization: string | undefined, status?: string, reason?: string) {
     await this.adminContext(authorization);
-    return this.prisma.socialUserReport.findMany({ where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100 });
+    const where = this.queueFilter(status, reason);
+    const rows = await this.prisma.socialUserReport.findMany({ where, orderBy: { createdAt: "asc" }, take: 100 });
+    const openCounts = rows.length
+      ? await this.prisma.socialUserReport.groupBy({
+          by: ["reportedUserId"], where: { status: "OPEN", reportedUserId: { in: [...new Set(rows.map((row) => row.reportedUserId))] } },
+          _count: { _all: true },
+        })
+      : [];
+    const counts = new Map(openCounts.map((row) => [row.reportedUserId, row._count._all]));
+    const now = new Date();
+    return sortByModerationPriority(rows.map((row) => ({
+      ...row,
+      queue: moderationPriority(row.reason, row.createdAt, now, counts.get(row.reportedUserId) ?? 1),
+    })));
   }
 
   async reviewUserReport(authorization: string | undefined, id: string, input: ReviewSocialUserReportDto) {
@@ -2034,21 +2238,51 @@ export class SocialStudioService {
     const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
+      const reason = this.requireModerationReason(input.notes);
       const report = await tx.socialUserReport.findUnique({ where: { id } });
       if (!report) throw new NotFoundException("User report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
-      if (input.action === "SUSPEND") await tx.user.update({ where: { id: report.reportedUserId }, data: { isActive: false } });
+      if (input.action === "SUSPEND") {
+        await this.assertSocialSuspendable(tx, report.reportedUserId);
+        await tx.user.update({ where: { id: report.reportedUserId }, data: { isActive: false } });
+        await revokeSessionsLocked(tx, { userId: report.reportedUserId });
+      }
       const updated = await tx.socialUserReport.update({
-        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() },
+        where: { id }, data: { status: input.action === "DISMISS" ? "DISMISSED" : "ACTION_TAKEN", reviewNotes: reason, reviewedByUserId: adminUserId, reviewedAt: new Date() },
       });
-      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialUserReport", targetId: id, action: input.action, notes: cleanText(input.notes, 1000), metadata: { reportedUserId: report.reportedUserId } } });
+      await this.logModeration(adminUserId, "SocialUserReport", id, "USER_REPORT_" + input.action, reason, { reportedUserId: report.reportedUserId }, tx);
+      await this.notifyModeration(tx, adminUserId, report.reporterUserId,
+        input.action === "DISMISS"
+          ? "Your user report was reviewed and no policy violation was found, so no action was taken. Thank you for reporting."
+          : "Your user report was reviewed and action has been taken. Thank you for reporting.");
+      if (input.action === "WARN") {
+        await this.notifyModeration(tx, adminUserId, report.reportedUserId,
+          `You received a moderation warning. Reason: ${reason} Further violations can lead to suspension.`);
+      }
+      if (input.action === "SUSPEND") {
+        // Recorded in-app; a suspended account cannot sign in to read it, and
+        // no email/SMS is sent by this flow.
+        await this.notifyModeration(tx, adminUserId, report.reportedUserId,
+          `Your account was suspended by moderation. Reason: ${reason}`);
+      }
       return updated;
     });
   }
 
-  async adminAppeals(authorization: string | undefined) {
+  async adminAppeals(authorization: string | undefined, status?: string) {
     await this.adminContext(authorization);
-    return this.prisma.socialAppeal.findMany({ where: { status: "OPEN" }, orderBy: { createdAt: "asc" }, take: 100 });
+    if (status && !(SOCIAL_APPEAL_STATUSES as readonly string[]).includes(status)) {
+      throw new BadRequestException("Invalid appeal status.");
+    }
+    const rows = await this.prisma.socialAppeal.findMany({
+      where: { status: (status ?? "OPEN") as "OPEN" | "APPROVED" | "REJECTED" },
+      orderBy: { createdAt: "asc" }, take: 100,
+    });
+    const now = new Date();
+    return sortByModerationPriority(rows.map((row) => ({
+      ...row,
+      queue: moderationPriority(null, row.createdAt, now, 1),
+    })));
   }
 
   async reviewAppeal(authorization: string | undefined, id: string, input: ReviewSocialAppealDto) {
@@ -2056,16 +2290,22 @@ export class SocialStudioService {
     const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
+      const reason = input.action === "REJECT" ? this.requireModerationReason(input.notes) : input.notes?.trim() || null;
       const appeal = await tx.socialAppeal.findUnique({ where: { id } });
       if (!appeal) throw new NotFoundException("Appeal not found.");
       if (appeal.status !== "OPEN") throw new ConflictException("This appeal has already been reviewed.");
       if (input.action === "APPROVE") {
-        if (appeal.targetType === "POST") await tx.socialPost.updateMany({ where: { id: appeal.targetId }, data: { status: "DRAFT", deletedAt: null, moderationNotes: "Appeal approved; edit and resubmit." } });
-        if (appeal.targetType === "COMMENT") await tx.socialPostComment.updateMany({ where: { id: appeal.targetId }, data: { status: "PUBLISHED" } });
+        if (appeal.targetType === "POST") await tx.socialPost.updateMany({ where: { id: appeal.targetId, status: { in: ["REJECTED", "HIDDEN"] } }, data: { status: "DRAFT", deletedAt: null, moderationNotes: "Appeal approved; edit and resubmit." } });
+        if (appeal.targetType === "COMMENT") await tx.socialPostComment.updateMany({ where: { id: appeal.targetId, status: { in: ["HIDDEN", "REMOVED"] } }, data: { status: "PUBLISHED" } });
         if (appeal.targetType === "ACCOUNT") await tx.user.updateMany({ where: { id: appeal.userId }, data: { isActive: true } });
       }
-      const updated = await tx.socialAppeal.update({ where: { id }, data: { status: input.action === "APPROVE" ? "APPROVED" : "REJECTED", reviewNotes: cleanText(input.notes, 1000), reviewedByUserId: adminUserId, reviewedAt: new Date() } });
-      await tx.socialModerationAction.create({ data: { adminUserId, targetType: "SocialAppeal", targetId: id, action: input.action, notes: cleanText(input.notes, 1000) } });
+      const updated = await tx.socialAppeal.update({ where: { id }, data: { status: input.action === "APPROVE" ? "APPROVED" : "REJECTED", reviewNotes: reason, reviewedByUserId: adminUserId, reviewedAt: new Date() } });
+      await this.logModeration(adminUserId, "SocialAppeal", id, "APPEAL_" + input.action, reason, { targetType: appeal.targetType, targetId: appeal.targetId }, tx);
+      await this.notifyModeration(tx, adminUserId, appeal.userId,
+        input.action === "APPROVE"
+          ? `Your appeal was approved.${reason ? ` Note: ${reason}` : ""}`
+          : `Your appeal was reviewed and the original decision stands. Reason: ${reason}`,
+        appeal.targetType === "POST" ? appeal.targetId : undefined);
       return updated;
     });
   }
@@ -2096,8 +2336,15 @@ export class SocialStudioService {
     if (userId === adminUserId) throw new BadRequestException("You cannot suspend your own account.");
     return this.prisma.$transaction(async (tx) => {
       await this.guardAdminWrite(tx, admin);
+      const reason = input.suspended ? this.requireModerationReason(input.notes) : input.notes?.trim() || null;
+      await this.assertSocialSuspendable(tx, userId);
       const user = await tx.user.update({ where: { id: userId }, data: { isActive: !input.suspended }, select: { id: true, isActive: true } });
-      await this.logModeration(adminUserId, "User", userId, input.suspended ? "USER_SUSPENDED" : "USER_REINSTATED", input.notes, undefined, tx);
+      if (input.suspended) await revokeSessionsLocked(tx, { userId });
+      await this.logModeration(adminUserId, "User", userId, input.suspended ? "USER_SUSPENDED" : "USER_REINSTATED", reason, undefined, tx);
+      await this.notifyModeration(tx, adminUserId, userId,
+        input.suspended
+          ? `Your account was suspended by moderation. Reason: ${reason}`
+          : "Your account has been reinstated by moderation.");
       return user;
     });
   }

@@ -154,6 +154,40 @@ export class CourierClient {
     return new RouteXpressClient(config);
   }
 
+  /**
+   * Bound every RouteXpress call. The library takes no abort signal, so a
+   * hung courier used to hang the seller request with it — and a retry after
+   * that hang could book a second parcel. The underlying request may still
+   * land after the timeout, so a booking timeout is BOOKING_UNKNOWN
+   * (verify before retry), never a plain failure. Pathao/Steadfast direct
+   * HTTP clients already carry their own 10s abort timeout.
+   * `COURIER_PROVIDER_TIMEOUT_MS` overrides the 30s default (clamped).
+   */
+  private async withProviderTimeout<T>(provider: CourierProvider, action: string, run: () => Promise<T>): Promise<T> {
+    const raw = Number(process.env.COURIER_PROVIDER_TIMEOUT_MS ?? 30_000);
+    const timeoutMs = Number.isFinite(raw) ? Math.min(120_000, Math.max(100, Math.floor(raw))) : 30_000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        run(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => {
+            reject(new Error(
+              action === "booking"
+                ? `BOOKING_UNKNOWN: ${provider} did not confirm this booking within ${timeoutMs}ms. Check the courier panel for the reference before retrying.`
+                : action === "cancel"
+                  ? `${provider} cancel timed out after ${timeoutMs}ms. The parcel may already be cancelled; check the courier panel before retrying.`
+                  : `${provider} ${action} timed out after ${timeoutMs}ms. Please retry.`,
+            ));
+          }, timeoutMs);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Throw the provider's message when RouteXpress returned an error object. */
   private unwrap<T>(result: T, provider: CourierProvider): T {
     if (result && typeof result === "object") {
@@ -177,7 +211,11 @@ export class CourierClient {
    * paisa); each provider payload below is the only place that knows the
    * courier's own field names.
    */
-  async book(
+  async book(...args: Parameters<CourierClient["bookInner"]>): Promise<CourierBooking> {
+    return this.withProviderTimeout(args[0], "booking", () => this.bookInner(...args));
+  }
+
+  private async bookInner(
     provider: CourierProvider,
     input: {
       merchantOrderId: string;
@@ -395,7 +433,11 @@ export class CourierClient {
   }
 
   /** Cancel a booked parcel where the courier supports it. */
-  async cancel(provider: CourierProvider, consignmentId: string, reason: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<void> {
+  async cancel(...args: Parameters<CourierClient["cancelInner"]>): Promise<void> {
+    return this.withProviderTimeout(args[0], "cancel", () => this.cancelInner(...args));
+  }
+
+  private async cancelInner(provider: CourierProvider, consignmentId: string, reason: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<void> {
     const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {
@@ -431,7 +473,11 @@ export class CourierClient {
   }
 
   /** Live status for one booked parcel, mapped to ANAN shipment statuses. */
-  async fetchStatus(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<CourierStatusUpdate> {
+  async fetchStatus(...args: Parameters<CourierClient["fetchStatusInner"]>): Promise<CourierStatusUpdate> {
+    return this.withProviderTimeout(args[0], "status refresh", () => this.fetchStatusInner(...args));
+  }
+
+  private async fetchStatusInner(provider: CourierProvider, consignmentId: string, merchantOrderId?: string, credentialOverrides?: Partial<Record<CourierProvider, Record<string, string>>>): Promise<CourierStatusUpdate> {
     const client = await this.buildClient([provider], credentialOverrides);
     switch (provider) {
       case "STEADFAST": {

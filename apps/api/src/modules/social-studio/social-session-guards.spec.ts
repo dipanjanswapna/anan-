@@ -197,15 +197,17 @@ describe("social-studio write session guards", () => {
   it("admin moderation write (review report) allowed path still writes", async () => {
     const tx = makeTx([liveAdminSession], {
       socialPostReport: {
-        findUnique: jest.fn(async () => ({ id: "report-1", postId: "post-1", status: "OPEN" })),
-        update: jest.fn(async () => ({ id: "report-1", status: "DISMISSED", reviewNotes: null, reviewedAt: new Date() })),
+        findUnique: jest.fn(async () => ({ id: "report-1", postId: "post-1", status: "OPEN", reporterUserId: "reporter-1", post: { creator: { userId: "creator-1" } } })),
+        update: jest.fn(async () => ({ id: "report-1", status: "DISMISSED", reviewNotes: "No violation.", reviewedAt: new Date() })),
       },
       socialPost: { updateMany: jest.fn(async () => ({ count: 1 })) },
+      socialModerationAction: { create: jest.fn(async () => ({})) },
+      socialNotification: { create: jest.fn(async () => ({})) },
       adminAuditLog: { create: jest.fn(async () => ({})) },
     });
     const prisma = { $transaction: txRunner(tx) };
     const service = new SocialStudioService(prisma as never, {} as never, {} as never, adminAccess() as never);
-    await expect(service.reviewReport(TOKEN, "report-1", { action: "DISMISS" })).resolves.toMatchObject({
+    await expect(service.reviewReport(TOKEN, "report-1", { action: "DISMISS", notes: "No violation." })).resolves.toMatchObject({
       id: "report-1",
       status: "DISMISSED",
     });
