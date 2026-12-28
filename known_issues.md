@@ -1,3 +1,7 @@
+## KI-121 — Workspace shell role leak (2026-12-28, fixed in code)
+
+- A signed-in CUSTOMER opening `/admin` saw the admin console shell (menu/counts placeholders); API data was already refused server-side. Fixed on branch `fix/admin-role-guard`: shell gates on session role (admin ADMIN/STAFF, seller SELLER) and redirects wrong-role sessions to `/`. Residual: client-side gate only — server remains authoritative; other signed-in surfaces were not re-audited in this slice.
+
 ## KI-120 — Bug-fix batch 7 residuals (2026-12-28)
 
 - Slice 1/4 done in code on branch `fix/incomplete-bugs-batch-7` (local, not pushed/deployed): seller bulk CSV export (own products, bounded 1,000) + draft-only CSV import (100 rows / 256 KB, per-row results, ignored server-owned columns, existing create path + session guard per row) with `/seller/products` panel; no schema change. Proof and limits in `feature_status.md` batch-7 slice 1 and KI-095.
