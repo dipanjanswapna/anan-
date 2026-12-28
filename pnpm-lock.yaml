@@ -140,8 +140,8 @@ importers:
         specifier: 0.20.6
         version: 0.20.6(@openuidev/react-headless@0.20.6(react@19.3.1)(zustand@4.5.7(@types/react@19.3.3)(immer@11.2.15)(react@19.3.1)))(@openuidev/react-lang@1.3.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.3)(immer@11.2.15)(react@19.3.1))
       '@openuidev/server':
-        specifier: 0.9.1
-        version: 0.9.1(openai@7.74.1(zod@4.6.7))(zod@4.6.7)
+        specifier: 0.9.4
+        version: 0.9.4(openai@7.74.1(zod@4.6.7))(zod@4.6.7)
       '@sentry/nextjs':
         specifier: ^11.28.0
         version: 11.28.0(next@15.5.29(@opentelemetry/api@1.10.0)(@playwright/test@1.65.1)(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(vite@6.4.6(@types/node@22.20.7)(jiti@1.21.7)(terser@5.51.4)(tsx@4.23.15))(webpack@5.106.2(postcss@8.5.35))
@@ -1411,6 +1411,15 @@ packages:
       '@modelcontextprotocol/sdk':
         optional: true
 
+  '@openuidev/lang-core@1.4.2':
+    resolution: {integrity: sha512-UJIh3wyQoa1Z0uT5VjB4uzY0EYc1AglJquTKOUIsFb12V3wL8xOroRDsq6f4yzfjYbJ2HqFdg5VbchnAvGGoJw==}
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '>=1.0.0'
+      zod: 4.6.7
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
+
   '@openuidev/observability@0.0.4':
     resolution: {integrity: sha512-4fjIrWu3TqTlfDE/m7cG10CH1vV7wQk5GPwMOmXeF9vJtkg92dg4Bdk3AjKgud7H7Xypwwjgt52VcLGZCE2CJQ==}
 
@@ -1459,8 +1468,8 @@ packages:
       zod: 4.6.7
       zustand: ^4.5.5
 
-  '@openuidev/server@0.9.1':
-    resolution: {integrity: sha512-KkSfm8tQyTRy5Vu5/9sP4sXGsoeBukGD5f6Tlz/kwHhQa34a1SZfn/caUzh3LLU9ZYndYU9ExIfivZHnKbVsgg==}
+  '@openuidev/server@0.9.4':
+    resolution: {integrity: sha512-wpHxVVRgr0bFlvrIknYaiPHVHcAVsapWS4hrneY0DRlKYE20F7R71mQjfSlTcGrLAcOktdEuGZ3MMBlJHwbkEA==}
     engines: {node: '>=18'}
     peerDependencies:
       '@langchain/core': ^1.2.3
@@ -7609,6 +7618,10 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
+  '@openuidev/lang-core@1.4.2(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
+
   '@openuidev/observability@0.0.4': {}
 
   '@openuidev/react-components@0.0.8(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)(zustand@4.5.7(@types/react@19.3.3)(immer@11.2.15)(react@19.3.1))':
@@ -7721,9 +7734,9 @@ snapshots:
       - csstype
       - supports-color
 
-  '@openuidev/server@0.9.1(openai@7.74.1(zod@4.6.7))(zod@4.6.7)':
+  '@openuidev/server@0.9.4(openai@7.74.1(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      '@openuidev/lang-core': 1.3.0(zod@4.6.7)
+      '@openuidev/lang-core': 1.4.2(zod@4.6.7)
     optionalDependencies:
       openai: 7.74.1(zod@4.6.7)
     transitivePeerDependencies:
