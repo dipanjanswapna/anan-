@@ -9,6 +9,7 @@ import {
   LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
   Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone, KeyRound,
 } from "lucide-react";
+import { canAccessWorkspace } from "./workspace-access";
 
 export type WorkspaceApp = "admin" | "seller";
 
@@ -155,6 +156,14 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
           const payload = await response.json();
           if (!alive) return;
           if (payload?.user) {
+            // A signed-in account with the wrong role (e.g. a CUSTOMER
+            // opening /admin) must not see the workspace shell at all.
+            // The server already refuses its data; send it to the
+            // storefront instead of rendering the console around it.
+            if (!canAccessWorkspace(app, payload.user.role)) {
+              window.location.assign("/");
+              return;
+            }
             setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: payload.user.isSuperAdmin });
             setAuthChecked(true);
             return;
