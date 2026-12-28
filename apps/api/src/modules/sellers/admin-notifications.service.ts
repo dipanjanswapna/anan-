@@ -213,7 +213,7 @@ export class AdminNotificationsService {
           quantity: line.quantity,
           unitPricePaisa: line.orderItem.unitPricePaisa,
         }));
-        const policyRow = await tx.deliveryChargePolicy.findUnique({ where: { id: "platform" } }).catch(() => null);
+        const policyRow = await (tx.deliveryChargePolicy?.findUnique({ where: { id: "platform" } }).catch(() => null) ?? Promise.resolve(null));
         const capResult = computeRefundCap({
           deliveryPayer: returnDeliveryPayer(request.reason, policyRow ? { ...policyRow, isFallback: false } : DEFAULT_POLICY),
           returnedLines,

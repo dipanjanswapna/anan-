@@ -396,7 +396,7 @@ export class CustomerCommerceService {
         where: { active: true },
         select: { division: true, feePaisa: true, freeAboveSubtotalPaisa: true, weightFeePerStepPaisa: true, minDays: true, maxDays: true },
       }),
-      tx.deliveryChargePolicy.findUnique({ where: { id: "platform" } }).catch(() => null),
+      tx.deliveryChargePolicy?.findUnique({ where: { id: "platform" } }).catch(() => null) ?? Promise.resolve(null),
     ]);
     const zone = resolveDeliveryZone(address);
     const { rate, isFallback } = resolveZoneRate(rates, zone, address.division);
@@ -599,9 +599,9 @@ export class CustomerCommerceService {
     let deliveryFeePaisa = 0n;
     const pricedGroups: PricedGroup[] = [];
     const sellerSettingRows: Array<{ sellerId: string; mode: string; insideDhakaFeePaisa: bigint | null; outsideDhakaFeePaisa: bigint | null; freeAbovePaisa: bigint | null }> =
-      await tx.sellerDeliverySetting.findMany({
+      await (tx.sellerDeliverySetting?.findMany({
         where: { sellerId: { in: [...groups.keys()] } },
-      }).catch(() => []);
+      }).catch(() => []) ?? []);
     const sellerSettingOf = (sellerId: string): SellerDeliverySetting =>
       effectiveSellerSetting(
         sellerSettingRows.find((row) => row.sellerId === sellerId) as SellerDeliverySetting | undefined,
