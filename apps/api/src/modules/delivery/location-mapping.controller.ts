@@ -15,9 +15,9 @@ export class AdminLocationMappingController {
     private readonly access: AdminAccessService,
   ) {}
 
-  private async actor(authorization?: string): Promise<string> {
+  private async actor(authorization?: string) {
     const admin = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return admin.id;
+    return { userId: admin.id, sessionId: admin.sessionId };
   }
 
   @Get()
@@ -28,19 +28,19 @@ export class AdminLocationMappingController {
 
   @Post()
   async create(@Headers("authorization") authorization: string | undefined, @Body() input: MappingInput) {
-    const actorUserId = await this.actor(authorization);
-    return this.mappings.create(actorUserId, input);
+    const actor = await this.actor(authorization);
+    return this.mappings.create(actor, input);
   }
 
   @Patch(":id")
   async update(@Headers("authorization") authorization: string | undefined, @Param("id") id: string, @Body() input: Partial<MappingInput>) {
-    const actorUserId = await this.actor(authorization);
-    return this.mappings.update(actorUserId, id, input);
+    const actor = await this.actor(authorization);
+    return this.mappings.update(actor, id, input);
   }
 
   @Delete(":id")
   async remove(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.mappings.remove(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.mappings.remove(actor, id);
   }
 }

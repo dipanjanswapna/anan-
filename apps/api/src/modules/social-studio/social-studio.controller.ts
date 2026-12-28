@@ -17,10 +17,11 @@ import {
 } from "./dto/social-platform.dto";
 import { SocialMediaStorageService } from "./social-media-storage.service";
 import { SocialStudioService } from "./social-studio.service";
+import { SocialAttributionService } from "./social-attribution.service";
 
 @Controller()
 export class SocialStudioController {
-  constructor(private readonly social: SocialStudioService, private readonly media: SocialMediaStorageService) {}
+  constructor(private readonly social: SocialStudioService, private readonly media: SocialMediaStorageService, private readonly attribution: SocialAttributionService) {}
 
   @Post("creators/:handle/follow")
   followCreator(@Headers("authorization") auth: string | undefined, @Param("handle") handle: string) { return this.social.followCreator(auth, handle); }
@@ -383,6 +384,11 @@ export class SocialStudioController {
   @Patch("admin/social/posts/:id/review")
   reviewPost(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() input: ReviewSocialPostDto) {
     return this.social.reviewPost(auth, id, input);
+  }
+
+  @Get("admin/social/attributions")
+  adminAttributions(@Headers("authorization") auth: string | undefined, @Query("limit") limit?: string) {
+    return this.attribution.listForAdmin(auth, limit ? Number(limit) : undefined);
   }
 
   @Get("admin/social/overview")

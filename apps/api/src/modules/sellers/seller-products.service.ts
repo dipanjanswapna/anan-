@@ -17,6 +17,11 @@ import { isValidGtin } from "../catalog/gtin";
 import { seoBlockers } from "../catalog/seo-validation";
 import { productSnapshotDiff, readProductSnapshot, sanitizeProductSnapshot, type ProductSnapshot } from "./product-versions";
 import { DUPLICATE_WARNING_THRESHOLD, duplicateNameScore } from "./duplicate-name";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../customers/customer-session";
+
+/** Session to re-check inside the writing transaction (seller or Admin actor). */
+type ActorGuard = { role: "SELLER" | "ADMIN"; sessionId: string };
 
 const productSelect = {
   id: true,
@@ -153,7 +158,17 @@ export class SellerProductsService {
     const seller = session?.user.sellerProfile;
     if (!seller) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { seller, userId: session.userId };
+    return { seller, userId: session.userId, sessionId: session.id };
+  }
+
+  /** In-transaction re-check: a session revoked (seller suspended / Admin
+   * permission removed) after the upfront check must not finish the write. */
+  private async guardWrite(tx: Parameters<typeof lockSellerSessionForWrite>[0], guard: ActorGuard) {
+    if (guard.role === "ADMIN") {
+      await lockAdminSessionForWrite(tx, guard.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+    } else {
+      await lockSellerSessionForWrite(tx, guard.sessionId);
+    }
   }
 
   private imageUrl(storageKey: string): string | null {
@@ -431,8 +446,8 @@ export class SellerProductsService {
   }
 
   async create(authorization: string | undefined, input: CreateProductDto) {
-    const { seller, userId } = await this.sellerContext(authorization);
-    return this.createOnBehalfOf(seller.id, userId, input, { role: "SELLER" });
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
+    return this.createOnBehalfOf(seller.id, userId, input, { role: "SELLER", sessionId });
   }
 
   /** Shared authoring path for the Seller Centre and the Admin console. Admin
@@ -441,7 +456,7 @@ export class SellerProductsService {
     sellerId: string,
     actorUserId: string | undefined,
     input: CreateProductDto,
-    options: { role: "ADMIN" | "SELLER"; publishNow?: boolean },
+    options: { role: "ADMIN" | "SELLER"; publishNow?: boolean; sessionId: string },
   ) {
     const seller = await this.prisma.sellerProfile.findFirst({ where: { id: sellerId, status: "APPROVED" }, select: { id: true } });
     if (!seller) throw new ConflictException("Choose an approved seller for this product.");
@@ -461,6 +476,7 @@ export class SellerProductsService {
 
     const publishNow = Boolean(options.publishNow);
     const product = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: options.role, sessionId: options.sessionId });
       const created = await tx.product.create({
         data: {
           sellerId: seller.id,
@@ -546,6 +562,7 @@ export class SellerProductsService {
         };
       }
       const published = await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, { role: options.role, sessionId: options.sessionId });
         const saved = await tx.product.update({
           where: { id: product.id },
           data: { status: "APPROVED", publishedAt: new Date(), reviewedAt: new Date(), reviewedByUserId: actorUserId ?? null },
@@ -568,7 +585,7 @@ export class SellerProductsService {
   }
 
   async update(authorization: string | undefined, productId: string, input: UpdateProductDto) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const existing = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: UPDATE_EXISTING_SELECT,
@@ -578,7 +595,7 @@ export class SellerProductsService {
     if (existing.status === "SUSPENDED") {
       throw new ConflictException("ANAN Admin suspended this listing. Contact seller support before making changes.");
     }
-    return this.applyUpdate(productId, existing, input, { actorUserId: userId, role: "SELLER" });
+    return this.applyUpdate(productId, existing, input, { actorUserId: userId, role: "SELLER", sessionId });
   }
 
   /** Admin read of any listing (used by the Admin product editor). */
@@ -595,17 +612,17 @@ export class SellerProductsService {
    * Admin edit of any listing. The Admin may edit a live, suspended or archived
    * listing, and the listing status stays as it is; `review` changes status.
    */
-  async updateOnBehalfOf(productId: string, actorUserId: string, input: UpdateProductDto) {
+  async updateOnBehalfOf(productId: string, actorUserId: string, input: UpdateProductDto, sessionId: string) {
     const existing = await this.prisma.product.findUnique({ where: { id: productId }, select: UPDATE_EXISTING_SELECT });
     if (!existing) throw new NotFoundException("Product not found.");
-    return this.applyUpdate(productId, existing, input, { actorUserId, role: "ADMIN" });
+    return this.applyUpdate(productId, existing, input, { actorUserId, role: "ADMIN", sessionId });
   }
 
   private async applyUpdate(
     productId: string,
     existing: UpdateExistingRow,
     input: UpdateProductDto,
-    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN" },
+    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN"; sessionId: string },
   ) {
     const { actorUserId, role } = actor;
     if (input.categoryId) await this.requireActiveCategory(input.categoryId);
@@ -706,6 +723,7 @@ export class SellerProductsService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role, sessionId: actor.sessionId });
       if (variants) await this.applyVariantPlan(tx, productId, variants);
       if (attributeValues !== undefined) {
         await tx.productAttributeValue.deleteMany({ where: { productId } });
@@ -859,7 +877,7 @@ export class SellerProductsService {
   }
 
   async submit(authorization: string | undefined, productId: string) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: {
@@ -888,6 +906,7 @@ export class SellerProductsService {
     }
     if (problems.length) throw new ConflictException(problems.join(" "));
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: "SELLER", sessionId });
       // Auto-assign the configured default reviewer, if any.
       const policyRow = (tx.platformPolicy?.findUnique ? await tx.platformPolicy.findUnique({ where: { key: "product.review.settings" }, select: { value: true } }).catch(() => null) : null);
       const defaultReviewerUserId = (policyRow?.value as any)?.defaultReviewerUserId ?? null;
@@ -933,11 +952,12 @@ export class SellerProductsService {
   }
 
   async archive(authorization: string | undefined, productId: string) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status === "ARCHIVED") throw new ConflictException("This product is already archived.");
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: "SELLER", sessionId });
       const saved = await tx.product.update({
         where: { id: productId },
         data: { status: "ARCHIVED", publishedAt: null },
@@ -953,11 +973,12 @@ export class SellerProductsService {
   }
 
   async restore(authorization: string | undefined, productId: string) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status !== "ARCHIVED") throw new ConflictException("Only archived products can be restored.");
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: "SELLER", sessionId });
       const saved = await tx.product.update({
         where: { id: productId },
         data: { status: "DRAFT", reviewNotes: null, reviewedAt: null },
@@ -978,7 +999,7 @@ export class SellerProductsService {
    * owns on the listing is removed with it.
    */
   async remove(authorization: string | undefined, productId: string) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId: seller.id },
       select: { id: true, nameEn: true, status: true, _count: { select: { orderItems: true } } },
@@ -991,17 +1012,18 @@ export class SellerProductsService {
       throw new ConflictException("This listing is waiting for Admin review. Archive it, or wait for the review before you delete it.");
     }
     try {
-      await this.prisma.$transaction([
-        this.prisma.cartItem.deleteMany({ where: { productId } }),
-        this.prisma.wishlistItem.deleteMany({ where: { productId } }),
-        this.prisma.productReview.deleteMany({ where: { productId } }),
-        this.prisma.productAttributeValue.deleteMany({ where: { productId } }),
-        this.prisma.productImage.deleteMany({ where: { productId } }),
-        this.prisma.productVariant.deleteMany({ where: { productId } }),
-        this.prisma.productChangeLog.deleteMany({ where: { productId } }),
-        this.prisma.productVersion.deleteMany({ where: { productId } }),
-        this.prisma.product.delete({ where: { id: productId } }),
-      ]);
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, { role: "SELLER", sessionId });
+        await tx.cartItem.deleteMany({ where: { productId } });
+        await tx.wishlistItem.deleteMany({ where: { productId } });
+        await tx.productReview.deleteMany({ where: { productId } });
+        await tx.productAttributeValue.deleteMany({ where: { productId } });
+        await tx.productImage.deleteMany({ where: { productId } });
+        await tx.productVariant.deleteMany({ where: { productId } });
+        await tx.productChangeLog.deleteMany({ where: { productId } });
+        await tx.productVersion.deleteMany({ where: { productId } });
+        await tx.product.delete({ where: { id: productId } });
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
         throw new ConflictException("This listing is linked to other records and cannot be deleted. Archive it instead.");
@@ -1107,27 +1129,27 @@ export class SellerProductsService {
   }
 
   async restoreVersion(authorization: string | undefined, productId: string, versionNumber: number) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true, status: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     if (product.status === "ARCHIVED") throw new ConflictException("Restore this archived product before restoring an older version.");
     if (product.status === "SUSPENDED") {
       throw new ConflictException("ANAN Admin suspended this listing. Contact seller support before restoring a version.");
     }
-    return this.applyVersionRestore(productId, versionNumber, { actorUserId: userId, role: "SELLER" });
+    return this.applyVersionRestore(productId, versionNumber, { actorUserId: userId, role: "SELLER", sessionId });
   }
 
   /** Admin restore of any listing; the listing status stays unchanged. */
-  async restoreVersionOnBehalfOf(productId: string, actorUserId: string, versionNumber: number) {
+  async restoreVersionOnBehalfOf(productId: string, actorUserId: string, versionNumber: number, sessionId: string) {
     const product = await this.prisma.product.findUnique({ where: { id: productId }, select: { id: true } });
     if (!product) throw new NotFoundException("Product not found.");
-    return this.applyVersionRestore(productId, versionNumber, { actorUserId, role: "ADMIN" });
+    return this.applyVersionRestore(productId, versionNumber, { actorUserId, role: "ADMIN", sessionId });
   }
 
   private async applyVersionRestore(
     productId: string,
     versionNumber: number,
-    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN" },
+    actor: { actorUserId: string | undefined; role: "SELLER" | "ADMIN"; sessionId: string },
   ) {
     if (!Number.isInteger(versionNumber) || versionNumber < 1) throw new ConflictException("Choose a valid version to restore.");
     const version = await this.prisma.productVersion.findFirst({
@@ -1213,6 +1235,7 @@ export class SellerProductsService {
     };
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: actor.role, sessionId: actor.sessionId });
       await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
       await this.applyVariantPlan(tx, productId, variants);
       await tx.productAttributeValue.deleteMany({ where: { productId } });
@@ -1283,7 +1306,7 @@ export class SellerProductsService {
   }
 
   async suspensionResponse(authorization: string | undefined, productId: string, message: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({ where: { id: productId, sellerId: seller.id }, select: { id: true } });
     if (!product) throw new NotFoundException("Product not found in your store.");
     const suspension = await this.prisma.productSuspension.findFirst({
@@ -1291,10 +1314,12 @@ export class SellerProductsService {
       orderBy: { suspendedAt: "desc" },
     });
     if (!suspension) throw new NotFoundException("No active suspension for this product.");
-    const updated = await this.prisma.productSuspension.update({
-      where: { id: suspension.id },
-      data: { sellerResponse: message },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, { role: "SELLER", sessionId });
+      return tx.productSuspension.update({
+        where: { id: suspension.id },
+        data: { sellerResponse: message },
+      });
     });
-    return updated;
   }
 }

@@ -35,7 +35,7 @@ export class RecoveryController {
 
   @Patch(":id/retry")
   async retry(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return this.recovery.retry(id);
+    const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    return this.recovery.retry(id, actor.sessionId);
   }
 }

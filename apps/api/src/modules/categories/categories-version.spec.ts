@@ -89,6 +89,20 @@ function makeFake() {
 
   const prisma: any = {
     $queryRaw: async () => [],
+    $executeRaw: async () => 1,
+    // In-transaction session guard: the Admin session stays live.
+    customerSession: {
+      findFirst: async () => ({
+        id: "sess_admin",
+        userId: "admin_1",
+        user: {
+          id: "admin_1",
+          role: "ADMIN",
+          isSuperAdmin: false,
+          adminPermissions: [{ permission: "catalog:manage" }],
+        },
+      }),
+    },
     $transaction: async (fn: (tx: any) => Promise<unknown>) => fn(prisma),
     category: {
       findUnique: async ({ where, select }: any) => {
@@ -196,7 +210,7 @@ function makeFake() {
 
 function makeService(accessOverride?: { require: () => Promise<{ id: string }> }) {
   const fake = makeFake();
-  const access = accessOverride ?? { require: async () => ({ id: "admin_1" }) };
+  const access = accessOverride ?? { require: async () => ({ id: "admin_1", sessionId: "sess_admin" }) };
   const service = new CategoriesService(fake.prisma, access as any);
   return { service, ...fake };
 }

@@ -145,7 +145,12 @@ export class AnalyticsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** Writes the buffered counters and prunes rows past the retention window. */
+  /**
+   * Writes the buffered counters and prunes rows past the retention window.
+   * Session-guard exception: timer/shutdown cron write of anonymous
+   * aggregates with no user session; getAdminOverview also flushes before
+   * its (any-admin-checked) read so the dashboard is not stale.
+   */
   async flush(): Promise<{ pageviews: number; vitals: number; api: number }> {
     const snapshot = this.aggregator.drain();
 

@@ -10,6 +10,7 @@ import { withSerializableRetry } from "../../database/serializable-retry";
 import { CatalogQueryDto } from "../catalog/dto/catalog-query.dto";
 import { CatalogService } from "../catalog/catalog.service";
 import { CmsMediaStorageService } from "./cms-media-storage.service";
+import { lockAdminSessionForWrite, recheckAdminSessionForWrite } from "../customers/customer-session";
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -45,7 +46,7 @@ const TRANSLATION_FIELDS: Record<CmsEntity, string[]> = {
   announcements: ["title", "message", "ctaText"],
 };
 
-type AdminContext = { userId: string; canManage: boolean; canReview: boolean; canPublish: boolean };
+type AdminContext = { userId: string; sessionId: string; canManage: boolean; canReview: boolean; canPublish: boolean };
 type AnyRecord = Record<string, unknown>;
 
 const has = (input: AnyRecord, key: string) => Object.prototype.hasOwnProperty.call(input, key);
@@ -173,6 +174,7 @@ export class CmsService {
     const has = (name: (typeof ADMIN_PERMISSIONS)[keyof typeof ADMIN_PERMISSIONS]) => hasAdminPermission(actor, name);
     return {
       userId: actor.id,
+      sessionId: actor.sessionId,
       canManage: has(ADMIN_PERMISSIONS.CONTENT_MANAGE),
       canReview: has(ADMIN_PERMISSIONS.CONTENT_MANAGE),
       canPublish: hasAdminPermission(actor, ADMIN_PERMISSIONS.CONTENT_MANAGE),
@@ -181,6 +183,17 @@ export class CmsService {
 
   private assertCanEdit(context: AdminContext) {
     if (!context.canManage && !context.canReview && !context.canPublish) throw new ForbiddenException("Content editing permission is required.");
+  }
+
+  /** In-transaction re-check: a session revoked (or permission removed) after
+   * the upfront adminContext check must not finish the write. */
+  private async guardWrite(tx: Parameters<typeof lockAdminSessionForWrite>[0], context: AdminContext) {
+    await lockAdminSessionForWrite(tx, context.sessionId, ADMIN_PERMISSIONS.CONTENT_MANAGE);
+  }
+
+  /** Pre-send re-check for external storage writes that cannot share the DB tx. */
+  private async recheckWrite(context: AdminContext) {
+    await recheckAdminSessionForWrite(this.prisma, context.sessionId, ADMIN_PERMISSIONS.CONTENT_MANAGE);
   }
 
   private assertStatusPermission(status: CmsStatusValue, context: AdminContext) {
@@ -507,6 +520,7 @@ export class CmsService {
     assertWindow(data.startAt as Date | null | undefined, data.endAt as Date | null | undefined);
     if (entity === "sections" && data.surface === "PAGE" && !data.pageId) throw new BadRequestException("Page sections need a page.");
     const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.guardWrite(tx, context);
       const created = await this.model(entity, tx).create({ data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
       await this.snapshotInTx(tx, entity, String(created.id), created, context.userId, "Created");
       await this.syncUsage(entity, String(created.id), data, tx);
@@ -533,6 +547,7 @@ export class CmsService {
       (data.endAt as Date | null | undefined) ?? (existing.endAt as Date | null | undefined),
     );
     const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.guardWrite(tx, context);
       await this.snapshotInTx(tx, entity, id, existing, context.userId, "Before edit");
       const updated = await this.model(entity, tx).update({ where: { id }, data: data as never }).catch((error: unknown) => this.rethrowUnique(error, entity));
       await this.syncUsage(entity, id, data, tx);
@@ -550,14 +565,18 @@ export class CmsService {
     const existing = await this.model(entity).findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Content not found.");
     if (existing.status === "DRAFT") {
-      await this.model(entity).delete({ where: { id } });
-      await this.prisma.cmsMediaUsage.deleteMany({ where: { entityType: ENTITY_TYPE[entity], entityId: id } });
-      await this.prisma.cmsTranslation.deleteMany({ where: { entityType: ENTITY_TYPE[entity], entityId: id } });
-      await this.audit(context.userId, "CMS_DELETE", ENTITY_TYPE[entity], id);
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, context);
+        await this.model(entity, tx).delete({ where: { id } });
+        await tx.cmsMediaUsage.deleteMany({ where: { entityType: ENTITY_TYPE[entity], entityId: id } });
+        await tx.cmsTranslation.deleteMany({ where: { entityType: ENTITY_TYPE[entity], entityId: id } });
+        await this.audit(context.userId, "CMS_DELETE", ENTITY_TYPE[entity], id, undefined, tx);
+      });
       return { deleted: true };
     }
     this.assertStatusPermission("ARCHIVED", context);
     await withSerializableRetry(this.prisma, async (tx) => {
+      await this.guardWrite(tx, context);
       await this.snapshotInTx(tx, entity, id, existing, context.userId, "Before archive");
       await this.model(entity, tx).update({ where: { id }, data: { status: "ARCHIVED" } });
       await this.audit(context.userId, "CMS_ARCHIVE", ENTITY_TYPE[entity], id, undefined, tx);
@@ -584,6 +603,7 @@ export class CmsService {
     if (action === "schedule") data.startAt = dateValue(input, "startAt") ?? existing.startAt;
     if (status !== "PUBLISHED" && status !== "SCHEDULED") delete data.publishedAt;
     const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.guardWrite(tx, context);
       await this.snapshotInTx(tx, entity, id, existing, context.userId, `Before ${action}`);
       const updated = await this.model(entity, tx).update({ where: { id }, data: data as never });
       await this.audit(context.userId, `CMS_${action.toUpperCase()}`, ENTITY_TYPE[entity], id, { notes: clean(input.notes, 500) }, tx);
@@ -623,6 +643,7 @@ export class CmsService {
       data.status = "DRAFT";
     }
     const record = await withSerializableRetry(this.prisma, async (tx) => {
+      await this.guardWrite(tx, context);
       await this.snapshotInTx(tx, entity, id, existing, context.userId, `Before restoring revision ${revision}`);
       const updated = await this.model(entity, tx).update({ where: { id }, data: data as never });
       await this.syncUsage(entity, id, data, tx);
@@ -724,19 +745,30 @@ export class CmsService {
   async uploadMedia(authorization: string | undefined, input: AnyRecord) {
     const context = await this.adminContext(authorization);
     this.assertCanEdit(context);
+    await this.recheckWrite(context);
     const stored = await this.storage.save({ fileName: clean(input.fileName, 200) ?? undefined, dataUrl: clean(input.dataUrl, 25_000_000) ?? undefined });
-    const asset = await this.prisma.cmsMediaAsset.create({
-      data: {
-        kind: stored.kind, storageKey: stored.storageKey, url: "", fileName: this.storage.originalName(clean(input.fileName, 200) ?? undefined),
-        contentType: stored.contentType, sizeBytes: stored.sizeBytes, checksum: stored.checksum,
-        altText: clean(input.altText, 300), caption: clean(input.caption, 300), copyright: clean(input.copyright, 200),
-        folderId: clean(input.folderId, 64), thumbnailUrl: stored.kind === "IMAGE" ? "" : null,
-      },
-    });
-    const url = `/api/cms/media/${asset.id}`;
-    const updated = await this.prisma.cmsMediaAsset.update({ where: { id: asset.id }, data: { url, thumbnailUrl: stored.kind === "IMAGE" ? url : null } });
-    await this.audit(context.userId, "CMS_MEDIA_UPLOAD", "MEDIA_ASSET", asset.id, { kind: stored.kind, sizeBytes: stored.sizeBytes });
-    return updated;
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, context);
+        const asset = await tx.cmsMediaAsset.create({
+          data: {
+            kind: stored.kind, storageKey: stored.storageKey, url: "", fileName: this.storage.originalName(clean(input.fileName, 200) ?? undefined),
+            contentType: stored.contentType, sizeBytes: stored.sizeBytes, checksum: stored.checksum,
+            altText: clean(input.altText, 300), caption: clean(input.caption, 300), copyright: clean(input.copyright, 200),
+            folderId: clean(input.folderId, 64), thumbnailUrl: stored.kind === "IMAGE" ? "" : null,
+          },
+        });
+        const url = `/api/cms/media/${asset.id}`;
+        const updated = await tx.cmsMediaAsset.update({ where: { id: asset.id }, data: { url, thumbnailUrl: stored.kind === "IMAGE" ? url : null } });
+        await this.audit(context.userId, "CMS_MEDIA_UPLOAD", "MEDIA_ASSET", asset.id, { kind: stored.kind, sizeBytes: stored.sizeBytes }, tx);
+        return updated;
+      });
+    } catch (error) {
+      // The DB write was refused (e.g. session revoked mid-upload): do not
+      // leave an orphaned file behind.
+      await this.storage.remove(stored.storageKey).catch(() => undefined);
+      throw error;
+    }
   }
 
   async updateMedia(authorization: string | undefined, id: string, input: AnyRecord) {
@@ -744,18 +776,21 @@ export class CmsService {
     this.assertCanEdit(context);
     const existing = await this.prisma.cmsMediaAsset.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Media asset not found.");
-    const record = await this.prisma.cmsMediaAsset.update({
-      where: { id },
-      data: {
-        ...(has(input, "altText") ? { altText: clean(input.altText, 300) } : {}),
-        ...(has(input, "caption") ? { caption: clean(input.caption, 300) } : {}),
-        ...(has(input, "copyright") ? { copyright: clean(input.copyright, 200) } : {}),
-        ...(has(input, "folderId") ? { folderId: clean(input.folderId, 64) } : {}),
-        ...(has(input, "fileName") && clean(input.fileName, 200) ? { fileName: this.storage.originalName(clean(input.fileName, 200) ?? undefined) } : {}),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      const record = await tx.cmsMediaAsset.update({
+        where: { id },
+        data: {
+          ...(has(input, "altText") ? { altText: clean(input.altText, 300) } : {}),
+          ...(has(input, "caption") ? { caption: clean(input.caption, 300) } : {}),
+          ...(has(input, "copyright") ? { copyright: clean(input.copyright, 200) } : {}),
+          ...(has(input, "folderId") ? { folderId: clean(input.folderId, 64) } : {}),
+          ...(has(input, "fileName") && clean(input.fileName, 200) ? { fileName: this.storage.originalName(clean(input.fileName, 200) ?? undefined) } : {}),
+        },
+      });
+      await this.audit(context.userId, "CMS_MEDIA_UPDATE", "MEDIA_ASSET", id, undefined, tx);
+      return record;
     });
-    await this.audit(context.userId, "CMS_MEDIA_UPDATE", "MEDIA_ASSET", id);
-    return record;
   }
 
   async replaceMedia(authorization: string | undefined, id: string, input: AnyRecord) {
@@ -763,18 +798,29 @@ export class CmsService {
     this.assertCanEdit(context);
     const existing = await this.prisma.cmsMediaAsset.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Media asset not found.");
+    await this.recheckWrite(context);
     const stored = await this.storage.save({ fileName: clean(input.fileName, 200) ?? existing.fileName, dataUrl: clean(input.dataUrl, 25_000_000) ?? undefined });
-    const record = await this.prisma.cmsMediaAsset.update({
-      where: { id },
-      data: {
-        kind: stored.kind, storageKey: stored.storageKey, contentType: stored.contentType,
-        sizeBytes: stored.sizeBytes, checksum: stored.checksum,
-        approvalStatus: "PENDING", approvedById: null, approvedByAt: null,
-        fileName: this.storage.originalName(clean(input.fileName, 200) ?? existing.fileName),
-      },
-    });
+    let record;
+    try {
+      record = await this.prisma.$transaction(async (tx) => {
+        await this.guardWrite(tx, context);
+        const updated = await tx.cmsMediaAsset.update({
+          where: { id },
+          data: {
+            kind: stored.kind, storageKey: stored.storageKey, contentType: stored.contentType,
+            sizeBytes: stored.sizeBytes, checksum: stored.checksum,
+            approvalStatus: "PENDING", approvedById: null, approvedByAt: null,
+            fileName: this.storage.originalName(clean(input.fileName, 200) ?? existing.fileName),
+          },
+        });
+        await this.audit(context.userId, "CMS_MEDIA_REPLACE", "MEDIA_ASSET", id, undefined, tx);
+        return updated;
+      });
+    } catch (error) {
+      await this.storage.remove(stored.storageKey).catch(() => undefined);
+      throw error;
+    }
     await this.storage.remove(existing.storageKey);
-    await this.audit(context.userId, "CMS_MEDIA_REPLACE", "MEDIA_ASSET", id);
     return record;
   }
 
@@ -786,8 +832,11 @@ export class CmsService {
     if (asset._count.usages > 0) {
       throw new ConflictException(`This file is used in ${asset._count.usages} place${asset._count.usages === 1 ? "" : "s"}. Remove those references before deleting it.`);
     }
-    await this.prisma.cmsMediaAsset.update({ where: { id }, data: { archivedAt: new Date() } });
-    await this.audit(context.userId, "CMS_MEDIA_ARCHIVE", "MEDIA_ASSET", id);
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      await tx.cmsMediaAsset.update({ where: { id }, data: { archivedAt: new Date() } });
+      await this.audit(context.userId, "CMS_MEDIA_ARCHIVE", "MEDIA_ASSET", id, undefined, tx);
+    });
     return { archived: true };
   }
 
@@ -807,14 +856,17 @@ export class CmsService {
       throw new BadRequestException('decision must be "APPROVE" or "REJECT".');
     }
     const approved = decision.startsWith("APPROVE");
-    const record = await this.prisma.cmsMediaAsset.update({
-      where: { id },
-      data: approved
-        ? { approvalStatus: "APPROVED", approvedById: context.userId, approvedByAt: new Date() }
-        : { approvalStatus: "REJECTED", approvedById: context.userId, approvedByAt: new Date() },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      const record = await tx.cmsMediaAsset.update({
+        where: { id },
+        data: approved
+          ? { approvalStatus: "APPROVED", approvedById: context.userId, approvedByAt: new Date() }
+          : { approvalStatus: "REJECTED", approvedById: context.userId, approvedByAt: new Date() },
+      });
+      await this.audit(context.userId, approved ? "CMS_MEDIA_APPROVE" : "CMS_MEDIA_REJECT", "MEDIA_ASSET", id, { fileName: existing.fileName }, tx);
+      return record;
     });
-    await this.audit(context.userId, approved ? "CMS_MEDIA_APPROVE" : "CMS_MEDIA_REJECT", "MEDIA_ASSET", id, { fileName: existing.fileName });
-    return record;
   }
 
   async createFolder(authorization: string | undefined, input: AnyRecord) {
@@ -823,22 +875,28 @@ export class CmsService {
     const name = requiredText(input, "name", "Folder name", 80);
     const slug = slugValue(input, "slug", false) ?? name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80);
     if (!slug) throw new BadRequestException("Folder name must contain letters or numbers.");
-    const folder = await this.prisma.cmsMediaFolder.create({
-      data: { name, slug, parentId: clean(input.parentId, 64), sortOrder: number(input, "sortOrder", 0, 999) ?? 0 },
-    }).catch((error: unknown) => {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new ConflictException("A folder with that name already exists.");
-      throw error;
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      const folder = await tx.cmsMediaFolder.create({
+        data: { name, slug, parentId: clean(input.parentId, 64), sortOrder: number(input, "sortOrder", 0, 999) ?? 0 },
+      }).catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw new ConflictException("A folder with that name already exists.");
+        throw error;
+      });
+      await this.audit(context.userId, "CMS_FOLDER_CREATE", "MEDIA_FOLDER", folder.id, undefined, tx);
+      return folder;
     });
-    await this.audit(context.userId, "CMS_FOLDER_CREATE", "MEDIA_FOLDER", folder.id);
-    return folder;
   }
 
   async deleteFolder(authorization: string | undefined, id: string) {
     const context = await this.adminContext(authorization);
     this.assertCanEdit(context);
-    await this.prisma.cmsMediaAsset.updateMany({ where: { folderId: id }, data: { folderId: null } });
-    await this.prisma.cmsMediaFolder.delete({ where: { id } });
-    await this.audit(context.userId, "CMS_FOLDER_DELETE", "MEDIA_FOLDER", id);
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      await tx.cmsMediaAsset.updateMany({ where: { folderId: id }, data: { folderId: null } });
+      await tx.cmsMediaFolder.delete({ where: { id } });
+      await this.audit(context.userId, "CMS_FOLDER_DELETE", "MEDIA_FOLDER", id, undefined, tx);
+    });
     return { deleted: true };
   }
 
@@ -877,9 +935,12 @@ export class CmsService {
       ...(has(input, "isActive") ? { isActive: flag(input, "isActive") } : {}),
       ...(has(input, "sortOrder") ? { sortOrder: number(input, "sortOrder", 0, 999) } : {}),
     };
-    const record = await this.prisma.category.update({ where: { id }, data: data as never });
-    await this.audit(context.userId, "CMS_CATEGORY_CONTENT_UPDATE", "CATEGORY", id, { fields: Object.keys(data) });
-    return record;
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      const record = await tx.category.update({ where: { id }, data: data as never });
+      await this.audit(context.userId, "CMS_CATEGORY_CONTENT_UPDATE", "CATEGORY", id, { fields: Object.keys(data) }, tx);
+      return record;
+    });
   }
 
   async getSettings(authorization?: string) {
@@ -893,11 +954,14 @@ export class CmsService {
     this.assertCanEdit(context);
     if (!["site.header", "site.footer", "site.seo"].includes(key)) throw new BadRequestException("Unknown CMS setting.");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw new BadRequestException("Setting value must be an object.");
-    const record = await this.prisma.cmsSetting.upsert({
-      where: { key }, create: { key, value: value as Prisma.InputJsonValue }, update: { value: value as Prisma.InputJsonValue },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, context);
+      const record = await tx.cmsSetting.upsert({
+        where: { key }, create: { key, value: value as Prisma.InputJsonValue }, update: { value: value as Prisma.InputJsonValue },
+      });
+      await this.audit(context.userId, "CMS_SETTING_UPDATE", "SETTING", key, undefined, tx);
+      return record;
     });
-    await this.audit(context.userId, "CMS_SETTING_UPDATE", "SETTING", key);
-    return record;
   }
 
   async auditLog(authorization?: string) {

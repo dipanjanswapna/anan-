@@ -71,10 +71,19 @@ describe("SteadfastAccountsService central account", () => {
       },
       courierApiHealthLog: { create: jest.fn().mockResolvedValue({}) },
       adminAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      $executeRaw: jest.fn(async () => [{ locked: true }]),
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          id: "session-1",
+          userId: "admin-1",
+          user: { id: "admin-1", role: "ADMIN", isSuperAdmin: false, adminPermissions: [{ permission: "platform:manage" }] },
+        })),
+      },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
     const http = { ping: jest.fn().mockResolvedValue({ ok: true, statusCode: 200, data: {}, message: null, latencyMs: 5 }), balance: jest.fn().mockResolvedValue({ ok: true, statusCode: 200, data: {}, message: null, latencyMs: 7 }) };
     const service = new SteadfastAccountsService(prisma as never, http as never);
-    const result = await service.test("admin-1", "acc-1");
+    const result = await service.test({ userId: "admin-1", sessionId: "session-1" }, "acc-1");
     expect(http.ping).toHaveBeenCalledTimes(1);
     expect(http.balance).toHaveBeenCalledTimes(1);
     expect(result.ok).toBe(true);
@@ -103,13 +112,22 @@ describe("SteadfastAccountsService central account", () => {
       },
       courierApiHealthLog: { create: jest.fn().mockResolvedValue({}) },
       adminAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      $executeRaw: jest.fn(async () => [{ locked: true }]),
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          id: "session-1",
+          userId: "admin-1",
+          user: { id: "admin-1", role: "ADMIN", isSuperAdmin: false, adminPermissions: [{ permission: "platform:manage" }] },
+        })),
+      },
+      $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
     };
     const http = {
       ping: jest.fn().mockResolvedValue({ ok: true, statusCode: 200, data: {}, message: null, latencyMs: 5 }),
       balance: jest.fn().mockResolvedValue({ ok: false, statusCode: 401, data: null, message: "Steadfast refused the API key or secret key.", latencyMs: 7 }),
     };
     const service = new SteadfastAccountsService(prisma as never, http as never);
-    const result = await service.test("admin-1", "acc-1");
+    const result = await service.test({ userId: "admin-1", sessionId: "session-1" }, "acc-1");
     expect(result.ok).toBe(false);
     expect(result.account.token.health).toBe("FAILED");
     expect(JSON.stringify(result)).not.toContain(creds.STEADFAST_API_KEY);

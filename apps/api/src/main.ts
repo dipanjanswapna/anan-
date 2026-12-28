@@ -10,6 +10,7 @@ import { createApiRateLimitMiddleware, LocalIpRateLimiter } from "./modules/auth
 import { AuthRateLimitService } from "./modules/auth/auth-rate-limit.service";
 import { PrismaService } from "./database/prisma.service";
 import { installRequestBodyLimits } from "./modules/media/upload-limits";
+import { evaluateMediaStorage } from "./modules/media/media-storage-preflight";
 import { captureServerError, flushSentry, initSentry } from "./observability/sentry";
 
 async function bootstrap(): Promise<void> {
@@ -23,6 +24,32 @@ async function bootstrap(): Promise<void> {
   // per process (KI-076).
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false });
   const config = app.get(ConfigService);
+
+  // Production local-media preflight (KI-091 plan item 8). Warn loudly and
+  // flag /health/ready degraded when production would store uploads on local
+  // disk only; refuse to boot only when the owner opts in with
+  // MEDIA_STORAGE_STRICT=true, so a production env that legitimately lacks
+  // storage vars yet is not crashed by this check.
+  const mediaStorage = evaluateMediaStorage(process.env);
+  if (mediaStorage.degraded) {
+    Logger.error(
+      JSON.stringify({
+        event: "media_storage_degraded",
+        driver: mediaStorage.driver,
+        strict: mediaStorage.strict,
+        missingEnvNames: mediaStorage.missing,
+        message: mediaStorage.message,
+      }),
+      "Bootstrap",
+    );
+    if (mediaStorage.strict) {
+      throw new Error(
+        "MEDIA_STORAGE_STRICT=true and production media storage is local-only; refusing to start. Configure object storage (see missingEnvNames in the media_storage_degraded log line) or unset MEDIA_STORAGE_STRICT.",
+      );
+    }
+  } else {
+    Logger.log(mediaStorage.message, "Bootstrap");
+  }
 
   installRequestBodyLimits(app, {
     globalLimit: config.get<string>("API_BODY_LIMIT", "1mb"),

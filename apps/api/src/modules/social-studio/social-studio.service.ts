@@ -15,7 +15,23 @@ import {
   SuspendSocialUserDto, UpdateSocialPostDto, VerifySocialCreatorDto,
 } from "./dto/social-platform.dto";
 import { SocialMediaStorageService } from "./social-media-storage.service";
-import { ensureCreatorProfile } from "./creator-profile";
+import { SocialAttributionService } from "./social-attribution.service";
+import { candidateHandles, displayNameFor, ensureCreatorProfile, handleSeed } from "./creator-profile";
+import {
+  lockAdminSessionForWrite,
+  lockSessionForWrite,
+  recheckAdminSessionForWrite,
+  recheckSessionForWrite,
+} from "../customers/customer-session";
+
+/**
+ * Caller identity for a social write. `role` is the role the upfront check
+ * accepted (CUSTOMER or SELLER for user routes; the viewer's actual role for
+ * optional-auth engagement writes), so the in-transaction guard can mirror
+ * that check exactly instead of accepting any live session.
+ */
+type SocialUserContext = { userId: string; sessionId: string; role: string };
+type SocialAdminContext = { userId: string; sessionId: string };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const mediaPath = (id: string) => `/api/social/media/${encodeURIComponent(id)}`;
@@ -43,7 +59,12 @@ export class SocialStudioService {
     private readonly mediaStorage: SocialMediaStorageService,
     @Optional() private readonly socialAi = new SocialAiClient(),
     @Optional() private readonly access?: AdminAccessService,
+    @Optional() private readonly attribution?: SocialAttributionService,
   ) {}
+
+  private attributionService(): SocialAttributionService {
+    return this.attribution ?? new SocialAttributionService(this.prisma);
+  }
 
   /**
    * Caption and hashtag ideas from the advisory Social Intelligence service.
@@ -54,11 +75,15 @@ export class SocialStudioService {
     authorization: string | undefined,
     input: { topic: string; tone?: "friendly" | "short"; language?: "en" | "bn"; categories?: string[] },
   ) {
-    const userId = await this.userContext(authorization);
-    await this.enforceSocialRateLimit(userId, "ASSISTANT_CAPTION", 10);
+    const context = await this.userContext(authorization);
+    await this.enforceSocialRateLimit(context, "ASSISTANT_CAPTION", 10);
     if (!this.socialAi.configured) {
       throw new ServiceUnavailableException("The caption assistant is not configured on this deployment.");
     }
+    // External AI call: re-check immediately before it, and again before the
+    // suggestions are handed back, so a session revoked in between neither
+    // spends the provider call nor receives its result.
+    await this.recheckUserWrite(context);
     const suggestion = await this.socialAi.captionSuggestions({
       topic: input.topic.trim(),
       tone: input.tone ?? "friendly",
@@ -68,44 +93,84 @@ export class SocialStudioService {
     if (!suggestion) {
       throw new ServiceUnavailableException("The caption assistant did not answer. Try again in a moment.");
     }
+    await this.recheckUserWrite(context);
     return {
       ...suggestion,
       advisory: "Suggestions only. Edit them and review the product tags before you publish; nothing is posted automatically.",
     };
   }
 
-  private async userContext(authorization?: string) {
+  private async userContext(authorization?: string): Promise<SocialUserContext> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) throw new UnauthorizedException("Sign in to use Creator Studio.");
     const session = await this.prisma.customerSession.findFirst({
       where: { tokenHash: sha256(match[1]), revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true, role: { in: ["CUSTOMER", "SELLER"] } } },
-      select: { id: true, userId: true },
+      select: { id: true, userId: true, user: { select: { role: true } } },
     });
     if (!session) throw new UnauthorizedException("Your session has expired.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return session.userId;
+    return { userId: session.userId, sessionId: session.id, role: session.user.role };
   }
 
-  private async enforceSocialRateLimit(userId: string, action: string, maximum: number) {
+  /**
+   * In-transaction session re-check for social writes: the upfront context
+   * check alone leaves a window where a revoke (or deactivation, or a role
+   * change away from the role the upfront check accepted) still lets the
+   * write commit. The guard runs first inside the writing transaction,
+   * behind the same per-session lock the revoke paths take, and mirrors the
+   * upfront check exactly: user writes re-check as the captured CUSTOMER /
+   * SELLER role, admin writes still need SOCIAL_MODERATION.
+   */
+  private async guardUserWrite(
+    tx: Parameters<typeof lockSessionForWrite>[0],
+    context: SocialUserContext,
+  ): Promise<void> {
+    await lockSessionForWrite(tx, context.sessionId, { role: context.role });
+  }
+
+  /** Short re-check transaction before an external call / no-write return. */
+  private async recheckUserWrite(context: SocialUserContext): Promise<void> {
+    await recheckSessionForWrite(this.prisma, context.sessionId, { role: context.role });
+  }
+
+  private async guardAdminWrite(
+    tx: Parameters<typeof lockAdminSessionForWrite>[0],
+    context: SocialAdminContext,
+  ): Promise<void> {
+    await lockAdminSessionForWrite(tx, context.sessionId, ADMIN_PERMISSIONS.SOCIAL_MODERATION);
+  }
+
+  private async recheckAdminWrite(context: SocialAdminContext): Promise<void> {
+    await recheckAdminSessionForWrite(this.prisma, context.sessionId, ADMIN_PERMISSIONS.SOCIAL_MODERATION);
+  }
+
+  private async enforceSocialRateLimit(context: SocialUserContext, action: string, maximum: number) {
+    const { userId } = context;
     const now = new Date();
     const windowStart = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
-    // Buckets are only meaningful for the current minute, but the unique index
-    // means they are never reused. Prune this user's stale buckets so the table
-    // cannot grow without bound.
-    await this.prisma.socialRateLimitBucket.deleteMany({
-      where: { userId, action, windowStart: { lt: new Date(now.getTime() - 60 * 60 * 1000) } },
-    });
-    const bucket = await this.prisma.socialRateLimitBucket.upsert({
-      where: { userId_action_windowStart: { userId, action, windowStart } },
-      create: { userId, action, windowStart, count: 1 },
-      update: { count: { increment: 1 } },
-      select: { count: true },
+    // The bucket increment is itself a write for this session, so it takes
+    // the same in-transaction guard as the write it rate-limits.
+    const bucket = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      // Buckets are only meaningful for the current minute, but the unique index
+      // means they are never reused. Prune this user's stale buckets so the table
+      // cannot grow without bound.
+      await tx.socialRateLimitBucket.deleteMany({
+        where: { userId, action, windowStart: { lt: new Date(now.getTime() - 60 * 60 * 1000) } },
+      });
+      return tx.socialRateLimitBucket.upsert({
+        where: { userId_action_windowStart: { userId, action, windowStart } },
+        create: { userId, action, windowStart, count: 1 },
+        update: { count: { increment: 1 } },
+        select: { count: true },
+      });
     });
     if (bucket.count > maximum) throw new HttpException("You are doing that too often. Please try again in a minute.", HttpStatus.TOO_MANY_REQUESTS);
   }
 
-  private async adminContext(authorization?: string) {
-    return (await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.SOCIAL_MODERATION)).id;
+  private async adminContext(authorization?: string): Promise<SocialAdminContext> {
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.SOCIAL_MODERATION);
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   private adminAccess(): AdminAccessService {
@@ -117,25 +182,75 @@ export class SocialStudioService {
    * on first use instead of asking for a separate Creator Profile step.
    */
   private async creatorContext(authorization?: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
     const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: context.userId },
       select: { id: true, name: true, phone: true, email: true },
     });
     if (!user) throw new UnauthorizedException("Please sign in to continue.");
     const creator = await ensureCreatorProfile(this.prisma, user);
-    return { id: creator.id, userId: creator.userId, handle: creator.handle, displayName: creator.displayName };
+    return { id: creator.id, userId: creator.userId, handle: creator.handle, displayName: creator.displayName, sessionId: context.sessionId, role: context.role };
   }
 
-  private async logModeration(adminUserId: string, targetType: string, targetId: string, action: string, notes?: string | null, metadata?: Record<string, unknown>) {
-    await this.prisma.socialModerationAction.create({ data: { adminUserId, targetType, targetId, action, notes: notes?.trim() || null, metadata: (metadata ?? undefined) as never } });
-    await this.prisma.adminAuditLog.create({ data: { actorUserId: adminUserId, action: "SOCIAL_" + action, targetType, targetId, metadata: { notes: notes?.trim() || null, ...(metadata ?? {}) } } });
+  /**
+   * Creator context for write routes. First-use provisioning mints the
+   * creator profile, which is itself a write, so it runs behind the session
+   * guard in its own transaction instead of before any guard could refuse a
+   * session revoked after the upfront check. Read routes keep the plain
+   * creatorContext above.
+   */
+  private async creatorContextForWrite(authorization?: string) {
+    const context = await this.userContext(authorization);
+    const user = await this.prisma.user.findUnique({
+      where: { id: context.userId },
+      select: { id: true, name: true, phone: true, email: true },
+    });
+    if (!user) throw new UnauthorizedException("Please sign in to continue.");
+    // Provision inside the guarded transaction, but pick a free handle from
+    // the candidate list up front: ensureCreatorProfile's create-and-retry
+    // loop cannot run here, because a unique-violation aborts the whole
+    // Postgres transaction. A create that still loses a race retries the
+    // whole guarded transaction (which then sees the winner's row).
+    const profileSelect = { id: true, userId: true, handle: true, displayName: true, verifiedAt: true } as const;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const creator = await this.prisma.$transaction(async (tx) => {
+          await this.guardUserWrite(tx, context);
+          const existing = await tx.creatorProfile.findUnique({ where: { userId: user.id }, select: profileSelect });
+          if (existing) return existing;
+          const candidates = candidateHandles(handleSeed(user));
+          const taken = new Set(
+            (await tx.creatorProfile.findMany({ where: { handle: { in: candidates } }, select: { handle: true } }))
+              .map((row) => row.handle),
+          );
+          const handle = candidates.find((candidate) => !taken.has(candidate));
+          if (!handle) throw new Error("Could not allocate a unique creator handle for this account.");
+          return tx.creatorProfile.create({
+            data: { userId: user.id, handle, displayName: displayNameFor(user) },
+            select: profileSelect,
+          });
+        });
+        return { id: creator.id, userId: creator.userId, handle: creator.handle, displayName: creator.displayName, sessionId: context.sessionId, role: context.role };
+      } catch (error) {
+        const uniqueViolation =
+          typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code === "P2002";
+        if (!uniqueViolation || attempt >= 2) throw error;
+      }
+    }
   }
 
-  private async syncTaxonomy(postId: string, creatorUserId: string, caption: string | null) {
+  private async logModeration(adminUserId: string, targetType: string, targetId: string, action: string, notes?: string | null, metadata?: Record<string, unknown>, client: Pick<PrismaService, "socialModerationAction" | "adminAuditLog"> = this.prisma) {
+    await client.socialModerationAction.create({ data: { adminUserId, targetType, targetId, action, notes: notes?.trim() || null, metadata: (metadata ?? undefined) as never } });
+    await client.adminAuditLog.create({ data: { actorUserId: adminUserId, action: "SOCIAL_" + action, targetType, targetId, metadata: { notes: notes?.trim() || null, ...(metadata ?? {}) } } });
+  }
+
+  private async syncTaxonomy(context: SocialUserContext, postId: string, creatorUserId: string, caption: string | null) {
     const tags = hashtagsIn(caption);
     const handles = mentionsIn(caption);
     await this.prisma.$transaction(async (tx) => {
+      // Hashtag/mention/notification writes after the post transaction take
+      // the same guard, so a revoke landing between the two still refuses.
+      await this.guardUserWrite(tx, context);
       const oldTags = await tx.socialPostHashtag.findMany({ where: { postId }, select: { hashtagId: true } });
       if (oldTags.length) {
         await tx.socialHashtag.updateMany({ where: { id: { in: oldTags.map((item) => item.hashtagId) } }, data: { postCount: { decrement: 1 } } });
@@ -163,7 +278,7 @@ export class SocialStudioService {
   }
 
   async myProfile(authorization?: string) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, phone: true, email: true } });
     if (!user) throw new UnauthorizedException("Please sign in to continue.");
     // Opening your own social profile is enough to claim a creator identity.
@@ -188,27 +303,34 @@ export class SocialStudioService {
   }
 
   async getSocialPreference(authorization?: string) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { socialThemePreference: true } });
     const raw = user?.socialThemePreference ?? "SYSTEM";
     return { theme: raw.toLowerCase() };
   }
 
   async updateSocialPreference(authorization: string | undefined, input: { theme: string }) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
     const normalized = String(input?.theme ?? "").toUpperCase();
     if (!["LIGHT", "DARK", "SYSTEM"].includes(normalized)) throw new BadRequestException("Theme must be light, dark or system.");
-    await this.prisma.user.update({ where: { id: userId }, data: { socialThemePreference: normalized } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.user.update({ where: { id: context.userId }, data: { socialThemePreference: normalized } });
+    });
     return { theme: normalized.toLowerCase() };
   }
 
   async saveProfile(authorization: string | undefined, input: UpsertCreatorProfileDto) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     try {
-      const profile = await this.prisma.creatorProfile.upsert({
-        where: { userId },
-        create: { userId, handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
-        update: { handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
+      const profile = await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        return tx.creatorProfile.upsert({
+          where: { userId },
+          create: { userId, handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
+          update: { handle: input.handle.toLowerCase(), displayName: input.displayName.trim(), bio: input.bio?.trim(), avatarUrl: input.avatarUrl, coverUrl: input.coverUrl },
+        });
       });
       return { ...profile, verified: Boolean(profile.verifiedAt) };
     } catch (error) {
@@ -283,7 +405,8 @@ export class SocialStudioService {
   }
 
   async creatorPostPreview(authorization: string | undefined, postId: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
     if (!creator) throw new NotFoundException("Creator profile not found.");
     const post = await this.prisma.socialPost.findFirst({
@@ -304,12 +427,17 @@ export class SocialStudioService {
     }
     const isImageKey = /\.(jpg|png|webp)$/.test(storageKey);
     if ((post.mediaType === "IMAGE") !== isImageKey) throw new ConflictException("Post media type does not match its quarantined upload.");
+    // The signed preview URL is an external capability: re-check before
+    // minting it and before handing it back.
+    await this.recheckUserWrite(context);
     const previewUrl = await this.mediaStorage.createQuarantinePreviewUrl(storageKey);
+    await this.recheckUserWrite(context);
     return { id: post.id, mediaType: post.mediaType, previewUrl, expiresInSeconds: 60 };
   }
 
   async updatePostProducts(authorization: string | undefined, postId: string, productIds: string[]) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     if (!Array.isArray(productIds) || productIds.length > 5 || new Set(productIds).size !== productIds.length) {
       throw new BadRequestException("Choose up to five different products.");
     }
@@ -323,6 +451,7 @@ export class SocialStudioService {
       if (approved.length !== productIds.length) throw new BadRequestException("Only currently approved ANAN products can be tagged.");
     }
     return this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
       // Claim the editable state before changing tags. A concurrent submit/review wins or loses atomically.
       const claimed = await tx.socialPost.updateMany({
         where: { id: postId, creatorProfileId: creator.id, status: { in: ["DRAFT", "REJECTED"] } },
@@ -364,7 +493,7 @@ export class SocialStudioService {
 
   /** Creates a multi-media draft using the local development driver. */
   async composePost(authorization: string | undefined, input: ComposeSocialPostDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     if (!input.media?.length) throw new BadRequestException("Add at least one image or video.");
     const caption = cleanText(input.caption, 3000);
     if (input.clientPostId) {
@@ -372,7 +501,12 @@ export class SocialStudioService {
         where: { creatorProfileId: creator.id, clientPostId: input.clientPostId, deletedAt: null },
         select: { id: true },
       });
-      if (existing) return this.publicPost(authorization, existing.id);
+      if (existing) {
+        // Idempotent replay returns the owner's draft: do not serve it to a
+        // session revoked after the upfront check.
+        await this.recheckUserWrite(creator);
+        return this.publicPost(authorization, existing.id);
+      }
     }
     const productIds = await this.approvedProductIds(input.productIds);
     if (!productIds.length) {
@@ -386,6 +520,10 @@ export class SocialStudioService {
     const prepared: Array<{ id: string; mediaType: "IMAGE" | "VIDEO"; mediaUrl: string; storageKey: string; altText: string | null; sortOrder: number }> = [];
     for (const [index, item] of input.media.entries()) {
       if (!item.dataBase64) throw new BadRequestException("Each attachment needs its media data.");
+      // Writing the media file is an external side effect that cannot share
+      // the database transaction: re-check immediately before each save. The
+      // post transaction below still guards the outcome write.
+      await this.recheckUserWrite(creator);
       const saved = item.mediaType === "VIDEO"
         ? await this.mediaStorage.saveLocalVideo(creator.id, item.dataBase64, item.altText)
         : await this.mediaStorage.saveLocalImage(creator.id, item.dataBase64, item.altText);
@@ -394,6 +532,7 @@ export class SocialStudioService {
     }
     const postId = randomUUID();
     const post = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
       const created = await tx.socialPost.create({
         data: {
           id: postId, creatorProfileId: creator.id, mediaType: prepared[0].mediaType, mediaUrl: prepared[0].mediaUrl,
@@ -408,7 +547,7 @@ export class SocialStudioService {
       await tx.socialPostRevision.create({ data: { postId: created.id, editorUserId: creator.userId, snapshot: { caption, audience: input.audience, productIds, mediaCount: prepared.length } } });
       return created;
     });
-    await this.syncTaxonomy(post.id, creator.userId, caption);
+    await this.syncTaxonomy(creator, post.id, creator.userId, caption);
     return {
       ...post,
       media: post.media.map((item) => ({ ...item, mediaUrl: item.mediaUrl })),
@@ -418,7 +557,7 @@ export class SocialStudioService {
   }
 
   async myPosts(authorization?: string) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({ where: { userId }, select: { id: true } });
     if (!creator) return [];
     return this.prisma.socialPost.findMany({
@@ -433,7 +572,7 @@ export class SocialStudioService {
   }
 
   async updatePost(authorization: string | undefined, id: string, input: UpdateSocialPostDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const post = await this.prisma.socialPost.findFirst({ where: { id, creatorProfileId: creator.id, deletedAt: null }, include: { media: { orderBy: { sortOrder: "asc" } } } });
     if (!post) throw new NotFoundException("Post not found.");
     if (post.archivedAt) throw new ConflictException("Restore this post before editing it.");
@@ -444,6 +583,7 @@ export class SocialStudioService {
     const caption = input.caption === undefined ? post.caption : cleanText(input.caption, 3000);
     const nextStatus = post.status === "PUBLISHED" ? "PENDING_REVIEW" : post.status;
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
       await tx.socialPostRevision.create({ data: {
         postId: id, editorUserId: creator.userId,
         snapshot: { caption: post.caption, audience: post.audience, contentType: post.contentType, location: post.location, productIds: [] },
@@ -466,31 +606,37 @@ export class SocialStudioService {
         include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true, pricePaisa: true } } } } },
       });
     });
-    await this.syncTaxonomy(id, creator.userId, updated.caption);
+    await this.syncTaxonomy(creator, id, creator.userId, updated.caption);
     return { ...updated, hashtags: hashtagsIn(updated.caption), edited: true, republishedForReview: nextStatus === "PENDING_REVIEW" };
   }
 
   async archivePost(authorization: string | undefined, id: string, archived: boolean) {
-    const creator = await this.creatorContext(authorization);
-    const result = await this.prisma.socialPost.updateMany({
-      where: { id, creatorProfileId: creator.id, deletedAt: null }, data: { archivedAt: archived ? new Date() : null },
+    const creator = await this.creatorContextForWrite(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialPost.updateMany({
+        where: { id, creatorProfileId: creator.id, deletedAt: null }, data: { archivedAt: archived ? new Date() : null },
+      });
     });
     if (!result.count) throw new NotFoundException("Post not found.");
     return { id, archived };
   }
 
   async deletePost(authorization: string | undefined, id: string) {
-    const creator = await this.creatorContext(authorization);
-    const result = await this.prisma.socialPost.updateMany({
-      where: { id, creatorProfileId: creator.id, deletedAt: null },
-      data: { deletedAt: new Date(), archivedAt: new Date(), status: "DRAFT" },
+    const creator = await this.creatorContextForWrite(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialPost.updateMany({
+        where: { id, creatorProfileId: creator.id, deletedAt: null },
+        data: { deletedAt: new Date(), archivedAt: new Date(), status: "DRAFT" },
+      });
     });
     if (!result.count) throw new NotFoundException("Post not found.");
     return { id, deleted: true };
   }
 
   async submitPost(authorization: string | undefined, id: string) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const post = await this.prisma.socialPost.findFirst({
       where: { id, creatorProfileId: creator.id, deletedAt: null, archivedAt: null, status: { in: ["DRAFT", "REJECTED"] } },
       include: { media: { select: { id: true } }, _count: { select: { products: true } } },
@@ -500,9 +646,12 @@ export class SocialStudioService {
     if (!post._count.products) {
       throw new ConflictException("Tag at least one ANAN product before submitting this post.");
     }
-    return this.prisma.socialPost.update({
-      where: { id }, data: { status: "PENDING_REVIEW", moderationNotes: null, reviewedAt: null },
-      include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialPost.update({
+        where: { id }, data: { status: "PENDING_REVIEW", moderationNotes: null, reviewedAt: null },
+        include: { media: { orderBy: { sortOrder: "asc" } }, products: { select: { product: { select: { id: true, nameEn: true, slug: true } } } } },
+      });
     });
   }
 
@@ -564,7 +713,7 @@ export class SocialStudioService {
   }
 
   async followingFeed(authorization: string | undefined, limit?: string, cursor?: string) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     const parsed = Number(limit ?? 20);
     const take = Number.isInteger(parsed) ? Math.min(50, Math.max(1, parsed)) : 20;
     const blockedCreatorIds = await this.feedBlockFilter(userId);
@@ -735,52 +884,68 @@ export class SocialStudioService {
 
   /** Counts one play. Views are per play, not per unique viewer. */
   async recordView(authorization: string | undefined, postId: string) {
-    const viewerId = await this.optionalUserId(authorization);
+    const viewer = await this.optionalUserContext(authorization);
+    const viewerId = viewer?.userId ?? null;
     const post = await this.prisma.socialPost.findFirst({
       where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
       select: { id: true },
     });
     if (!post) throw new NotFoundException("Published post not found.");
-    if (viewerId) await this.enforceSocialRateLimit(viewerId, "VIEW", 240);
-    const updated = await this.prisma.socialPost.update({
-      where: { id: postId },
-      data: { viewCount: { increment: 1 } },
-      select: { viewCount: true },
+    if (viewer) await this.enforceSocialRateLimit(viewer, "VIEW", 240);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (viewer) await this.guardUserWrite(tx, viewer);
+      return tx.socialPost.update({
+        where: { id: postId },
+        data: { viewCount: { increment: 1 } },
+        select: { viewCount: true },
+      });
     });
     return { id: postId, viewCount: updated.viewCount };
   }
 
   /** Counts one share action so trending ranking can use it. */
   async recordShare(authorization: string | undefined, postId: string) {
-    const viewerId = await this.optionalUserId(authorization);
+    const viewer = await this.optionalUserContext(authorization);
+    const viewerId = viewer?.userId ?? null;
     const post = await this.prisma.socialPost.findFirst({
       where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
       select: { id: true, mediaUrl: true, mediaType: true, creator: { select: { userId: true } } },
     });
     if (!post) throw new NotFoundException("Published post not found.");
-    if (viewerId) await this.enforceSocialRateLimit(viewerId, "SHARE", 30);
-    const [updated] = await this.prisma.$transaction([
-      this.prisma.socialPost.update({ where: { id: postId }, data: { shareCount: { increment: 1 } }, select: { shareCount: true } }),
-      this.prisma.socialShare.create({ data: { postId, userId: viewerId ?? null, channel: "LINK" } }),
-      ...(post.creator.userId !== viewerId ? [this.prisma.socialNotification.create({ data: {
-        recipientUserId: post.creator.userId, actorUserId: viewerId ?? null, postId, type: "POST_SHARE", message: "Someone shared your post.",
-      } })] : []),
-    ]);
+    if (viewer) await this.enforceSocialRateLimit(viewer, "SHARE", 30);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (viewer) await this.guardUserWrite(tx, viewer);
+      const postUpdated = await tx.socialPost.update({ where: { id: postId }, data: { shareCount: { increment: 1 } }, select: { shareCount: true } });
+      await tx.socialShare.create({ data: { postId, userId: viewerId ?? null, channel: "LINK" } });
+      if (post.creator.userId !== viewerId) {
+        await tx.socialNotification.create({ data: {
+          recipientUserId: post.creator.userId, actorUserId: viewerId ?? null, postId, type: "POST_SHARE", message: "Someone shared your post.",
+        } });
+      }
+      return postUpdated;
+    });
     return { id: postId, shareCount: updated.shareCount, mediaUrl: post.mediaUrl, mediaType: post.mediaType };
   }
 
   async recordProductClick(authorization: string | undefined, postId: string, productId: string) {
-    const viewerId = await this.optionalUserId(authorization);
-    if (viewerId) await this.enforceSocialRateLimit(viewerId, "PRODUCT_CLICK", 60);
-    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", deletedAt: null }, select: { id: true, creator: { select: { userId: true } } } });
+    const viewer = await this.optionalUserContext(authorization);
+    const viewerId = viewer?.userId ?? null;
+    if (viewer) await this.enforceSocialRateLimit(viewer, "PRODUCT_CLICK", 60);
+    const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", deletedAt: null }, select: { id: true, creatorProfileId: true, creator: { select: { userId: true } } } });
     if (!post) throw new NotFoundException("Published post not found.");
     const tagged = await this.prisma.socialPostProduct.findUnique({ where: { postId_productId: { postId, productId } }, select: { id: true } });
     if (!tagged) throw new NotFoundException("Product is not tagged in this post.");
-    await this.prisma.$transaction([
-      this.prisma.socialPost.update({ where: { id: postId }, data: { productClickCount: { increment: 1 } } }),
-      this.prisma.socialProductClick.create({ data: { postId, productId, userId: viewerId ?? null } }),
-    ]);
-    return { postId, productId, recorded: true };
+    const minted = await this.prisma.$transaction(async (tx) => {
+      if (viewer) await this.guardUserWrite(tx, viewer);
+      await tx.socialPost.update({ where: { id: postId }, data: { productClickCount: { increment: 1 } } });
+      await tx.socialProductClick.create({ data: { postId, productId, userId: viewerId ?? null } });
+      // KI-042: the click also mints the single-use attribution token the
+      // browser carries into checkout; only its hash is stored.
+      return this.attributionService().mintForClick(tx, {
+        postId, productId, creatorProfileId: post.creatorProfileId, clickedByUserId: viewerId ?? null,
+      });
+    });
+    return { postId, productId, recorded: true, ...minted };
   }
 
   async moderationQueue(authorization: string | undefined, status?: string) {
@@ -801,7 +966,8 @@ export class SocialStudioService {
   }
 
   async processPostMedia(authorization: string | undefined, id: string) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     const post = await this.prisma.socialPost.findUnique({ where: { id }, select: { id: true, status: true, mediaType: true, mediaUrl: true } });
     if (!post) throw new NotFoundException("Post not found.");
     if (post.status !== "PENDING_REVIEW") throw new ConflictException("Only pending posts can be processed.");
@@ -809,8 +975,12 @@ export class SocialStudioService {
     try { storageKey = new URL(post.mediaUrl).pathname.split("/").filter(Boolean).map(decodeURIComponent).join("/"); }
     catch { throw new ConflictException("Post media URL is invalid."); }
     if (!storageKey.startsWith("social/quarantine/")) throw new ConflictException("Post media is not in quarantine.");
+    // External media worker: re-check immediately before the call; the
+    // transaction recording its outcome takes the in-transaction guard.
+    await this.recheckAdminWrite(admin);
     const processed = await this.mediaStorage.processQuarantinedMedia(storageKey, post.mediaType);
     await this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const updated = await tx.socialPost.updateMany({
         where: { id, status: "PENDING_REVIEW", mediaUrl: post.mediaUrl },
         data: { mediaUrl: processed.mediaUrl },
@@ -831,7 +1001,8 @@ export class SocialStudioService {
    * answer, so the caller cannot mistake a missing signal for a safe score.
    */
   async moderationScore(authorization: string | undefined, id: string) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     const post = await this.prisma.socialPost.findUnique({
       where: { id },
       select: { id: true, caption: true, creator: { select: { userId: true } } },
@@ -840,16 +1011,26 @@ export class SocialStudioService {
     if (!this.socialAi.configured) {
       throw new ServiceUnavailableException("The moderation assistant is not configured on this deployment.");
     }
+    await this.recheckAdminWrite(admin);
     const score = await this.socialAi.moderationScore({ text: post.caption ?? "" });
     if (!score) {
       throw new ServiceUnavailableException("The moderation assistant did not answer. Try again in a moment.");
     }
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: adminUserId, action: "SOCIAL_MODERATION_SCORE", targetType: "SocialPost", targetId: id,
-        metadata: { risk: score.risk, labels: score.labels, recommendedAction: score.recommendedAction },
-      },
-    }).catch(() => undefined);
+    // The audit write records the outcome behind the guard. A failed audit
+    // insert stays non-fatal as before, but a guard refusal (session revoked
+    // or permission removed during the AI call) must not hand back the score.
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: adminUserId, action: "SOCIAL_MODERATION_SCORE", targetType: "SocialPost", targetId: id,
+          metadata: { risk: score.risk, labels: score.labels, recommendedAction: score.recommendedAction },
+        },
+      });
+    }).catch((error: unknown) => {
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
+      return undefined;
+    });
     return {
       id: post.id,
       ...score,
@@ -858,9 +1039,11 @@ export class SocialStudioService {
   }
 
   async reviewPost(authorization: string | undefined, id: string, input: { action: "APPROVE" | "REJECT"; notes?: string }) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     if (!["APPROVE", "REJECT"].includes(input.action) || (input.notes?.length ?? 0) > 1000) throw new BadRequestException("Invalid moderation decision.");
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       if (input.action === "APPROVE") {
         const candidate = await tx.socialPost.findUnique({ where: { id }, select: { status: true, mediaUrl: true, creatorProfileId: true, creator: { select: { userId: true } } } });
         if (!candidate) throw new NotFoundException("Post not found.");
@@ -902,18 +1085,22 @@ export class SocialStudioService {
   }
 
   async reportPost(authorization: string | undefined, postId: string, input: { reason: string; details?: string }) {
-    const reporterUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const reporterUserId = context.userId;
     const post = await this.prisma.socialPost.findFirst({
       where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
       select: { id: true, creator: { select: { userId: true } } },
     });
     if (!post) throw new NotFoundException("Published post not found.");
     if (post.creator.userId === reporterUserId) throw new BadRequestException("You cannot report your own post.");
-    await this.enforceSocialRateLimit(reporterUserId, "REPORT", 5);
+    await this.enforceSocialRateLimit(context, "REPORT", 5);
     try {
-      return await this.prisma.socialPostReport.create({
-        data: { postId, reporterUserId, reason: input.reason as never, details: input.details?.trim() || null },
-        select: { id: true, reason: true, status: true, createdAt: true },
+      return await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        return tx.socialPostReport.create({
+          data: { postId, reporterUserId, reason: input.reason as never, details: input.details?.trim() || null },
+          select: { id: true, reason: true, status: true, createdAt: true },
+        });
       });
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") {
@@ -924,22 +1111,26 @@ export class SocialStudioService {
   }
 
   async blockCreator(authorization: string | undefined, handle: string) {
-    const blockerUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const blockerUserId = context.userId;
     const creator = await this.prisma.creatorProfile.findFirst({
       where: { handle: handle.toLowerCase(), user: { isActive: true } }, select: { id: true, userId: true },
     });
     if (!creator) throw new NotFoundException("Creator not found.");
     if (creator.userId === blockerUserId) throw new BadRequestException("You cannot block your own creator profile.");
-    await this.prisma.creatorBlock.upsert({
-      where: { blockerUserId_creatorProfileId: { blockerUserId, creatorProfileId: creator.id } },
-      create: { blockerUserId, creatorProfileId: creator.id },
-      update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.creatorBlock.upsert({
+        where: { blockerUserId_creatorProfileId: { blockerUserId, creatorProfileId: creator.id } },
+        create: { blockerUserId, creatorProfileId: creator.id },
+        update: {},
+      });
     });
     return { blocked: true, handle: handle.toLowerCase() };
   }
 
   async myBlockedCreators(authorization?: string) {
-    const blockerUserId = await this.userContext(authorization);
+    const { userId: blockerUserId } = await this.userContext(authorization);
     const blocks = await this.prisma.creatorBlock.findMany({
       where: { blockerUserId }, orderBy: { createdAt: "desc" },
       select: { createdAt: true, creator: { select: { handle: true, displayName: true, avatarUrl: true } } },
@@ -948,7 +1139,7 @@ export class SocialStudioService {
   }
 
   async creatorBlockStatus(authorization: string | undefined, handle: string) {
-    const blockerUserId = await this.userContext(authorization);
+    const { userId: blockerUserId } = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({ where: { handle: handle.toLowerCase() }, select: { id: true } });
     if (!creator) throw new NotFoundException("Creator not found.");
     const block = await this.prisma.creatorBlock.findUnique({ where: { blockerUserId_creatorProfileId: { blockerUserId, creatorProfileId: creator.id } }, select: { id: true } });
@@ -956,10 +1147,17 @@ export class SocialStudioService {
   }
 
   async unblockCreator(authorization: string | undefined, handle: string) {
-    const blockerUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const blockerUserId = context.userId;
     const creator = await this.prisma.creatorProfile.findUnique({ where: { handle: handle.toLowerCase() }, select: { id: true } });
-    if (!creator) return { blocked: false, handle: handle.toLowerCase() };
-    await this.prisma.creatorBlock.deleteMany({ where: { blockerUserId, creatorProfileId: creator.id } });
+    if (!creator) {
+      await this.recheckUserWrite(context);
+      return { blocked: false, handle: handle.toLowerCase() };
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.creatorBlock.deleteMany({ where: { blockerUserId, creatorProfileId: creator.id } });
+    });
     return { blocked: false, handle: handle.toLowerCase() };
   }
 
@@ -977,8 +1175,10 @@ export class SocialStudioService {
   }
 
   async reviewReport(authorization: string | undefined, id: string, input: { action: "DISMISS" | "HIDE_POST"; notes?: string }) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const report = await tx.socialPostReport.findUnique({ where: { id }, select: { id: true, postId: true, status: true } });
       if (!report) throw new NotFoundException("Report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
@@ -1006,15 +1206,18 @@ export class SocialStudioService {
 
 
   async followCreator(authorization: string | undefined, handle: string) {
-    const followerUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const followerUserId = context.userId;
     const creator = await this.prisma.creatorProfile.findFirst({ where: { handle: handle.toLowerCase(), user: { isActive: true } }, select: { id: true, userId: true, displayName: true } });
     if (!creator) throw new NotFoundException("Creator not found.");
-    await this.enforceSocialRateLimit(followerUserId, "FOLLOW", 20);
+    await this.enforceSocialRateLimit(context, "FOLLOW", 20);
     if (creator.userId === followerUserId) throw new BadRequestException("You cannot follow yourself.");
     const existing = await this.prisma.creatorFollow.findUnique({ where: { followerUserId_creatorProfileId: { followerUserId, creatorProfileId: creator.id } }, select: { id: true } });
+    if (existing) await this.recheckUserWrite(context);
     if (!existing) {
       try {
         await this.prisma.$transaction(async (tx) => {
+          await this.guardUserWrite(tx, context);
           await tx.creatorFollow.create({ data: { followerUserId, creatorProfileId: creator.id } });
           await tx.socialNotification.create({ data: {
             recipientUserId: creator.userId, actorUserId: followerUserId, type: "NEW_FOLLOW",
@@ -1029,15 +1232,22 @@ export class SocialStudioService {
   }
 
   async unfollowCreator(authorization: string | undefined, handle: string) {
-    const followerUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const followerUserId = context.userId;
     const creator = await this.prisma.creatorProfile.findUnique({ where: { handle: handle.toLowerCase() }, select: { id: true } });
-    if (!creator) return { following: false, handle: handle.toLowerCase() };
-    await this.prisma.creatorFollow.deleteMany({ where: { followerUserId, creatorProfileId: creator.id } });
+    if (!creator) {
+      await this.recheckUserWrite(context);
+      return { following: false, handle: handle.toLowerCase() };
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.creatorFollow.deleteMany({ where: { followerUserId, creatorProfileId: creator.id } });
+    });
     return { following: false, handle: handle.toLowerCase() };
   }
 
   async myAnalytics(authorization?: string) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     const creator = await this.prisma.creatorProfile.findUnique({
       where: { userId },
       select: { id: true, handle: true, displayName: true, createdAt: true },
@@ -1099,26 +1309,42 @@ export class SocialStudioService {
   }
 
   private async optionalUserId(authorization?: string): Promise<string | null> {
+    return (await this.optionalUserContext(authorization))?.userId ?? null;
+  }
+
+  /**
+   * Optional-auth identity for public engagement writes (view/share/click/
+   * story view). No token, or a token that is already invalid upfront, stays
+   * anonymous exactly as before. A presented live session is carried into
+   * the write so the guard can refuse attribution to a session revoked
+   * mid-request instead of silently recording it.
+   */
+  private async optionalUserContext(authorization?: string): Promise<SocialUserContext | null> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) return null;
     const session = await this.prisma.customerSession.findFirst({
       where: { tokenHash: sha256(match[1]), revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
-      select: { userId: true },
+      select: { id: true, userId: true, user: { select: { role: true } } },
     });
-    return session?.userId ?? null;
+    return session ? { userId: session.userId, sessionId: session.id, role: session.user.role } : null;
   }
 
   async toggleLike(authorization: string | undefined, postId: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } }, select: { id: true, creator: { select: { userId: true } } } });
     if (!post) throw new NotFoundException("Published post not found.");
-    await this.enforceSocialRateLimit(userId, "LIKE", 60);
+    await this.enforceSocialRateLimit(context, "LIKE", 60);
     const existing = await this.prisma.socialPostLike.findUnique({ where: { userId_postId: { userId, postId } }, select: { id: true } });
     if (existing) {
-      await this.prisma.socialPostLike.delete({ where: { id: existing.id } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        await tx.socialPostLike.delete({ where: { id: existing.id } });
+      });
       return { liked: false, likes: await this.prisma.socialPostLike.count({ where: { postId } }) };
     }
     await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
       await tx.socialPostLike.create({ data: { userId, postId } });
       if (post.creator.userId !== userId) await tx.socialNotification.create({ data: {
         recipientUserId: post.creator.userId, actorUserId: userId, postId, type: "POST_LIKE", message: "Someone liked your post.",
@@ -1128,13 +1354,14 @@ export class SocialStudioService {
   }
 
   async createComment(authorization: string | undefined, postId: string, input: { body: string; parentId?: string }) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const post = await this.prisma.socialPost.findFirst({
       where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } },
       select: { id: true, creator: { select: { userId: true } } },
     });
     if (!post) throw new NotFoundException("Published post not found.");
-    await this.enforceSocialRateLimit(userId, "COMMENT", 12);
+    await this.enforceSocialRateLimit(context, "COMMENT", 12);
     const body = input.body.trim();
     if (!body || body.length > 1000) throw new BadRequestException("Comment must be between 1 and 1000 characters.");
     if (input.parentId) {
@@ -1142,6 +1369,7 @@ export class SocialStudioService {
       if (!parent) throw new BadRequestException("The comment being replied to is not in this post.");
     }
     const created = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
       const comment = await tx.socialPostComment.create({
         data: { userId, postId, parentId: input.parentId ?? null, body, status: "PUBLISHED" },
         select: { id: true, body: true, parentId: true, status: true, createdAt: true, user: { select: { name: true } } },
@@ -1181,28 +1409,39 @@ export class SocialStudioService {
   }
 
   async toggleCommentLike(authorization: string | undefined, commentId: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const comment = await this.prisma.socialPostComment.findFirst({ where: { id: commentId, status: "PUBLISHED" }, select: { id: true } });
     if (!comment) throw new NotFoundException("Comment not found.");
     const existing = await this.prisma.socialCommentLike.findUnique({ where: { commentId_userId: { commentId, userId } }, select: { id: true } });
     if (existing) {
-      await this.prisma.socialCommentLike.delete({ where: { id: existing.id } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        await tx.socialCommentLike.delete({ where: { id: existing.id } });
+      });
       return { liked: false, likeCount: await this.prisma.socialCommentLike.count({ where: { commentId } }) };
     }
-    await this.prisma.socialCommentLike.create({ data: { commentId, userId } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.socialCommentLike.create({ data: { commentId, userId } });
+    });
     return { liked: true, likeCount: await this.prisma.socialCommentLike.count({ where: { commentId } }) };
   }
 
   async reportComment(authorization: string | undefined, commentId: string, input: { reason: string; details?: string }) {
-    const reporterUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const reporterUserId = context.userId;
     const comment = await this.prisma.socialPostComment.findFirst({ where: { id: commentId, status: "PUBLISHED", user: { isActive: true } }, select: { id: true, userId: true } });
     if (!comment) throw new NotFoundException("Comment not found.");
     if (comment.userId === reporterUserId) throw new BadRequestException("You cannot report your own comment.");
-    await this.enforceSocialRateLimit(reporterUserId, "REPORT", 5);
+    await this.enforceSocialRateLimit(context, "REPORT", 5);
     try {
-      return await this.prisma.socialCommentReport.create({
-        data: { commentId, reporterUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
-        select: { id: true, reason: true, status: true, createdAt: true },
+      return await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        return tx.socialCommentReport.create({
+          data: { commentId, reporterUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
+          select: { id: true, reason: true, status: true, createdAt: true },
+        });
       });
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You have already reported this comment.");
@@ -1217,15 +1456,19 @@ export class SocialStudioService {
   }
 
   async reportUser(authorization: string | undefined, reportedUserId: string, input: { reason: string; details?: string }) {
-    const reporterUserId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const reporterUserId = context.userId;
     if (reportedUserId === reporterUserId) throw new BadRequestException("You cannot report yourself.");
     const target = await this.prisma.user.findFirst({ where: { id: reportedUserId, isActive: true }, select: { id: true } });
     if (!target) throw new NotFoundException("User not found.");
-    await this.enforceSocialRateLimit(reporterUserId, "REPORT", 5);
+    await this.enforceSocialRateLimit(context, "REPORT", 5);
     try {
-      return await this.prisma.socialUserReport.create({
-        data: { reporterUserId, reportedUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
-        select: { id: true, reason: true, status: true, createdAt: true },
+      return await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        return tx.socialUserReport.create({
+          data: { reporterUserId, reportedUserId, reason: input.reason as never, details: cleanText(input.details, 1000) },
+          select: { id: true, reason: true, status: true, createdAt: true },
+        });
       });
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You have already reported this user.");
@@ -1234,9 +1477,11 @@ export class SocialStudioService {
   }
 
   async reviewComment(authorization: string | undefined, id: string, input: { action: "APPROVE" | "HIDE" | "REMOVE"; notes?: string }) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     const status = input.action === "APPROVE" ? "PUBLISHED" : input.action === "HIDE" ? "HIDDEN" : "REMOVED";
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const comment = await tx.socialPostComment.findUnique({ where: { id }, select: { id: true, status: true, post: { select: { creator: { select: { userId: true } } } } } });
       if (!comment) throw new NotFoundException("Comment not found.");
       if (comment.status !== "PENDING_REVIEW") throw new ConflictException("Only pending comments can be reviewed.");
@@ -1248,20 +1493,27 @@ export class SocialStudioService {
   }
 
   async toggleSave(authorization: string | undefined, postId: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const post = await this.prisma.socialPost.findFirst({ where: { id: postId, status: "PUBLISHED", creator: { user: { isActive: true } } }, select: { id: true } });
     if (!post) throw new NotFoundException("Published post not found.");
     const existing = await this.prisma.socialPostSave.findUnique({ where: { userId_postId: { userId, postId } }, select: { id: true } });
     if (existing) {
-      await this.prisma.socialPostSave.delete({ where: { id: existing.id } });
+      await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, context);
+        await tx.socialPostSave.delete({ where: { id: existing.id } });
+      });
       return { saved: false };
     }
-    await this.prisma.socialPostSave.create({ data: { userId, postId } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.socialPostSave.create({ data: { userId, postId } });
+    });
     return { saved: true };
   }
 
   async savedPosts(authorization: string | undefined) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     return this.prisma.socialPostSave.findMany({
       where: { userId, post: { status: "PUBLISHED", deletedAt: null, archivedAt: null, creator: { user: { isActive: true } } } },
       orderBy: { createdAt: "desc" }, take: 100,
@@ -1273,7 +1525,7 @@ export class SocialStudioService {
   }
 
   async notifications(authorization: string | undefined) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     return this.prisma.socialNotification.findMany({
       where: { recipientUserId: userId }, orderBy: { createdAt: "desc" }, take: 50,
       select: { id: true, type: true, message: true, readAt: true, createdAt: true, actor: { select: { name: true } }, post: { select: { id: true } } },
@@ -1281,8 +1533,12 @@ export class SocialStudioService {
   }
 
   async markNotificationRead(authorization: string | undefined, id: string) {
-    const userId = await this.userContext(authorization);
-    const result = await this.prisma.socialNotification.updateMany({ where: { id, recipientUserId: userId, readAt: null }, data: { readAt: new Date() } });
+    const context = await this.userContext(authorization);
+    const { userId } = context;
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      return tx.socialNotification.updateMany({ where: { id, recipientUserId: userId, readAt: null }, data: { readAt: new Date() } });
+    });
     if (!result.count) {
       const exists = await this.prisma.socialNotification.findFirst({ where: { id, recipientUserId: userId }, select: { id: true } });
       if (!exists) throw new NotFoundException("Notification not found.");
@@ -1376,7 +1632,7 @@ export class SocialStudioService {
   }
 
   async createStory(authorization: string | undefined, input: CreateSocialStoryDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     await this.expireStories();
     const storyType = input.storyType === "TEXT" ? "TEXT" : "MEDIA";
     const productId = input.productId?.trim() || null;
@@ -1390,23 +1646,29 @@ export class SocialStudioService {
       const textContent = cleanText(input.textContent, 600);
       if (!textContent) throw new BadRequestException("Write something for this text story.");
       const color = /^#[0-9a-f]{6}$/i.test(input.backgroundColor ?? "") ? input.backgroundColor! : "#282C3F";
-      const story = await this.prisma.socialStory.create({
-        data: {
-          creatorProfileId: creator.id, mediaType: "IMAGE", mediaUrl: "", storyType: "TEXT",
-          textContent, backgroundColor: color, caption: cleanText(input.caption, 300), productId, expiresAt,
-        },
-        select: this.storySelect(),
+      const story = await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, creator);
+        return tx.socialStory.create({
+          data: {
+            creatorProfileId: creator.id, mediaType: "IMAGE", mediaUrl: "", storyType: "TEXT",
+            textContent, backgroundColor: color, caption: cleanText(input.caption, 300), productId, expiresAt,
+          },
+          select: this.storySelect(),
+        });
       });
       return story;
     }
 
     if (!input.mediaType || !input.dataBase64) throw new BadRequestException("Choose a photo or video for this story.");
+    // External file write first (re-checked), then the guarded outcome write.
+    await this.recheckUserWrite(creator);
     const saved = input.mediaType === "VIDEO"
       ? await this.mediaStorage.saveLocalVideo(creator.id, input.dataBase64, input.caption)
       : await this.mediaStorage.saveLocalImage(creator.id, input.dataBase64, input.caption);
     const mediaId = randomUUID();
     const storyId = randomUUID();
     await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
       await tx.socialStory.create({
         data: {
           id: storyId, creatorProfileId: creator.id, mediaType: input.mediaType as never, mediaUrl: mediaPath(mediaId),
@@ -1419,34 +1681,53 @@ export class SocialStudioService {
   }
 
   async recordStoryView(authorization: string | undefined, storyId: string) {
-    const viewerId = await this.optionalUserId(authorization);
+    const viewer = await this.optionalUserContext(authorization);
+    const viewerId = viewer?.userId ?? null;
     const story = await this.prisma.socialStory.findFirst({ where: { id: storyId, status: "ACTIVE", expiresAt: { gt: new Date() } }, select: { id: true } });
     if (!story) throw new NotFoundException("Story not found.");
-    if (!viewerId) return { recorded: false };
-    await this.prisma.socialStoryView.upsert({
-      where: { storyId_viewerUserId: { storyId, viewerUserId: viewerId } }, create: { storyId, viewerUserId: viewerId }, update: {},
+    if (!viewer || !viewerId) return { recorded: false };
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, viewer);
+      await tx.socialStoryView.upsert({
+        where: { storyId_viewerUserId: { storyId, viewerUserId: viewerId } }, create: { storyId, viewerUserId: viewerId }, update: {},
+      });
     });
     return { recorded: true };
   }
 
   async deleteStory(authorization: string | undefined, storyId: string) {
-    const creator = await this.creatorContext(authorization);
-    const result = await this.prisma.socialStory.updateMany({ where: { id: storyId, creatorProfileId: creator.id }, data: { status: "REMOVED", archivedAt: new Date() } });
+    const creator = await this.creatorContextForWrite(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialStory.updateMany({ where: { id: storyId, creatorProfileId: creator.id }, data: { status: "REMOVED", archivedAt: new Date() } });
+    });
     if (!result.count) throw new NotFoundException("Story not found.");
-    await this.prisma.socialStoryHighlightItem.deleteMany({ where: { storyId } }).catch(() => undefined);
+    // Highlight cleanup stays best-effort as before, but behind its own guard;
+    // a guard refusal is not swallowed with the cleanup failures.
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      await tx.socialStoryHighlightItem.deleteMany({ where: { storyId } });
+    }).catch((error: unknown) => {
+      if (error instanceof UnauthorizedException) throw error;
+      return undefined;
+    });
     return { id: storyId, removed: true };
   }
 
   async reactToStory(authorization: string | undefined, storyId: string, emoji: string) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const allowed = ["❤️", "😍", "🔥", "👏", "😮", "😂"];
     if (!allowed.includes(emoji)) throw new BadRequestException("Choose one of the story reactions.");
     const story = await this.prisma.socialStory.findFirst({
       where: { id: storyId, status: "ACTIVE", expiresAt: { gt: new Date() }, creator: { user: { isActive: true } } }, select: { id: true },
     });
     if (!story) throw new NotFoundException("Story not found.");
-    await this.prisma.socialStoryReaction.upsert({
-      where: { storyId_userId: { storyId, userId } }, create: { storyId, userId, emoji }, update: { emoji },
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      await tx.socialStoryReaction.upsert({
+        where: { storyId_userId: { storyId, userId } }, create: { storyId, userId, emoji }, update: { emoji },
+      });
     });
     const counts = await this.prisma.socialStoryReaction.groupBy({ by: ["emoji"], where: { storyId }, _count: { id: true } });
     return { reacted: true, emoji, counts: counts.map((row) => ({ emoji: row.emoji, count: row._count.id })) };
@@ -1506,7 +1787,7 @@ export class SocialStudioService {
   }
 
   async createStoryHighlight(authorization: string | undefined, input: CreateStoryHighlightDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const title = input.title.trim().slice(0, 40);
     if (!title) throw new BadRequestException("Give this highlight a name.");
     const storyIds = [...new Set((input.storyIds ?? []).filter((id) => /^[a-z0-9-]{10,64}$/i.test(id)))].slice(0, 30);
@@ -1514,13 +1795,16 @@ export class SocialStudioService {
       ? await this.prisma.socialStory.findMany({ where: { id: { in: storyIds }, creatorProfileId: creator.id, status: { not: "REMOVED" } }, select: { id: true, mediaUrl: true }, orderBy: { createdAt: "asc" } })
       : [];
     if (storyIds.length && !stories.length) throw new BadRequestException("Choose stories from your own archive.");
-    const highlight = await this.prisma.socialStoryHighlight.create({
-      data: {
-        creatorProfileId: creator.id, title,
-        coverUrl: input.coverUrl?.trim() || stories[0]?.mediaUrl || null,
-        items: { create: stories.map((story, index) => ({ storyId: story.id, sortOrder: index })) },
-      },
-      include: { _count: { select: { items: true } } },
+    const highlight = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialStoryHighlight.create({
+        data: {
+          creatorProfileId: creator.id, title,
+          coverUrl: input.coverUrl?.trim() || stories[0]?.mediaUrl || null,
+          items: { create: stories.map((story, index) => ({ storyId: story.id, sortOrder: index })) },
+        },
+        include: { _count: { select: { items: true } } },
+      });
     }).catch((error: unknown) => {
       if (error instanceof Error && "code" in error && (error as { code?: string }).code === "P2002") throw new ConflictException("A highlight with that name already exists.");
       throw error;
@@ -1529,30 +1813,39 @@ export class SocialStudioService {
   }
 
   async addStoryToHighlight(authorization: string | undefined, highlightId: string, storyId: string) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const highlight = await this.prisma.socialStoryHighlight.findFirst({ where: { id: highlightId, creatorProfileId: creator.id }, select: { id: true } });
     if (!highlight) throw new NotFoundException("Highlight not found.");
     const story = await this.prisma.socialStory.findFirst({ where: { id: storyId, creatorProfileId: creator.id, status: { not: "REMOVED" } }, select: { id: true, mediaUrl: true } });
     if (!story) throw new NotFoundException("Story not found in your archive.");
     const count = await this.prisma.socialStoryHighlightItem.count({ where: { highlightId } });
-    await this.prisma.socialStoryHighlightItem.upsert({
-      where: { highlightId_storyId: { highlightId, storyId } },
-      create: { highlightId, storyId, sortOrder: count }, update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      await tx.socialStoryHighlightItem.upsert({
+        where: { highlightId_storyId: { highlightId, storyId } },
+        create: { highlightId, storyId, sortOrder: count }, update: {},
+      });
     });
     return { added: true };
   }
 
   async removeStoryFromHighlight(authorization: string | undefined, highlightId: string, storyId: string) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const highlight = await this.prisma.socialStoryHighlight.findFirst({ where: { id: highlightId, creatorProfileId: creator.id }, select: { id: true } });
     if (!highlight) throw new NotFoundException("Highlight not found.");
-    await this.prisma.socialStoryHighlightItem.deleteMany({ where: { highlightId, storyId } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      await tx.socialStoryHighlightItem.deleteMany({ where: { highlightId, storyId } });
+    });
     return { removed: true };
   }
 
   async deleteStoryHighlight(authorization: string | undefined, highlightId: string) {
-    const creator = await this.creatorContext(authorization);
-    const result = await this.prisma.socialStoryHighlight.deleteMany({ where: { id: highlightId, creatorProfileId: creator.id } });
+    const creator = await this.creatorContextForWrite(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialStoryHighlight.deleteMany({ where: { id: highlightId, creatorProfileId: creator.id } });
+    });
     if (!result.count) throw new NotFoundException("Highlight not found.");
     return { deleted: true };
   }
@@ -1566,12 +1859,15 @@ export class SocialStudioService {
   }
 
   async createCollection(authorization: string | undefined, input: CreateSocialCollectionDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const name = input.name.trim();
     if (!name) throw new BadRequestException("Collection name is required.");
     try {
-      return await this.prisma.socialCollection.create({
-        data: { creatorProfileId: creator.id, name, description: cleanText(input.description, 300), isPublic: input.isPublic ?? true },
+      return await this.prisma.$transaction(async (tx) => {
+        await this.guardUserWrite(tx, creator);
+        return tx.socialCollection.create({
+          data: { creatorProfileId: creator.id, name, description: cleanText(input.description, 300), isPublic: input.isPublic ?? true },
+        });
       });
     } catch (error) {
       if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new ConflictException("You already have a collection with that name.");
@@ -1580,40 +1876,50 @@ export class SocialStudioService {
   }
 
   async addCollectionItem(authorization: string | undefined, collectionId: string, postId: string) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const collection = await this.prisma.socialCollection.findFirst({ where: { id: collectionId, creatorProfileId: creator.id }, select: { id: true } });
     if (!collection) throw new NotFoundException("Collection not found.");
     const post = await this.prisma.socialPost.findFirst({ where: { id: postId, creatorProfileId: creator.id, status: "PUBLISHED", deletedAt: null }, select: { id: true } });
     if (!post) throw new BadRequestException("Only your published posts can be added.");
-    const count = await this.prisma.socialCollectionItem.count({ where: { collectionId } });
-    await this.prisma.socialCollectionItem.upsert({
-      where: { collectionId_postId: { collectionId, postId } },
-      create: { collectionId, postId, sortOrder: count }, update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      const count = await tx.socialCollectionItem.count({ where: { collectionId } });
+      await tx.socialCollectionItem.upsert({
+        where: { collectionId_postId: { collectionId, postId } },
+        create: { collectionId, postId, sortOrder: count }, update: {},
+      });
     });
     return { collectionId, postId, added: true };
   }
 
   async removeCollectionItem(authorization: string | undefined, collectionId: string, postId: string) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const collection = await this.prisma.socialCollection.findFirst({ where: { id: collectionId, creatorProfileId: creator.id }, select: { id: true } });
     if (!collection) throw new NotFoundException("Collection not found.");
-    await this.prisma.socialCollectionItem.deleteMany({ where: { collectionId, postId } });
+    await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      await tx.socialCollectionItem.deleteMany({ where: { collectionId, postId } });
+    });
     return { collectionId, postId, removed: true };
   }
 
   async notificationsUnread(authorization: string | undefined) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     return { unread: await this.prisma.socialNotification.count({ where: { recipientUserId: userId, readAt: null } }) };
   }
 
   async markAllNotificationsRead(authorization: string | undefined) {
-    const userId = await this.userContext(authorization);
-    const result = await this.prisma.socialNotification.updateMany({ where: { recipientUserId: userId, readAt: null }, data: { readAt: new Date() } });
+    const context = await this.userContext(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      return tx.socialNotification.updateMany({ where: { recipientUserId: context.userId, readAt: null }, data: { readAt: new Date() } });
+    });
     return { read: result.count };
   }
 
   async createAppeal(authorization: string | undefined, input: CreateSocialAppealDto) {
-    const userId = await this.userContext(authorization);
+    const context = await this.userContext(authorization);
+    const { userId } = context;
     const target = input.targetType === "POST"
       ? await this.prisma.socialPost.findFirst({ where: { id: input.targetId, creator: { userId } }, select: { id: true } })
       : input.targetType === "COMMENT"
@@ -1622,11 +1928,14 @@ export class SocialStudioService {
     if (!target) throw new NotFoundException("The content you are appealing was not found.");
     const existing = await this.prisma.socialAppeal.findFirst({ where: { userId, targetType: input.targetType, targetId: input.targetId, status: "OPEN" }, select: { id: true } });
     if (existing) throw new ConflictException("You already have an open appeal for this decision.");
-    return this.prisma.socialAppeal.create({ data: { userId, targetType: input.targetType, targetId: input.targetId, message: input.message.trim().slice(0, 2000) } });
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, context);
+      return tx.socialAppeal.create({ data: { userId, targetType: input.targetType, targetId: input.targetId, message: input.message.trim().slice(0, 2000) } });
+    });
   }
 
   async myAppeals(authorization: string | undefined) {
-    const userId = await this.userContext(authorization);
+    const { userId } = await this.userContext(authorization);
     return this.prisma.socialAppeal.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 20 });
   }
 
@@ -1643,15 +1952,21 @@ export class SocialStudioService {
   }
 
   async createCollaboration(authorization: string | undefined, input: CreateSocialCollaborationDto) {
-    const creator = await this.creatorContext(authorization);
+    const creator = await this.creatorContextForWrite(authorization);
     const seller = await this.prisma.sellerProfile.findFirst({ where: { id: input.sellerId, status: "APPROVED", isPublished: true }, select: { id: true } });
     if (!seller) throw new NotFoundException("Approved seller store not found.");
-    return this.prisma.socialCollaboration.create({ data: { creatorProfileId: creator.id, sellerId: seller.id, title: input.title.trim().slice(0, 120), brief: cleanText(input.brief, 2000) } });
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialCollaboration.create({ data: { creatorProfileId: creator.id, sellerId: seller.id, title: input.title.trim().slice(0, 120), brief: cleanText(input.brief, 2000) } });
+    });
   }
 
   async respondCollaboration(authorization: string | undefined, id: string, status: "ACCEPTED" | "DECLINED") {
-    const creator = await this.creatorContext(authorization);
-    const result = await this.prisma.socialCollaboration.updateMany({ where: { id, creatorProfileId: creator.id, status: "PENDING" }, data: { status } });
+    const creator = await this.creatorContextForWrite(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.guardUserWrite(tx, creator);
+      return tx.socialCollaboration.updateMany({ where: { id, creatorProfileId: creator.id, status: "PENDING" }, data: { status } });
+    });
     if (!result.count) throw new NotFoundException("Collaboration request not found.");
     return { id, status };
   }
@@ -1693,8 +2008,10 @@ export class SocialStudioService {
   }
 
   async reviewCommentReport(authorization: string | undefined, id: string, input: { action: "DISMISS" | "HIDE_COMMENT"; notes?: string }) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const report = await tx.socialCommentReport.findUnique({ where: { id }, select: { id: true, commentId: true, status: true } });
       if (!report) throw new NotFoundException("Comment report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
@@ -1713,8 +2030,10 @@ export class SocialStudioService {
   }
 
   async reviewUserReport(authorization: string | undefined, id: string, input: ReviewSocialUserReportDto) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const report = await tx.socialUserReport.findUnique({ where: { id } });
       if (!report) throw new NotFoundException("User report not found.");
       if (report.status !== "OPEN") throw new ConflictException("This report has already been reviewed.");
@@ -1733,8 +2052,10 @@ export class SocialStudioService {
   }
 
   async reviewAppeal(authorization: string | undefined, id: string, input: ReviewSocialAppealDto) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
       const appeal = await tx.socialAppeal.findUnique({ where: { id } });
       if (!appeal) throw new NotFoundException("Appeal not found.");
       if (appeal.status !== "OPEN") throw new ConflictException("This appeal has already been reviewed.");
@@ -1758,18 +2079,27 @@ export class SocialStudioService {
   }
 
   async verifyCreator(authorization: string | undefined, id: string, input: VerifySocialCreatorDto) {
-    const adminUserId = await this.adminContext(authorization);
-    const creator = await this.prisma.creatorProfile.update({ where: { id }, data: { verifiedAt: input.verified ? new Date() : null, verifiedByUserId: input.verified ? adminUserId : null }, select: { id: true, verifiedAt: true } });
-    await this.logModeration(adminUserId, "CreatorProfile", id, input.verified ? "CREATOR_VERIFIED" : "CREATOR_UNVERIFIED", input.notes);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
+    const creator = await this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
+      const updated = await tx.creatorProfile.update({ where: { id }, data: { verifiedAt: input.verified ? new Date() : null, verifiedByUserId: input.verified ? adminUserId : null }, select: { id: true, verifiedAt: true } });
+      await this.logModeration(adminUserId, "CreatorProfile", id, input.verified ? "CREATOR_VERIFIED" : "CREATOR_UNVERIFIED", input.notes, undefined, tx);
+      return updated;
+    });
     return { ...creator, verified: Boolean(creator.verifiedAt) };
   }
 
   async adminSuspendUser(authorization: string | undefined, userId: string, input: SuspendSocialUserDto) {
-    const adminUserId = await this.adminContext(authorization);
+    const admin = await this.adminContext(authorization);
+    const adminUserId = admin.userId;
     if (userId === adminUserId) throw new BadRequestException("You cannot suspend your own account.");
-    const user = await this.prisma.user.update({ where: { id: userId }, data: { isActive: !input.suspended }, select: { id: true, isActive: true } });
-    await this.logModeration(adminUserId, "User", userId, input.suspended ? "USER_SUSPENDED" : "USER_REINSTATED", input.notes);
-    return user;
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardAdminWrite(tx, admin);
+      const user = await tx.user.update({ where: { id: userId }, data: { isActive: !input.suspended }, select: { id: true, isActive: true } });
+      await this.logModeration(adminUserId, "User", userId, input.suspended ? "USER_SUSPENDED" : "USER_REINSTATED", input.notes, undefined, tx);
+      return user;
+    });
   }
 
 }

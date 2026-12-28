@@ -1,10 +1,9 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, Injectable, Optional } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import * as path from "node:path";
 import { hasValidMediaSignature } from "../social-studio/social-media-validation";
 import { extensionForUpload, normalizeContentType } from "../media/media-file-types";
+import { MediaSweepService } from "../media/media-sweep.service";
 
 export type CmsStoredMedia = {
   kind: "IMAGE" | "VIDEO" | "DOCUMENT";
@@ -43,19 +42,29 @@ function sanitizeSvg(buffer: Buffer): Buffer {
   return Buffer.from(cleaned, "utf8");
 }
 
+/**
+ * CMS media bytes go through the shared MediaSweepService object driver
+ * (local disk in development, Supabase Storage or S3/R2 when configured),
+ * the same driver seller/store and admin direct uploads use, so CMS files
+ * survive a Render deploy/restart instead of living only on local disk
+ * (KI-091). No public URL is minted here: CmsService stores
+ * `/api/cms/media/<id>` and readPublicMedia serves bytes only for APPROVED
+ * assets, so a PENDING/REJECTED upload stays unserved even though the
+ * object itself is durable. All CMS objects are private-visibility: they
+ * land in PRIVATE_S3_BUCKET / SUPABASE_PRIVATE_MEDIA_BUCKET when the
+ * private split is configured (KI-091), never in the public bucket.
+ */
 @Injectable()
 export class CmsMediaStorageService {
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly sweep?: MediaSweepService,
+  ) {}
 
-  private localRoot() {
-    return path.resolve(this.config.get<string>("MEDIA_LOCAL_DIR") || path.resolve(process.cwd(), ".media"));
-  }
-
-  private targetFor(storageKey: string) {
-    const root = this.localRoot();
-    const target = path.resolve(root, storageKey);
-    if (!target.startsWith(root + path.sep)) throw new BadRequestException("Invalid media path.");
-    return target;
+  private driver(): MediaSweepService {
+    // CmsModule does not import MediaModule; the driver is stateless apart
+    // from config, so build it directly when Nest has not injected one.
+    return this.sweep ?? new MediaSweepService(null, this.config);
   }
 
   async save(input: { fileName?: string; dataUrl?: string }): Promise<CmsStoredMedia> {
@@ -95,9 +104,7 @@ export class CmsMediaStorageService {
 
     const bucket = kind === "IMAGE" ? "images" : kind === "VIDEO" ? "videos" : "documents";
     const storageKey = `cms/${bucket}/${randomUUID()}.${extension}`;
-    const target = this.targetFor(storageKey);
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, buffer);
+    await this.driver().putObject(storageKey, buffer, contentType, { cacheControl: "private, no-store", visibility: "private" });
     return {
       kind,
       storageKey,
@@ -109,7 +116,7 @@ export class CmsMediaStorageService {
 
   async read(storageKey: string): Promise<Buffer | null> {
     try {
-      return await readFile(this.targetFor(storageKey));
+      return await this.driver().getObject(storageKey, { visibility: "private" });
     } catch {
       return null;
     }
@@ -117,7 +124,7 @@ export class CmsMediaStorageService {
 
   async remove(storageKey: string): Promise<void> {
     try {
-      await unlink(this.targetFor(storageKey));
+      await this.driver().deleteObject(storageKey, { visibility: "private" });
     } catch {
       // The database row is the source of truth; a missing file is already gone.
     }

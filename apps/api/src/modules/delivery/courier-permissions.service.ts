@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../database/prisma.service";
 import { startOfPlatformDay } from "../../database/platform-time";
+import { adminWriteTx, type AdminWriteActor } from "./session-guard";
 import { COURIER_LABELS, credentialStatus, COURIER_PROVIDERS, type CourierProvider } from "./courier-providers";
 import {
   DEFAULT_GLOBAL_COURIER_POLICY,
@@ -272,7 +273,8 @@ export class CourierPermissionsService {
 
   // --------------------------------------------------------- admin writes
 
-  async updateGlobal(input: GlobalPermissionInput, actorUserId: string) {
+  async updateGlobal(input: GlobalPermissionInput, actor: AdminWriteActor) {
+    const actorUserId = actor.userId;
     const data = {
       allowSellerOwnCredentials: input.allowSellerOwnCredentials,
       allowSellerCourierConnection: input.allowSellerCourierConnection,
@@ -287,16 +289,17 @@ export class CourierPermissionsService {
     };
     // Undefined fields must not overwrite a stored value.
     const clean = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
-    const row = await this.prisma.courierPermission.upsert({
+    const row = await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.upsert({
       where: { key: globalKey() },
       create: { key: globalKey(), scope: "GLOBAL", ...clean, updatedByUserId: actorUserId },
       update: clean,
-    });
+    }));
     return { global: mergeGlobalPolicy(row), updatedAt: row.updatedAt.toISOString() };
   }
 
-  async updateProviderOwnCredentials(provider: CourierProvider, allowed: boolean, actorUserId: string, note?: string | null) {
-    const row = await this.prisma.courierPermission.upsert({
+  async updateProviderOwnCredentials(provider: CourierProvider, allowed: boolean, actor: AdminWriteActor, note?: string | null) {
+    const actorUserId = actor.userId;
+    const row = await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.upsert({
       where: { key: providerKey(provider) },
       create: {
         key: providerKey(provider),
@@ -311,12 +314,13 @@ export class CourierPermissionsService {
         ...(note !== undefined ? { note: note?.slice(0, 500) || null } : {}),
         updatedByUserId: actorUserId,
       },
-    });
+    }));
     return { provider, allowSellerOwnCredentials: row.allowSellerOwnCredentials === true, updatedAt: row.updatedAt.toISOString() };
   }
 
   /** Upsert one seller's override. `null` clears the override and the row. */
-  async updateSellerOverride(sellerId: string, input: SellerPermissionInput, actorUserId: string) {
+  async updateSellerOverride(sellerId: string, input: SellerPermissionInput, actor: AdminWriteActor) {
+    const actorUserId = actor.userId;
     const seller = await this.prisma.sellerProfile.findUnique({ where: { id: sellerId }, select: { id: true, storeName: true } });
     if (!seller) throw new NotFoundException("That seller does not exist.");
 
@@ -326,14 +330,14 @@ export class CourierPermissionsService {
       !input.allowedProviders?.length &&
       input.dailyShipmentLimit === null;
     if (clears) {
-      await this.prisma.courierPermission.deleteMany({ where: { key: sellerKey(sellerId) } });
+      await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.deleteMany({ where: { key: sellerKey(sellerId) } }));
       return { sellerId, cleared: true, message: "Seller override removed. The global policy applies." };
     }
 
     const allowedProviders = (input.allowedProviders ?? [])
       .map((value) => String(value).trim().toUpperCase())
       .filter((value) => (COURIER_PROVIDERS as readonly string[]).includes(value));
-    const row = await this.prisma.courierPermission.upsert({
+    const row = await adminWriteTx(this.prisma, actor, (tx) => tx.courierPermission.upsert({
       where: { key: sellerKey(sellerId) },
       create: {
         key: sellerKey(sellerId),
@@ -354,7 +358,7 @@ export class CourierPermissionsService {
         ...(input.note !== undefined ? { note: input.note?.slice(0, 500) || null } : {}),
         updatedByUserId: actorUserId,
       },
-    });
+    }));
     return {
       sellerId,
       storeName: seller.storeName,

@@ -2,6 +2,8 @@ import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException 
 import { PrismaService } from "../../../database/prisma.service";
 import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto";
 import { PathaoHttp } from "./pathao-http";
+import { ADMIN_PERMISSIONS } from "../../auth/admin-permissions";
+import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../../customers/customer-session";
 import {
   expiresInSeconds,
   pathaoBaseUrl,
@@ -40,6 +42,15 @@ export type TokenScope = {
   /** Encrypted credential blob used for the login fallback. */
   credentialsEncrypted: string;
 };
+
+/**
+ * Actor session to re-check inside the token transaction. Admin routes pass
+ * their PLATFORM_MANAGE session, seller booking passes the seller session;
+ * tracking workers pass nothing (no user session exists there).
+ */
+export type TokenSessionGuard =
+  | { kind: "admin"; sessionId: string }
+  | { kind: "seller"; sessionId: string };
 
 export type TokenState = {
   health: PathaoTokenHealth;
@@ -89,10 +100,18 @@ export class PathaoTokenService {
    * Throws `PATHAO_REAUTH_REQUIRED` when the provider refuses the refresh and
    * `PATHAO_LOGIN_FAILED` when the stored credentials cannot sign in.
    */
-  async accessToken(scope: TokenScope): Promise<{ token: string; health: PathaoTokenHealth }> {
+  async accessToken(scope: TokenScope, guard?: TokenSessionGuard): Promise<{ token: string; health: PathaoTokenHealth }> {
     const baseUrl = pathaoBaseUrl(scope.environment);
     return this.prisma.$transaction(
       async (tx) => {
+        // Re-check the actor session first, behind its lock: a session
+        // revoked after the upfront check must not spend a refresh token or
+        // sign in with the stored merchant credentials.
+        if (guard?.kind === "admin") {
+          await lockAdminSessionForWrite(tx, guard.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+        } else if (guard?.kind === "seller") {
+          await lockSellerSessionForWrite(tx, guard.sessionId);
+        }
         // Claim the scope row before any network call. A second worker waits
         // here and then finds the rotated token instead of spending the same
         // single-use refresh token again.

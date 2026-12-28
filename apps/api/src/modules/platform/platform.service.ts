@@ -12,6 +12,7 @@ import { COURIER_LABELS, COURIER_PROVIDERS, credentialStatus } from "../delivery
 import { DEFAULT_DIVISION_KEY, normalizeDivision } from "../customers/delivery-pricing";
 import { metaAppConfig } from "../meta-ads/meta-client";
 import { providerStatus as digitalProviderStatus } from "../digital/digital-provider";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 export type PublicPaymentMethod = {
   code: "COD" | "SSLCOMMERZ" | "BKASH_MERCHANT" | "BKASH" | "NAGAD" | "ROCKET" | "UPAY";
@@ -62,10 +63,10 @@ export class PlatformService {
   private async staffContext(authorization: string | undefined, permission?: string) {
     if (permission) {
       const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-      return { userId: actor.id };
+      return { userId: actor.id, sessionId: actor.sessionId };
     }
     const actor = await this.adminAccess().anyAdmin(authorization);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   private shape(
@@ -189,7 +190,12 @@ export class PlatformService {
     return { ...overview, capabilities: verifiedCapabilities, counts, auth };
   }
 
-  /** Admin console switch for SMS OTP sign-in, phone verification and password reset. */
+  /**
+   * Admin console switch for SMS OTP sign-in, phone verification and
+   * password reset. The write itself is guarded in-transaction inside
+   * AuthSettingsService.setSmsOtpEnabled (PLATFORM_MANAGE re-check behind
+   * the session lock), so this delegation needs no second guard.
+   */
   async updateSmsOtp(authorization: string | undefined, enabled: boolean) {
     if (!this.authSettings) throw new ConflictException("Auth settings service is not available.");
     return this.authSettings.setSmsOtpEnabled(authorization, Boolean(enabled));
@@ -411,6 +417,9 @@ export class PlatformService {
       }
     }
     return this.prisma.$transaction(async (tx) => {
+      // Mirror the upfront PLATFORM_MANAGE check inside the writing
+      // transaction: a revoked session must not rewrite public copy.
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const capability = await tx.platformCapability.findUnique({ where: { key }, select: { id: true, label: true } });
       if (!capability) throw new NotFoundException("Capability not found.");
       const updated = await tx.platformCapability.update({

@@ -87,8 +87,27 @@ export function checkEnv(env) {
   if (truthy(env.SSLCOMMERZ_IS_LIVE) === false && has("SSLCOMMERZ_STORE_ID")) {
     warnings.push("SSLCommerz credentials are set but SSLCOMMERZ_IS_LIVE is not true; checkout stays in sandbox.");
   }
-  if (!has("AWS_S3_BUCKET") && !has("MEDIA_PUBLIC_BASE_URL")) {
-    errors.push("No object storage is configured (AWS_S3_BUCKET or MEDIA_PUBLIC_BASE_URL); production has no durable local disk.");
+  // Media driver detection must match the API runtime (media-url.ts /
+  // media-storage-preflight.ts): S3/R2 needs bucket+region+key+secret,
+  // Supabase needs URL+bucket+service key. MEDIA_PUBLIC_BASE_URL alone
+  // configures no driver, so it must not satisfy this check (KI-091).
+  const s3Vars = ["AWS_S3_BUCKET", "AWS_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"];
+  const s3Missing = s3Vars.filter((key) => !has(key));
+  const supabaseMissing = [
+    ...["SUPABASE_URL", "SUPABASE_MEDIA_BUCKET"].filter((key) => !has(key)),
+    ...(has("SUPABASE_SERVICE_ROLE_KEY") || has("SUPABASE_SECRET_KEY")
+      ? []
+      : ["SUPABASE_SERVICE_ROLE_KEY"]),
+  ];
+  if (s3Missing.length > 0 && supabaseMissing.length > 0) {
+    const started = (missing, total) => missing.length < total;
+    const missing = [
+      ...(started(s3Missing, s3Vars.length) || !started(supabaseMissing, 3) ? s3Missing : []),
+      ...(started(supabaseMissing, 3) || !started(s3Missing, s3Vars.length) ? supabaseMissing : []),
+    ];
+    errors.push(
+      `Object storage is not configured; production media would be local-only and lost on deploy/restart. Missing variable names: ${missing.join(", ")}.`,
+    );
   }
   if (has("MEDIA_PUBLIC_BASE_URL") && !isHttps(env.MEDIA_PUBLIC_BASE_URL)) {
     errors.push("MEDIA_PUBLIC_BASE_URL must start with https://.");

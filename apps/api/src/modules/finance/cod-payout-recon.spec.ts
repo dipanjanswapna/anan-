@@ -235,6 +235,14 @@ describe("race: COD collected vs seller payout reconciliation", () => {
       sellerOrder: { seller: { storeName: "Test Store" } },
     };
     const tx = {
+      // Session-revocation guard (batch 4): advisory lock + live admin session.
+      $executeRaw: jest.fn(async () => 0),
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          userId: "admin-1",
+          user: { id: "admin-1", role: "ADMIN", isSuperAdmin: true, adminPermissions: [] },
+        })),
+      },
       codSettlement: {
         findUnique: jest.fn(async () => row),
         updateMany: jest.fn(async () => ({ count: 1 })),

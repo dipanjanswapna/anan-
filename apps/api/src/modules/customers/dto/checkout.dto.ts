@@ -40,6 +40,18 @@ export class CheckoutDto {
   @IsOptional()
   @IsIn(["COD", "SSLCOMMERZ", "BKASH", "BKASH_MERCHANT", "NAGAD", "ROCKET", "UPAY"], { message: "Choose a supported payment method." })
   paymentMethod?: "COD" | "SSLCOMMERZ" | "BKASH" | "BKASH_MERCHANT" | "NAGAD" | "ROCKET" | "UPAY";
+
+  /**
+   * Optional social sale attribution token (KI-042), minted by a
+   * tagged-product click. Validated server-side inside the order
+   * transaction; an invalid, expired or mismatched token records nothing
+   * and never blocks the purchase.
+   */
+  @IsOptional()
+  @IsString()
+  @Length(10, 100)
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  attributionToken?: string;
 }
 
 /**

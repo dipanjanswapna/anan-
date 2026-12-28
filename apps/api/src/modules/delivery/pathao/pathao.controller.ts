@@ -18,9 +18,9 @@ export class AdminPathaoController {
     private readonly access: AdminAccessService,
   ) {}
 
-  private async actor(authorization?: string): Promise<string> {
+  private async actor(authorization?: string) {
     const admin = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return admin.id;
+    return { userId: admin.id, sessionId: admin.sessionId };
   }
 
   @Get("accounts")
@@ -31,8 +31,8 @@ export class AdminPathaoController {
 
   @Post("accounts")
   async create(@Headers("authorization") authorization: string | undefined, @Body() input: CreatePathaoCentralAccountDto) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.create(actorUserId, input as unknown as Record<string, string | boolean | undefined>);
+    const actor = await this.actor(authorization);
+    return this.accounts.create(actor, input as unknown as Record<string, string | boolean | undefined>);
   }
 
   @Patch("accounts/:id")
@@ -41,20 +41,20 @@ export class AdminPathaoController {
     @Param("id") id: string,
     @Body() input: UpdatePathaoCentralAccountDto,
   ) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.update(actorUserId, id, input);
+    const actor = await this.actor(authorization);
+    return this.accounts.update(actor, id, input);
   }
 
   @Post("accounts/:id/test")
   async test(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.test(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.accounts.test(actor, id);
   }
 
   @Post("accounts/:id/refresh")
   async refresh(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.refresh(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.accounts.refresh(actor, id);
   }
 
   @Get("stores")
@@ -69,14 +69,14 @@ export class AdminPathaoController {
     @Param("id") id: string,
     @Body() input: CreatePathaoStoreDto,
   ) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.createStore(actorUserId, id, input);
+    const actor = await this.actor(authorization);
+    return this.accounts.createStore(actor, id, input);
   }
 
   @Post("accounts/:id/stores/sync")
   async syncStores(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.syncStores(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.accounts.syncStores(actor, id);
   }
 
   @Get("locations")
@@ -88,8 +88,8 @@ export class AdminPathaoController {
 
   @Post("accounts/:id/locations/sync")
   async syncLocations(@Headers("authorization") authorization: string | undefined, @Param("id") id: string) {
-    const actorUserId = await this.actor(authorization);
-    return this.accounts.syncLocations(actorUserId, id);
+    const actor = await this.actor(authorization);
+    return this.accounts.syncLocations(actor, id);
   }
 
   @Get("health")

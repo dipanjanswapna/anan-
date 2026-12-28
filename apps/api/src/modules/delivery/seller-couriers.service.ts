@@ -1,7 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
-import { withSerializableRetry } from "../../database/serializable-retry";
 import { CourierClient } from "./courier-client";
 import {
   COURIER_ENV_VARS,
@@ -19,6 +18,7 @@ import { resolveCourierAccount, type CourierAccountStatus } from "./courier-acco
 import { validateGeoIds } from "../../common/bd-geo";
 import { isValidBdMobile } from "../../common/bd-phone";
 import { normalizePickupDays, normalizePickupTime, normalizePickupType, verificationAfterSellerEdit } from "./pickup-policy";
+import { recheckSellerWrite, sellerWriteTx } from "./session-guard";
 
 /**
  * Seller-controlled courier fulfillment.
@@ -33,6 +33,8 @@ import { normalizePickupDays, normalizePickupTime, normalizePickupType, verifica
  */
 
 type SellerRow = { id: string; storeName: string };
+/** Seller actor for writes/external calls: profile plus the session to re-check. */
+export type SellerActor = SellerRow & { sessionId: string };
 
 function parseProviderOrThrow(value: unknown): CourierProvider {
   const provider = parseProvider(value);
@@ -184,7 +186,7 @@ export class SellerCouriersService {
   }
 
   /** Connect (or update) the seller's own courier account. */
-  async connectCourier(seller: SellerRow, providerInput: string, credentials: Record<string, string>, label?: string) {
+  async connectCourier(seller: SellerActor, providerInput: string, credentials: Record<string, string>, label?: string) {
     const provider = parseProviderOrThrow(providerInput);
     // Admin policy first: a switched-off policy refuses before anything is saved.
     await this.permissions.assertSellerAction(seller.id, provider, "CONNECT");
@@ -224,7 +226,8 @@ export class SellerCouriersService {
     // seller actually changes its credentials.
     const approvalStatus = await this.permissions.initialApproval(seller.id, provider);
     const now = new Date();
-    const row = await this.prisma.sellerCourierAccount.upsert({
+    const row = await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
+      const saved = await tx.sellerCourierAccount.upsert({
       where: { sellerId_provider: { sellerId: seller.id, provider } },
       create: {
         sellerId: seller.id,
@@ -253,15 +256,17 @@ export class SellerCouriersService {
         lastTestError: null,
       },
     });
-    await this.prisma.courierAccountApproval.create({
+      await tx.courierAccountApproval.create({
       data: {
-        accountId: row.id,
+        accountId: saved.id,
         action: existing && credentialsChanged ? "SUBMITTED" : approvalStatus === "APPROVED" ? "APPROVED" : "SUBMITTED",
         actorRole: "SELLER",
         note: existing && credentialsChanged
           ? "Credentials changed; the account goes through review again when policy requires it."
           : approvalStatus === "APPROVED" ? "Approval is not required by current policy." : "Account submitted for Admin approval.",
       },
+      });
+      return saved;
     });
     return {
       account: accountView(row),
@@ -273,7 +278,7 @@ export class SellerCouriersService {
   }
 
   /** Test a seller's courier connection without booking anything. */
-  async testCourier(seller: SellerRow, providerInput: string) {
+  async testCourier(seller: SellerActor, providerInput: string) {
     const provider = parseProviderOrThrow(providerInput);
     const account = await this.sellerAccount(seller.id, provider);
     if (!account) throw new NotFoundException(`Connect your ${COURIER_LABELS[provider]} account first.`);
@@ -281,6 +286,7 @@ export class SellerCouriersService {
     if (!creds) throw new BadRequestException(`No saved credentials for ${COURIER_LABELS[provider]}. Connect the account again.`);
 
     const now = new Date();
+    await recheckSellerWrite(this.prisma, seller.sessionId);
     try {
       if (provider === "PATHAO") {
         await this.client.testPathaoCredentials(creds);
@@ -299,27 +305,29 @@ export class SellerCouriersService {
         provider,
         account.approvalStatus as CourierAccountStatus,
       );
-      await this.prisma.sellerCourierAccount.update({
-        where: { id: account.id },
-        data: {
-          connectionStatus: "CONNECTED",
-          lastTestedAt: now,
-          lastTestError: null,
-          ...(nextApproval !== account.approvalStatus
-            ? { approvalStatus: nextApproval, approvedAt: now }
-            : {}),
-        },
-      });
-      if (nextApproval !== account.approvalStatus) {
-        await this.prisma.courierAccountApproval.create({
+      await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
+        await tx.sellerCourierAccount.update({
+          where: { id: account.id },
           data: {
-            accountId: account.id,
-            action: "APPROVED",
-            actorRole: "SYSTEM",
-            note: "Auto-approved after a successful connection test (policy allows automatic approval).",
+            connectionStatus: "CONNECTED",
+            lastTestedAt: now,
+            lastTestError: null,
+            ...(nextApproval !== account.approvalStatus
+              ? { approvalStatus: nextApproval, approvedAt: now }
+              : {}),
           },
         });
-      }
+        if (nextApproval !== account.approvalStatus) {
+          await tx.courierAccountApproval.create({
+            data: {
+              accountId: account.id,
+              action: "APPROVED",
+              actorRole: "SYSTEM",
+              note: "Auto-approved after a successful connection test (policy allows automatic approval).",
+            },
+          });
+        }
+      });
       return {
         provider,
         status: "CONNECTED",
@@ -331,21 +339,24 @@ export class SellerCouriersService {
             : `${COURIER_LABELS[provider]} connection works. The account is waiting for Admin approval before booking.`,
       };
     } catch (error) {
+      if (error instanceof UnauthorizedException || error instanceof ForbiddenException) throw error;
       const message = error instanceof Error ? error.message : "The courier could not be reached.";
-      await this.prisma.sellerCourierAccount.update({
-        where: { id: account.id },
-        data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message.slice(0, 300) },
-      });
+      await sellerWriteTx(this.prisma, seller.sessionId, (tx) =>
+        tx.sellerCourierAccount.update({
+          where: { id: account.id },
+          data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message.slice(0, 300) },
+        }),
+      );
       throw new ServiceUnavailableException(`${COURIER_LABELS[provider]} test failed: ${message}`);
     }
   }
 
-  async disconnectCourier(seller: SellerRow, providerInput: string) {
+  async disconnectCourier(seller: SellerActor, providerInput: string) {
     const provider = parseProviderOrThrow(providerInput);
     await this.permissions.assertSellerAction(seller.id, provider, "DISCONNECT");
     const account = await this.prisma.sellerCourierAccount.findFirst({ where: { sellerId: seller.id, provider } });
     if (!account) throw new NotFoundException("That courier account is not connected.");
-    await this.prisma.$transaction(async (tx) => {
+    await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
       await tx.sellerCourierAccount.update({
         where: { id: account.id },
         data: { isActive: false, isDefault: false, credentialsEncrypted: "", encryptedFields: "", connectionStatus: "UNTESTED", lastTestError: null },
@@ -392,7 +403,7 @@ export class SellerCouriersService {
     };
   }
 
-  async createPickup(seller: SellerRow, input: {
+  async createPickup(seller: SellerActor, input: {
     label?: string; contactName?: string; phone?: string; addressLine: string;
     area?: string; upazila?: string; district?: string; division?: string; postalCode?: string; isDefault?: boolean;
     divisionId?: number; districtId?: number; upazilaId?: number; postcodeId?: number;
@@ -409,7 +420,7 @@ export class SellerCouriersService {
     const geo = validateGeoIds({ divisionId: input.divisionId ?? null, districtId: input.districtId ?? null, upazilaId: input.upazilaId ?? null, postcodeId: input.postcodeId ?? null });
     if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const makeDefault = input.isDefault === true;
-    const row = await this.prisma.$transaction(async (tx) => {
+    const row = await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
       if (makeDefault) {
         await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
       }
@@ -452,13 +463,13 @@ export class SellerCouriersService {
         },
       });
     });
-    await this.pickupAudit(this.prisma, "CREATED", row.id, seller.id, "SELLER", null, { verificationStatus: "PENDING" });
+    await this.pickupAudit(seller.sessionId, "CREATED", row.id, seller.id, "SELLER", null, { verificationStatus: "PENDING" });
     return { pickup: pickupView(row), message: "Pickup address saved and sent for Admin review." };
   }
 
   /** Append one pickup history row. Never throws away the seller action on a log error. */
   private async pickupAudit(
-    db: { pickupAddressAudit: { create: (args: { data: Record<string, unknown> }) => Promise<unknown> } },
+    sessionId: string,
     action: string,
     pickupAddressId: string,
     sellerId: string,
@@ -467,12 +478,17 @@ export class SellerCouriersService {
     metadata?: Record<string, unknown>,
     actorUserId: string | null = null,
   ) {
-    await db.pickupAddressAudit.create({
-      data: { pickupAddressId, sellerId, action, actorRole, actorUserId, note, metadata: (metadata ?? null) as never },
-    }).catch(() => undefined);
+    // Best-effort and guarded: the pickup write already committed under the
+    // session lock, so a log failure (or a revoke landing after it) must not
+    // throw away the seller action — but no audit row is written either.
+    await sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.pickupAddressAudit.create({
+        data: { pickupAddressId, sellerId, action, actorRole, actorUserId, note, metadata: (metadata ?? null) as never },
+      }),
+    ).catch(() => undefined);
   }
 
-  async updatePickup(seller: SellerRow, id: string, input: Partial<{
+  async updatePickup(seller: SellerActor, id: string, input: Partial<{
     label: string; contactName: string; phone: string; addressLine: string;
     area: string; upazila: string; district: string; division: string; postalCode: string; isDefault: boolean;
     divisionId: number; districtId: number; upazilaId: number; postcodeId: number;
@@ -498,7 +514,7 @@ export class SellerCouriersService {
       postcodeId: input.postcodeId ?? row.postcodeId,
     });
     if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
-    const updated = await this.prisma.$transaction(async (tx) => {
+    const updated = await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
       if (input.isDefault === true) {
         await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
       }
@@ -540,27 +556,27 @@ export class SellerCouriersService {
         },
       });
     });
-    await this.pickupAudit(this.prisma, "UPDATED", id, seller.id, "SELLER", null, { verificationStatus: nextStatus, criticalChanged });
+    await this.pickupAudit(seller.sessionId, "UPDATED", id, seller.id, "SELLER", null, { verificationStatus: nextStatus, criticalChanged });
     return { pickup: pickupView(updated), message: nextStatus === "PENDING" ? "Pickup address updated and sent for Admin review." : "Pickup address updated." };
   }
 
-  async setDefaultPickup(seller: SellerRow, id: string) {
+  async setDefaultPickup(seller: SellerActor, id: string) {
     const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id } });
     if (!row) throw new NotFoundException("Pickup address not found.");
-    await this.prisma.$transaction(async (tx) => {
+    await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
       await tx.sellerPickupAddress.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
       await tx.sellerPickupAddress.update({ where: { id }, data: { isDefault: true } });
     });
-    await this.pickupAudit(this.prisma, "DEFAULT_SET", id, seller.id, "SELLER", null, {});
+    await this.pickupAudit(seller.sessionId, "DEFAULT_SET", id, seller.id, "SELLER", null, {});
     return { id, message: "Default pickup address updated." };
   }
 
-  async deletePickup(seller: SellerRow, id: string) {
+  async deletePickup(seller: SellerActor, id: string) {
     const row = await this.prisma.sellerPickupAddress.findFirst({ where: { id, sellerId: seller.id, isActive: true } });
     if (!row) throw new NotFoundException("Pickup address not found.");
     // Archive, never hard delete: booked shipments keep their pickup link and
     // their own pickup snapshot; the old row stays for history.
-    await this.prisma.$transaction(async (tx) => {
+    await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
       await tx.sellerPickupAddress.update({ where: { id }, data: { isActive: false, archivedAt: new Date(), isDefault: false } });
       if (row.isDefault) {
         const next = await tx.sellerPickupAddress.findFirst({
@@ -571,7 +587,7 @@ export class SellerCouriersService {
         if (next) await tx.sellerPickupAddress.update({ where: { id: next.id }, data: { isDefault: true } });
       }
     });
-    await this.pickupAudit(this.prisma, "ARCHIVED", id, seller.id, "SELLER", null, {});
+    await this.pickupAudit(seller.sessionId, "ARCHIVED", id, seller.id, "SELLER", null, {});
     return { id, message: "Pickup address archived. Past shipments keep their record." };
   }
 
@@ -602,7 +618,7 @@ export class SellerCouriersService {
     };
   }
 
-  async updatePreferences(seller: SellerRow, input: {
+  async updatePreferences(seller: SellerActor, input: {
     defaultProvider?: string; defaultCourierAccountId?: string | null;
     defaultPickupAddressId?: string | null; bookingMode?: string; serviceType?: string; codEnabled?: boolean;
   }) {
@@ -643,7 +659,8 @@ export class SellerCouriersService {
       }
     }
 
-    const row = await this.prisma.sellerCourierPreferences.upsert({
+    const row = await sellerWriteTx(this.prisma, seller.sessionId, async (tx) => {
+      const saved = await tx.sellerCourierPreferences.upsert({
       where: { sellerId: seller.id },
       create: {
         sellerId: seller.id,
@@ -661,10 +678,12 @@ export class SellerCouriersService {
         ...(input.codEnabled !== undefined ? { codEnabled: input.codEnabled } : {}),
       },
     });
-    if (accountId) {
-      await this.prisma.sellerCourierAccount.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
-      await this.prisma.sellerCourierAccount.update({ where: { id: accountId }, data: { isDefault: true } });
-    }
+      if (accountId) {
+        await tx.sellerCourierAccount.updateMany({ where: { sellerId: seller.id }, data: { isDefault: false } });
+        await tx.sellerCourierAccount.update({ where: { id: accountId }, data: { isDefault: true } });
+      }
+      return saved;
+    });
     return {
       preferences: {
         bookingMode: row.bookingMode,
@@ -752,18 +771,24 @@ export class SellerCouriersService {
     return this.overridesFor(creds, "REDX");
   }
 
-  async redxAreas(seller: SellerRow, filter?: { postCode?: string; districtName?: string }) {
-    const areas = await this.client.redxAreas(await this.redxOverrides(seller), filter);
+  async redxAreas(seller: SellerActor, filter?: { postCode?: string; districtName?: string }) {
+    const overrides = await this.redxOverrides(seller);
+    await recheckSellerWrite(this.prisma, seller.sessionId);
+    const areas = await this.client.redxAreas(overrides, filter);
     return { areas, count: areas.length };
   }
 
-  async redxPickupStores(seller: SellerRow) {
-    const stores = await this.client.redxStores(await this.redxOverrides(seller));
+  async redxPickupStores(seller: SellerActor) {
+    const overrides = await this.redxOverrides(seller);
+    await recheckSellerWrite(this.prisma, seller.sessionId);
+    const stores = await this.client.redxStores(overrides);
     return { stores, count: stores.length };
   }
 
-  async redxChargeQuote(seller: SellerRow, input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }) {
-    const quote = await this.client.redxCharge(input, await this.redxOverrides(seller));
+  async redxChargeQuote(seller: SellerActor, input: { deliveryAreaId: number; pickupAreaId: number; codAmountPaisa: bigint; weightGrams?: number | null }) {
+    const overrides = await this.redxOverrides(seller);
+    await recheckSellerWrite(this.prisma, seller.sessionId);
+    const quote = await this.client.redxCharge(input, overrides);
     return {
       deliveryChargePaisa: quote.deliveryChargePaisa.toString(),
       codChargePaisa: quote.codChargePaisa.toString(),
@@ -771,13 +796,17 @@ export class SellerCouriersService {
     };
   }
 
-  async createRedxPickupStore(seller: SellerRow, input: { name: string; phone: string; address: string; areaId: number }) {
-    const created = await this.client.createRedxStore(input, await this.redxOverrides(seller));
+  async createRedxPickupStore(seller: SellerActor, input: { name: string; phone: string; address: string; areaId: number }) {
+    const overrides = await this.redxOverrides(seller);
+    await recheckSellerWrite(this.prisma, seller.sessionId);
+    const created = await this.client.createRedxStore(input, overrides);
     return { store: created, message: `Pickup store "${created.name}" created on your REDX account.` };
   }
 
-  async redxPickupStoreInfo(seller: SellerRow, storeId: string) {
-    const store = await this.client.redxStoreInfo(storeId, await this.redxOverrides(seller));
+  async redxPickupStoreInfo(seller: SellerActor, storeId: string) {
+    const overrides = await this.redxOverrides(seller);
+    await recheckSellerWrite(this.prisma, seller.sessionId);
+    const store = await this.client.redxStoreInfo(storeId, overrides);
     return { store };
   }
 

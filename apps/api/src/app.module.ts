@@ -124,6 +124,11 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         BULKSMSBD_API_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         AWS_REGION: Joi.string().allow("").optional(),
         AWS_S3_BUCKET: Joi.string().allow("").optional(),
+        S3_ENDPOINT_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
+        // Private-bucket split (KI-091): chat/CMS/social-quarantine objects.
+        // Unset = shared AWS_S3_BUCKET exactly as before; credentials/region shared.
+        PRIVATE_S3_BUCKET: Joi.string().allow("").optional(),
+        PRIVATE_S3_ENDPOINT_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         AWS_ACCESS_KEY_ID: Joi.string().allow("").optional(),
         AWS_SECRET_ACCESS_KEY: Joi.string().allow("").optional(),
         AWS_SESSION_TOKEN: Joi.string().allow("").optional(),
@@ -132,6 +137,7 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         SUPABASE_SERVICE_ROLE_KEY: Joi.string().allow("").optional(),
         SUPABASE_SECRET_KEY: Joi.string().allow("").optional(),
         SUPABASE_MEDIA_BUCKET: Joi.string().allow("").optional(),
+        SUPABASE_PRIVATE_MEDIA_BUCKET: Joi.string().allow("").optional(),
         SOCIAL_MEDIA_WORKER_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
         SOCIAL_MEDIA_WORKER_TOKEN: Joi.string().allow("").optional(),
         ANAN_ADMIN_TOOLS_URL: Joi.string().allow("").uri({ scheme: ["http", "https"] }).optional(),
@@ -211,6 +217,12 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
         // In-house performance and analytics system. Flush buffered counters
         // on an interval, keep daily rows for the retention window.
         ANALYTICS_ENABLED: Joi.boolean().truthy("true").falsy("false").default(true),
+        // KI-042 creator commission: OFF by default; the owner has not
+        // decided a rate or payout route. Enabling only records a
+        // not-payable amount on the attribution row.
+        SOCIAL_CREATOR_COMMISSION_ENABLED: Joi.boolean().truthy("true").falsy("false").default(false),
+        SOCIAL_CREATOR_COMMISSION_RATE_BPS: Joi.number().integer().min(0).max(5000).default(0),
+        SOCIAL_ATTRIBUTION_TOKEN_TTL_DAYS: Joi.number().integer().min(1).max(90).default(7),
         ANALYTICS_FLUSH_INTERVAL_MS: Joi.number().integer().min(5000).max(300000).default(30000),
         ANALYTICS_RETENTION_DAYS: Joi.number().integer().min(7).max(365).default(90),
         // Google One Tap sign-in. Empty keeps the Google button hidden and the

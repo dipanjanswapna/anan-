@@ -1,5 +1,11 @@
 import { AdminAccessService } from "../auth/admin-access.service";
-import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { ADMIN_PERMISSIONS, hasAdminPermission } from "../auth/admin-permissions";
+import type { Prisma } from "@prisma/client";
+import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+  recheckAdminSessionForWrite,
+} from "../customers/customer-session";
 import {
   BadRequestException,
   ConflictException,
@@ -52,6 +58,20 @@ import {
  */
 
 type SellerRow = { id: string; userId: string; storeName: string };
+
+/**
+ * Actor threaded from a route's upfront check into its writes. Seller
+ * routes upfront-require an APPROVED seller profile; admin routes
+ * upfront-require PLATFORM_MANAGE. The guards below re-check exactly that
+ * inside the writing transaction (or immediately before an external Meta
+ * call), so a session revoked, a seller suspended or a permission removed
+ * after the upfront check is refused before the write/external call lands.
+ * Worker and OAuth-callback writes have no user session and pass no actor
+ * (see handleOAuthCallback for its user-level re-check instead).
+ */
+type MetaActor =
+  | { kind: "SELLER"; sessionId: string; userId: string; seller: SellerRow }
+  | { kind: "ADMIN"; sessionId: string; userId: string };
 
 // Token expiry alert window: warn once when a token ends within 7 days.
 export const TOKEN_EXPIRY_WARN_DAYS = 7;
@@ -273,7 +293,7 @@ export class MetaAdsService {
     return createHash("sha256").update(match[1]).digest("hex");
   }
 
-  private async sellerContext(authorization?: string): Promise<{ userId: string; seller: SellerRow }> {
+  private async sellerContext(authorization?: string): Promise<{ userId: string; seller: SellerRow; sessionId: string }> {
     const tokenHash = this.tokenHash(authorization);
     const session = await this.prisma.customerSession.findFirst({
       where: {
@@ -286,12 +306,79 @@ export class MetaAdsService {
     });
     if (!session?.user.sellerProfile) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId, seller: session.user.sellerProfile as SellerRow };
+    return { userId: session.userId, seller: session.user.sellerProfile as SellerRow, sessionId: session.id };
   }
 
-  private async staffContext(authorization?: string): Promise<{ userId: string }> {
+  private async staffContext(authorization?: string): Promise<{ userId: string; sessionId: string }> {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
+  }
+
+  private async sellerActor(authorization?: string): Promise<MetaActor & { kind: "SELLER" }> {
+    const ctx = await this.sellerContext(authorization);
+    return { kind: "SELLER", sessionId: ctx.sessionId, userId: ctx.userId, seller: ctx.seller };
+  }
+
+  private async adminActor(authorization?: string): Promise<MetaActor & { kind: "ADMIN" }> {
+    const ctx = await this.staffContext(authorization);
+    return { kind: "ADMIN", sessionId: ctx.sessionId, userId: ctx.userId };
+  }
+
+  /** In-transaction re-check mirroring the route's upfront check exactly. */
+  private async guardWrite(tx: Prisma.TransactionClient, actor: MetaActor): Promise<void> {
+    if (actor.kind === "SELLER") {
+      await lockSellerSessionForWrite(tx, actor.sessionId);
+    } else {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    }
+  }
+
+  /** Run a DB write inside a transaction that first re-checks the session. */
+  private async guardedWrite<T>(actor: MetaActor, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.guardWrite(tx, actor);
+      return write(tx);
+    });
+  }
+
+  /** Re-check immediately before an external Meta call that cannot share the DB tx. */
+  private async recheckWrite(actor: MetaActor): Promise<void> {
+    if (actor.kind === "SELLER") {
+      await this.prisma.$transaction((tx) => lockSellerSessionForWrite(tx, actor.sessionId));
+    } else {
+      await recheckAdminSessionForWrite(this.prisma, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+    }
+  }
+
+  /**
+   * Outcome write for a flow that also runs session-less (worker sweep):
+   * guarded when a route actor exists, plain for the worker.
+   */
+  private async outcomeWrite<T>(
+    actor: MetaActor | undefined,
+    write: (client: Prisma.TransactionClient | PrismaService) => Promise<T>,
+  ): Promise<T> {
+    return actor ? this.guardedWrite(actor, (tx) => write(tx)) : write(this.prisma);
+  }
+
+  /**
+   * Best-effort notice write in its own guarded transaction, so a notice
+   * failure can neither roll back the outcome it describes nor land for a
+   * revoked session. Storage errors are swallowed; guard refusals propagate.
+   */
+  private async guardedNotify(
+    actor: MetaActor | undefined,
+    notify: (client: Prisma.TransactionClient | PrismaService) => Promise<void>,
+  ): Promise<void> {
+    try {
+      await this.outcomeWrite(actor, notify);
+    } catch (error) {
+      if (this.isGuardRefusal(error)) throw error;
+    }
+  }
+
+  private isGuardRefusal(error: unknown): boolean {
+    return error instanceof UnauthorizedException || error instanceof ForbiddenException;
   }
 
   /** Public-safe capability summary for the storefront and help pages. */
@@ -321,7 +408,7 @@ export class MetaAdsService {
     }
   }
 
-  private async resolveSellerAccountInput(seller: SellerRow, input: { adAccountRef: string; accessToken: string; pageAccessToken?: string; pageId?: string; instagramAccountId?: string; label?: string; catalogId?: string }) {
+  private async resolveSellerAccountInput(seller: SellerRow, input: { adAccountRef: string; accessToken: string; pageAccessToken?: string; pageId?: string; instagramAccountId?: string; label?: string; catalogId?: string }, actor?: MetaActor) {
     const ref = normalizeAdAccountRef(input.adAccountRef);
     if (!isValidAdAccountRef(ref)) throw new BadRequestException("Enter a valid Meta ad account ID, for example act_123456789.");
 
@@ -329,6 +416,7 @@ export class MetaAdsService {
     // proves the token works and reads the account name/currency; Meta
     // returns an error for any account the token cannot access.
     let probe: Awaited<ReturnType<typeof metaProbe>>;
+    if (actor) await this.recheckWrite(actor);
     try {
       probe = await metaProbe(input.accessToken, ref);
     } catch (error) {
@@ -342,6 +430,7 @@ export class MetaAdsService {
     let pageName: string | null = null;
     let pageToken = (input.pageAccessToken ?? "").trim();
     const chosenPageId = (input.pageId ?? "").trim() || null;
+    if (actor) await this.recheckWrite(actor);
     try {
       const pages = await metaListPages(input.accessToken);
       discoveredPages = pages.map((p) => ({ id: p.id, name: p.name ?? p.id, hasPageToken: Boolean(p.accessToken) }));
@@ -375,8 +464,9 @@ export class MetaAdsService {
   }
 
   async connectSellerAccount(authorization: string | undefined, input: { adAccountRef: string; accessToken: string; pageAccessToken?: string; pageId?: string; instagramAccountId?: string; label?: string; catalogId?: string }) {
-    const { seller } = await this.sellerContext(authorization);
-    const resolved = await this.resolveSellerAccountInput(seller, input);
+    const actor = await this.sellerActor(authorization);
+    const { seller } = actor;
+    const resolved = await this.resolveSellerAccountInput(seller, input, actor);
     const existing = await this.prisma.metaAdAccount.findFirst({
       where: { sellerId: seller.id, adAccountRef: resolved.ref },
     });
@@ -395,19 +485,21 @@ export class MetaAdsService {
       lastTestError: null,
       discoveredPages: resolved.discoveredPages as never,
     };
-    const row = existing
-      ? await this.prisma.metaAdAccount.update({ where: { id: existing.id }, data })
-      : await this.prisma.metaAdAccount.create({
-          data: { ownerType: "SELLER", sellerId: seller.id, adAccountRef: resolved.ref, isDefault: false, ...data },
-        });
+    const row = await this.guardedWrite(actor, async (tx) => {
+      const saved = existing
+        ? await tx.metaAdAccount.update({ where: { id: existing.id }, data })
+        : await tx.metaAdAccount.create({
+            data: { ownerType: "SELLER", sellerId: seller.id, adAccountRef: resolved.ref, isDefault: false, ...data },
+          });
+      // First connected account becomes the seller's default.
+      const count = await tx.metaAdAccount.count({ where: { sellerId: seller.id, isActive: true, id: { not: saved.id } } });
+      if (count === 0 && !saved.isDefault) {
+        return tx.metaAdAccount.update({ where: { id: saved.id }, data: { isDefault: true } });
+      }
+      return saved;
+    });
     // Learn when this token ends so the expiry alert can warn in time.
-    await this.refreshTokenExpiry(row.id);
-    // First connected account becomes the seller's default.
-    const count = await this.prisma.metaAdAccount.count({ where: { sellerId: seller.id, isActive: true, id: { not: row.id } } });
-    if (count === 0 && !row.isDefault) {
-      const updated = await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { isDefault: true } });
-      return { account: accountView(updated), message: "Meta ad account connected. Campaigns for your store will charge this account." };
-    }
+    await this.refreshTokenExpiry(row.id, actor);
     return { account: accountView(row), message: "Meta ad account connected. Campaigns for your store will charge this account." };
   }
 
@@ -426,9 +518,10 @@ export class MetaAdsService {
   }
 
   async discoverSeller(authorization: string | undefined, input: { accessToken: string }) {
-    await this.sellerContext(authorization);
+    const actor = await this.sellerActor(authorization);
     const token = String(input.accessToken ?? "").trim();
     if (!token) throw new BadRequestException("Enter a Meta access token first.");
+    await this.recheckWrite(actor);
     try {
       const [adAccounts, pages] = await Promise.all([metaListAdAccounts(token), metaListPages(token)]);
       return {
@@ -441,16 +534,30 @@ export class MetaAdsService {
   }
 
   async testSellerAccount(authorization: string | undefined, accountId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const actor = await this.sellerActor(authorization);
+    const { seller } = actor;
     const row = await this.prisma.metaAdAccount.findFirst({ where: { id: accountId, sellerId: seller.id } });
     if (!row) throw new NotFoundException("Meta ad account not found.");
     const creds = this.credentialsOf(row);
     const token = creds.accessToken ?? "";
     if (!token) throw new BadRequestException("No saved Meta token for this account. Connect it again.");
     const now = new Date();
+    await this.recheckWrite(actor);
+    let probe: Awaited<ReturnType<typeof metaProbe>>;
     try {
-      const probe = await metaProbe(token, row.adAccountRef);
-      const updated = await this.prisma.metaAdAccount.update({
+      probe = await metaProbe(token, row.adAccountRef);
+    } catch (error) {
+      const message = metaErrorMessage(error, token);
+      await this.guardedWrite(actor, (tx) =>
+        tx.metaAdAccount.update({
+          where: { id: row.id },
+          data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message },
+        }),
+      );
+      throw new ServiceUnavailableException(`Meta test failed: ${message}`);
+    }
+    await this.guardedWrite(actor, (tx) =>
+      tx.metaAdAccount.update({
         where: { id: row.id },
         data: {
           connectionStatus: "CONNECTED",
@@ -459,22 +566,16 @@ export class MetaAdsService {
           displayName: probe.account?.name ?? row.displayName,
           pageName: row.pageName,
         },
-      });
-      await this.refreshTokenExpiry(row.id);
-      const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
-      return { account: accountView(fresh), message: "Meta connection works." };
-    } catch (error) {
-      const message = metaErrorMessage(error, token);
-      await this.prisma.metaAdAccount.update({
-        where: { id: row.id },
-        data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message },
-      });
-      throw new ServiceUnavailableException(`Meta test failed: ${message}`);
-    }
+      }),
+    );
+    await this.refreshTokenExpiry(row.id, actor);
+    const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
+    return { account: accountView(fresh), message: "Meta connection works." };
   }
 
   async updateSellerAccount(authorization: string | undefined, accountId: string, input: UpdateMetaAccountDto) {
-    const { seller } = await this.sellerContext(authorization);
+    const actor = await this.sellerActor(authorization);
+    const { seller } = actor;
     const row = await this.prisma.metaAdAccount.findFirst({ where: { id: accountId, sellerId: seller.id } });
     if (!row) throw new NotFoundException("Meta ad account not found.");
     const creds = this.credentialsOf(row);
@@ -487,29 +588,30 @@ export class MetaAdsService {
       ...(input.label !== undefined ? { label: input.label.slice(0, 80) } : {}),
       ...(input.catalogId !== undefined ? { catalogId: input.catalogId || null } : {}),
     };
-    if (input.isDefault) {
-      await this.prisma.$transaction([
-        this.prisma.metaAdAccount.updateMany({ where: { sellerId: seller.id, isDefault: true }, data: { isDefault: false } }),
-        this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { ...data, isDefault: true } }),
-      ]);
-      const updated = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
-      return { account: accountView(updated) };
-    }
-    const updated = await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: data as never });
+    const updated = await this.guardedWrite(actor, async (tx) => {
+      if (input.isDefault) {
+        await tx.metaAdAccount.updateMany({ where: { sellerId: seller.id, isDefault: true }, data: { isDefault: false } });
+        return tx.metaAdAccount.update({ where: { id: row.id }, data: { ...data, isDefault: true } as never });
+      }
+      return tx.metaAdAccount.update({ where: { id: row.id }, data: data as never });
+    });
     return { account: accountView(updated) };
   }
 
   async disconnectSellerAccount(authorization: string | undefined, accountId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const actor = await this.sellerActor(authorization);
+    const { seller } = actor;
     const row = await this.prisma.metaAdAccount.findFirst({ where: { id: accountId, sellerId: seller.id } });
     if (!row) throw new NotFoundException("Meta ad account not found.");
-    await this.prisma.metaAdAccount.update({
-      where: { id: row.id },
-      data: { isActive: false, isDefault: false, credentialsEncrypted: "", encryptedFields: "", connectionStatus: "UNTESTED", lastTestError: null },
+    await this.guardedWrite(actor, async (tx) => {
+      await tx.metaAdAccount.update({
+        where: { id: row.id },
+        data: { isActive: false, isDefault: false, credentialsEncrypted: "", encryptedFields: "", connectionStatus: "UNTESTED", lastTestError: null },
+      });
+      // Keep another of the seller's accounts working as the default.
+      const next = await tx.metaAdAccount.findFirst({ where: { sellerId: seller.id, isActive: true, credentialsEncrypted: { not: "" } }, orderBy: { createdAt: "asc" } });
+      if (next) await tx.metaAdAccount.update({ where: { id: next.id }, data: { isDefault: true } });
     });
-    // Keep another of the seller's accounts working as the default.
-    const next = await this.prisma.metaAdAccount.findFirst({ where: { sellerId: seller.id, isActive: true, credentialsEncrypted: { not: "" } }, orderBy: { createdAt: "asc" } });
-    if (next) await this.prisma.metaAdAccount.update({ where: { id: next.id }, data: { isDefault: true } });
     return { message: "Meta account disconnected. Saved tokens were removed." };
   }
 
@@ -525,8 +627,12 @@ export class MetaAdsService {
     };
   }
 
-  /** The single COMPANY account row, created from env on first use. */
-  private async companyAccountRecord() {
+  /**
+   * The single COMPANY account row, created from env on first use. Write
+   * routes pass their actor so the seeding create is session-guarded; read
+   * routes pass none and keep their existing behaviour.
+   */
+  private async companyAccountRecord(actor?: MetaActor) {
     const cfg = metaAppConfig();
     const existing = await this.prisma.metaAdAccount.findFirst({
       where: { ownerType: "COMPANY" },
@@ -538,7 +644,7 @@ export class MetaAdsService {
       accessToken: cfg.companyAccessToken,
       ...(cfg.companyPageAccessToken ? { pageAccessToken: cfg.companyPageAccessToken } : {}),
     });
-    return this.prisma.metaAdAccount.create({
+    const create = (client: Prisma.TransactionClient | PrismaService) => client.metaAdAccount.create({
       data: {
         ownerType: "COMPANY",
         sellerId: null,
@@ -553,6 +659,7 @@ export class MetaAdsService {
         connectionStatus: "UNTESTED",
       },
     });
+    return actor ? this.guardedWrite(actor, (tx) => create(tx)) : create(this.prisma);
   }
 
   async companyAccount(authorization?: string) {
@@ -568,11 +675,11 @@ export class MetaAdsService {
   }
 
   async connectCompanyAccount(authorization: string | undefined, input: { adAccountRef: string; accessToken: string; pageAccessToken?: string; pageId?: string; label?: string; catalogId?: string }) {
-    const { userId } = await this.staffContext(authorization);
-    void userId;
+    const actor = await this.adminActor(authorization);
     const ref = normalizeAdAccountRef(input.adAccountRef);
     if (!isValidAdAccountRef(ref)) throw new BadRequestException("Enter a valid Meta ad account ID, for example act_123456789.");
     let probe: Awaited<ReturnType<typeof metaProbe>>;
+    await this.recheckWrite(actor);
     try {
       probe = await metaProbe(input.accessToken, ref);
     } catch (error) {
@@ -596,45 +703,52 @@ export class MetaAdsService {
       lastTestedAt: new Date(),
       lastTestError: null,
     };
-    const row = existing
-      ? await this.prisma.metaAdAccount.update({ where: { id: existing.id }, data })
-      : await this.prisma.metaAdAccount.create({ data: { ownerType: "COMPANY", sellerId: null, adAccountRef: ref, ...data } });
-    await this.refreshTokenExpiry(row.id);
+    const row = await this.guardedWrite(actor, (tx) =>
+      existing
+        ? tx.metaAdAccount.update({ where: { id: existing.id }, data })
+        : tx.metaAdAccount.create({ data: { ownerType: "COMPANY", sellerId: null, adAccountRef: ref, ...data } }),
+    );
+    await this.refreshTokenExpiry(row.id, actor);
     const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
     return { account: accountView(fresh), message: "ANAN company Meta account saved. Company campaigns will charge this account." };
   }
 
   async testCompanyAccount(authorization?: string) {
-    await this.staffContext(authorization);
-    const row = await this.companyAccountRecord();
+    const actor = await this.adminActor(authorization);
+    const row = await this.companyAccountRecord(actor);
     if (!row) throw new BadRequestException("No company Meta account yet. Connect one first.");
     const creds = this.credentialsOf(row);
     const token = creds.accessToken || this.companyToken().accessToken;
     if (!token) throw new BadRequestException("No saved company Meta token. Connect the account again.");
     const now = new Date();
+    await this.recheckWrite(actor);
     try {
       await metaProbe(token, row.adAccountRef);
-      const updated = await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "CONNECTED", lastTestedAt: now, lastTestError: null } });
-      await this.refreshTokenExpiry(row.id);
-      const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
-      return { account: accountView(fresh), message: "Company Meta connection works." };
     } catch (error) {
       const message = metaErrorMessage(error, token);
-      await this.prisma.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message } });
+      await this.guardedWrite(actor, (tx) =>
+        tx.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "FAILED", lastTestedAt: now, lastTestError: message } }),
+      );
       throw new ServiceUnavailableException(`Meta test failed: ${message}`);
     }
+    await this.guardedWrite(actor, (tx) =>
+      tx.metaAdAccount.update({ where: { id: row.id }, data: { connectionStatus: "CONNECTED", lastTestedAt: now, lastTestError: null } }),
+    );
+    await this.refreshTokenExpiry(row.id, actor);
+    const fresh = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.id } });
+    return { account: accountView(fresh), message: "Company Meta connection works." };
   }
 
   // ------------------------------------------------------------- campaigns
 
-  private async accountForCampaign(identity: { ownerType: "SELLER" | "COMPANY"; seller?: SellerRow | null; accountId?: string }) {
+  private async accountForCampaign(identity: { ownerType: "SELLER" | "COMPANY"; seller?: SellerRow | null; accountId?: string }, actor?: MetaActor) {
     if (identity.ownerType === "COMPANY") {
       // The admin UI sends the sentinel accountId "company" for the single
       // COMPANY row; treat it like an omitted accountId instead of a DB id.
       const wantedId = identity.accountId && identity.accountId !== "company" ? identity.accountId : undefined;
       const row = wantedId
         ? await this.prisma.metaAdAccount.findFirst({ where: { id: wantedId, ownerType: "COMPANY", isActive: true } })
-        : await this.companyAccountRecord();
+        : await this.companyAccountRecord(actor);
       if (!row) throw new NotFoundException("The ANAN company Meta account is not connected yet.");
       return row;
     }
@@ -671,10 +785,10 @@ export class MetaAdsService {
   }
 
   async createCampaign(authorization: string | undefined, input: CreateMetaCampaignDto, ownerType: "SELLER" | "COMPANY") {
-    const identity = ownerType === "SELLER" ? await this.sellerContext(authorization) : await this.staffContext(authorization);
-    const seller = ownerType === "SELLER" ? (identity as unknown as { seller: SellerRow }).seller : null;
-    const userId = identity.userId;
-    const account = await this.accountForCampaign({ ownerType, seller, accountId: input.accountId });
+    const actor = ownerType === "SELLER" ? await this.sellerActor(authorization) : await this.adminActor(authorization);
+    const seller = actor.kind === "SELLER" ? actor.seller : null;
+    const userId = actor.userId;
+    const account = await this.accountForCampaign({ ownerType, seller, accountId: input.accountId }, actor);
     const product = await this.productForCampaign(ownerType, seller, input.productId);
     const siteBase = (process.env.ANAN_PUBLIC_WEB_URL || process.env.NEXT_PUBLIC_SITE_URL || "https://anan.com").replace(/\/$/, "");
     const destinationUrl = (input.destinationUrl ?? "").trim() || (product ? `${siteBase}/products/${product.slug}` : seller ? `${siteBase}/stores/${seller.id}` : siteBase);
@@ -682,7 +796,7 @@ export class MetaAdsService {
     const { accessToken } = this.tokensFor(account);
     if (!accessToken) throw new BadRequestException("No Meta token saved for this account. Connect the account first.");
 
-    const row = await this.prisma.metaAdCampaign.create({
+    const row = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.create({
       data: {
         ownerType,
         sellerId: seller?.id ?? null,
@@ -706,15 +820,18 @@ export class MetaAdsService {
         createdByUserId: userId,
       },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
 
     // Push to Meta right away so the seller sees a real, paused campaign in
     // their Ads Manager. Company campaigns are pre-approved. A seller push
     // failure keeps the local row as DRAFT with the error recorded.
     try {
-      const pushed = await this.pushToMeta(row.id, account);
+      const pushed = await this.pushToMeta(row.id, account, actor);
       return { campaign: campaignView(pushed), message: "Campaign created at Meta in PAUSED state. Activate it when you are ready." };
     } catch (error) {
+      // A session revoked between the guarded create and the push is refused
+      // outright; only a Meta failure keeps the draft-and-message behaviour.
+      if (this.isGuardRefusal(error)) throw error;
       const message = metaErrorMessage(error, accessToken);
       const updated = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: row.id }, include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } } });
       return {
@@ -724,7 +841,7 @@ export class MetaAdsService {
     }
   }
 
-  private async pushToMeta(campaignId: string, account?: { id: string; adAccountRef: string; credentialsEncrypted: string; pageId: string | null }) {
+  private async pushToMeta(campaignId: string, account?: { id: string; adAccountRef: string; credentialsEncrypted: string; pageId: string | null }, actor?: MetaActor) {
     const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({
       where: { id: campaignId },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
@@ -736,6 +853,7 @@ export class MetaAdsService {
     if (campaign.metaCampaignId) {
       return campaign;
     }
+    if (actor) await this.recheckWrite(actor);
     const tree = await metaCreateCampaignTree(accessToken, {
       adAccountRef: campaign.adAccountRef,
       name: campaign.name,
@@ -754,7 +872,7 @@ export class MetaAdsService {
       ageMin: campaign.ageMin,
       catalogProductId: campaign.productId,
     });
-    return this.prisma.metaAdCampaign.update({
+    const recordPush = (client: Prisma.TransactionClient | PrismaService) => client.metaAdCampaign.update({
       where: { id: campaign.id },
       data: {
         metaCampaignId: tree.metaCampaignId,
@@ -767,6 +885,7 @@ export class MetaAdsService {
       },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
+    return actor ? this.guardedWrite(actor, (tx) => recordPush(tx)) : recordPush(this.prisma);
   }
 
   async listSellerCampaigns(authorization?: string, query: { status?: string; approvalStatus?: string } = {}) {
@@ -808,17 +927,17 @@ export class MetaAdsService {
   }
 
   private async sellerCampaign(authorization: string | undefined, campaignId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const actor = await this.sellerActor(authorization);
     const row = await this.prisma.metaAdCampaign.findFirst({
-      where: { id: campaignId, sellerId: seller.id, deletedAt: null },
+      where: { id: campaignId, sellerId: actor.seller.id, deletedAt: null },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
     });
     if (!row) throw new NotFoundException("Campaign not found.");
-    return row;
+    return { row, actor };
   }
 
   async updateSellerCampaign(authorization: string | undefined, campaignId: string, input: UpdateMetaCampaignDto) {
-    const row = await this.sellerCampaign(authorization, campaignId);
+    const { row, actor } = await this.sellerCampaign(authorization, campaignId);
     if (row.approvalStatus === "APPROVED" && row.metaCampaignId && row.status !== "DRAFT") {
       throw new ConflictException("This campaign is already live at Meta. Pause it before editing.");
     }
@@ -845,23 +964,23 @@ export class MetaAdsService {
       data.status = "DRAFT";
       data.approvalStatus = "PENDING";
     }
-    const updated = await this.prisma.metaAdCampaign.update({
+    const updated = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({
       where: { id: row.id },
       data: data as never,
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
     // Keep Meta's own total spend cap in step with the cap (best effort).
     // Removing the cap (0) removes it on Meta too. The edit path above resets
     // a creative edit to DRAFT/PENDING, so the campaign is not live here.
     if (input.spendCapPaisa !== undefined && updated.metaCampaignId) {
       const capNow = updated.spendCapPaisa ?? null;
-      await this.applyMetaLifetimeCap(updated.id, updated.metaCampaignId, updated.accountId, capNow);
+      await this.applyMetaLifetimeCap(updated.id, updated.metaCampaignId, updated.accountId, capNow, actor);
     }
     return { campaign: campaignView(updated) };
   }
 
   async activateSellerCampaign(authorization: string | undefined, campaignId: string) {
-    const row = await this.sellerCampaign(authorization, campaignId);
+    const { row, actor } = await this.sellerCampaign(authorization, campaignId);
     if (row.approvalStatus !== "APPROVED") throw new BadRequestException("An Admin must approve this campaign before it can go live.");
     // Spend cap guard: a campaign already at or over its cap must not restart.
     // Raise the cap (or clear capPausedAt by editing) before activating again.
@@ -876,52 +995,56 @@ export class MetaAdsService {
     let current = row;
     if (!current.metaCampaignId) {
       try {
-        current = await this.pushToMeta(row.id, account);
+        current = await this.pushToMeta(row.id, account, actor);
       } catch (error) {
+        if (this.isGuardRefusal(error)) throw error;
         const message = metaErrorMessage(error, accessToken);
-        await this.prisma.metaAdCampaign.update({ where: { id: row.id }, data: { lastSyncError: message } });
+        await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({ where: { id: row.id }, data: { lastSyncError: message } }));
         throw new ServiceUnavailableException(`Meta push failed: ${message}`);
       }
     }
+    await this.recheckWrite(actor);
     try {
       await metaSetCampaignStatus(accessToken, current.metaCampaignId!, "ACTIVE");
     } catch (error) {
       const message = metaErrorMessage(error, accessToken);
-      await this.prisma.metaAdCampaign.update({ where: { id: row.id }, data: { lastSyncError: message } });
+      await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({ where: { id: row.id }, data: { lastSyncError: message } }));
       throw new ServiceUnavailableException(`Meta activation failed: ${message}`);
     }
-    const updated = await this.prisma.metaAdCampaign.update({
+    const updated = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({
       where: { id: row.id },
       data: { status: "ACTIVE", lastSyncAt: new Date(), lastSyncError: null, capPausedAt: null, capWarnedAt: null },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
     return { campaign: campaignView(updated), message: "Campaign is ACTIVE at Meta. Spend charges your own ad account." };
   }
 
   async pauseSellerCampaign(authorization: string | undefined, campaignId: string) {
-    const row = await this.sellerCampaign(authorization, campaignId);
+    const { row, actor } = await this.sellerCampaign(authorization, campaignId);
     if (!row.metaCampaignId) throw new BadRequestException("This campaign was never pushed to Meta.");
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.accountId } });
     const { accessToken } = this.tokensFor(account);
+    await this.recheckWrite(actor);
     try {
       await metaSetCampaignStatus(accessToken, row.metaCampaignId, "PAUSED");
     } catch (error) {
       throw new ServiceUnavailableException(`Meta pause failed: ${metaErrorMessage(error, accessToken)}`);
     }
-    const updated = await this.prisma.metaAdCampaign.update({
+    const updated = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({
       where: { id: row.id },
       data: { status: "PAUSED", lastSyncAt: new Date(), lastSyncError: null },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
     return { campaign: campaignView(updated) };
   }
 
   async deleteSellerCampaign(authorization: string | undefined, campaignId: string) {
-    const row = await this.sellerCampaign(authorization, campaignId);
+    const { row, actor } = await this.sellerCampaign(authorization, campaignId);
     if (row.metaCampaignId) {
       const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.accountId } });
       const { accessToken } = this.tokensFor(account);
       if (accessToken) {
+        await this.recheckWrite(actor);
         try {
           await metaDeleteCampaign(accessToken, row.metaCampaignId);
         } catch (error) {
@@ -929,13 +1052,13 @@ export class MetaAdsService {
         }
       }
     }
-    await this.prisma.metaAdCampaign.update({ where: { id: row.id }, data: { deletedAt: new Date(), status: "DELETED" } });
+    await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({ where: { id: row.id }, data: { deletedAt: new Date(), status: "DELETED" } }));
     return { message: "Campaign deleted." };
   }
 
   async syncSellerCampaign(authorization: string | undefined, campaignId: string) {
-    const row = await this.sellerCampaign(authorization, campaignId);
-    return this.syncInsights(row.id, row.metaCampaignId, row.accountId);
+    const { row, actor } = await this.sellerCampaign(authorization, campaignId);
+    return this.syncInsights(row.id, row.metaCampaignId, row.accountId, actor);
   }
 
   // ---------------------------------------------------------- admin side
@@ -980,24 +1103,24 @@ export class MetaAdsService {
   }
 
   async adminReview(authorization: string | undefined, campaignId: string, input: ReviewMetaCampaignDto) {
-    const { userId } = await this.staffContext(authorization);
+    const actor = await this.adminActor(authorization);
     const row = await this.prisma.metaAdCampaign.findFirst({ where: { id: campaignId, deletedAt: null } });
     if (!row) throw new NotFoundException("Campaign not found.");
-    const updated = await this.prisma.metaAdCampaign.update({
+    const updated = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({
       where: { id: row.id },
       data: {
         approvalStatus: input.decision as never,
         reviewNote: (input.note ?? "").trim().slice(0, 1000) || null,
-        reviewedByUserId: userId,
+        reviewedByUserId: actor.userId,
         reviewedAt: new Date(),
       },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
     return { campaign: campaignView(updated) };
   }
 
   async adminSetStatus(authorization: string | undefined, campaignId: string, status: "ACTIVE" | "PAUSED") {
-    await this.staffContext(authorization);
+    const actor = await this.adminActor(authorization);
     const row = await this.prisma.metaAdCampaign.findFirst({ where: { id: campaignId, deletedAt: null } });
     if (!row) throw new NotFoundException("Campaign not found.");
     if (!row.metaCampaignId) throw new BadRequestException("This campaign was never pushed to Meta.");
@@ -1010,24 +1133,25 @@ export class MetaAdsService {
     }
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: row.accountId } });
     const { accessToken } = this.tokensFor(account);
+    await this.recheckWrite(actor);
     try {
       await metaSetCampaignStatus(accessToken, row.metaCampaignId, status);
     } catch (error) {
       throw new ServiceUnavailableException(`Meta status change failed: ${metaErrorMessage(error, accessToken)}`);
     }
-    const updated = await this.prisma.metaAdCampaign.update({
+    const updated = await this.guardedWrite(actor, (tx) => tx.metaAdCampaign.update({
       where: { id: row.id },
       data: { status, lastSyncAt: new Date(), lastSyncError: null, ...(status === "ACTIVE" ? { capPausedAt: null, capWarnedAt: null } : {}) },
       include: { seller: { select: { storeName: true } }, product: { select: { nameEn: true, slug: true } }, account: { select: { label: true, adAccountRef: true, pageId: true, pageName: true } } },
-    });
+    }));
     return { campaign: campaignView(updated) };
   }
 
   async adminSync(authorization: string | undefined, campaignId: string) {
-    await this.staffContext(authorization);
+    const actor = await this.adminActor(authorization);
     const row = await this.prisma.metaAdCampaign.findFirst({ where: { id: campaignId, deletedAt: null } });
     if (!row) throw new NotFoundException("Campaign not found.");
-    return this.syncInsights(row.id, row.metaCampaignId, row.accountId);
+    return this.syncInsights(row.id, row.metaCampaignId, row.accountId, actor);
   }
 
   async adminInsights(authorization?: string, campaignId?: string) {
@@ -1059,14 +1183,14 @@ export class MetaAdsService {
   }
 
   /** Seller notice + admin alert when a spend cap pauses a campaign. */
-  private async notifySpendCap(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint) {
+  private async notifySpendCap(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint, client: Prisma.TransactionClient | PrismaService = this.prisma) {
     const message = `Campaign "${row.name}" reached its ${takaLabel(capPaisa)} spend cap (spend ${takaLabel(spendPaisa)}). It was auto-paused at Meta. Raise or remove the cap to run it again.`;
     if (row.ownerType === "SELLER" && row.sellerId) {
-      await this.prisma.sellerNotification.create({
+      await client.sellerNotification.create({
         data: { sellerProfileId: row.sellerId, type: "META_SPEND_CAP", title: "Meta spend cap reached", message },
       }).catch(() => undefined);
     } else {
-      await this.prisma.adminNotification.createMany({
+      await client.adminNotification.createMany({
         data: [{ type: "META_SPEND_CAP", title: "Meta spend cap reached", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-spend-cap:${row.id}:${capPaisa.toString()}` }],
         skipDuplicates: true,
       }).catch(() => undefined);
@@ -1074,15 +1198,15 @@ export class MetaAdsService {
   }
 
   /** Early warning at 80% of the cap: seller notice, or deduped admin alert. */
-  private async notifySpendCapWarning(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint) {
+  private async notifySpendCapWarning(row: { id: string; name: string; ownerType: string; sellerId: string | null }, spendPaisa: bigint, capPaisa: bigint, client: Prisma.TransactionClient | PrismaService = this.prisma) {
     const pct = spendCapPercent(spendPaisa, capPaisa);
     const message = `Campaign "${row.name}" has spent ${takaLabel(spendPaisa)} of its ${takaLabel(capPaisa)} spend cap (${pct ?? "—"}%). It will auto-pause at the cap. Raise the cap now if you want it to keep running.`;
     if (row.ownerType === "SELLER" && row.sellerId) {
-      await this.prisma.sellerNotification.create({
+      await client.sellerNotification.create({
         data: { sellerProfileId: row.sellerId, type: "META_SPEND_CAP_WARNING", title: "Meta spend cap 80% reached", message },
       }).catch(() => undefined);
     } else {
-      await this.prisma.adminNotification.createMany({
+      await client.adminNotification.createMany({
         data: [{ type: "META_SPEND_CAP_WARNING", title: "Meta spend cap 80% reached", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-spend-cap-warn:${row.id}:${capPaisa.toString()}` }],
         skipDuplicates: true,
       }).catch(() => undefined);
@@ -1090,14 +1214,14 @@ export class MetaAdsService {
   }
 
   /** Alert after 3 failed syncs in a row. Seller notice, or admin alert for COMPANY. */
-  private async notifySyncFailures(row: { id: string; name: string; ownerType: string; sellerId: string | null }, failCount: number, error: string) {
+  private async notifySyncFailures(row: { id: string; name: string; ownerType: string; sellerId: string | null }, failCount: number, error: string, client: Prisma.TransactionClient | PrismaService = this.prisma) {
     const message = `Campaign "${row.name}" sync from Meta failed ${failCount} times in a row. Last error: ${error}. Check the Meta token in Ads Center and press Sync insights.`;
     if (row.ownerType === "SELLER" && row.sellerId) {
-      await this.prisma.sellerNotification.create({
+      await client.sellerNotification.create({
         data: { sellerProfileId: row.sellerId, type: "META_SYNC_FAILURE", title: "Meta sync is failing", message },
       }).catch(() => undefined);
     } else {
-      await this.prisma.adminNotification.createMany({
+      await client.adminNotification.createMany({
         data: [{ type: "META_SYNC_FAILURE", title: "Meta sync is failing", message, targetType: "META_AD_CAMPAIGN", targetId: row.id, dedupeKey: `meta-sync-fail:${row.id}:${failCount}` }],
         skipDuplicates: true,
       }).catch(() => undefined);
@@ -1105,27 +1229,48 @@ export class MetaAdsService {
   }
 
   /** Apply (or remove) the total spend cap on Meta itself. Best effort, logs only. */
-  private async applyMetaLifetimeCap(campaignId: string, metaCampaignId: string | null, accountId: string, capPaisa: bigint | null) {
+  private async applyMetaLifetimeCap(campaignId: string, metaCampaignId: string | null, accountId: string, capPaisa: bigint | null, actor?: MetaActor) {
     if (!metaCampaignId) return;
     const account = await this.prisma.metaAdAccount.findUnique({ where: { id: accountId } }).catch(() => null);
     if (!account) return;
     const { accessToken } = this.tokensFor(account);
     if (!accessToken) return;
+    // Best effort after the guarded edit already landed: a session revoked
+    // in between skips the Meta cap sync instead of failing the edit.
+    if (actor) {
+      try {
+        await this.recheckWrite(actor);
+      } catch {
+        this.logger.warn(`Meta lifetime cap sync skipped for ${campaignId}: session no longer live.`);
+        return;
+      }
+    }
     await metaSetCampaignLifetimeCap(accessToken, metaCampaignId, capPaisa)
       .catch((error: unknown) => this.logger.warn(`Meta lifetime cap set failed for ${campaignId}: ${metaErrorMessage(error, accessToken)}`));
   }
 
-  /** Read token expiry from Meta and save it. Best effort: never throws. */
-  async refreshTokenExpiry(accountId: string): Promise<boolean> {
+  /**
+   * Read token expiry from Meta and save it. Best effort: never throws.
+   * Route callers pass their actor: the external read is re-checked first
+   * and the save is session-guarded, so a revoked session neither triggers
+   * the Meta call nor records its outcome (the main write already landed,
+   * so the refusal is swallowed here rather than failing that write).
+   * Worker sweeps pass no actor.
+   */
+  async refreshTokenExpiry(accountId: string, actor?: MetaActor): Promise<boolean> {
     const account = await this.prisma.metaAdAccount.findUnique({ where: { id: accountId } });
     if (!account) return false;
     const { accessToken } = this.tokensFor(account);
     if (!accessToken) return false;
     try {
+      if (actor) await this.recheckWrite(actor);
       const info = await metaTokenExpiry(accessToken);
       if (!info) return false;
       const expiresAt = info.expiresAt > 0 ? new Date(info.expiresAt * 1000) : null;
-      await this.prisma.metaAdAccount.update({ where: { id: accountId }, data: { tokenExpiresAt: expiresAt, tokenExpiryAlertedAt: null } });
+      const save = (client: Prisma.TransactionClient | PrismaService) =>
+        client.metaAdAccount.update({ where: { id: accountId }, data: { tokenExpiresAt: expiresAt, tokenExpiryAlertedAt: null } });
+      if (actor) await this.guardedWrite(actor, (tx) => save(tx));
+      else await save(this.prisma);
       return true;
     } catch {
       return false;
@@ -1210,7 +1355,7 @@ export class MetaAdsService {
     return { synced, failed, tokenAlerts: alerts.alerted };
   }
 
-  private async syncInsights(campaignId: string, metaCampaignId: string | null, accountId: string) {
+  private async syncInsights(campaignId: string, metaCampaignId: string | null, accountId: string, actor?: MetaActor) {
     if (!metaCampaignId) throw new BadRequestException("This campaign was never pushed to Meta, so there is nothing to sync.");
     const account = await this.prisma.metaAdAccount.findUniqueOrThrow({ where: { id: accountId } });
     const { accessToken } = this.tokensFor(account);
@@ -1218,6 +1363,7 @@ export class MetaAdsService {
     const now = new Date();
     const since = new Date(now.getTime() - 30 * 24 * 3600 * 1000);
     let rowMeta: MetaInsightRow | null;
+    if (actor) await this.recheckWrite(actor);
     try {
       rowMeta = await (async () => {
         // Lazy import keeps the Insights call behind the same client module.
@@ -1228,9 +1374,11 @@ export class MetaAdsService {
       const message = metaErrorMessage(error, accessToken);
       const prev = await this.prisma.metaAdCampaign.findUnique({ where: { id: campaignId }, select: { syncFailCount: true, ownerType: true, sellerId: true, name: true } }).catch(() => null);
       const failCount = (prev?.syncFailCount ?? 0) + 1;
-      await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: message, lastSyncAt: now, syncFailCount: failCount } });
+      await this.outcomeWrite(actor, (client) => client.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: message, lastSyncAt: now, syncFailCount: failCount } }));
       if (syncFailAlertDue(prev?.syncFailCount, failCount)) {
-        await this.notifySyncFailures({ id: campaignId, name: prev?.name ?? "", ownerType: prev?.ownerType ?? "SELLER", sellerId: prev?.sellerId ?? null }, failCount, message);
+        await this.guardedNotify(actor, (client) =>
+          this.notifySyncFailures({ id: campaignId, name: prev?.name ?? "", ownerType: prev?.ownerType ?? "SELLER", sellerId: prev?.sellerId ?? null }, failCount, message, client),
+        );
       }
       throw new ServiceUnavailableException(`Insights sync failed: ${message}`);
     }
@@ -1244,33 +1392,36 @@ export class MetaAdsService {
       if (a.action_type === "purchase" || a.action_type === "offsite_conversion.fb_pixel_purchase") purchaseValue += BigInt(Math.round(Number(a.value ?? 0) * 100));
     }
     const campaign = await this.prisma.metaAdCampaign.findUniqueOrThrow({ where: { id: campaignId }, select: { id: true, currency: true, spendCapPaisa: true, status: true, ownerType: true, sellerId: true, name: true, metaCampaignId: true, capWarnedAt: true } });
-    const snapshot = await this.prisma.metaAdInsightSnapshot.upsert({
-      where: {
-        campaignId_periodStart_periodEnd: { campaignId, periodStart: since, periodEnd: now },
-      },
-      create: {
-        campaignId,
-        periodStart: since,
-        periodEnd: now,
-        impressions: BigInt(rowMeta?.impressions ?? 0),
-        clicks: BigInt(rowMeta?.clicks ?? 0),
-        spendPaisa,
-        currency: campaign.currency,
-        purchases,
-        purchaseValuePaisa: purchaseValue,
-        rawActions: (rowMeta?.actions ?? []) as never,
-      },
-      update: {
-        impressions: BigInt(rowMeta?.impressions ?? 0),
-        clicks: BigInt(rowMeta?.clicks ?? 0),
-        spendPaisa,
-        purchases,
-        purchaseValuePaisa: purchaseValue,
-        rawActions: (rowMeta?.actions ?? []) as never,
-        syncedAt: now,
-      },
+    const snapshot = await this.outcomeWrite(actor, async (client) => {
+      const saved = await client.metaAdInsightSnapshot.upsert({
+        where: {
+          campaignId_periodStart_periodEnd: { campaignId, periodStart: since, periodEnd: now },
+        },
+        create: {
+          campaignId,
+          periodStart: since,
+          periodEnd: now,
+          impressions: BigInt(rowMeta?.impressions ?? 0),
+          clicks: BigInt(rowMeta?.clicks ?? 0),
+          spendPaisa,
+          currency: campaign.currency,
+          purchases,
+          purchaseValuePaisa: purchaseValue,
+          rawActions: (rowMeta?.actions ?? []) as never,
+        },
+        update: {
+          impressions: BigInt(rowMeta?.impressions ?? 0),
+          clicks: BigInt(rowMeta?.clicks ?? 0),
+          spendPaisa,
+          purchases,
+          purchaseValuePaisa: purchaseValue,
+          rawActions: (rowMeta?.actions ?? []) as never,
+          syncedAt: now,
+        },
+      });
+      await client.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null, syncFailCount: 0, lastSpendPaisa: spendPaisa, lastPurchaseValuePaisa: purchaseValue } });
+      return saved;
     });
-    await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncAt: now, lastSyncError: null, syncFailCount: 0, lastSpendPaisa: spendPaisa, lastPurchaseValuePaisa: purchaseValue } });
     // Spend cap guard (runs after every sync, manual or auto): when the
     // reported spend reaches the cap, pause the campaign at Meta once,
     // mark capPausedAt, and tell the owner (seller notice / admin alert).
@@ -1280,18 +1431,23 @@ export class MetaAdsService {
     // Early warning at 80% of the cap: tell the owner once per cap value,
     // before the auto-pause fires. Cleared when the cap is raised/removed.
     if (cap && !campaign.capWarnedAt && spendCapWarnDue(spendPaisa, cap)) {
-      await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { capWarnedAt: now } });
-      await this.notifySpendCapWarning(campaign, spendPaisa, cap);
+      await this.outcomeWrite(actor, (client) => client.metaAdCampaign.update({ where: { id: campaignId }, data: { capWarnedAt: now } }));
+      await this.guardedNotify(actor, (client) => this.notifySpendCapWarning(campaign, spendPaisa, cap, client));
     }
     if (cap && cap > 0n && spendPaisa >= cap && campaign.status === "ACTIVE") {
+      if (actor) await this.recheckWrite(actor);
+      let pauseOk = false;
       try {
         await metaSetCampaignStatus(accessToken, metaCampaignId, "PAUSED");
-        await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { status: "PAUSED", capPausedAt: now } });
-        capPaused = true;
-        await this.notifySpendCap(campaign, spendPaisa, cap);
+        pauseOk = true;
       } catch (error) {
         const message = metaErrorMessage(error, accessToken);
-        await this.prisma.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: `Spend cap reached but Meta pause failed: ${message}` } });
+        await this.outcomeWrite(actor, (client) => client.metaAdCampaign.update({ where: { id: campaignId }, data: { lastSyncError: `Spend cap reached but Meta pause failed: ${message}` } }));
+      }
+      if (pauseOk) {
+        await this.outcomeWrite(actor, (client) => client.metaAdCampaign.update({ where: { id: campaignId }, data: { status: "PAUSED", capPausedAt: now } }));
+        capPaused = true;
+        await this.guardedNotify(actor, (client) => this.notifySpendCap(campaign, spendPaisa, cap, client));
       }
     }
     return {
@@ -1312,31 +1468,68 @@ export class MetaAdsService {
   // ------------------------------------------------------------ OAuth flow
 
   async startOAuth(authorization: string | undefined, ownerType: "SELLER" | "COMPANY") {
-    let sellerId: string | null = null;
-    let userId: string;
-    if (ownerType === "SELLER") {
-      const ctx = await this.sellerContext(authorization);
-      userId = ctx.userId;
-      sellerId = ctx.seller.id;
-    } else {
-      const ctx = await this.staffContext(authorization);
-      userId = ctx.userId;
-    }
+    const actor = ownerType === "SELLER" ? await this.sellerActor(authorization) : await this.adminActor(authorization);
+    const sellerId = actor.kind === "SELLER" ? actor.seller.id : null;
     const cfg = metaAppConfig();
     if (!cfg.oauthEnabled) throw new ServiceUnavailableException("Facebook Login is not configured yet. Set META_APP_ID and META_APP_SECRET on the server, or paste a Meta access token instead.");
     const state = randomBytes(24).toString("base64url");
     const stateHash = createHash("sha256").update(state).digest("hex");
-    await this.prisma.metaOAuthState.create({
-      data: { stateHash, ownerType, sellerId, userId, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
-    });
+    await this.guardedWrite(actor, (tx) => tx.metaOAuthState.create({
+      data: { stateHash, ownerType, sellerId, userId: actor.userId, expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+    }));
     return { authorizeUrl: metaOAuthAuthorizeUrl(state), expiresInSeconds: 600 };
+  }
+
+  /**
+   * The OAuth callback arrives as a browser redirect from Meta: there is no
+   * user session to lock (the state row stores only the user id), so the
+   * in-transaction session guard cannot apply. Instead the state is
+   * consumed atomically (one winner) and the starting user's eligibility is
+   * re-checked against exactly what startOAuth required — approved seller
+   * profile, or PLATFORM_MANAGE — before the token exchange and again
+   * before the credential write, so a suspension/permission removal during
+   * the Meta round-trip still refuses the connect.
+   */
+  private async assertOAuthUserStillEligible(row: { ownerType: string; sellerId: string | null; userId: string }): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: row.userId },
+      select: {
+        id: true,
+        role: true,
+        isActive: true,
+        isSuperAdmin: true,
+        adminPermissions: { select: { permission: true } },
+        sellerProfile: { select: { id: true, status: true } },
+      },
+    });
+    if (!user?.isActive) throw new UnauthorizedException("Your session has ended. Please sign in again.");
+    if (row.ownerType === "SELLER") {
+      if (user.role !== "SELLER" || user.sellerProfile?.id !== row.sellerId || user.sellerProfile?.status !== "APPROVED") {
+        throw new UnauthorizedException("An approved seller session is required.");
+      }
+      return;
+    }
+    const actor = {
+      id: user.id,
+      role: user.role,
+      isSuperAdmin: user.isSuperAdmin,
+      permissions: (user.adminPermissions ?? []).map((entry) => entry.permission),
+    };
+    if ((user.role !== "ADMIN" && user.role !== "STAFF") || !hasAdminPermission(actor, ADMIN_PERMISSIONS.PLATFORM_MANAGE)) {
+      throw new ForbiddenException(`This action needs the ${ADMIN_PERMISSIONS.PLATFORM_MANAGE} permission.`);
+    }
   }
 
   async handleOAuthCallback(input: { code: string; state: string }) {
     const stateHash = createHash("sha256").update(input.state).digest("hex");
     const row = await this.prisma.metaOAuthState.findFirst({ where: { stateHash, consumedAt: null, expiresAt: { gt: new Date() } } });
     if (!row) throw new BadRequestException("This Meta sign-in link is invalid or expired. Start again from the Ads Center.");
-    await this.prisma.metaOAuthState.update({ where: { id: row.id }, data: { consumedAt: new Date() } });
+    const consumed = await this.prisma.metaOAuthState.updateMany({
+      where: { id: row.id, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    if (consumed.count !== 1) throw new BadRequestException("This Meta sign-in link is invalid or expired. Start again from the Ads Center.");
+    await this.assertOAuthUserStillEligible(row);
     const cfg = metaAppConfig();
     if (!cfg.oauthEnabled) throw new ServiceUnavailableException("Facebook Login is not configured on the server yet.");
     const { metaExchangeCode, metaExchangeLongLivedToken } = await import("./meta-client");
@@ -1357,6 +1550,7 @@ export class MetaAdsService {
       const firstAd = discovered.adAccounts[0];
       const firstPage = discovered.pages[0];
       if (!firstAd) throw new BadRequestException("Meta returned no ad account for this login. Grant ads access and try again.");
+      await this.assertOAuthUserStillEligible(row);
       const result = await this.connectSellerAccountAs(`Bearer ${""}`, seller, {
         adAccountRef: firstAd.id,
         accessToken,
@@ -1374,6 +1568,7 @@ export class MetaAdsService {
     const firstAd = discovered.adAccounts[0];
     const firstPage = discovered.pages[0];
     if (!firstAd) throw new BadRequestException("Meta returned no ad account for this login. Grant ads access and try again.");
+    await this.assertOAuthUserStillEligible(row);
     await this.connectCompanyAccountInternal({
       adAccountRef: firstAd.id,
       accessToken,
@@ -1486,17 +1681,9 @@ export class MetaAdsService {
   // --------------------------------------------------------- catalog sync
 
   async syncCatalog(authorization: string | undefined, ownerType: "SELLER" | "COMPANY", accountId?: string) {
-    let seller: SellerRow | null = null;
-    let userId: string;
-    if (ownerType === "SELLER") {
-      const ctx = await this.sellerContext(authorization);
-      seller = ctx.seller;
-      userId = ctx.userId;
-    } else {
-      const ctx = await this.staffContext(authorization);
-      userId = ctx.userId;
-    }
-    const account = await this.accountForCampaign({ ownerType, seller, accountId });
+    const actor = ownerType === "SELLER" ? await this.sellerActor(authorization) : await this.adminActor(authorization);
+    const seller = actor.kind === "SELLER" ? actor.seller : null;
+    const account = await this.accountForCampaign({ ownerType, seller, accountId }, actor);
     const catalogId = (account.catalogId ?? "").trim();
     if (!catalogId) throw new BadRequestException("This Meta account has no catalog ID. Add the catalog ID next to the ad account first.");
     const { accessToken } = this.tokensFor(account);
@@ -1516,6 +1703,9 @@ export class MetaAdsService {
     let failed = 0;
     const errors: string[] = [];
     for (const p of products) {
+      // Re-check before each external upsert: a session revoked mid-sync
+      // stops the remaining items and the outcome log is never written.
+      await this.recheckWrite(actor);
       try {
         await metaUpsertCatalogItem(accessToken, catalogId, {
           retailerId: p.productCode || p.id,
@@ -1534,7 +1724,7 @@ export class MetaAdsService {
         if (errors.length < 3) errors.push(`${p.nameEn}: ${metaErrorMessage(error, accessToken)}`);
       }
     }
-    const log = await this.prisma.metaCatalogSyncLog.create({
+    const log = await this.guardedWrite(actor, (tx) => tx.metaCatalogSyncLog.create({
       data: {
         ownerType,
         sellerId: seller?.id ?? null,
@@ -1543,9 +1733,9 @@ export class MetaAdsService {
         succeeded,
         failed,
         errorSummary: errors.join(" | ") || null,
-        createdByUserId: userId,
+        createdByUserId: actor.userId,
       },
-    });
+    }));
     return { logId: log.id, total: products.length, succeeded, failed, errors };
   }
 

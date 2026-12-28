@@ -4,6 +4,7 @@ import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 import {
   BulkCategoryActionDto,
   CreateCategoryAttributeDto,
@@ -93,7 +94,7 @@ private adminAccess(): AdminAccessService {
 
   private async adminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   private async rows() {
@@ -380,6 +381,7 @@ private adminAccess(): AdminAccessService {
     const maxSort = categories.filter((category) => category.parentId === parentId).reduce((max, category) => Math.max(max, category.sortOrder), -1);
 
     const category = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const created = await tx.category.create({
         data: {
           parentId,
@@ -435,6 +437,7 @@ private adminAccess(): AdminAccessService {
     const descendants = this.descendants(categories, id);
     const beforeSnapshot = await this.prisma.category.findUnique({ where: { id }, select: VERSION_SELECT });
     const category = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       if (slug !== existing.slug) {
         await tx.categoryRedirect.updateMany({ where: { toSlug: existing.slug }, data: { toSlug: slug } });
         await tx.categoryRedirect.upsert({
@@ -505,6 +508,7 @@ private adminAccess(): AdminAccessService {
     const ids = [id, ...this.descendants(categories, id)];
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       await tx.category.updateMany({
         where: { id: { in: ids }, archivedAt: null },
         data: { archivedAt: now, isActive: false },
@@ -531,6 +535,7 @@ private adminAccess(): AdminAccessService {
       .filter((row) => row.id === id || (row.archivedAt ? row.archivedAt.getTime() === archivedAt.getTime() : false))
       .map((row) => row.id);
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const restored = await tx.category.updateMany({
         where: { OR: [{ id }, { archivedAt }] },
         data: { archivedAt: null, isActive: true },
@@ -562,6 +567,7 @@ private adminAccess(): AdminAccessService {
 
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       if (input.action === "activate") {
         await tx.category.updateMany({
           where: { id: { in: ids }, archivedAt: null },
@@ -693,6 +699,7 @@ private adminAccess(): AdminAccessService {
       ordered.forEach((id, index) => updates.push({ id, sortOrder: index }));
     }
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       for (const update of updates) {
         await tx.category.update({ where: { id: update.id }, data: { sortOrder: update.sortOrder } });
         if (position.has(update.id) && beforeOrder.get(update.id) !== update.sortOrder) {
@@ -722,6 +729,7 @@ private adminAccess(): AdminAccessService {
     const previousOrder = new Map(siblings.map((row) => [row.id, row.sortOrder]));
     [siblings[index], siblings[target]] = [siblings[target], siblings[index]];
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       for (const [position, sibling] of siblings.entries()) {
         await tx.category.update({ where: { id: sibling.id }, data: { sortOrder: position } });
         if (previousOrder.get(sibling.id) !== position) {
@@ -816,6 +824,7 @@ private adminAccess(): AdminAccessService {
     const beforeSnapshot = await this.prisma.category.findUnique({ where: { id }, select: VERSION_SELECT });
 
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       if (slug !== existing.slug) {
         await tx.categoryRedirect.updateMany({ where: { toSlug: existing.slug }, data: { toSlug: slug } });
         await tx.categoryRedirect.upsert({
@@ -888,6 +897,7 @@ private adminAccess(): AdminAccessService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       await tx.categoryAuditLog.create({
         data: {
           categoryId: null,
@@ -925,6 +935,7 @@ private adminAccess(): AdminAccessService {
     });
     if (clash) throw new ConflictException("An attribute with this key already exists on this category.");
     const attribute = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const created = await tx.categoryAttribute.create({
         data: {
           categoryId,
@@ -965,6 +976,7 @@ private adminAccess(): AdminAccessService {
       throw new ConflictException("Attribute options must be unique.");
     }
     const attribute = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       if (options) {
         await tx.categoryAttributeOption.deleteMany({ where: { attributeId } });
         if (options.length) await tx.categoryAttributeOption.createMany({ data: options.map((option) => ({ attributeId, ...option })) });
@@ -1003,6 +1015,7 @@ private adminAccess(): AdminAccessService {
     });
     if (!attribute) throw new NotFoundException("Category attribute not found.");
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       await tx.categoryAttribute.delete({ where: { id: attributeId } });
       await this.writeAudit(
         tx,

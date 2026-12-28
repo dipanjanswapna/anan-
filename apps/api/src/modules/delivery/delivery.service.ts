@@ -57,7 +57,9 @@ import {
   resolveCourierLocation,
   type LocationMappingRow,
 } from "./address-rules";
-import { PathaoTokenService } from "./pathao/pathao-token.service";
+import { PathaoTokenService, type TokenSessionGuard } from "./pathao/pathao-token.service";
+import { lockAdminSessionForWrite, lockSellerSessionForWrite, lockSessionForWrite } from "../customers/customer-session";
+import { adminWriteTx, recheckSellerWrite, sellerWriteTx } from "./session-guard";
 import { SteadfastHttp } from "./steadfast/steadfast-http";
 import { buildSteadfastOrderPayload, parseSteadfastBooking } from "./steadfast/steadfast-rules";
 import { pathaoBaseUrl, pathaoBookingScope, pathaoBookingStoreId, pathaoStoreIdValid } from "./pathao/pathao-rules";
@@ -167,7 +169,12 @@ export class DeliveryService {
 
   private async staffContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
+  }
+
+  /** Upfront PLATFORM_MANAGE actor for sibling delivery controllers. */
+  async staffActor(authorization?: string) {
+    return this.staffContext(authorization);
   }
 
   workerHealth() {
@@ -190,7 +197,11 @@ export class DeliveryService {
     });
     if (!session?.user.sellerProfile) throw new UnauthorizedException("An approved seller session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId, seller: session.user.sellerProfile };
+    return {
+      userId: session.userId,
+      sessionId: session.id,
+      seller: { ...session.user.sellerProfile, sessionId: session.id },
+    };
   }
 
   private async customerContext(authorization?: string) {
@@ -205,7 +216,7 @@ export class DeliveryService {
       select: { id: true, userId: true },
     });
     if (!session) throw new UnauthorizedException("A valid session is required.");
-    return session.userId;
+    return { userId: session.userId, sessionId: session.id };
   }
 
   private async riderContext(authorization?: string) {
@@ -221,7 +232,7 @@ export class DeliveryService {
     });
     if (!session?.user.riderProfile) throw new UnauthorizedException("A rider session is required.");
     await this.prisma.customerSession.updateMany({ where: { id: session.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
-    return { userId: session.userId, rider: session.user.riderProfile };
+    return { userId: session.userId, sessionId: session.id, rider: session.user.riderProfile };
   }
 
   private serializeRider(row: { id: string; userId: string; name: string; phone: string; vehicleType: string; vehicleNumber: string | null; coverageArea: string | null; status: string; isActive: boolean; createdAt: Date; updatedAt: Date }) {
@@ -266,15 +277,16 @@ export class DeliveryService {
     if (dupe) throw new ConflictException("A rider with this phone number already exists.");
     const existingUser = await this.prisma.user.findUnique({ where: { phone }, select: { id: true, role: true, riderProfile: { select: { id: true } } } });
     if (existingUser && existingUser.role !== "STAFF") throw new ConflictException("This phone number already belongs to another ANAN account.");
-    const rider = await this.prisma.$transaction(async (tx) => {
+    const rider = await adminWriteTx(this.prisma, actor, async (tx) => {
       const user = existingUser
         ? await tx.user.update({ where: { id: existingUser.id }, data: { name: input.name.trim(), isActive: true }, select: { id: true } })
         : await tx.user.create({ data: { phone, normalizedPhone: phone, name: input.name.trim(), role: "STAFF", isActive: true, phoneVerifiedAt: new Date() }, select: { id: true } });
-      return tx.rider.create({
+      const created = await tx.rider.create({
         data: { userId: user.id, name: input.name.trim(), phone, vehicleType: input.vehicleType?.trim() || "Motorbike", vehicleNumber: input.vehicleNumber?.trim() || null, coverageArea: input.coverageArea?.trim() || null, status: "AVAILABLE", isActive: true },
       });
+      await tx.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_CREATED", targetType: "Rider", targetId: created.id, metadata: { name: created.name, phone: created.phone } } });
+      return created;
     });
-    await this.prisma.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_CREATED", targetType: "Rider", targetId: rider.id, metadata: { name: rider.name, phone: rider.phone } } });
     return { rider: this.serializeRider(rider), message: "Rider added. Use Demo sign-in → Rider on the rider login page, or sign in with the rider phone (demo only)." };
   }
 
@@ -287,8 +299,11 @@ export class DeliveryService {
     if (typeof input.isActive === "boolean") data.isActive = input.isActive;
     if (typeof input.vehicleNumber === "string") data.vehicleNumber = input.vehicleNumber.trim() || null;
     if (typeof input.coverageArea === "string") data.coverageArea = input.coverageArea.trim() || null;
-    const updated = await this.prisma.rider.update({ where: { id }, data });
-    await this.prisma.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_UPDATED", targetType: "Rider", targetId: id, metadata: { status: updated.status, isActive: updated.isActive } } });
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.rider.update({ where: { id }, data });
+      await tx.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "RIDER_UPDATED", targetType: "Rider", targetId: id, metadata: { status: saved.status, isActive: saved.isActive } } });
+      return saved;
+    });
     return { rider: this.serializeRider(updated) };
   }
 
@@ -296,6 +311,7 @@ export class DeliveryService {
     const actor = await this.staffContext(authorization);
     if (!sellerOrderId || !riderId) throw new BadRequestException("Choose a shipment and a rider.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const rider = await tx.rider.findFirst({ where: { id: riderId, isActive: true, status: { in: ["AVAILABLE", "ON_DELIVERY"] } } });
       if (!rider) throw new ConflictException("This rider is not available for a new delivery.");
       const sellerOrder = await tx.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { id: true, orderId: true, status: true, deliveryMode: true } });
@@ -358,9 +374,14 @@ export class DeliveryService {
   }
 
   async updateRiderAssignment(authorization: string | undefined, assignmentId: string, statusInput: string, failureReason?: string, codCollectedPaisa?: string, deliveryProofNote?: string) {
-    const { userId, rider } = await this.riderContext(authorization);
+    const { userId, sessionId, rider } = await this.riderContext(authorization);
     if (!["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "FAILED"].includes(statusInput)) throw new BadRequestException("Unsupported delivery status.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      // Rider actor: re-check the STAFF session and that this rider profile
+      // is still active, inside the writing transaction.
+      await lockSessionForWrite(tx, sessionId, { role: "STAFF" });
+      const liveRider = await tx.rider.findFirst({ where: { id: rider.id, userId, isActive: true }, select: { id: true } });
+      if (!liveRider) throw new UnauthorizedException("A rider session is required.");
       const assignment = await tx.deliveryAssignment.findFirst({ where: { id: assignmentId, riderId: rider.id }, include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, status: true, sellerId: true, deliveryFeePaisa: true, platformFundedDiscountPaisa: true, order: { select: { totalPaisa: true, codDuePaisa: true, paymentMethod: true, subtotalPaisa: true, deliveryFeePaisa: true, discountPaisa: true } } } } } });
       if (!assignment) throw new NotFoundException("Assignment not found.");
       if (["DELIVERED", "FAILED", "CANCELLED"].includes(assignment.status)) throw new ConflictException("This delivery is already finished.");
@@ -637,15 +658,18 @@ export class DeliveryService {
     if (typeof input.minDays === "number") data.minDays = input.minDays;
     if (typeof input.maxDays === "number") data.maxDays = input.maxDays;
     if (typeof input.active === "boolean") data.active = input.active;
-    const updated = await this.prisma.deliveryRate.update({ where: { id: current.id }, data });
-    await this.prisma.adminAuditLog.create({
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.deliveryRate.update({ where: { id: current.id }, data });
+      await tx.adminAuditLog.create({
       data: {
         actorUserId: actor.userId,
         action: "DELIVERY_RATE_UPDATED",
         targetType: "DeliveryRate",
-        targetId: updated.id,
-        metadata: { division: updated.division, feePaisa: updated.feePaisa.toString(), freeAboveSubtotalPaisa: updated.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: updated.weightFeePerStepPaisa.toString(), active: updated.active },
+        targetId: saved.id,
+        metadata: { division: saved.division, feePaisa: saved.feePaisa.toString(), freeAboveSubtotalPaisa: saved.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: saved.weightFeePerStepPaisa.toString(), active: saved.active },
       },
+      });
+      return saved;
     });
     return { rate: { division: updated.division, feePaisa: updated.feePaisa.toString(), freeAboveSubtotalPaisa: updated.freeAboveSubtotalPaisa?.toString() ?? null, weightFeePerStepPaisa: updated.weightFeePerStepPaisa.toString(), minDays: updated.minDays, maxDays: updated.maxDays, active: updated.active } };
   }
@@ -710,7 +734,8 @@ export class DeliveryService {
     if (input.kind === "MIN_ORDER" && !input.thresholdPaisa) {
       throw new BadRequestException("A minimum-order rule needs a threshold amount.");
     }
-    const rule = await this.prisma.deliveryFreeRule.create({
+    const rule = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const created = await tx.deliveryFreeRule.create({
       data: {
         name: input.name,
         kind: input.kind,
@@ -733,15 +758,17 @@ export class DeliveryService {
         targets: { create: targets },
       },
       include: { targets: true },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "FREE_RULE_CREATED",
-        targetType: "DeliveryFreeRule",
-        targetId: rule.id,
-        metadata: { kind: rule.kind, scope: rule.scope, funding: rule.funding },
-      },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "FREE_RULE_CREATED",
+          targetType: "DeliveryFreeRule",
+          targetId: created.id,
+          metadata: { kind: created.kind, scope: created.scope, funding: created.funding },
+        },
+      });
+      return created;
     });
     return { rule: this.serializeFreeRule(rule) };
   }
@@ -762,15 +789,18 @@ export class DeliveryService {
     if (typeof input.allowCouponsOnTop === "boolean") data.allowCouponsOnTop = input.allowCouponsOnTop;
     if (input.sellerSharePercent === null) data.sellerSharePercent = null;
     else if (typeof input.sellerSharePercent === "number") data.sellerSharePercent = input.sellerSharePercent;
-    const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "FREE_RULE_UPDATED",
-        targetType: "DeliveryFreeRule",
-        targetId: id,
-        metadata: { isActive: updated.isActive },
-      },
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "FREE_RULE_UPDATED",
+          targetType: "DeliveryFreeRule",
+          targetId: id,
+          metadata: { isActive: saved.isActive },
+        },
+      });
+      return saved;
     });
     return { rule: this.serializeFreeRule(updated) };
   }
@@ -788,7 +818,7 @@ export class DeliveryService {
 
   /** Seller: create an offer for own products; funding must be seller/shared. */
   async createSellerFreeRule(authorization: string | undefined, input: CreateFreeRuleDto) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     if (input.kind !== "PRODUCT") throw new BadRequestException("Sellers can only create product free-delivery offers.");
     if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
     const productIds = (input.targets ?? []).filter((t) => t.kind === "PRODUCT").map((t) => t.targetId);
@@ -796,7 +826,7 @@ export class DeliveryService {
       const owned = await this.prisma.product.count({ where: { id: { in: productIds }, sellerId: seller.id } });
       if (owned !== productIds.length) throw new ForbiddenException("A seller offer may only target the seller's own products.");
     }
-    const rule = await this.prisma.deliveryFreeRule.create({
+    const rule = await sellerWriteTx(this.prisma, sessionId, (tx) => tx.deliveryFreeRule.create({
       data: {
         name: input.name,
         kind: "PRODUCT",
@@ -817,13 +847,13 @@ export class DeliveryService {
         targets: { create: (input.targets ?? []).map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode ?? "INCLUDE" })) },
       },
       include: { targets: true },
-    });
+    }));
     return { rule: this.serializeFreeRule(rule) };
   }
 
   /** Seller: toggle own offer. Subtree isolation is enforced by sellerId. */
   async updateSellerFreeRule(authorization: string | undefined, id: string, input: UpdateFreeRuleDto) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const current = await this.prisma.deliveryFreeRule.findUnique({ where: { id, sellerId: seller.id } });
     if (!current) throw new NotFoundException("Offer not found.");
     const data: Record<string, unknown> = {};
@@ -835,7 +865,9 @@ export class DeliveryService {
       data.funding = input.funding;
       data.status = "PENDING_APPROVAL";
     }
-    const updated = await this.prisma.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } });
+    const updated = await sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.deliveryFreeRule.update({ where: { id }, data, include: { targets: true } }),
+    );
     return { rule: this.serializeFreeRule(updated) };
   }
 
@@ -910,8 +942,8 @@ export class DeliveryService {
 
   async updateGlobalPermissions(authorization: string | undefined, input: GlobalPermissionInput) {
     const actor = await this.staffContext(authorization);
-    const result = await this.courierPermissions.updateGlobal(input, actor.userId);
-    await this.prisma.adminAuditLog.create({
+    const result = await this.courierPermissions.updateGlobal(input, actor);
+    await adminWriteTx(this.prisma, actor, (tx) => tx.adminAuditLog.create({
       data: {
         actorUserId: actor.userId,
         action: "COURIER_GLOBAL_PERMISSION_UPDATED",
@@ -919,7 +951,7 @@ export class DeliveryService {
         targetId: "GLOBAL",
         metadata: { ...result.global },
       },
-    });
+    }));
     return { ...result, message: "Global delivery permission saved." };
   }
 
@@ -934,10 +966,10 @@ export class DeliveryService {
     const result = await this.courierPermissions.updateProviderOwnCredentials(
       provider,
       input.allowSellerOwnCredentials,
-      actor.userId,
+      actor,
       input.note,
     );
-    await this.prisma.adminAuditLog.create({
+    await adminWriteTx(this.prisma, actor, (tx) => tx.adminAuditLog.create({
       data: {
         actorUserId: actor.userId,
         action: "COURIER_PROVIDER_PERMISSION_UPDATED",
@@ -945,7 +977,7 @@ export class DeliveryService {
         targetId: `PROVIDER:${provider}`,
         metadata: { provider, allowSellerOwnCredentials: result.allowSellerOwnCredentials },
       },
-    });
+    }));
     return {
       ...result,
       message: result.allowSellerOwnCredentials
@@ -957,8 +989,8 @@ export class DeliveryService {
   async updateSellerPermission(authorization: string | undefined, sellerId: string, input: SellerPermissionInput) {
     const actor = await this.staffContext(authorization);
     if (!sellerId?.trim()) throw new BadRequestException("Choose a seller.");
-    const result = await this.courierPermissions.updateSellerOverride(sellerId, input, actor.userId);
-    await this.prisma.adminAuditLog.create({
+    const result = await this.courierPermissions.updateSellerOverride(sellerId, input, actor);
+    await adminWriteTx(this.prisma, actor, (tx) => tx.adminAuditLog.create({
       data: {
         actorUserId: actor.userId,
         action: "COURIER_SELLER_PERMISSION_UPDATED",
@@ -973,7 +1005,7 @@ export class DeliveryService {
           cleared: "cleared" in result,
         },
       },
-    });
+    }));
     return result;
   }
 
@@ -1167,6 +1199,7 @@ export class DeliveryService {
     }
 
     const updated = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const row = await tx.sellerCourierAccount.update({ where: { id: accountId }, data });
       await tx.courierAccountApproval.create({
         data: { accountId, action: historyAction, actorUserId: actor.userId, actorRole: "ADMIN", note: note || null },
@@ -1259,7 +1292,8 @@ export class DeliveryService {
       ? input.environment
       : undefined;
 
-    const setting =     await this.prisma.courierSetting.update({
+    const setting = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierSetting.update({
       where: { provider },
       data: {
         ...(enabled !== undefined ? { enabled } : {}),
@@ -1271,14 +1305,16 @@ export class DeliveryService {
       },
     });
 
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "COURIER_SETTING_UPDATED",
-        targetType: "COURIER_SETTING",
-        targetId: setting.id,
-        metadata: { provider, enabled: setting.enabled, previousEnabled: current.enabled },
-      },
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "COURIER_SETTING_UPDATED",
+          targetType: "COURIER_SETTING",
+          targetId: saved.id,
+          metadata: { provider, enabled: saved.enabled, previousEnabled: current.enabled },
+        },
+      });
+      return saved;
     });
     return {
       courier: this.serializeSetting(setting),
@@ -1650,7 +1686,7 @@ export class DeliveryService {
 
   // ------------------------------------------ bulk pickup request + handover
   async createPickupBatch(authorization: string | undefined, input: { shipmentIds: string[]; pickupAddressId?: string; note?: string }) {
-    const { seller, userId } = await this.sellerContext(authorization);
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
     let clean: ReturnType<typeof normalizePickupBatch>;
     try {
       clean = normalizePickupBatch(input);
@@ -1662,7 +1698,7 @@ export class DeliveryService {
       const address = await this.prisma.sellerPickupAddress.findFirst({ where: { id: clean.pickupAddressId, sellerId: seller.id }, select: { id: true } });
       if (!address) throw new BadRequestException("Pickup address not found for this seller.");
     }
-    return this.prisma.$transaction(async (tx) => {
+    return sellerWriteTx(this.prisma, sessionId, async (tx) => {
       const eligible = await tx.courierShipment.findMany({
         where: {
           id: { in: ids },
@@ -1735,7 +1771,7 @@ export class DeliveryService {
   }
 
   async handoverPickupBatch(authorization: string | undefined, id: string, note?: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const batch = await this.prisma.pickupBatch.findFirst({ where: { id, sellerProfileId: seller.id }, select: { id: true, status: true } });
     if (!batch) throw new NotFoundException("Pickup batch not found.");
     if (batch.status !== "REQUESTED") throw new BadRequestException("This pickup batch is already handed over.");
@@ -1745,10 +1781,12 @@ export class DeliveryService {
     } catch (error) {
       throw new BadRequestException(error instanceof Error ? error.message : "The handover note is invalid.");
     }
-    return this.prisma.pickupBatch.update({
-      where: { id: batch.id },
-      data: { status: "HANDED_OVER", handedOverAt: new Date(), handoverNote },
-    });
+    return sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.pickupBatch.update({
+        where: { id: batch.id },
+        data: { status: "HANDED_OVER", handedOverAt: new Date(), handoverNote },
+      }),
+    );
   }
 
   async sellerCourierPreferences(authorization?: string) {
@@ -1834,7 +1872,7 @@ export class DeliveryService {
   }
 
   async updateSellerIdentifiers(authorization: string | undefined, input: StoredIdentifiers) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const existing = await this.identifiers(seller.id);
     const next: StoredIdentifiers = { ...existing };
     const apply = <K extends keyof StoredIdentifiers>(key: K, value: StoredIdentifiers[K]) => {
@@ -1865,11 +1903,13 @@ export class DeliveryService {
     apply("upazilaId", input.upazilaId);
     apply("postcodeId", input.postcodeId);
 
-    await this.prisma.cmsSetting.upsert({
-      where: { key: `${IDENTIFIER_KEY}:${seller.id}` },
-      create: { key: `${IDENTIFIER_KEY}:${seller.id}`, value: next as never },
-      update: { value: next as never },
-    });
+    await sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.cmsSetting.upsert({
+        where: { key: `${IDENTIFIER_KEY}:${seller.id}` },
+        create: { key: `${IDENTIFIER_KEY}:${seller.id}`, value: next as never },
+        update: { value: next as never },
+      }),
+    );
     return { identifiers: next, message: "Delivery details saved." };
   }
 
@@ -1882,6 +1922,7 @@ export class DeliveryService {
     accountType: "SELLER" | "CENTRAL",
     sellerAccount: { id: string; credentialsEncrypted: string } | null,
     sellerCredentials?: Record<string, string> | null,
+    guard?: TokenSessionGuard,
   ): Promise<{ accountType: "SELLER" | "CENTRAL"; accountId: string | null; baseUrl: string; token: string }> {
     const central =
       accountType === "CENTRAL"
@@ -1899,7 +1940,7 @@ export class DeliveryService {
     if (!resolved.ok) throw new ServiceUnavailableException({ code: resolved.code, message: resolved.message });
     let token: string;
     try {
-      token = (await this.pathaoTokens.accessToken(resolved.scope)).token;
+      token = (await this.pathaoTokens.accessToken(resolved.scope, guard)).token;
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new ServiceUnavailableException(error instanceof Error ? error.message : "Pathao sign-in failed.");
@@ -1945,7 +1986,9 @@ export class DeliveryService {
    * adds a new row; the earlier failure is never overwritten. The shipment
    * row keeps only the latest error as a fast summary for screens.
    */
-  private async recordBookingAttempt(input: {
+  private async recordBookingAttempt(
+    tx: Prisma.TransactionClient,
+    input: {
     shipmentId: string;
     sellerOrderId: string;
     provider: CourierProvider;
@@ -1956,8 +1999,9 @@ export class DeliveryService {
     failureMessage?: string | null;
     attemptNumber: number;
     idempotencyKey: string;
-  }) {
-    await this.prisma.courierBookingAttempt.create({
+    },
+  ) {
+    await tx.courierBookingAttempt.create({
       data: {
         shipmentId: input.shipmentId,
         sellerOrderId: input.sellerOrderId,
@@ -1984,8 +2028,10 @@ export class DeliveryService {
     sellerCourierAccountId: string | null,
     idempotencyKey: string,
     message: string,
+    sessionId: string,
   ) {
-    const shipment = await this.prisma.courierShipment.upsert({
+    const shipment = await sellerWriteTx(this.prisma, sessionId, async (tx) => {
+      const saved = await tx.courierShipment.upsert({
       where: { sellerOrderId },
       create: {
         sellerOrderId,
@@ -2004,19 +2050,21 @@ export class DeliveryService {
         lastBookingError: message.slice(0, 500),
       },
     });
-    const attemptNumber = shipment.bookingAttempts;
-    await this.recordBookingAttempt({
-      shipmentId: shipment.id,
-      sellerOrderId,
-      provider,
-      sellerCourierAccountId,
-      success: false,
-      failureMessage: message,
-      attemptNumber,
-      idempotencyKey,
+      await this.recordBookingAttempt(tx, {
+        shipmentId: saved.id,
+        sellerOrderId,
+        provider,
+        sellerCourierAccountId,
+        success: false,
+        failureMessage: message,
+        attemptNumber: saved.bookingAttempts,
+        idempotencyKey,
+      });
+      return saved;
     });
+    const attemptNumber = shipment.bookingAttempts;
     if (attemptNumber >= 3) {
-      await this.prisma.adminNotification.create({
+      await sellerWriteTx(this.prisma, sessionId, (tx) => tx.adminNotification.create({
         data: {
           type: "COURIER_BOOKING_FAILED",
           title: `${COURIER_LABELS[provider]} booking keeps failing`,
@@ -2025,7 +2073,7 @@ export class DeliveryService {
           targetId: sellerOrderId,
           dedupeKey: `courier-booking-failed:${shipment.id}:${attemptNumber}`,
         },
-      }).catch(() => undefined);
+      })).catch(() => undefined);
     }
     return shipment;
   }
@@ -2035,7 +2083,7 @@ export class DeliveryService {
    * Re-booking the same seller order returns the parcel already booked.
    */
   async bookDelivery(authorization: string | undefined, sellerOrderId: string, providerInput: string, note?: string, pickupAddressId?: string) {
-    const { userId, seller } = await this.sellerContext(authorization);
+    const { userId, seller, sessionId } = await this.sellerContext(authorization);
     const provider = parseProvider(providerInput);
     if (!provider) throw new BadRequestException("Choose a delivery partner.");
 
@@ -2086,7 +2134,7 @@ export class DeliveryService {
         }
       }
       if (priorProvider !== provider) {
-        await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`).catch(() => undefined);
+        await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`, sessionId).catch(() => undefined);
       }
     }
     if (!["ACCEPTED", "PROCESSING", "SHIPPED"].includes(sellerOrder.status)) {
@@ -2211,7 +2259,7 @@ export class DeliveryService {
     // token comes from the shared Pathao token service for that scope only.
     const pathaoContext =
       provider === "PATHAO"
-        ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds)
+        ? await this.pathaoBookingAccount(resolved.choice.accountType, resolved.account, sellerCreds, { kind: "seller", sessionId })
         : null;
 
     const idempotencyKey = this.sellerCouriers.bookingKey(sellerOrderId);
@@ -2254,6 +2302,9 @@ export class DeliveryService {
       capturedAt: quoteCapturedAt,
     });
     let booking;
+    // External provider call: re-check the seller session immediately before
+    // sending, so a revoke/suspension mid-request cannot book a new parcel.
+    await recheckSellerWrite(this.prisma, sessionId);
     try {
       booking = provider === "STEADFAST"
         ? await this.bookSteadfastDirect({
@@ -2271,7 +2322,7 @@ export class DeliveryService {
           : await this.client.book(provider, bookingInput, credentialOverrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not book this parcel.";
-      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, sessionId).catch(() => undefined);
       if (message.includes("BOOKING_UNKNOWN")) {
         await this.recordIncidentBestEffort({
           code: "COURIER_BOOKING_TIMEOUT",
@@ -2290,7 +2341,9 @@ export class DeliveryService {
       }
       throw new ServiceUnavailableException(message);
     }
-    await this.prisma.sellerPickupAddress.update({ where: { id: pickup.id }, data: { lastUsedAt: new Date() } }).catch(() => undefined);
+    await sellerWriteTx(this.prisma, sessionId, (tx) =>
+      tx.sellerPickupAddress.update({ where: { id: pickup.id }, data: { lastUsedAt: new Date() } }),
+    ).catch(() => undefined);
     // Paperfly never returns its own charge, so estimate it from the rate
     // chart. The estimate lands in deliveryChargePaisa/actualCourierChargePaisa
     // so the money split and courier payable see a real number; Admin can
@@ -2310,7 +2363,7 @@ export class DeliveryService {
     const effectiveCharge = booking.deliveryChargePaisa ?? paperflyCharge;
     if (!booking.consignmentId && !booking.trackingNumber) {
       const message = `${COURIER_LABELS[provider]} booked the parcel but returned no tracking number. Try again, or book a manual shipment.`;
-      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message).catch(() => undefined);
+      await this.recordBookingFailure(sellerOrderId, provider, sellerAccount?.id ?? null, idempotencyKey, message, sessionId).catch(() => undefined);
       await this.recordIncidentBestEffort({
         code: "COURIER_BOOKING_TIMEOUT",
         title: "Courier booking returned no tracking number",
@@ -2329,6 +2382,7 @@ export class DeliveryService {
     }
 
     const shipment = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
       if (existing?.provider) return existing;
       const created = await tx.courierShipment.upsert({
@@ -2455,7 +2509,7 @@ export class DeliveryService {
 
   /** Cancel the courier booking (where the courier supports it) and clear the parcel. */
   async cancelBooking(authorization: string | undefined, sellerOrderId: string, reason?: string) {
-    const { userId, seller } = await this.sellerContext(authorization);
+    const { userId, seller, sessionId } = await this.sellerContext(authorization);
     const shipment = await this.prisma.courierShipment.findFirst({
       where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
       include: { sellerOrder: { select: { orderId: true } } },
@@ -2473,8 +2527,9 @@ export class DeliveryService {
       throw new ConflictException("Paperfly can cancel a parcel only before pickup. This parcel is already on the way.");
     }
 
+    const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
+    await recheckSellerWrite(this.prisma, sessionId);
     try {
-      const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
       await this.client.cancel(shipment.provider, shipment.consignmentId ?? shipment.trackingNumber, reason?.trim().slice(0, 300) || "Seller cancelled the delivery.", shipment.merchantOrderId ?? undefined, overrides);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The courier could not cancel this parcel.";
@@ -2484,6 +2539,7 @@ export class DeliveryService {
     }
 
     const updated = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const row = await tx.courierShipment.update({
         where: { id: shipment.id },
         data: {
@@ -2511,7 +2567,7 @@ export class DeliveryService {
 
   /** Ask the courier for the latest status now, instead of waiting for a webhook. */
   async refreshStatus(authorization: string | undefined, sellerOrderId: string) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const shipment = await this.prisma.courierShipment.findFirst({
       where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
     });
@@ -2530,7 +2586,8 @@ export class DeliveryService {
             })
           : null;
       try {
-        const context = await this.pathaoBookingAccount(accountType, sellerAccount, this.sellerCouriers.accountCredentials(sellerAccount));
+        const context = await this.pathaoBookingAccount(accountType, sellerAccount, this.sellerCouriers.accountCredentials(sellerAccount), { kind: "seller", sessionId });
+        await recheckSellerWrite(this.prisma, sessionId);
         update = await this.client.fetchPathaoStatus(shipment.consignmentId ?? shipment.trackingNumber, context);
       } catch (error) {
         if (error instanceof HttpException) throw error;
@@ -2538,6 +2595,7 @@ export class DeliveryService {
       }
     } else {
       const overrides = await this.sellerCouriers.shipmentCredentials(shipment);
+      await recheckSellerWrite(this.prisma, sessionId);
       try {
         update = await this.client.fetchStatus(
           shipment.provider,
@@ -2549,13 +2607,13 @@ export class DeliveryService {
         throw new ServiceUnavailableException(error instanceof Error ? error.message : "The courier status could not be read.");
       }
     }
-    const applied = await this.applyStatusUpdate(shipment.id, update, "COURIER_STATUS_REFRESHED");
+    const applied = await this.applyStatusUpdate(shipment.id, update, "COURIER_STATUS_REFRESHED", { sellerSessionId: sessionId });
     return { shipment: applied, providerStatus: update.providerStatus, message: "Delivery status refreshed." };
   }
 
   /** Buyer tracking view: every seller shipment on the buyer's own order. */
   async buyerTracking(authorization: string | undefined, orderId: string) {
-    const userId = await this.customerContext(authorization);
+    const { userId } = await this.customerContext(authorization);
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId },
       include: {
@@ -2788,8 +2846,12 @@ export class DeliveryService {
     shipmentId: string,
     update: { providerStatus: string; mapping: string; description?: string | null },
     source: "COURIER_WEBHOOK" | "COURIER_STATUS_REFRESHED" | "SELLER_MANUAL",
+    guard?: { sellerSessionId: string },
   ) {
     return withSerializableRetry(this.prisma, async (tx) => {
+      // Seller-initiated refresh guards its write; webhook/worker callers
+      // have no user session and pass no guard.
+      if (guard) await lockSellerSessionForWrite(tx, guard.sellerSessionId);
       const shipment = await tx.courierShipment.findUnique({
         where: { id: shipmentId },
         include: { sellerOrder: { select: { id: true, orderId: true, subtotalPaisa: true, sellerId: true, order: { select: { id: true, userId: true, paymentMethod: true, user: { select: { phone: true } } } } } } },
@@ -3012,6 +3074,7 @@ export class DeliveryService {
     }
     const note = input.note?.trim().slice(0, 500) || null;
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
       const row = await tx.codSettlement.findUnique({ where: { id: settlementId } });
       if (!row) throw new NotFoundException("COD settlement not found.");
       const now = new Date();
@@ -3145,7 +3208,7 @@ export class DeliveryService {
    * The reason row is append-only; the shipment keeps the latest reason.
    */
   async recordDeliveryFailure(authorization: string | undefined, sellerOrderId: string, input: { reason: string; note?: string }) {
-    const { userId, seller } = await this.sellerContext(authorization);
+    const { userId, seller, sessionId } = await this.sellerContext(authorization);
     const reason = this.parseFailureReason(input.reason);
     const note = input.note?.trim().slice(0, 500) || null;
     const shipment = await this.prisma.courierShipment.findFirst({
@@ -3154,6 +3217,7 @@ export class DeliveryService {
     if (!shipment) throw new NotFoundException("Shipment not found.");
     if (["DELIVERED", "RETURNED"].includes(shipment.status)) throw new ConflictException("A delivered parcel cannot be marked failed.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const attempt = await tx.deliveryFailureAttempt.create({
         data: { shipmentId: shipment.id, sellerOrderId, reason, note, source: "SELLER_MANUAL" },
       });
@@ -3180,7 +3244,7 @@ export class DeliveryService {
    * back to a live state and the failure history stays untouched.
    */
   async retryDelivery(authorization: string | undefined, sellerOrderId: string) {
-    const { userId, seller } = await this.sellerContext(authorization);
+    const { userId, seller, sessionId } = await this.sellerContext(authorization);
     const shipment = await this.prisma.courierShipment.findFirst({
       where: { sellerOrderId, sellerOrder: { sellerId: seller.id } },
       include: { sellerOrder: { select: { orderId: true, status: true } } },
@@ -3188,6 +3252,7 @@ export class DeliveryService {
     if (!shipment) throw new NotFoundException("Shipment not found.");
     if (shipment.status !== "DELIVERY_FAILED") throw new ConflictException("Only a failed delivery can be retried.");
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const updated = await tx.courierShipment.update({
         where: { id: shipment.id },
         data: {
@@ -3393,11 +3458,12 @@ export class DeliveryService {
 
   /** Seller/Admin: update a return shipment step and record its timeline. */
   async updateReturnShipment(authorization: string | undefined, returnShipmentId: string, input: { status: string; trackingNumber?: string; courierName?: string; note?: string }) {
-    const { seller } = await this.sellerContext(authorization);
+    const { seller, sessionId } = await this.sellerContext(authorization);
     const allowed = ["PICKUP_SCHEDULED", "PICKED_UP", "IN_TRANSIT", "DELIVERED_TO_SELLER", "REJECTED", "CANCELLED"];
     if (!allowed.includes(input.status)) throw new BadRequestException("Choose a return shipment status.");
     const note = input.note?.trim().slice(0, 500) || null;
     return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId);
       const row = await tx.returnShipment.findFirst({
         where: { id: returnShipmentId, returnRequest: { sellerOrder: { sellerId: seller.id } } },
         include: { returnRequest: { select: { sellerOrderId: true, sellerOrder: { select: { orderId: true } } } } },

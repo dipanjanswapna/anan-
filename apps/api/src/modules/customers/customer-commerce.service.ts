@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { Prisma, type OrderStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
@@ -30,6 +30,7 @@ import { ADDRESS_SNAPSHOT_VERSION, buildAddressSnapshot } from "./address-snapsh
 import { readProofs } from "../finance/payment-journal";
 import { effectiveCommissionRate } from "../finance/commission-rate";
 import { BkashClient } from "../payments/bkash.client";
+import { SocialAttributionService } from "../social-studio/social-attribution.service";
 import {
   buildOrderHistory,
   buildOrderHistoryCounts,
@@ -45,6 +46,7 @@ export class CustomerCommerceService {
     private readonly outbox: OutboxService,
     private readonly promotions: PromotionsService,
     private readonly loyalty: LoyaltyService = new LoyaltyService(),
+    @Optional() private readonly attribution?: SocialAttributionService,
   ) {}
 
   private imageUrl(storageKey: string) {
@@ -197,8 +199,9 @@ export class CustomerCommerceService {
   }
 
   async addCartItem(authorization: string | undefined, productId: string, input: CartItemDto) {
-    const userId = await this.customerId(authorization);
+    const { id: sessionId, userId } = await this.customerSession(authorization);
     const result = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
         select: { stockOnHand: true, _count: { select: { variants: true } }, preOrderCampaign: { select: { status: true } } },
@@ -245,8 +248,9 @@ export class CustomerCommerceService {
   }
 
   async updateCartItem(authorization: string | undefined, productId: string, input: CartItemDto) {
-    const userId = await this.customerId(authorization);
+    const { id: sessionId, userId } = await this.customerSession(authorization);
     const item = await withSerializableRetry(this.prisma, async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       const product = await tx.product.findFirst({
         where: { id: productId, status: "APPROVED", seller: { status: "APPROVED" }, category: { isActive: true } },
         select: { stockOnHand: true, _count: { select: { variants: true } }, preOrderCampaign: { select: { status: true } } },
@@ -270,12 +274,15 @@ export class CustomerCommerceService {
   }
 
   async removeCartItem(authorization: string | undefined, productId: string, variantId?: string) {
-    const userId = await this.customerId(authorization);
+    const { id: sessionId, userId } = await this.customerSession(authorization);
     // With a variantId exactly one line is removed. Without one, every line of
     // that product goes (the legacy single-line behaviour, and an explicit
     // "remove product" action).
-    const result = await this.prisma.cartItem.deleteMany({
-      where: { userId, productId, ...(variantId ? { variantId } : {}) },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return tx.cartItem.deleteMany({
+        where: { userId, productId, ...(variantId ? { variantId } : {}) },
+      });
     });
     return { removed: result.count > 0, message: "Cart item removed." };
   }
@@ -291,18 +298,24 @@ export class CustomerCommerceService {
   }
 
   async addWishlistItem(authorization: string | undefined, productId: string) {
-    const userId = await this.customerId(authorization);
+    const { id: sessionId, userId } = await this.customerSession(authorization);
     await this.eligibleProduct(productId);
-    await this.prisma.wishlistItem.upsert({
-      where: { userId_productId: { userId, productId } },
-      create: { userId, productId }, update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      await tx.wishlistItem.upsert({
+        where: { userId_productId: { userId, productId } },
+        create: { userId, productId }, update: {},
+      });
     });
     return { saved: true, message: "Added to your wishlist." };
   }
 
   async removeWishlistItem(authorization: string | undefined, productId: string) {
-    const userId = await this.customerId(authorization);
-    const result = await this.prisma.wishlistItem.deleteMany({ where: { userId, productId } });
+    const { id: sessionId, userId } = await this.customerSession(authorization);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return tx.wishlistItem.deleteMany({ where: { userId, productId } });
+    });
     return { removed: result.count === 1, message: "Removed from your wishlist." };
   }
 
@@ -971,6 +984,28 @@ export class CustomerCommerceService {
           commitNow: paymentMethod === "CASH_ON_DELIVERY",
           commitReason: paymentMethod === "CASH_ON_DELIVERY" ? "CASH_ON_DELIVERY" : "PAYMENT_PENDING",
         });
+
+        // KI-042: credit the sale to the social post when the checkout
+        // carries a valid attribution token. Absent/invalid/mismatched
+        // tokens record nothing and never block the order; the record
+        // commits or rolls back with the order, and a replayed checkout
+        // returns above before reaching here, so it cannot double-record.
+        if (input.attributionToken) {
+          const attribution = this.attribution ?? new SocialAttributionService(this.prisma);
+          await attribution.recordForOrder(tx, {
+            token: input.attributionToken,
+            orderId: created.id,
+            buyerUserId: userId,
+            orderSubtotalPaisa: subtotalPaisa,
+            lines: groups.flatMap((group) =>
+              group.lines.map((line) => ({
+                productId: line.productId,
+                lineTotalPaisa: line.lineTotalPaisa,
+                discountPaisa: line.discountPaisa,
+              })),
+            ),
+          });
+        }
 
         await reserveCartStock(tx, priced.cart);
 

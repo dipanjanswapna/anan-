@@ -16,7 +16,11 @@
 #   S3_ENDPOINT_URL (https://<ACCOUNT_ID>.r2.cloudflarestorage.com),
 #   MEDIA_PUBLIC_BASE_URL, ANAN_TRUSTED_ORIGINS, ANAN_APP_ORIGIN,
 #   ANAN_ADMIN_TOOLS_TOKEN, ANAN_ADMIN_TOOLS_URL,
-#   ALLOW_INITIAL_ADMIN_SEED (only for the one bootstrap run, then remove).
+#   ALLOW_INITIAL_ADMIN_SEED (only for the one bootstrap run, then remove),
+#   PRIVATE_S3_BUCKET (private media bucket, no public domain),
+#   MEDIA_STORAGE_STRICT (set true only after object storage is verified;
+#   until then production local-only media logs media_storage_degraded and
+#   /health/ready reports degraded instead of refusing to boot).
 services:
   - type: web
     name: anan-api

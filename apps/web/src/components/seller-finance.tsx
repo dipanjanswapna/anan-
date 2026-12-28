@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/format";
 import { toast } from "@/components/toast";
-import { capabilityCopy, PAYOUT_MANUAL_NOTICE, type CapabilityOverviewLike } from "@/lib/capability-copy";
+import { capabilityCopy, payoutNotice, type CapabilityOverviewLike } from "@/lib/capability-copy";
 
 type Entry = {
   id: string; kind: string; amountPaisa: string; description: string; availableAt: string;
@@ -146,7 +146,7 @@ try {
             Delivered orders earn your net share after commission. Funds become available after {data?.settlementHoldDays ?? 7} days.{" "}
             {capabilityCopy(platform, "seller.earnings_release", "Earnings release is tracked in this finance page.")}
           </p>
-          <p className="mt-1 text-xs font-semibold text-[#8d809d]">{PAYOUT_MANUAL_NOTICE}</p>
+          <p className="mt-1 text-xs font-semibold text-[#8d809d]">{payoutNotice(platform)}</p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#EAEAEC] bg-white px-3 py-1.5 text-[11px] font-bold text-[#535766]">
           <BadgeCheck size={13} /> {data?.seller.storeName}
@@ -281,7 +281,7 @@ try {
             <div className="mt-3 rounded-[10px] border border-[#EAEAEC] bg-white p-3 text-xs text-[#535766]">
               <p className="font-bold">{prettyStatus(openPayout.status)} · {formatTaka(openPayout.amountPaisa)}</p>
               <p className="mt-1">Requested {formatDate(openPayout.requestedAt)} to {openPayout.method} {openPayout.accountReference}.</p>
-              <p className="mt-1 text-[#8d809d]">You can request again after this payout is settled. {PAYOUT_MANUAL_NOTICE}</p>
+              <p className="mt-1 text-[#8d809d]">You can request again after this payout is settled. {payoutNotice(platform)}</p>
             </div>
           ) : available <= 0n ? (
             <p className="mt-3 rounded-[10px] border border-dashed border-[#EAEAEC] bg-white p-3 text-xs text-[#8d809d]">
@@ -304,7 +304,7 @@ try {
                 {busy === "request" ? <LoaderCircle size={14} className="animate-spin" /> : <Banknote size={14} />}
                 Request {formatTaka(summary?.availablePaisa ?? "0")}
               </button>
-              <p className="text-[10px] leading-relaxed text-[#a294b4]">{PAYOUT_MANUAL_NOTICE}</p>
+              <p className="text-[10px] leading-relaxed text-[#a294b4]">{payoutNotice(platform)}</p>
             </div>
           )}
         </div>

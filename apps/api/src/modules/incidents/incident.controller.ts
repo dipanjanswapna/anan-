@@ -44,7 +44,7 @@ export class IncidentController {
     @Body() body: { note?: string },
   ) {
     const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return this.incidents.transition(id, "INVESTIGATING", { actorUserId: actor.id, note: body?.note });
+    return this.incidents.transition(id, "INVESTIGATING", { actorUserId: actor.id, sessionId: actor.sessionId, note: body?.note });
   }
 
   @Patch(":id/recover")
@@ -54,7 +54,7 @@ export class IncidentController {
     @Body() body: { note?: string },
   ) {
     const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return this.incidents.transition(id, "RECOVERING", { actorUserId: actor.id, note: body?.note });
+    return this.incidents.transition(id, "RECOVERING", { actorUserId: actor.id, sessionId: actor.sessionId, note: body?.note });
   }
 
   @Patch(":id/resolve")
@@ -66,6 +66,7 @@ export class IncidentController {
     const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
     return this.incidents.transition(id, "RESOLVED", {
       actorUserId: actor.id,
+      sessionId: actor.sessionId,
       note: body?.note,
       evidence: body?.evidence as any,
     });
@@ -78,6 +79,6 @@ export class IncidentController {
     @Body() body: { note?: string },
   ) {
     const actor = await this.access.require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return this.incidents.transition(id, "CLOSED", { actorUserId: actor.id, note: body?.note });
+    return this.incidents.transition(id, "CLOSED", { actorUserId: actor.id, sessionId: actor.sessionId, note: body?.note });
   }
 }

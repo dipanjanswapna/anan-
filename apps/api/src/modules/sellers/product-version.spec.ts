@@ -134,9 +134,34 @@ function makeFake() {
       },
     },
     $queryRaw: async () => [],
+    $executeRaw: async () => 1,
     $transaction: async (arg: any) => (Array.isArray(arg) ? Promise.all(arg) : arg(prisma)),
     customerSession: {
       findFirst: async ({ where }: any) => {
+        // In-transaction guard lookup by session id: seller sessions stay
+        // approved; the Admin session keeps CATALOG_MANAGE.
+        if (where.id) {
+          if (where.id === "sess_admin") {
+            return {
+              id: "sess_admin",
+              userId: "admin_1",
+              user: {
+                id: "admin_1",
+                role: "ADMIN",
+                isSuperAdmin: false,
+                adminPermissions: [{ permission: "catalog:manage" }],
+                sellerProfile: null,
+              },
+            };
+          }
+          const session = [...sessions.values()].find((row) => row.id === where.id);
+          if (!session) return null;
+          return {
+            id: session.id,
+            userId: session.userId,
+            user: { sellerProfile: { ...session.seller, verifiedAt: null } },
+          };
+        }
         const session = sessions.get(where.tokenHash);
         if (!session) return null;
         return { id: session.id, userId: session.userId, user: { sellerProfile: session.seller } };
@@ -365,7 +390,7 @@ function makeFake() {
 function makeService(accessOverride?: { require: () => Promise<{ id: string }> }) {
   const fake = makeFake();
   const products = new SellerProductsService(fake.prisma);
-  const access = accessOverride ?? { require: async () => ({ id: "admin_1" }) };
+  const access = accessOverride ?? { require: async () => ({ id: "admin_1", sessionId: "sess_admin" }) };
   const admin = new AdminProductsService(fake.prisma, products, access as any);
   return { ...fake, products, admin };
 }

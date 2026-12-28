@@ -5,7 +5,16 @@ import { platformDayKey } from "../../database/platform-time";
 import { AnalyticsService } from "./analytics.service";
 import { CollectPageViewDto, CollectWebVitalDto } from "./dto/analytics.dto";
 
-/** Anonymous storefront collection endpoints (validated by DTOs, behind the global IP limit). */
+/**
+ * Anonymous storefront collection endpoints (validated by DTOs, behind the
+ * global IP limit).
+ *
+ * Session-guard exception (both write routes): pageview/vitals ingest is
+ * anonymous by design — no account id, IP or user agent is stored, only a
+ * daily pseudonymous visitor hash — so there is no user session to
+ * re-check, and requiring one would break guest storefront collection.
+ * Abuse control is the DTO validation plus the global IP rate limit.
+ */
 @Controller("analytics")
 export class AnalyticsController {
   constructor(

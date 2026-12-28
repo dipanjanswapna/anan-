@@ -1090,6 +1090,8 @@ model Product {
   suspensions          ProductSuspension[]
   versions             ProductVersion[]
   socialPosts          SocialPostProduct[]
+  attributionTokens    SocialAttributionToken[]
+  saleAttributions     SocialSaleAttribution[]
   socialStories        SocialStory[]
   storeCollectionItems StoreCollectionItem[]
   attributeValues      ProductAttributeValue[]
@@ -1325,6 +1327,7 @@ model Order {
   chatConversations    Conversation[]
   chatMessages         ChatMessage[]
   promoRedemptions     PromoRedemption[]
+  socialAttribution    SocialSaleAttribution?
   orderDiscounts       OrderDiscount[]
   paymentAttempts      PaymentAttempt[]
   mfsPayments          MfsPayment[]
@@ -2474,6 +2477,8 @@ model CreatorProfile {
   storyHighlights  SocialStoryHighlight[]
   collections      SocialCollection[]
   collaborations   SocialCollaboration[]
+  attributionTokens SocialAttributionToken[]
+  saleAttributions  SocialSaleAttribution[]
   blocks           CreatorBlock[]
   followers        CreatorFollow[]
   createdAt        DateTime               @default(now())
@@ -2518,6 +2523,8 @@ model SocialPost {
   shares            SocialShare[]
   revisions         SocialPostRevision[]
   productClicks     SocialProductClick[]
+  attributionTokens SocialAttributionToken[]
+  saleAttributions  SocialSaleAttribution[]
   collectionItems   SocialCollectionItem[]
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
@@ -2968,6 +2975,65 @@ model SocialProductClick {
 
   @@index([postId, createdAt])
   @@index([productId, createdAt])
+}
+
+/// One tagged-product click's attribution token (KI-042). Only the SHA-256
+/// hash is stored; the raw token is returned once to the clicking browser
+/// and carried into checkout. Single-use: consumed by the first valid
+/// order, so one click can never credit two sales.
+model SocialAttributionToken {
+  id               String                 @id @default(cuid())
+  tokenHash        String                 @unique
+  postId           String
+  productId        String
+  creatorProfileId String
+  clickedByUserId  String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  consumedAt       DateTime?
+  consumedOrderId  String?
+  post             SocialPost             @relation(fields: [postId], references: [id], onDelete: Cascade)
+  product          Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  creator          CreatorProfile         @relation(fields: [creatorProfileId], references: [id], onDelete: Cascade)
+  attribution      SocialSaleAttribution?
+  createdAt        DateTime               @default(now())
+
+  @@index([postId, createdAt])
+  @@index([creatorProfileId, createdAt])
+  @@index([expiresAt])
+}
+
+/// A sale credited to a social post (KI-042), written inside the checkout
+/// transaction. Amounts are snapshots in paisa. Creator commission is
+/// config-gated OFF by default; when enabled the computed amount is a
+/// record only (status RECORDED_NOT_PAYABLE) — no wallet credit or payout
+/// exists until the owner decides the rate and payout route.
+model SocialSaleAttribution {
+  id                    String                 @id @default(cuid())
+  orderId               String                 @unique
+  tokenId               String                 @unique
+  postId                String
+  productId             String
+  creatorProfileId      String
+  creatorUserId         String
+  buyerUserId           String
+  orderSubtotalPaisa    BigInt
+  attributedAmountPaisa BigInt
+  commissionEnabled     Boolean                @default(false)
+  commissionRateBps     Int                    @default(0)
+  commissionPaisa       BigInt                 @default(0)
+  status                String                 @default("RECORDED_NOT_PAYABLE")
+  order                 Order                  @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  token                 SocialAttributionToken @relation(fields: [tokenId], references: [id], onDelete: Restrict)
+  post                  SocialPost             @relation(fields: [postId], references: [id], onDelete: Restrict)
+  product               Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator               CreatorProfile         @relation(fields: [creatorProfileId], references: [id], onDelete: Restrict)
+  createdAt             DateTime               @default(now())
+
+  @@index([creatorProfileId, createdAt])
+  @@index([postId, createdAt])
+  @@index([productId, createdAt])
+  @@index([status, createdAt])
 }
 
 model SocialCollaboration {

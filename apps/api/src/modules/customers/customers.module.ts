@@ -6,9 +6,10 @@ import { CustomerCommerceController, PublicDeliveryController } from "./customer
 import { CustomerCommerceService } from "./customer-commerce.service";
 import { LoyaltyService } from "./loyalty.service";
 import { LoyaltyExpiryWorker } from "./loyalty-expiry.worker";
+import { SocialStudioModule } from "../social-studio/social-studio.module";
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, SocialStudioModule],
   controllers: [CustomersController, CustomerCommerceController, PublicDeliveryController],
   providers: [CustomersService, CustomerCommerceService, LoyaltyService, LoyaltyExpiryWorker],
   exports: [LoyaltyService],

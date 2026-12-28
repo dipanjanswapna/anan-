@@ -1,6 +1,18 @@
-import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { ForbiddenException, Injectable, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
+import type { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { lockAdminSessionForWrite, recheckAdminSessionForWrite } from "../customers/customer-session";
+
+/**
+ * Every admin-tools route upfront-requires CATALOG_MANAGE. The writes here
+ * re-check exactly that: `recheckWrite` immediately before the external
+ * Python-tools call, and the outcome row (run/job record) inside a
+ * transaction behind the session lock, so a session revoked or a
+ * permission removed after the upfront check neither triggers the tool
+ * call nor records its result.
+ */
 
 @Injectable()
 export class AdminToolsService {
@@ -85,19 +97,37 @@ export class AdminToolsService {
    * call is saved as FAILED so system health can report it. The saved row is
    * advisory: nothing here changes a product's review status.
    */
+  private async recheckWrite(sessionId: string): Promise<void> {
+    await recheckAdminSessionForWrite(this.prisma, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+  }
+
+  /** Outcome-row write inside a transaction that first re-checks the session. */
+  private async guardedRecord<T>(sessionId: string, write: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
+      return write(tx);
+    });
+  }
+
+  private isGuardRefusal(error: unknown): boolean {
+    return error instanceof UnauthorizedException || error instanceof ForbiddenException;
+  }
+
   async runAndRecord(
     tool: string,
     actorUserId: string | undefined,
     productId: string | null,
     invoke: () => Promise<any>,
+    sessionId: string,
   ): Promise<any> {
     const started = Date.now();
+    await this.recheckWrite(sessionId);
     try {
       const payload = await invoke();
       const latencyMs = Date.now() - started;
       const parsedAt = typeof payload?.analyzedAt === "string" ? new Date(payload.analyzedAt) : new Date();
       const analyzedAt = Number.isNaN(parsedAt.getTime()) ? new Date() : parsedAt;
-      const run = await this.prisma.adminToolRun.create({
+      const run = await this.guardedRecord(sessionId, (tx) => tx.adminToolRun.create({
         data: {
           tool,
           productId: productId || null,
@@ -110,60 +140,66 @@ export class AdminToolsService {
           result: JSON.parse(JSON.stringify(payload ?? {})),
         },
         select: { id: true, createdAt: true },
-      });
+      }));
       return { ...payload, runId: run.id, savedAt: run.createdAt.toISOString() };
     } catch (error) {
+      if (this.isGuardRefusal(error)) throw error;
       const message = error instanceof Error ? error.message.slice(0, 300) : "Tool call failed";
-      await this.prisma.adminToolRun
-        .create({
-          data: {
-            tool,
-            productId: productId || null,
-            adminUserId: actorUserId || null,
-            latencyMs: Date.now() - started,
-            status: "FAILED",
-            error: message,
-          },
-        })
-        .catch(() => undefined);
+      await this.guardedRecord(sessionId, (tx) => tx.adminToolRun.create({
+        data: {
+          tool,
+          productId: productId || null,
+          adminUserId: actorUserId || null,
+          latencyMs: Date.now() - started,
+          status: "FAILED",
+          error: message,
+        },
+      })).catch((recordError: unknown) => {
+        // A revoked session records nothing and is refused outright; a
+        // storage error must not mask the tool failure it describes.
+        if (this.isGuardRefusal(recordError)) throw recordError;
+        return undefined;
+      });
       throw error;
     }
   }
 
   /** Save a queued background image job, keyed by its job id. */
-  async recordJob(tool: string, actorUserId: string | undefined, productId: string | null, jobId: string): Promise<void> {
-    await this.prisma.adminToolRun
-      .create({
-        data: {
-          tool,
-          productId: productId || null,
-          adminUserId: actorUserId || null,
-          jobId,
-          status: "QUEUED",
-        },
-      })
-      .catch(() => undefined);
+  async recordJob(tool: string, actorUserId: string | undefined, productId: string | null, jobId: string, sessionId: string): Promise<void> {
+    await this.guardedRecord(sessionId, (tx) => tx.adminToolRun.create({
+      data: {
+        tool,
+        productId: productId || null,
+        adminUserId: actorUserId || null,
+        jobId,
+        status: "QUEUED",
+      },
+    })).catch((error: unknown) => {
+      if (this.isGuardRefusal(error)) throw error;
+      return undefined;
+    });
   }
 
   /** Copy the finished job outcome onto the saved run so failures stay visible. */
-  async finishJob(tool: string, jobId: string, payload: any, job: any): Promise<void> {
+  async finishJob(tool: string, jobId: string, payload: any, job: any, sessionId: string): Promise<void> {
     const finished = job?.status === "done" || job?.status === "failed";
     if (!finished) return;
     const result = job?.result ? JSON.parse(JSON.stringify(job.result)) : null;
     const analyzedAt = typeof job?.result?.analyzedAt === "string" ? new Date(job.result.analyzedAt) : new Date();
-    await this.prisma.adminToolRun
-      .updateMany({
-        where: { jobId, tool },
-        data: {
-          status: job.status === "done" ? "SUCCESS" : "FAILED",
-          result: result ?? undefined,
-          error: job.status === "failed" ? String(job.error ?? "Job failed").slice(0, 300) : null,
-          serviceVersion: typeof payload?.serviceVersion === "string" ? payload.serviceVersion : null,
-          modelVersion: typeof payload?.modelVersion === "string" ? payload.modelVersion : null,
-          analyzedAt: Number.isNaN(analyzedAt.getTime()) ? new Date() : analyzedAt,
-        },
-      })
-      .catch(() => undefined);
+    await this.guardedRecord(sessionId, (tx) => tx.adminToolRun.updateMany({
+      where: { jobId, tool },
+      data: {
+        status: job.status === "done" ? "SUCCESS" : "FAILED",
+        result: result ?? undefined,
+        error: job.status === "failed" ? String(job.error ?? "Job failed").slice(0, 300) : null,
+        serviceVersion: typeof payload?.serviceVersion === "string" ? payload.serviceVersion : null,
+        modelVersion: typeof payload?.modelVersion === "string" ? payload.modelVersion : null,
+        analyzedAt: Number.isNaN(analyzedAt.getTime()) ? new Date() : analyzedAt,
+      },
+    })).catch((error: unknown) => {
+      if (this.isGuardRefusal(error)) throw error;
+      return undefined;
+    });
   }
 
   async history(query: { productId?: string; tool?: string; limit?: number }) {
@@ -245,7 +281,15 @@ export class AdminToolsService {
   sellerListing(product: unknown, sellerHistory?: unknown[], salesData?: unknown) { return this.call("/analyze/seller-listing", { product, sellerHistory: sellerHistory ?? [], salesData: salesData ?? {} }); }
   recommendations(product: unknown, candidates?: unknown[]) { return this.call("/analyze/recommendations", { product, candidates: candidates ?? [] }); }
   reviewIntelligence(products: unknown[]) { return this.call("/analyze/review-intelligence", { products: products ?? [] }); }
-  submitImageJob(task: "inspect" | "moderate", imageUrl?: string, imageBase64?: string) { return this.call("/jobs/image", { task, imageUrl, imageBase64 }); }
-  imageJob(jobId: string) { return this.get(`/jobs/${encodeURIComponent(jobId)}`); }
+  async submitImageJob(task: "inspect" | "moderate", imageUrl: string | undefined, imageBase64: string | undefined, sessionId: string) {
+    await this.recheckWrite(sessionId);
+    return this.call("/jobs/image", { task, imageUrl, imageBase64 });
+  }
+  async imageJob(jobId: string, sessionId: string) {
+    // This read records the finished outcome (finishJob), so it re-checks
+    // before the external call like the write routes do.
+    await this.recheckWrite(sessionId);
+    return this.get(`/jobs/${encodeURIComponent(jobId)}`);
+  }
   imageJobStats() { return this.get("/jobs/stats"); }
 }

@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { PrismaService } from "../../../database/prisma.service";
+import { adminWriteTx, guardedLogWrite, recheckAdminWrite, type AdminWriteActor } from "../session-guard";
 import { decryptCredentials, encryptCredentials } from "../seller-courier-crypto";
 import { SteadfastHttp } from "./steadfast-http";
 import {
@@ -90,7 +91,7 @@ export class SteadfastAccountsService {
     return { accounts: await Promise.all(rows.map((row) => this.view(row))) };
   }
 
-  async create(actorUserId: string, input: Record<string, unknown>) {
+  async create(actor: AdminWriteActor, input: Record<string, unknown>) {
     const missing = missingSteadfastFields(input);
     if (missing.length) throw new BadRequestException(`Enter the Steadfast credentials: ${missing.join(", ")}.`);
     const existing = await this.prisma.courierAccount.findFirst({ where: { provider: "STEADFAST", isCentral: true } });
@@ -99,7 +100,7 @@ export class SteadfastAccountsService {
       STEADFAST_API_KEY: String(input.STEADFAST_API_KEY ?? "").trim(),
       STEADFAST_API_SECRET: String(input.STEADFAST_API_SECRET ?? "").trim(),
     });
-    const row = await this.prisma.$transaction(async (tx) => {
+    const row = await adminWriteTx(this.prisma, actor, async (tx) => {
       const created = await tx.courierAccount.create({
         data: {
           provider: "STEADFAST",
@@ -109,12 +110,12 @@ export class SteadfastAccountsService {
           credentialsEncrypted: encrypted,
           encryptedFields: fields.join(","),
           isDefault: input.isDefault === true,
-          createdByUserId: actorUserId,
+          createdByUserId: actor.userId,
         },
       });
       await tx.adminAuditLog.create({
         data: {
-          actorUserId,
+          actorUserId: actor.userId,
           action: "COURIER_ACCOUNT_CREATED",
           targetType: "CourierAccount",
           targetId: created.id,
@@ -127,7 +128,7 @@ export class SteadfastAccountsService {
   }
 
   async update(
-    actorUserId: string,
+    actor: AdminWriteActor,
     id: string,
     input: { name?: string; isActive?: boolean; isDefault?: boolean; STEADFAST_API_KEY?: string; STEADFAST_API_SECRET?: string },
   ) {
@@ -151,7 +152,8 @@ export class SteadfastAccountsService {
       encryptedFields = next.fields.join(",");
       rotatedFields = next.fields;
     }
-    const updated = await this.prisma.courierAccount.update({
+    const updated = await adminWriteTx(this.prisma, actor, async (tx) => {
+      const saved = await tx.courierAccount.update({
       where: { id: row.id },
       data: {
         ...(input.name !== undefined ? { name: input.name.trim().slice(0, 80) } : {}),
@@ -160,14 +162,16 @@ export class SteadfastAccountsService {
         ...(credentialsEncrypted !== undefined ? { credentialsEncrypted, encryptedFields, lastTestedAt: null, lastTestError: null } : {}),
       },
     });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId,
-        action: rotatedFields.length ? "COURIER_ACCOUNT_CREDENTIALS_UPDATED" : "COURIER_ACCOUNT_UPDATED",
-        targetType: "CourierAccount",
-        targetId: row.id,
-        metadata: { provider: "STEADFAST", fields: Object.keys(input), rotatedFields },
-      },
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: rotatedFields.length ? "COURIER_ACCOUNT_CREDENTIALS_UPDATED" : "COURIER_ACCOUNT_UPDATED",
+          targetType: "CourierAccount",
+          targetId: row.id,
+          metadata: { provider: "STEADFAST", fields: Object.keys(input), rotatedFields },
+        },
+      });
+      return saved;
     });
     return {
       account: await this.view(updated as AccountRow),
@@ -179,41 +183,46 @@ export class SteadfastAccountsService {
    * Prove the account: GET /ping (host reachable), then GET /get_balance with
    * the stored keys (credentials valid, read-only). Neither call books a parcel.
    */
-  async test(actorUserId: string, id: string) {
+  async test(actor: AdminWriteActor, id: string) {
     const row = await this.requireRow(id);
     const credentials = decryptCredentials(row.credentialsEncrypted);
     if (missingSteadfastFields(credentials).length) {
       throw new BadRequestException("Save the Steadfast credentials before testing.");
     }
     const started = Date.now();
+    await recheckAdminWrite(this.prisma, actor);
     const ping = await this.http.ping();
     if (!ping.ok) {
       const message = `Steadfast service check failed: ${ping.message ?? "no answer"}`;
-      await this.recordFailure(actorUserId, row, message, ping.statusCode, Date.now() - started, "ACCOUNT_TEST");
+      await this.recordFailure(actor, row, message, ping.statusCode, Date.now() - started, "ACCOUNT_TEST");
       return { ok: false, message, account: await this.view(await this.requireRow(row.id)) };
     }
     const balance = await this.http.balance(credentials);
     const latencyMs = Date.now() - started;
     if (!balance.ok) {
       const message = `Steadfast refused the keys: ${balance.message ?? "no reason given"}`;
-      await this.recordFailure(actorUserId, row, message, balance.statusCode, latencyMs, "ACCOUNT_TEST");
+      await this.recordFailure(actor, row, message, balance.statusCode, latencyMs, "ACCOUNT_TEST");
       return { ok: false, message, account: await this.view(await this.requireRow(row.id)) };
     }
-    await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: null } });
-    await this.logHealth({ accountId: row.id, action: "ACCOUNT_TEST", ok: true, statusCode: balance.statusCode, latencyMs, errorCode: null, message: "Ping and balance check accepted the keys" });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "STEADFAST", ok: true, statusCode: balance.statusCode } },
+    await adminWriteTx(this.prisma, actor, async (tx) => {
+      await tx.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: null } });
+      await tx.adminAuditLog.create({
+        data: { actorUserId: actor.userId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "STEADFAST", ok: true, statusCode: balance.statusCode } },
+      });
     });
+    await this.logHealth(actor, { accountId: row.id, action: "ACCOUNT_TEST", ok: true, statusCode: balance.statusCode, latencyMs, errorCode: null, message: "Ping and balance check accepted the keys" });
     return { ok: true, message: "Steadfast accepted the keys. Ping and balance check passed.", account: await this.view(await this.requireRow(row.id)) };
   }
 
-  private async recordFailure(actorUserId: string, row: AccountRow, message: string, statusCode: number, latencyMs: number, action: string) {
+  private async recordFailure(actor: AdminWriteActor, row: AccountRow, message: string, statusCode: number, latencyMs: number, action: string) {
     const clean = message.slice(0, 300);
-    await this.prisma.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: clean } });
-    await this.logHealth({ accountId: row.id, action, ok: false, statusCode, latencyMs, errorCode: "STEADFAST_TEST_FAILED", message: clean });
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "STEADFAST", ok: false, statusCode } },
+    await adminWriteTx(this.prisma, actor, async (tx) => {
+      await tx.courierAccount.update({ where: { id: row.id }, data: { lastTestedAt: new Date(), lastTestError: clean } });
+      await tx.adminAuditLog.create({
+        data: { actorUserId: actor.userId, action: "COURIER_ACCOUNT_TESTED", targetType: "CourierAccount", targetId: row.id, metadata: { provider: "STEADFAST", ok: false, statusCode } },
+      });
     });
+    await this.logHealth(actor, { accountId: row.id, action, ok: false, statusCode, latencyMs, errorCode: "STEADFAST_TEST_FAILED", message: clean });
   }
 
   async health(id?: string) {
@@ -237,7 +246,7 @@ export class SteadfastAccountsService {
     };
   }
 
-  private async logHealth(input: {
+  private async logHealth(actor: AdminWriteActor, input: {
     accountId: string;
     action: string;
     ok: boolean;
@@ -246,8 +255,8 @@ export class SteadfastAccountsService {
     errorCode: string | null;
     message: string | null;
   }) {
-    try {
-      await this.prisma.courierApiHealthLog.create({
+    await guardedLogWrite(
+      () => adminWriteTx(this.prisma, actor, (tx) => tx.courierApiHealthLog.create({
         data: {
           provider: "STEADFAST",
           action: input.action,
@@ -258,9 +267,8 @@ export class SteadfastAccountsService {
           message: input.message?.slice(0, 300) ?? null,
           accountId: input.accountId,
         },
-      });
-    } catch (error) {
-      this.logger.warn(`Steadfast health log failed: ${error instanceof Error ? error.message : "unknown error"}`);
-    }
+      })),
+      (error) => this.logger.warn(`Steadfast health log failed: ${error instanceof Error ? error.message : "unknown error"}`),
+    );
   }
 }

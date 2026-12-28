@@ -97,7 +97,7 @@ export class AdminToolsController {
   async quality(@Headers("authorization") authorization: string | undefined, @Body() body: { product?: any; productId?: string }) {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
-    return this.tools.runAndRecord("quality", actor.id, productId, () => this.tools.quality(product));
+    return this.tools.runAndRecord("quality", actor.id, productId, () => this.tools.quality(product), actor.sessionId);
   }
 
   @Post("duplicate")
@@ -105,21 +105,21 @@ export class AdminToolsController {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
     const candidates = body?.candidates?.length ? body.candidates : await this.loadCandidates(productId ?? undefined);
-    return this.tools.runAndRecord("duplicate", actor.id, productId, () => this.tools.duplicate(product, candidates));
+    return this.tools.runAndRecord("duplicate", actor.id, productId, () => this.tools.duplicate(product, candidates), actor.sessionId);
   }
 
   @Post("price")
   async price(@Headers("authorization") authorization: string | undefined, @Body() body: { product?: any; productId?: string; priceHistory?: unknown[] }) {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
-    return this.tools.runAndRecord("price", actor.id, productId, () => this.tools.price(product, body?.priceHistory ?? []));
+    return this.tools.runAndRecord("price", actor.id, productId, () => this.tools.price(product, body?.priceHistory ?? []), actor.sessionId);
   }
 
   @Post("seo")
   async seo(@Headers("authorization") authorization: string | undefined, @Body() body: { product?: any; productId?: string }) {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
-    return this.tools.runAndRecord("seo", actor.id, productId, () => this.tools.seo(product));
+    return this.tools.runAndRecord("seo", actor.id, productId, () => this.tools.seo(product), actor.sessionId);
   }
 
   @Post("bulk-validate")
@@ -128,33 +128,33 @@ export class AdminToolsController {
     const categories = body?.categories?.length
       ? body.categories
       : await this.prisma.category.findMany({ select: { id: true, nameEn: true }, take: 500 });
-    return this.tools.runAndRecord("bulk-import", actor.id, null, () => this.tools.bulkValidate(body?.rows ?? [], categories));
+    return this.tools.runAndRecord("bulk-import", actor.id, null, () => this.tools.bulkValidate(body?.rows ?? [], categories), actor.sessionId);
   }
 
   @Post("inspect-image")
   async inspectImage(@Headers("authorization") authorization: string | undefined, @Body() body: { imageUrl?: string; imageBase64?: string; productId?: string }) {
     const actor = await this.ctx(authorization);
-    return this.tools.runAndRecord("image-inspect", actor.id, body?.productId ?? null, () => this.tools.inspectImage(body?.imageUrl, body?.imageBase64));
+    return this.tools.runAndRecord("image-inspect", actor.id, body?.productId ?? null, () => this.tools.inspectImage(body?.imageUrl, body?.imageBase64), actor.sessionId);
   }
 
   @Post("moderate-image")
   async moderateImage(@Headers("authorization") authorization: string | undefined, @Body() body: { imageUrl?: string; imageBase64?: string; productId?: string }) {
     const actor = await this.ctx(authorization);
-    return this.tools.runAndRecord("image-moderate", actor.id, body?.productId ?? null, () => this.tools.moderateImage(body?.imageUrl, body?.imageBase64));
+    return this.tools.runAndRecord("image-moderate", actor.id, body?.productId ?? null, () => this.tools.moderateImage(body?.imageUrl, body?.imageBase64), actor.sessionId);
   }
 
   @Post("inventory")
   async inventory(@Headers("authorization") authorization: string | undefined, @Body() body: { product?: any; productId?: string; stockHistory?: unknown[] }) {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
-    return this.tools.runAndRecord("inventory", actor.id, productId, () => this.tools.inventory(product, body?.stockHistory ?? []));
+    return this.tools.runAndRecord("inventory", actor.id, productId, () => this.tools.inventory(product, body?.stockHistory ?? []), actor.sessionId);
   }
 
   @Post("seller-listing")
   async sellerListing(@Headers("authorization") authorization: string | undefined, @Body() body: { product?: any; productId?: string; sellerHistory?: unknown[]; salesData?: unknown }) {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
-    return this.tools.runAndRecord("seller-listing", actor.id, productId, () => this.tools.sellerListing(product, body?.sellerHistory ?? [], body?.salesData));
+    return this.tools.runAndRecord("seller-listing", actor.id, productId, () => this.tools.sellerListing(product, body?.sellerHistory ?? [], body?.salesData), actor.sessionId);
   }
 
   @Post("recommendations")
@@ -162,7 +162,7 @@ export class AdminToolsController {
     const actor = await this.ctx(authorization);
     const { product, productId } = await this.resolveProduct(body);
     const candidates = body?.candidates?.length ? body.candidates : await this.loadCandidates(productId ?? undefined);
-    return this.tools.runAndRecord("recommendations", actor.id, productId, () => this.tools.recommendations(product, candidates));
+    return this.tools.runAndRecord("recommendations", actor.id, productId, () => this.tools.recommendations(product, candidates), actor.sessionId);
   }
 
   @Post("review-intelligence")
@@ -184,7 +184,7 @@ export class AdminToolsController {
             reviewNotes: true,
           },
         });
-    return this.tools.runAndRecord("review-intelligence", actor.id, null, () => this.tools.reviewIntelligence(products));
+    return this.tools.runAndRecord("review-intelligence", actor.id, null, () => this.tools.reviewIntelligence(products), actor.sessionId);
   }
 
   @Get("history")
@@ -207,8 +207,8 @@ export class AdminToolsController {
     const actor = await this.ctx(authorization);
     const task = body?.task === "moderate" ? "moderate" : "inspect";
     const tool = task === "moderate" ? "image-moderate" : "image-inspect";
-    const payload = await this.tools.submitImageJob(task, body?.imageUrl, body?.imageBase64);
-    if (payload?.jobId) await this.tools.recordJob(tool, actor.id, body?.productId ?? null, String(payload.jobId));
+    const payload = await this.tools.submitImageJob(task, body?.imageUrl, body?.imageBase64, actor.sessionId);
+    if (payload?.jobId) await this.tools.recordJob(tool, actor.id, body?.productId ?? null, String(payload.jobId), actor.sessionId);
     return { ...payload, tool };
   }
 
@@ -220,11 +220,11 @@ export class AdminToolsController {
 
   @Get("jobs/:jobId")
   async imageJob(@Headers("authorization") authorization: string | undefined, @Param("jobId") jobId: string) {
-    await this.ctx(authorization);
+    const actor = await this.ctx(authorization);
     if (!/^[a-f0-9]{32}$/.test(jobId || "")) throw new BadRequestException("Invalid job id.");
-    const payload = await this.tools.imageJob(jobId);
+    const payload = await this.tools.imageJob(jobId, actor.sessionId);
     const job = payload?.result?.job;
-    if (job) await this.tools.finishJob(job.task === "moderate" ? "image-moderate" : "image-inspect", jobId, payload, job);
+    if (job) await this.tools.finishJob(job.task === "moderate" ? "image-moderate" : "image-inspect", jobId, payload, job, actor.sessionId);
     return payload;
   }
 

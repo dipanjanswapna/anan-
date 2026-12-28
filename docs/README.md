@@ -23,6 +23,7 @@ This index is the map for developers and AI coding agents. Read the root AI cont
 - [Performance and analytics](analytics/performance-analytics.md) — in-house anonymous storefront traffic, Core Web Vitals and API timings, Admin dashboard at `/admin/analytics`, consent and retention rules.
 - [Transactional outbox](architecture/transactional-outbox.md) — enqueue contract, dispatcher with leases/retries/dead letters, registered handlers and Admin operations API.
 - [PostgreSQL reliability and performance](database/postgresql-reliability-performance.md)
+- [Backup, media-inventory and load drills — owner runbook](operations/drills.md) — guarded restore drill, read-only bucket inventory, bounded load smoke, production local-media preflight (KI-001/KI-002/KI-091).
 - [Migration baseline remediation](database/migration-baseline-remediation.md)
 - [Prisma migration workflow](database/migration-workflow.md) — create, test, CI drift gate, failed-migration handling, safe deploy and backup verification
 - [Docker Compose development](development/docker-compose.md)

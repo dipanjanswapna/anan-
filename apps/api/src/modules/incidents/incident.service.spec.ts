@@ -52,6 +52,6 @@ describe("incident service", () => {
       $transaction: jest.fn(),
     };
     const service = new IncidentService(prisma);
-    await expect(service.transition("inc-1", "RESOLVED", {})).rejects.toThrow();
+    await expect(service.transition("inc-1", "RESOLVED", { sessionId: "session-1" })).rejects.toThrow();
   });
 });

@@ -4,7 +4,9 @@ This isolated service processes creator uploads before moderation/public deliver
 
 ## Required configuration
 - `SOCIAL_MEDIA_WORKER_TOKEN`: high-entropy shared secret; never commit it.
-- `AWS_REGION`, `AWS_S3_BUCKET`: private S3 bucket. Use the AWS SDK default credential chain (ECS task role/IRSA in production; local profile/credentials only for development).
+- `AWS_REGION`, `AWS_S3_BUCKET`: public bucket; approved media is promoted here. Use the AWS SDK default credential chain (ECS task role/IRSA in production; local profile/credentials only for development).
+- `PRIVATE_S3_BUCKET`: private quarantine bucket (KI-091 split). Unset falls back to `AWS_S3_BUCKET` (pre-split behaviour). Never attach a public domain to it.
+- `S3_ENDPOINT_URL` (Cloudflare R2: `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` with `AWS_REGION=auto`) enables endpoint + path-style addressing; optional `PRIVATE_S3_ENDPOINT_URL` overrides it for the private bucket. Unset keeps AWS S3 virtual-hosted addressing.
 - Worker has no public bucket URL and no public object ACL. Keep S3 Block Public Access enabled.
 
 ## Fail-closed behavior

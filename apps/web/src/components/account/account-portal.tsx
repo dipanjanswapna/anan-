@@ -29,7 +29,7 @@ import { formatDate, formatDateTime, formatTaka, prettyStatus } from "@/lib/form
 import { BangladeshAddressPicker, type GeoPatch } from "@/components/bangladesh-address-picker";
 import { toast } from "@/components/toast";
 import { paymentSummary, type CommercePolicy } from "@/lib/commerce-policy";
-import { WALLET_NOT_SPENDABLE_NOTICE } from "@/lib/capability-copy";
+import { walletNotice, type CapabilityOverviewLike } from "@/lib/capability-copy";
 import {
   hasActiveOrderHistoryFilters,
   orderHistoryQuery,
@@ -1469,6 +1469,13 @@ function CouponsSection({ coupons }: { coupons: Coupon[] }) {
 /* -------------------------------------------------------------------- wallet */
 
 function WalletSection({ wallet }: { wallet: WalletData | null }) {
+  const [platform, setPlatform] = useState<CapabilityOverviewLike>(null);
+  useEffect(() => {
+    void fetch("/api/platform", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (payload) setPlatform(payload as CapabilityOverviewLike); })
+      .catch(() => undefined);
+  }, []);
   if (!wallet) {
     return <div className="h-32 animate-pulse rounded-[4px] bg-[#F5F5F6]" />;
   }
@@ -1530,7 +1537,7 @@ function WalletSection({ wallet }: { wallet: WalletData | null }) {
         )}
       </div>
 
-      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">{WALLET_NOT_SPENDABLE_NOTICE}</p>
+      <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">{walletNotice(platform)}</p>
     </div>
   );
 }

@@ -38,21 +38,82 @@ export function capabilityCopy(
   return summary;
 }
 
+/** Registry key for wallet top-up / pay-from-wallet (seed-capabilities.ts). */
+export const WALLET_CAPABILITY_KEY = "customer.wallet_spend";
+
+/** Registry key for payout disbursement (seed-capabilities.ts). */
+export const PAYOUT_CAPABILITY_KEY = "seller.payout_disbursement";
+
 /**
- * Wallet top-up and pay-from-wallet are not built (KI-011/KI-056): the
- * balance is refund/goodwill credit only. There is no wallet capability row
- * in the registry, so this notice is the single shared wording.
+ * Fallback only, for when the registry cannot be read: wallet top-up and
+ * pay-from-wallet are not built (KI-011/KI-056), so the balance is
+ * refund/goodwill credit only. The seeded `customer.wallet_spend` row
+ * (PARTIAL) carries the same wording; surfaces read it via walletNotice().
  */
-export const WALLET_NOT_SPENDABLE_NOTICE =
+export const WALLET_NOTICE_FALLBACK =
   "Wallet top-ups are not enabled, and this balance cannot be spent at checkout yet. It records refund and goodwill credit only.";
 
 /**
- * Payout disbursement is not built (KI-038): an administrator transfers
- * money outside ANAN and records the reference. No payout capability row
- * exists; `seller.earnings_release` covers release timing only.
+ * Fallback only: payout disbursement is not built (KI-038), so an
+ * administrator transfers money outside ANAN and records the reference.
+ * The seeded `seller.payout_disbursement` row (PARTIAL) carries the same
+ * wording; surfaces read it via payoutNotice().
  */
-export const PAYOUT_MANUAL_NOTICE =
+export const PAYOUT_NOTICE_FALLBACK =
   "ANAN does not send money automatically. An administrator makes the transfer outside ANAN and records the external transfer reference here.";
+
+/** Wallet notice from the registry, honest fallback when unreadable. */
+export function walletNotice(platform: CapabilityOverviewLike): string {
+  return capabilityCopy(platform, WALLET_CAPABILITY_KEY, WALLET_NOTICE_FALLBACK);
+}
+
+/** Payout notice from the registry, honest fallback when unreadable. */
+export function payoutNotice(platform: CapabilityOverviewLike): string {
+  return capabilityCopy(platform, PAYOUT_CAPABILITY_KEY, PAYOUT_NOTICE_FALLBACK);
+}
+
+/** Registry key for social post media limits (seed-capabilities.ts). */
+export const SOCIAL_MEDIA_CAPABILITY_KEY = "social.one_media";
+
+/** Registry key for shoppable social posts (seed-capabilities.ts). */
+export const SOCIAL_COMMERCE_CAPABILITY_KEY = "social.commerce";
+
+/**
+ * Fallback only, for when the registry cannot be read: the create UI and
+ * the compose endpoint both allow a carousel of up to 10 photos or one
+ * video per post, with moderation before publishing. The seeded
+ * `social.one_media` row carries the same wording.
+ */
+export const SOCIAL_MEDIA_NOTICE_FALLBACK =
+  "A post can hold a carousel of up to 10 photos, or one video. Posts are reviewed by ANAN moderation before publishing.";
+
+/**
+ * Fallback only: posts and reels must tag at least one approved product
+ * (the compose endpoint refuses otherwise); stories may tag optionally.
+ */
+export const SOCIAL_COMMERCE_NOTICE_FALLBACK =
+  "Every post and reel tags at least one approved ANAN product, so shoppers can open that product from the post. A purchase from a tagged product is recorded against the post, but creators do not earn money from it yet.";
+
+/**
+ * The pre-batch-5 `social.one_media` row claimed one media item per post.
+ * Until the corrected seed has run against a database, that stale summary
+ * must never reach the create page, so it is treated as unreadable.
+ */
+const STALE_SOCIAL_MEDIA_COPY = /\bone[\s-]+(media|photo|image|picture)\b[^.]*\bper post\b/i;
+
+/** Social media notice from the registry, honest fallback when unreadable or stale. */
+export function socialMediaNotice(platform: CapabilityOverviewLike): string {
+  const capability = platform?.capabilities.find((item) => item.key === SOCIAL_MEDIA_CAPABILITY_KEY);
+  if (capability && STALE_SOCIAL_MEDIA_COPY.test(capability.summary ?? "")) {
+    return SOCIAL_MEDIA_NOTICE_FALLBACK;
+  }
+  return capabilityCopy(platform, SOCIAL_MEDIA_CAPABILITY_KEY, SOCIAL_MEDIA_NOTICE_FALLBACK);
+}
+
+/** Shoppable-post notice from the registry, honest fallback when unreadable. */
+export function socialCommerceNotice(platform: CapabilityOverviewLike): string {
+  return capabilityCopy(platform, SOCIAL_COMMERCE_CAPABILITY_KEY, SOCIAL_COMMERCE_NOTICE_FALLBACK);
+}
 
 /**
  * Digital orders are paid manually: staff verify the payment reference

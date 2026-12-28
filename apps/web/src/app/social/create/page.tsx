@@ -25,6 +25,11 @@ import { SocialShell } from "@/components/social/social-shell";
 import { ProductTagger, type TaggableProduct } from "@/components/social/product-tagger";
 import { Avatar, formatPaisa } from "@/components/social/social-ui";
 import {
+  socialCommerceNotice,
+  socialMediaNotice,
+  type CapabilityOverviewLike,
+} from "@/lib/capability-copy";
+import {
   MAX_LOCAL_VIDEO_BYTES,
   MAX_POST_IMAGES,
   isVideoFile,
@@ -75,6 +80,7 @@ export default function SocialCreatePage() {
   const [language, setLanguage] = useState("en");
   const [products, setProducts] = useState<TaggableProduct[]>([]);
   const [profile, setProfile] = useState<Profile>(null);
+  const [platform, setPlatform] = useState<CapabilityOverviewLike>(null);
   const [authState, setAuthState] = useState<"checking" | "signed-out" | "ready">("checking");
   const [error, setError] = useState("");
   const [publishing, setPublishing] = useState(false);
@@ -108,6 +114,13 @@ export default function SocialCreatePage() {
         setAuthState("ready");
       })
       .catch(() => setAuthState("signed-out"));
+  }, []);
+
+  useEffect(() => {
+    void fetch("/api/platform", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => { if (payload) setPlatform(payload as CapabilityOverviewLike); })
+      .catch(() => undefined);
   }, []);
 
   const resetMedia = useCallback(() => {
@@ -307,7 +320,7 @@ export default function SocialCreatePage() {
               <ArrowLeft size={14} aria-hidden /> Back to feed
             </Link>
             <h1 className="mt-1.5 text-[22px] font-extrabold tracking-[-.4px] text-[#282C3F] sm:text-2xl">Create</h1>
-            <p className="mt-0.5 text-[12px] text-[#5F636E]">Every post and reel carries a product tag, so the look is one tap away from checkout.</p>
+            <p className="mt-0.5 text-[12px] text-[#5F636E]">{socialCommerceNotice(platform)}</p>
           </div>
           {authState === "ready" && profile ? (
             <div className="hidden items-center gap-2 sm:flex">
@@ -580,8 +593,7 @@ export default function SocialCreatePage() {
                       Pick your best shot — it becomes the cover. Photos are resized to 1600px and reviewed by ANAN moderation before publishing.
                     </p>
                     <ul className="mt-3 space-y-2 text-[11.5px] text-[#535766]">
-                      <li className="flex items-start gap-2"><Check size={13} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /> Carousel of up to {MAX_POST_IMAGES} photos</li>
-                      <li className="flex items-start gap-2"><Check size={13} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /> One video per post or reel</li>
+                      <li className="flex items-start gap-2"><Check size={13} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /> {socialMediaNotice(platform)}</li>
                       <li className="flex items-start gap-2"><Check size={13} className="mt-0.5 shrink-0 text-emerald-600" aria-hidden /> Alt text per photo for screen readers</li>
                     </ul>
                     <button
