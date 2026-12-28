@@ -46,8 +46,16 @@ describe("SellerStoreService.uploadMedia with object storage", () => {
   function setup() {
     const putObject = jest.fn().mockResolvedValue(undefined);
     const service = new SellerStoreService(
-      {} as any,
-      { seller: async () => ({ id: "seller_1" }) } as any,
+      {
+        $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+          fn({
+            $executeRaw: async () => 1,
+            customerSession: {
+              findFirst: async () => ({ userId: "seller-user-1", user: { role: "SELLER", isActive: true } }),
+            },
+          }),
+      } as any,
+      { seller: async () => ({ id: "seller_1", sessionId: "sess-seller" }) } as any,
       {} as any,
       { putObject } as any,
     );

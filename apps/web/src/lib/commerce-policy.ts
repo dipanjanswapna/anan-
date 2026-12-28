@@ -62,7 +62,7 @@ export function paymentLabel(policy: CommercePolicy | null, code: CommercePaymen
 }
 
 export function paymentSummary(policy: CommercePolicy | null): string {
-  return policy?.paymentSummary ?? "Cash on delivery, card and mobile money options are confirmed at checkout.";
+  return policy?.paymentSummary ?? "Payment options are confirmed at checkout.";
 }
 
 export function paymentDetail(policy: CommercePolicy | null, code: CommercePaymentMethod["code"], fallback: string): string {

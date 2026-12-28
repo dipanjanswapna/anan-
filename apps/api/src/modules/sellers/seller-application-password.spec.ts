@@ -89,9 +89,16 @@ describe("Admin approval hands the password to the seller user", () => {
       commissionPolicy: { upsert: jest.fn(async () => ({ defaultRateBps: 1000 })) },
       sellerProfile: { create: jest.fn(async () => ({})) },
       adminAuditLog: { create: jest.fn(async () => ({})) },
+      $executeRaw: jest.fn(async () => 1),
+      customerSession: {
+        findFirst: jest.fn(async () => ({
+          userId: "admin-1",
+          user: { role: "ADMIN", isActive: true, isSuperAdmin: true, adminPermissions: [] },
+        })),
+      },
     };
     const prisma: any = { $transaction: jest.fn(async (cb: any) => cb(tx)) };
-    const access: any = { require: jest.fn(async () => ({ id: "admin-1", role: "ADMIN" })) };
+    const access: any = { require: jest.fn(async () => ({ id: "admin-1", role: "ADMIN", sessionId: "sess-admin" })) };
     return { prisma, access, tx, createdUsers, updatedUsers, application };
   }
 

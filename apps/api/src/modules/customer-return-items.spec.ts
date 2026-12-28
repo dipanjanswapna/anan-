@@ -17,6 +17,9 @@ function harness() {
   };
   const created = { id: "r1", items: [{ orderItemId: "i1", quantity: 2 }] };
   const tx = {
+    // Session-revocation guard: lock + live-session re-check inside the tx.
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: { findFirst: jest.fn(async () => ({ id: "s1", userId: "u1" })) },
     sellerOrder: { findFirst: jest.fn(async () => sellerOrder) },
     courierShipment: { findUnique: jest.fn(async () => ({ deliveredAt: new Date() })) },
     returnRequest: { create: jest.fn(async ({ data }: { data: unknown }) => ({ id: "r1", items: (data as { items?: { create: unknown[] } }).items?.create ?? [] })) },

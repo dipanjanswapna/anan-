@@ -78,12 +78,15 @@ Only these rows have a consumer in the current codebase:
 | Checkout | every `payment.*` row (live options and the planned list) |
 | Seller Centre dashboard | `catalogue.product_approval`, `trust.seller_verification`, `orders.acceptance_deadline`, `seller.earnings_release`, `seller.revenue_model` |
 | Admin readiness | every capability, plus `SupportSlaTarget` and `LaunchPhase` tables and live queue counts |
-| Nothing yet | `digital.fulfilment`, `digital.subscriptions`, `digital.supplier_api` |
+| Help centre | `trust.seller_verification`, `catalogue.product_approval`, `orders.acceptance_deadline`, `fulfilment.tracking_manual`, `returns.foundation`, `legal.documents` |
+| Seller landing | `trust.seller_application`, `trust.seller_verification`, `seller.revenue_model`, `seller.earnings_release` |
+| Digital pages | `digital.fulfilment`, `digital.supplier_api`, `digital.subscriptions` |
+| Seller finance | `seller.earnings_release` (plus hardcoded manual-payout notice; no payout capability row exists yet) |
+| Account wallet | hardcoded not-spendable notice (no wallet capability row exists yet) |
 
 These rows are seeded and visible in the Admin/public API, but no storefront or
-seller surface reads them yet: `trust.seller_application`, `orders.parent_child`,
-`fulfilment.seller_managed`, `fulfilment.tracking_manual`, `digital.fulfilment`,
-`digital.subscriptions`, `digital.supplier_api`,
+seller surface reads them yet: `orders.parent_child`,
+`fulfilment.seller_managed`,
 `growth.loyalty_earn`, `growth.loyalty_redemption`, `growth.coupons`,
 `social.one_media`, `social.commerce`, `social.age_gate`,
 `security.staff_2fa`, `legal.documents`, `support.sla` and `launch.path`.
@@ -95,14 +98,10 @@ For the last two, the Admin console renders the `SupportSlaTarget` and
 These pages still repeat platform rules from hardcoded copy. They are consistent
 with the seed today, but an Admin status change will not reach them:
 
-- **Help centre** (`app/help/page.tsx`): 24-hour acceptance, the 7-day default
-  return window, COD-only payment wording, manual refunds and the legal-document
-  status.
 - **Membership** (`components/customer-membership.tsx`): "1 point for every
   ৳100" and the note that redemption is not enabled.
-- **Seller landing and Social Studio** (`app/sell/page.tsx`, `app/social/*`):
-  "upcoming platform" framing, one-media-per-post, and the no-paid-placement
-  and 18+ exclusions.
+- **Social Studio** (`app/social/*`): one-media-per-post, and the
+  no-paid-placement and 18+ exclusions.
 - **Home and footer trust copy**: returns and account/verification badges.
 - **Admin readiness**: support targets and launch phases come from their own
   tables, so `support.sla` and `launch.path` cannot drift into those panels.
@@ -126,7 +125,7 @@ with the seed today, but an Admin status change will not reach them:
 - Digital commerce was missing from the ledger until Phase 7, so a shipped paid
   feature could not be described from it at all. It now has three rows (delivery
   LIVE, subscriptions LIVE, supplier API PARTIAL because no live supplier is
-  proven). No storefront page reads them yet.
+  proven). Storefront digital pages read them since batch 3 (2026-12-28).
 - Close the gaps in the coverage map before describing the registry as the
   single source of truth: either read the listed keys on the help centre,
   membership and Social Studio surfaces, or remove the uncovered rows from the

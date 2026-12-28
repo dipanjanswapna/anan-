@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { ShieldCheck, Sparkles, Truck } from "lucide-react";
 
 const benefits = [
-  { icon: Truck, title: "Delivered nationwide", detail: "Delivery confirmed at checkout" },
+  { icon: Truck, title: "Delivery by seller", detail: "Delivery confirmed at checkout" },
   { icon: ShieldCheck, title: "Reviewed sellers", detail: "Every store approved before listing" },
   { icon: Sparkles, title: "One calm place", detail: "Cart, wishlist and orders together" },
 ];
@@ -60,7 +60,7 @@ export function AuthLayout({
           </p>
           <ul className="mt-8 space-y-3.5">
             {benefits.map((benefit, index) => {
-              const detail = benefit.title === "Delivered nationwide" ? deliveryDetail : benefit.detail;
+              const detail = benefit.title === "Delivery by seller" ? deliveryDetail : benefit.detail;
               return (
                 <li
                   key={benefit.title}

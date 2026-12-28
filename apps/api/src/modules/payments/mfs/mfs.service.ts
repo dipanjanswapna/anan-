@@ -18,7 +18,13 @@ import { restoreOrderItemStock } from "../../../database/stock-restore";
 import { claimOrderPaymentPaid } from "../../../database/order-payment";
 import { withSerializableRetry } from "../../../database/serializable-retry";
 import { PromotionsService } from "../../promotions/promotions.service";
-import { resolveCustomerId } from "../../customers/customer-session";
+import {
+  lockAdminSessionForWrite,
+  lockSessionForWrite,
+  resolveCustomerId,
+  resolveCustomerSession,
+  type AdminSessionGuard,
+} from "../../customers/customer-session";
 
 /**
  * Personal-number mobile money payments (bKash, Nagad, Rocket, uPay).
@@ -193,7 +199,7 @@ export class MfsPaymentsService {
     authorization: string | undefined,
     input: { orderId: string; platform: string; senderNumber: string; trxId: string },
   ) {
-    const userId = await resolveCustomerId(this.prisma, authorization);
+    const { sessionId, userId } = await resolveCustomerSession(this.prisma, authorization);
     const platform = parsePlatform(input.platform);
     if (!platform) throw new BadRequestException("Choose a mobile money platform.");
     const order = await this.prisma.order.findFirst({
@@ -226,29 +232,32 @@ export class MfsPaymentsService {
       throw new ConflictException("This transaction ID is already linked to another order.");
     }
     const existing = clash ?? (await this.prisma.mfsPayment.findFirst({ where: { orderId: order.id }, orderBy: { createdAt: "desc" } }));
-    const payment = existing
-      ? await this.prisma.mfsPayment.update({
-          where: { id: existing.id },
-          data: { senderNumber, trxId, amountPaisa: order.totalPaisa, status: "PENDING", note: null, source: "MANUAL" },
-        })
-      : await this.prisma.mfsPayment.create({
-          data: {
-            orderId: order.id,
-            userId,
-            platform,
-            senderNumber,
-            trxId,
-            amountPaisa: order.totalPaisa,
-            source: "MANUAL",
-          },
-        });
+    const payment = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      return existing
+        ? tx.mfsPayment.update({
+            where: { id: existing.id },
+            data: { senderNumber, trxId, amountPaisa: order.totalPaisa, status: "PENDING", note: null, source: "MANUAL" },
+          })
+        : tx.mfsPayment.create({
+            data: {
+              orderId: order.id,
+              userId,
+              platform,
+              senderNumber,
+              trxId,
+              amountPaisa: order.totalPaisa,
+              source: "MANUAL",
+            },
+          });
+    });
 
     // The forwarder may have delivered this SMS before the buyer typed it.
     const incoming = await this.prisma.mfsIncomingSms.findUnique({
       where: { platform_trxId: { platform, trxId } },
     });
     if (incoming) {
-      const outcome = await this.matchIncoming(incoming, payment.id);
+      const outcome = await this.matchIncoming(incoming, payment.id, sessionId);
       return { payment: await this.serializePayment(payment.id), matched: outcome.matched, message: outcome.message };
     }
     return {
@@ -312,33 +321,45 @@ export class MfsPaymentsService {
   private async matchIncoming(
     incoming: { id: string; platform: MfsPlatform; trxId: string; amountPaisa: bigint; sender: string },
     paymentId: string,
+    customerSessionId?: string,
   ): Promise<{ matched: boolean; message: string }> {
     const payment = await this.prisma.mfsPayment.findUnique({ where: { id: paymentId } });
     if (!payment) return { matched: false, message: "Payment claim not found." };
     if (payment.status === "VERIFIED") return { matched: true, message: "This payment is already verified." };
     if (payment.status === "REJECTED") return { matched: false, message: "This payment claim was rejected by an Admin." };
     if (payment.amountPaisa !== incoming.amountPaisa) {
-      await this.prisma.mfsPayment.update({
-        where: { id: payment.id },
-        data: { note: `Received ${incoming.amountPaisa} paisa but the order needs ${payment.amountPaisa} paisa.` },
-      });
+      await this.noteClaim(payment.id, `Received ${incoming.amountPaisa} paisa but the order needs ${payment.amountPaisa} paisa.`, customerSessionId);
       return { matched: false, message: "The paid amount does not match the order total." };
     }
     if (!phoneMatches(payment.senderNumber, incoming.sender)) {
-      await this.prisma.mfsPayment.update({
-        where: { id: payment.id },
-        data: { note: "The sender number does not match the submitted number." },
-      });
+      await this.noteClaim(payment.id, "The sender number does not match the submitted number.", customerSessionId);
       return { matched: false, message: "The sender number does not match." };
     }
-    await this.verify(payment.id, "SMS");
+    await this.verify(payment.id, "SMS", customerSessionId ? { customerSessionId } : undefined);
     await this.prisma.mfsIncomingSms.updateMany({ where: { id: incoming.id }, data: { matchedPaymentId: payment.id } });
     return { matched: true, message: "Payment verified." };
   }
 
+  private async noteClaim(paymentId: string, note: string, customerSessionId?: string) {
+    if (!customerSessionId) {
+      await this.prisma.mfsPayment.update({ where: { id: paymentId }, data: { note } });
+      return;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, customerSessionId, { role: "CUSTOMER" });
+      await tx.mfsPayment.update({ where: { id: paymentId }, data: { note } });
+    });
+  }
+
   /** Mark the claim and the order paid exactly once. */
-  private async verify(paymentId: string, source: "SMS" | "ADMIN") {
+  private async verify(
+    paymentId: string,
+    source: "SMS" | "ADMIN",
+    guard?: { customerSessionId?: string; admin?: AdminSessionGuard },
+  ) {
     const changed = await withSerializableRetry(this.prisma, async (tx) => {
+      if (guard?.customerSessionId) await lockSessionForWrite(tx, guard.customerSessionId, { role: "CUSTOMER" });
+      if (guard?.admin) await lockAdminSessionForWrite(tx, guard.admin.sessionId, ...(guard.admin.permissions ?? []));
       const payment = await tx.mfsPayment.findUnique({ where: { id: paymentId } });
       if (!payment) throw new NotFoundException("Payment claim not found.");
       if (payment.status !== "PENDING") return false;
@@ -408,7 +429,7 @@ export class MfsPaymentsService {
 
   private async staffContext(authorization: string | undefined) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
-    return { userId: actor.id };
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   async adminOverview(authorization: string | undefined) {
@@ -481,24 +502,28 @@ export class MfsPaymentsService {
         throw new BadRequestException("Add the receiving number before you switch this method on.");
       }
     }
-    const setting = await this.prisma.mfsPaymentSetting.update({
-      where: { platform },
-      data: {
-        ...(enabled !== undefined ? { enabled } : {}),
-        ...(accountNumber !== undefined ? { accountNumber } : {}),
-        ...(accountName !== undefined ? { accountName } : {}),
-        ...(instructions !== undefined ? { instructions } : {}),
-        updatedByUserId: actor.userId,
-      },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "MFS_PAYMENT_SETTING_UPDATED",
-        targetType: "MFS_PAYMENT_SETTING",
-        targetId: setting.id,
-        metadata: { platform, enabled: setting.enabled },
-      },
+    const setting = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+      const saved = await tx.mfsPaymentSetting.update({
+        where: { platform },
+        data: {
+          ...(enabled !== undefined ? { enabled } : {}),
+          ...(accountNumber !== undefined ? { accountNumber } : {}),
+          ...(accountName !== undefined ? { accountName } : {}),
+          ...(instructions !== undefined ? { instructions } : {}),
+          updatedByUserId: actor.userId,
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "MFS_PAYMENT_SETTING_UPDATED",
+          targetType: "MFS_PAYMENT_SETTING",
+          targetId: saved.id,
+          metadata: { platform, enabled: saved.enabled },
+        },
+      });
+      return saved;
     });
     return {
       setting: {
@@ -530,7 +555,7 @@ export class MfsPaymentsService {
       if (order.totalPaisa !== payment.amountPaisa) {
         throw new BadRequestException("The claim amount does not match the current order total.");
       }
-      await this.verify(payment.id, "ADMIN");
+      await this.verify(payment.id, "ADMIN", { admin: { sessionId: actor.sessionId, permissions: [ADMIN_PERMISSIONS.PLATFORM_MANAGE] } });
       await this.prisma.adminAuditLog.create({
         data: {
           actorUserId: actor.userId,
@@ -544,27 +569,30 @@ export class MfsPaymentsService {
     }
     if (payment.status === "VERIFIED") throw new BadRequestException("A verified payment cannot be rejected.");
     const reason = typeof note === "string" ? note.trim().slice(0, 300) : "";
-    await this.prisma.mfsPayment.update({
-      where: { id: payment.id },
-      data: { status: "REJECTED", note: reason || "Rejected by an Admin." },
-    });
-    await this.prisma.orderEvent.create({
-      data: {
-        orderId: payment.orderId,
-        actorRole: "ADMIN",
-        eventType: "MFS_PAYMENT_REJECTED",
-        note: reason || "The payment claim was rejected.",
-        metadata: { platform: payment.platform, trxId: payment.trxId },
-      },
-    });
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorUserId: actor.userId,
-        action: "MFS_PAYMENT_REJECTED",
-        targetType: "MFS_PAYMENT",
-        targetId: payment.id,
-        metadata: { platform: payment.platform, trxId: payment.trxId, orderId: payment.orderId, reason },
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.PLATFORM_MANAGE);
+      await tx.mfsPayment.update({
+        where: { id: payment.id },
+        data: { status: "REJECTED", note: reason || "Rejected by an Admin." },
+      });
+      await tx.orderEvent.create({
+        data: {
+          orderId: payment.orderId,
+          actorRole: "ADMIN",
+          eventType: "MFS_PAYMENT_REJECTED",
+          note: reason || "The payment claim was rejected.",
+          metadata: { platform: payment.platform, trxId: payment.trxId },
+        },
+      });
+      await tx.adminAuditLog.create({
+        data: {
+          actorUserId: actor.userId,
+          action: "MFS_PAYMENT_REJECTED",
+          targetType: "MFS_PAYMENT",
+          targetId: payment.id,
+          metadata: { platform: payment.platform, trxId: payment.trxId, orderId: payment.orderId, reason },
+        },
+      });
     });
     return { status: "REJECTED", message: "Payment claim rejected." };
   }

@@ -25,7 +25,7 @@ async function getDeals(): Promise<CatalogResponse | null> {
 
 export const metadata = {
   title: "Today’s deals",
-  description: "Marked-down products from approved ANAN sellers — honest prices, cash on delivery across Bangladesh.",
+  description: "Marked-down products from approved ANAN sellers — honest prices, payment options confirmed at checkout.",
   alternates: { canonical: "/deals" },
 };
 
@@ -68,7 +68,7 @@ export default async function DealsPage() {
             <p className="mx-auto mt-2 max-w-sm text-sm text-[#92889f]">The catalogue service is not reachable yet.</p>
           </div>
         ) : data.items.length ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
             {data.items.map((product, index) => <CatalogProductCard key={product.id} product={product} priority={index < 4} />)}
           </div>
         ) : (

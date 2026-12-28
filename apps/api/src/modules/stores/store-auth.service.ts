@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { AdminAccessService } from "../auth/admin-access.service";
 
-export type SellerContext = { id: string; userId: string; storeName: string; storeSlug: string };
+export type SellerContext = { id: string; userId: string; sessionId: string; storeName: string; storeSlug: string };
 
 @Injectable()
 export class StoreAuth {
@@ -43,12 +43,12 @@ export class StoreAuth {
       where: { id: session.id, revokedAt: null },
       data: { lastUsedAt: new Date() },
     });
-    return { id: seller.id, userId: session.userId, storeName: seller.storeName, storeSlug: seller.storeSlug };
+    return { id: seller.id, userId: session.userId, sessionId: session.id, storeName: seller.storeName, storeSlug: seller.storeSlug };
   }
 
-  async admin(authorization?: string): Promise<{ userId: string; role: string }> {
+  async admin(authorization?: string): Promise<{ userId: string; role: string; sessionId: string }> {
     const actor = await this.adminAccess().anyAdmin(authorization);
-    return { userId: actor.id, role: actor.role };
+    return { userId: actor.id, role: actor.role, sessionId: actor.sessionId };
   }
 
 }

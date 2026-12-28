@@ -6,6 +6,7 @@ import { PrismaService } from "../../database/prisma.service";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { ReviewSellerApplicationDto } from "./dto/review-seller-application.dto";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 const REVIEW_PERMISSION = "SELLER_APPLICATIONS_REVIEW";
 
@@ -22,7 +23,7 @@ private adminAccess(): AdminAccessService {
 
   private async adminContext(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { userId: actor.id, role: actor.role };
+    return { userId: actor.id, role: actor.role, sessionId: actor.sessionId };
   }
 
   async list(authorization?: string, status?: string) {
@@ -39,6 +40,7 @@ private adminAccess(): AdminAccessService {
   async review(authorization: string | undefined, id: string, input: ReviewSellerApplicationDto) {
     const actor = await this.adminContext(authorization);
     return this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const application = await tx.sellerApplication.findUnique({ where: { id } });
       if (!application) throw new NotFoundException("Seller application not found.");
       if (application.status === "APPROVED" || application.status === "REJECTED") {

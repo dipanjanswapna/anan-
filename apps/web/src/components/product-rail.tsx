@@ -74,7 +74,7 @@ export function ProductRail({
         {items.map((child, index) => (
           <div
             key={index}
-            className="w-[calc(50%-5px)] min-w-0 shrink-0 snap-start sm:w-[calc(33.333%-11px)] lg:w-[calc(25%-12px)] xl:w-[calc(20%-13px)]"
+            className="w-[calc(50%-5px)] min-w-0 shrink-0 snap-start sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
           >
             {child}
           </div>

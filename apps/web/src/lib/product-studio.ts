@@ -230,3 +230,67 @@ export function studioChecks(input: StudioReadinessInput): string[] {
   if (!input.seoDescription.trim()) checks.push("Add a meta description (up to 320 characters).");
   return checks;
 }
+
+/** One near-duplicate listing row, as returned by the duplicate lookup and save/submit re-check. */
+export type DuplicateProductMatch = {
+  id: string;
+  nameEn: string;
+  productCode: string;
+  slug?: string;
+  status: string;
+};
+
+/**
+ * Non-blocking warning the API re-checks on product create/update/submit and
+ * returns as the additive `duplicateWarning` field (null when clear).
+ * `nameEn` is the saved name that was checked, so the builder can drop the
+ * warning as soon as the seller edits the name away from it.
+ */
+export type DuplicateWarning = {
+  message: string;
+  nameEn: string;
+  duplicates: DuplicateProductMatch[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+/** Parse `duplicateWarning` out of a save/submit payload; anything malformed reads as no warning. */
+export function parseDuplicateWarning(payload: unknown): DuplicateWarning | null {
+  if (!isRecord(payload) || !isRecord(payload.duplicateWarning)) return null;
+  const warning = payload.duplicateWarning;
+  if (!Array.isArray(warning.duplicates)) return null;
+  const duplicates = warning.duplicates.filter(
+    (row): row is DuplicateProductMatch =>
+      isRecord(row) &&
+      typeof row.id === "string" &&
+      typeof row.nameEn === "string" &&
+      typeof row.productCode === "string" &&
+      typeof row.status === "string",
+  );
+  if (!duplicates.length) return null;
+  return {
+    message:
+      typeof warning.message === "string" && warning.message.trim()
+        ? warning.message
+        : "Possible duplicate product in your store. Check the old listing before you continue.",
+    nameEn: typeof warning.nameEn === "string" ? warning.nameEn : "",
+    duplicates,
+  };
+}
+
+/** The saved warning only applies while the name field still holds the checked name. */
+export function duplicateWarningForName(warning: DuplicateWarning | null, nameEn: string): DuplicateWarning | null {
+  if (!warning) return null;
+  if (!warning.nameEn) return warning;
+  return warning.nameEn.trim().toLowerCase() === nameEn.trim().toLowerCase() ? warning : null;
+}
+
+/** Short toast line for a save/submit that succeeded with a duplicate warning. */
+export function duplicateWarningText(warning: DuplicateWarning | null): string {
+  if (!warning?.duplicates.length) return "";
+  const first = warning.duplicates[0];
+  const extra = warning.duplicates.length > 1 ? ` and ${warning.duplicates.length - 1} more` : "";
+  return `Saved anyway — possible duplicate of “${first.nameEn}” (${first.productCode})${extra}. Check the old listing.`;
+}

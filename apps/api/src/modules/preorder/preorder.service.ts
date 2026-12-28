@@ -12,6 +12,11 @@ import {
   RecordAdvanceDto,
 } from "./dto/preorder.dto";
 import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+  lockSessionForWrite,
+} from "../customers/customer-session";
+import {
   acceptsReservations,
   advanceDuePaisa,
   outstandingPaisa,
@@ -21,7 +26,7 @@ import {
 
 const DATE_NOT_IN_PAST_TOLERANCE_MS = 60_000;
 
-type SellerContext = { sellerId: string; userId: string; verified: boolean; storeName: string };
+type SellerContext = { sellerId: string; userId: string; sessionId: string; verified: boolean; storeName: string };
 
 @Injectable()
 export class PreOrderService {
@@ -60,17 +65,17 @@ export class PreOrderService {
     const session = await this.sessionUser(authorization, "SELLER");
     const seller = session.user.sellerProfile;
     if (!seller) throw new UnauthorizedException("An approved seller session is required.");
-    return { sellerId: seller.id, userId: session.userId, verified: Boolean(seller.verifiedAt), storeName: seller.storeName };
+    return { sellerId: seller.id, userId: session.userId, sessionId: session.id, verified: Boolean(seller.verifiedAt), storeName: seller.storeName };
   }
 
   private async customerContext(authorization: string | undefined) {
     const session = await this.sessionUser(authorization, "CUSTOMER");
-    return { customerId: session.userId };
+    return { customerId: session.userId, sessionId: session.id };
   }
 
   private async adminContext(authorization: string | undefined) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.CATALOG_MANAGE);
-    return { adminId: actor.id };
+    return { adminId: actor.id, sessionId: actor.sessionId };
   }
 
   /* ------------------------------------------------------------------ */
@@ -278,7 +283,7 @@ export class PreOrderService {
   }
 
   async saveSettings(authorization: string | undefined, productId: string, input: PreOrderSettingsDto) {
-    const { sellerId, userId, verified } = await this.sellerContext(authorization);
+    const { sellerId, userId, sessionId } = await this.sellerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, sellerId },
       select: {
@@ -298,7 +303,10 @@ export class PreOrderService {
         throw new ConflictException("This campaign already has customer reservations. Close it instead of deleting it.");
       }
       // No reservation exists yet, so the campaign row goes away completely.
-      await this.prisma.preOrderCampaign.delete({ where: { id: existing.id } });
+      await this.prisma.$transaction(async (tx) => {
+        await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
+        await tx.preOrderCampaign.delete({ where: { id: existing.id } });
+      });
       return { campaign: null, message: "Pre-order turned off." };
     }
 
@@ -378,10 +386,11 @@ export class PreOrderService {
     };
 
     const campaign = await this.prisma.$transaction(async (tx) => {
+      const freshSeller = await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const saved = existing
         ? await tx.preOrderCampaign.update({
             where: { id: existing.id },
-            data: { ...data, ...(existing.status === "PENDING_APPROVAL" && verified ? { status: "ACTIVE" as const, approvedAt: new Date() } : {}) },
+            data: { ...data, ...(existing.status === "PENDING_APPROVAL" && freshSeller.verified ? { status: "ACTIVE" as const, approvedAt: new Date() } : {}) },
           })
         : await tx.preOrderCampaign.create({
             data: {
@@ -391,8 +400,8 @@ export class PreOrderService {
               priceSnapshotPaisa: unitPrice,
               // Business rule: a verified seller can open the campaign at once.
               // A new or unverified seller waits for Admin approval.
-              status: verified ? "ACTIVE" : "PENDING_APPROVAL",
-              ...(verified ? { approvedAt: new Date(), approvedByUserId: userId } : {}),
+              status: freshSeller.verified ? "ACTIVE" : "PENDING_APPROVAL",
+              ...(freshSeller.verified ? { approvedAt: new Date(), approvedByUserId: userId } : {}),
             },
           });
       await tx.preOrderEvent.create({
@@ -417,21 +426,22 @@ export class PreOrderService {
   }
 
   private async sellerCampaign(authorization: string | undefined, campaignId: string) {
-    const { sellerId, userId } = await this.sellerContext(authorization);
+    const { sellerId, userId, sessionId } = await this.sellerContext(authorization);
     const campaign = await this.prisma.preOrderCampaign.findFirst({
       where: { id: campaignId, sellerId },
       select: { id: true, status: true, stockArrivedQty: true, priceSnapshotPaisa: true, product: { select: { id: true, nameEn: true, pricePaisa: true } } },
     });
     if (!campaign) throw new NotFoundException("Campaign not found in your store.");
-    return { campaign, sellerId, userId };
+    return { campaign, sellerId, userId, sessionId };
   }
 
   async closeCampaign(authorization: string | undefined, campaignId: string) {
-    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    const { campaign, sessionId } = await this.sellerCampaign(authorization, campaignId);
     if (!["ACTIVE", "PENDING_APPROVAL"].includes(campaign.status)) {
       throw new ConflictException("Only a running campaign can be closed.");
     }
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const updated = await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "CLOSED", closedAt: new Date() } });
       await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "CLOSED", summary: "New pre-orders stopped. Existing reservations stay." } });
       return updated;
@@ -440,11 +450,12 @@ export class PreOrderService {
   }
 
   async confirmStockArrival(authorization: string | undefined, campaignId: string, quantity: number) {
-    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    const { campaign, sessionId } = await this.sellerCampaign(authorization, campaignId);
     if (!["ACTIVE", "CLOSED"].includes(campaign.status)) {
       throw new ConflictException("Stock can only be confirmed for a running or closed campaign.");
     }
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const updated = await tx.preOrderCampaign.update({
         where: { id: campaign.id },
         data: { status: "STOCK_ARRIVED", stockArrivedQty: quantity, stockArrivedAt: new Date(), closedAt: campaign.status === "ACTIVE" ? new Date() : undefined },
@@ -461,7 +472,7 @@ export class PreOrderService {
    * never silently decides who gets a parcel.
    */
   async allocate(authorization: string | undefined, campaignId: string) {
-    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    const { campaign, sessionId } = await this.sellerCampaign(authorization, campaignId);
     if (campaign.status !== "STOCK_ARRIVED") {
       throw new ConflictException("Confirm the arrived stock before allocating it.");
     }
@@ -483,6 +494,7 @@ export class PreOrderService {
       }
     }
     const result = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       let left = stock;
       const updated: { allocated: string[]; cancelled: string[] } = { allocated: [], cancelled: [] };
       for (const reservation of reservations) {
@@ -518,9 +530,10 @@ export class PreOrderService {
   }
 
   async startFulfillment(authorization: string | undefined, campaignId: string) {
-    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    const { campaign, sessionId } = await this.sellerCampaign(authorization, campaignId);
     if (campaign.status !== "ALLOCATING") throw new ConflictException("Allocate the arrived stock first.");
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const updated = await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "FULFILLING" } });
       await tx.preOrderEvent.create({ data: { campaignId: campaign.id, actorRole: "SELLER", action: "FULFILLMENT_STARTED", summary: "Allocated pre-orders moved to fulfillment." } });
       return updated;
@@ -529,7 +542,7 @@ export class PreOrderService {
   }
 
   async recordAdvance(authorization: string | undefined, reservationId: string, input: RecordAdvanceDto) {
-    const { sellerId, userId } = await this.sellerContext(authorization);
+    const { sellerId, userId, sessionId } = await this.sellerContext(authorization);
     const reservation = await this.prisma.preOrderReservation.findFirst({
       where: { id: reservationId, campaign: { sellerId } },
       select: { id: true, campaignId: true, unitPricePaisa: true, quantity: true, advanceDuePaisa: true, paidPaisa: true, status: true },
@@ -543,6 +556,7 @@ export class PreOrderService {
     }
     const paid = reservation.paidPaisa + amount;
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       await tx.preOrderPayment.create({
         data: {
           reservationId: reservation.id,
@@ -575,7 +589,10 @@ export class PreOrderService {
   }
 
   async cancelReservation(authorization: string | undefined, reservationId: string, reason?: string, role: "SELLER" | "ADMIN" = "SELLER") {
-    const actorId = role === "SELLER" ? (await this.sellerContext(authorization)).sellerId : (await this.adminContext(authorization)).adminId;
+    const sellerCtx = role === "SELLER" ? await this.sellerContext(authorization) : null;
+    const adminCtx = role === "ADMIN" ? await this.adminContext(authorization) : null;
+    const actorId = sellerCtx ? sellerCtx.sellerId : adminCtx!.adminId;
+    const sessionId = sellerCtx ? sellerCtx.sessionId : adminCtx!.sessionId;
     const reservation = await this.prisma.preOrderReservation.findFirst({
       where: {
         id: reservationId,
@@ -586,6 +603,7 @@ export class PreOrderService {
     if (!reservation) throw new NotFoundException("Reservation not found.");
     if (["CANCELLED", "EXPIRED", "FULFILLED"].includes(reservation.status)) throw new ConflictException("This reservation can no longer be cancelled.");
     await this.prisma.$transaction(async (tx) => {
+      if (role === "SELLER") await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false }); else await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       await tx.preOrderReservation.update({
         where: { id: reservation.id },
         data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled. Any advance refund is handled by ANAN Admin." },
@@ -632,7 +650,7 @@ export class PreOrderService {
     note?: string,
     addressId?: string,
   ) {
-    const { customerId } = await this.customerContext(authorization);
+    const { customerId, sessionId } = await this.customerContext(authorization);
     const product = await this.prisma.product.findFirst({
       where: { id: productId, status: "APPROVED", visibility: "PUBLIC", seller: { status: "APPROVED" } },
       select: { id: true, pricePaisa: true, nameEn: true, nameBn: true, sellerId: true },
@@ -674,6 +692,7 @@ export class PreOrderService {
     const unitPricePaisa = campaign.priceSnapshotPaisa;
     const advanceDue = advanceDuePaisa(campaign, unitPricePaisa, quantity);
     const reservation = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       const lineTotal = unitPricePaisa * BigInt(quantity);
       const addressSnapshot = buildAddressSnapshot(address);
       const code = this.reservationCode();
@@ -784,7 +803,7 @@ export class PreOrderService {
   }
 
   async cancelMyReservation(authorization: string | undefined, reservationId: string, reason?: string) {
-    const { customerId } = await this.customerContext(authorization);
+    const { customerId, sessionId } = await this.customerContext(authorization);
     const reservation = await this.prisma.preOrderReservation.findFirst({
       where: { id: reservationId, customerId },
       select: { id: true, campaignId: true, status: true, paidPaisa: true },
@@ -793,6 +812,7 @@ export class PreOrderService {
     if (reservation.status !== "RESERVED") throw new ConflictException("This reservation can no longer be cancelled here.");
     const hasAdvance = reservation.paidPaisa > 0n;
     await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       await tx.preOrderReservation.update({
         where: { id: reservation.id },
         data: { status: "CANCELLED", cancelledReason: reason?.trim() || "Cancelled by you. Any advance refund is handled by ANAN Admin." },
@@ -931,7 +951,7 @@ export class PreOrderService {
     campaignId: string,
     input: { proposedStartAt: string; proposedEndAt?: string | null; reason: string },
   ) {
-    const { sellerId, userId } = await this.sellerContext(authorization);
+    const { sellerId, userId, sessionId } = await this.sellerContext(authorization);
     const campaign = await this.prisma.preOrderCampaign.findFirst({
       where: { id: campaignId, sellerId },
       select: { id: true, status: true, startAt: true, endAt: true },
@@ -954,6 +974,7 @@ export class PreOrderService {
     const pending = await this.prisma.preOrderChangeRequest.findFirst({ where: { campaignId, status: "PENDING" }, select: { id: true } });
     if (pending) throw new ConflictException("A date change request is already waiting for Admin review.");
     const created = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const request = await tx.preOrderChangeRequest.create({
         data: { campaignId, requestedByUserId: userId, proposedStartAt, proposedEndAt, reason: input.reason.trim().slice(0, 500) },
       });
@@ -966,7 +987,7 @@ export class PreOrderService {
   }
 
   async fulfillReservation(authorization: string | undefined, reservationId: string) {
-    const { sellerId } = await this.sellerContext(authorization);
+    const { sellerId, sessionId } = await this.sellerContext(authorization);
     const reservation = await this.prisma.preOrderReservation.findFirst({
       where: { id: reservationId, campaign: { sellerId } },
       select: { id: true, campaignId: true, status: true, reservationCode: true },
@@ -974,6 +995,7 @@ export class PreOrderService {
     if (!reservation) throw new NotFoundException("Reservation not found in your store.");
     if (reservation.status !== "ALLOCATED") throw new ConflictException("Only an allocated reservation can be marked as fulfilled.");
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       await tx.preOrderReservation.update({ where: { id: reservation.id }, data: { status: "FULFILLED", fulfilledAt: new Date() } });
       await tx.preOrderEvent.create({
         data: { campaignId: reservation.campaignId, reservationId: reservation.id, actorRole: "SELLER", action: "FULFILLED", summary: `${reservation.reservationCode} fulfilled.` },
@@ -984,13 +1006,14 @@ export class PreOrderService {
 
   /** Ends the campaign and hands the remaining stock back to regular sale. */
   async completeCampaign(authorization: string | undefined, campaignId: string) {
-    const { campaign } = await this.sellerCampaign(authorization, campaignId);
+    const { campaign, sessionId } = await this.sellerCampaign(authorization, campaignId);
     if (campaign.status !== "FULFILLING") throw new ConflictException("Start fulfillment before completing the campaign.");
     const open = await this.prisma.preOrderReservation.count({
       where: { campaignId: campaign.id, status: { in: ["RESERVED", "ALLOCATED"] } },
     });
     if (open > 0) throw new ConflictException(`${open} reservation(s) are still waiting. Fulfil or cancel them first.`);
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, sessionId, { requireApproved: false });
       const updated = await tx.preOrderCampaign.update({ where: { id: campaign.id }, data: { status: "COMPLETED", completedAt: new Date() } });
       await tx.preOrderEvent.create({
         data: { campaignId: campaign.id, actorRole: "SELLER", action: "COMPLETED", summary: "Pre-order finished. The listing is back on regular sale." },
@@ -1003,7 +1026,7 @@ export class PreOrderService {
   /** Send one advance back through the provider. Admin only. */
   async refundThroughGateway(authorization: string | undefined, refundId: string) {
     const admin = await this.adminContext(authorization);
-    const result = await this.payments.refundPreOrderAdvance(refundId, admin.adminId);
+    const result = await this.payments.refundPreOrderAdvance(refundId, admin.adminId, { sessionId: admin.sessionId, permissions: [ADMIN_PERMISSIONS.CATALOG_MANAGE] });
     if (!result.gateway) throw new ConflictException(result.message);
     const refund = await this.prisma.preOrderRefund.findUnique({ where: { id: refundId } });
     return {
@@ -1041,7 +1064,7 @@ export class PreOrderService {
     requestId: string,
     input: { action: "APPROVE" | "REJECT"; note?: string },
   ) {
-    const { adminId } = await this.adminContext(authorization);
+    const { adminId, sessionId } = await this.adminContext(authorization);
     const request = await this.prisma.preOrderChangeRequest.findUnique({
       where: { id: requestId },
       select: { id: true, campaignId: true, status: true, proposedStartAt: true, proposedEndAt: true, reason: true },
@@ -1049,6 +1072,7 @@ export class PreOrderService {
     if (!request) throw new NotFoundException("Change request not found.");
     if (request.status !== "PENDING") throw new ConflictException("This request was already reviewed.");
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const reviewed = await tx.preOrderChangeRequest.update({
         where: { id: request.id },
         data: { status: input.action === "APPROVE" ? "APPROVED" : "REJECTED", reviewedByUserId: adminId, reviewedAt: new Date(), reviewNote: input.note?.trim() || null },
@@ -1107,7 +1131,7 @@ export class PreOrderService {
     refundId: string,
     input: { action: "APPROVE" | "PAID" | "REJECT"; reference?: string; note?: string },
   ) {
-    const { adminId } = await this.adminContext(authorization);
+    const { adminId, sessionId } = await this.adminContext(authorization);
     const refund = await this.prisma.preOrderRefund.findUnique({
       where: { id: refundId },
       select: { id: true, campaignId: true, reservationId: true, status: true, amountPaisa: true },
@@ -1116,6 +1140,7 @@ export class PreOrderService {
     if (refund.status === "PAID" || refund.status === "REJECTED") throw new ConflictException("This refund is already closed.");
     const nextStatus = input.action === "APPROVE" ? "APPROVED" : input.action === "PAID" ? "PAID" : "REJECTED";
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const updated = await tx.preOrderRefund.update({
         where: { id: refund.id },
         data: {
@@ -1172,7 +1197,7 @@ export class PreOrderService {
   }
 
   async adminReview(authorization: string | undefined, campaignId: string, action: "APPROVE" | "SUSPEND" | "REJECT") {
-    const { adminId } = await this.adminContext(authorization);
+    const { adminId, sessionId } = await this.adminContext(authorization);
     const campaign = await this.prisma.preOrderCampaign.findUnique({
       where: { id: campaignId },
       select: { id: true, status: true },
@@ -1186,6 +1211,7 @@ export class PreOrderService {
       throw new ConflictException("A completed campaign cannot change.");
     }
     const saved = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.CATALOG_MANAGE);
       const updated = await tx.preOrderCampaign.update({
         where: { id: campaign.id },
         data: { status: nextStatus, ...(action === "APPROVE" ? { approvedAt: new Date(), approvedByUserId: adminId } : {}) },

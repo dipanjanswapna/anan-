@@ -325,8 +325,8 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     await this.enforceIpLimit(request, response, "otp.request.ip", this.rateLimits.limits.otpRequestIp);
-    const user = await this.passwordAuth.accountFromSession(authorization);
-    return this.passwordAuth.requestOwnPhoneCode(user.id);
+    const { sessionId, user } = await this.passwordAuth.sessionAccount(authorization);
+    return this.passwordAuth.requestOwnPhoneCode(user.id, sessionId);
   }
 
   /** Prove the saved number; this is what unlocks a first purchase. */
@@ -339,15 +339,15 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     await this.enforceIpLimit(request, response, "otp.verify.ip", this.rateLimits.limits.otpVerifyIp);
-    const user = await this.passwordAuth.accountFromSession(authorization);
-    return this.passwordAuth.verifyPhone(user.id, input.code, this.rateLimits.clientIp(request));
+    const { sessionId, user } = await this.passwordAuth.sessionAccount(authorization);
+    return this.passwordAuth.verifyPhone(user.id, input.code, this.rateLimits.clientIp(request), sessionId);
   }
 
   @Post("phone/change")
   @HttpCode(HttpStatus.OK)
   async changePhone(@Headers("authorization") authorization: string | undefined, @Body() input: ChangePhoneDto) {
-    const user = await this.passwordAuth.accountFromSession(authorization);
-    return this.passwordAuth.changePhone(user.id, input);
+    const { sessionId, user } = await this.passwordAuth.sessionAccount(authorization);
+    return this.passwordAuth.changePhone(user.id, input, null, sessionId);
   }
 
   @Post("password/change")
@@ -383,8 +383,8 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ) {
     await this.enforceIpLimit(request, response, "password.reset.ip", this.rateLimits.limits.passwordResetIp);
-    const user = await this.passwordAuth.accountFromSession(authorization);
-    return this.passwordAuth.requestEmailVerification(user.id);
+    const { sessionId, user } = await this.passwordAuth.sessionAccount(authorization);
+    return this.passwordAuth.requestEmailVerification(user.id, sessionId);
   }
 
   @Post("email/verify")
@@ -396,8 +396,8 @@ export class AuthController {
   @Post("email/add")
   @HttpCode(HttpStatus.OK)
   async addEmail(@Headers("authorization") authorization: string | undefined, @Body() input: AddEmailDto) {
-    const user = await this.passwordAuth.accountFromSession(authorization);
-    return this.passwordAuth.addEmail(user.id, input);
+    const { sessionId, user } = await this.passwordAuth.sessionAccount(authorization);
+    return this.passwordAuth.addEmail(user.id, input, null, sessionId);
   }
 
   @Get("session")

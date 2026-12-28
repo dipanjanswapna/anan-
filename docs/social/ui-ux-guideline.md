@@ -185,7 +185,7 @@ a creator, and the legacy `/social/creator` URL redirects here.
 | Compose API | `POST /api/v1/creators/me/posts/compose`, `POST /creators/me/posts/:id/submit` |
 | Story API | `POST /api/v1/creators/me/stories` |
 | Catalogue for tagging | `GET /api/v1/catalog/products` through `/api/social/products` |
-| Tests | `apps/web/e2e/social.spec.ts` |
+| Tests | `apps/web/e2e/smoke.spec.ts` (`/social` render + no hydration error only; the old `social.spec.ts` was removed with the demo data) |
 
 ---
 

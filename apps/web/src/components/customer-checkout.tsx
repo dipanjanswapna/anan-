@@ -1000,7 +1000,7 @@ export function CustomerCheckout() {
                   ) : null}
                 </div>
                 <div className="mt-4 border-t border-[#EAEAEC] pt-3">
-                  <p className="text-[11px] font-extrabold text-[#282C3F]">Loyalty points</p>
+                  <p className="text-[11px] font-extrabold text-[#282C3F]">Loyalty points <span className="font-semibold text-[#5F636E]">(100 points = ৳1)</span></p>
                   <div className="mt-1.5 flex gap-2">
                     <input
                       inputMode="numeric"

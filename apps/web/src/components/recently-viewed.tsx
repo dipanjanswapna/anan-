@@ -68,7 +68,7 @@ export function RecentlyViewed({ record, excludeSlug }: { record?: Snapshot; exc
           <Link
             key={item.slug}
             href={`/products/${encodeURIComponent(item.slug)}`}
-            className="group w-[42%] shrink-0 rounded-[4px] border border-[#EAEAEC] bg-white p-2.5 transition hover:border-brand-200 hover:shadow-soft sm:w-[23%] lg:w-[18%]"
+            className="group w-[42%] shrink-0 rounded-[4px] border border-[#EAEAEC] bg-white p-2.5 transition hover:border-brand-200 hover:shadow-soft sm:w-[calc(33.333%-11px)] lg:w-[calc(20%-13px)]"
           >
             <div className="aspect-square overflow-hidden rounded-xl bg-[#f6f2fa]">
               {item.image ? (

@@ -4,6 +4,7 @@ import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { Prisma } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 @Injectable()
 export class AdminMembershipService {
@@ -16,8 +17,9 @@ private adminAccess(): AdminAccessService {
     return this.access ?? new AdminAccessService(this.prisma);
   }
 
-  private async authorize(authorization?: string): Promise<string> {
-    return (await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.MEMBERSHIP_VIEW)).id;
+  private async authorize(authorization?: string): Promise<{ userId: string; sessionId: string }> {
+    const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.MEMBERSHIP_VIEW);
+    return { userId: actor.id, sessionId: actor.sessionId };
   }
 
   async segments(authorization: string | undefined, segmentValue = "ALL", daysValue = "30", pageValue = "1") {
@@ -88,7 +90,7 @@ private adminAccess(): AdminAccessService {
     userId: string,
     input: { points: number; reason: string },
   ) {
-    const actorUserId = await this.authorize(authorization);
+    const { userId: actorUserId, sessionId } = await this.authorize(authorization);
     if (!Number.isInteger(input.points) || input.points === 0) {
       throw new BadRequestException("Points must be a non-zero whole number.");
     }
@@ -99,6 +101,7 @@ private adminAccess(): AdminAccessService {
     const points = input.points;
 
     return this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, sessionId, ADMIN_PERMISSIONS.MEMBERSHIP_VIEW);
       const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
       if (!user) throw new NotFoundException("Customer not found.");
       if (user.role !== "CUSTOMER") throw new BadRequestException("Points can only be adjusted for customer accounts.");

@@ -22,6 +22,11 @@ import {
   verifyTotp,
 } from "./mfa";
 import { verifyPassword } from "./password";
+import {
+  lockSessionForWrite,
+  lockUserSessionsForWrite,
+  revokeSessionsLocked,
+} from "../customers/customer-session";
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 const MAX_FAILED_ATTEMPTS = 5;
@@ -133,13 +138,6 @@ export class CustomerTotpService {
       .catch(() => undefined);
   }
 
-  private async revokeOtherSessions(userId: string, keepSessionId: string) {
-    await this.prisma.customerSession.updateMany({
-      where: { userId, id: { not: keepSessionId }, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
-
   private encryptSecretForStorage(secret: string): string {
     if (!mfaCryptoAvailable()) {
       throw new BadRequestException("Two-factor authentication is not available on this server.");
@@ -178,7 +176,7 @@ export class CustomerTotpService {
 
   /** Begin enrolment. Needs a verified email and the account password. */
   async begin(authorization: string | undefined, password?: string) {
-    const { user } = await this.sessionUser(authorization);
+    const { sessionId, user } = await this.sessionUser(authorization);
     if (user.role === "SELLER" && user.sellerProfile?.status !== "APPROVED") {
       throw new ForbiddenException("Your seller account is still awaiting approval.");
     }
@@ -191,13 +189,16 @@ export class CustomerTotpService {
     }
     const secret = generateTotpSecret();
     const label = user.email ?? user.id;
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        mfaSecret: this.encryptSecretForStorage(secret),
-        mfaEnabled: false,
-        mfaEnrolledAt: null,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId);
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          mfaSecret: this.encryptSecretForStorage(secret),
+          mfaEnabled: false,
+          mfaEnrolledAt: null,
+        },
+      });
     });
     await this.log(user.id, "MFA_ENROL_BEGIN", "success");
     return {
@@ -217,15 +218,18 @@ export class CustomerTotpService {
     }
     const codes = generateRecoveryCodes(10);
     const entries = codes.map((code) => ({ hash: hashRecoveryCode(code), usedAt: null }));
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        mfaEnabled: true,
-        mfaEnrolledAt: new Date(),
-        mfaRecoveryCodes: serializeRecoveryCodes(entries),
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, sessionId, user.id);
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          mfaEnabled: true,
+          mfaEnrolledAt: new Date(),
+          mfaRecoveryCodes: serializeRecoveryCodes(entries),
+        },
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: sessionId } });
     });
-    await this.revokeOtherSessions(user.id, sessionId);
     await this.log(user.id, "MFA_ENROLLED", "success");
     await this.authEmails?.sendTwoFactorChanged(user.id, true);
     auditAuth(this.logger, "customer.totp.confirm", "success", { userId: user.id });
@@ -253,11 +257,14 @@ export class CustomerTotpService {
     } else if (!this.verifyCandidateCode(user, candidate, "customer.totp.disable")) {
       throw new UnauthorizedException("That code does not match. Two-factor authentication stays on.");
     }
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { mfaSecret: null, mfaEnabled: false, mfaEnrolledAt: null, mfaRecoveryCodes: null },
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, sessionId, user.id);
+      await tx.user.update({
+        where: { id: user.id },
+        data: { mfaSecret: null, mfaEnabled: false, mfaEnrolledAt: null, mfaRecoveryCodes: null },
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: sessionId } });
     });
-    await this.revokeOtherSessions(user.id, sessionId);
     await this.log(user.id, "MFA_DISABLED", "success");
     await this.authEmails?.sendTwoFactorChanged(user.id, false);
     auditAuth(this.logger, "customer.totp.disable", "success", { userId: user.id });
@@ -276,11 +283,14 @@ export class CustomerTotpService {
     }
     const codes = generateRecoveryCodes(10);
     const entries = codes.map((code) => ({ hash: hashRecoveryCode(code), usedAt: null }));
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { mfaRecoveryCodes: serializeRecoveryCodes(entries) },
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, sessionId, user.id);
+      await tx.user.update({
+        where: { id: user.id },
+        data: { mfaRecoveryCodes: serializeRecoveryCodes(entries) },
+      });
+      await revokeSessionsLocked(tx, { userId: user.id, id: { not: sessionId } });
     });
-    await this.revokeOtherSessions(user.id, sessionId);
     await this.log(user.id, "MFA_RECOVERY_REGENERATED", "success", "regenerated");
     await this.authEmails?.sendTwoFactorRecoveryRegenerated(user.id);
     return {

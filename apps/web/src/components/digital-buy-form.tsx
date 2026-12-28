@@ -266,7 +266,7 @@ export function DigitalBuyForm({
       </div>
 
       <p className="mt-3 text-[11px] leading-5 text-[#5F636E]">
-        After placing the order, contact ANAN support with your order number to complete payment. Staff verify the reference before any code or download is released; card details are never collected here.
+        After placing the order, complete payment manually using the instructions ANAN gives you for your order number. Staff verify the reference before any code or download is released; card details are never collected here.
       </p>
       {error && <p className="mt-2 rounded-[3px] bg-[#FFF0F4] px-3 py-2 text-xs font-bold text-[#d92c52]">{error}</p>}
       <p className="mt-2 text-[10.5px] text-[#5F636E]">Ordering: {productName}. Delivery route: {deliveryMode.replaceAll("_", " ").toLowerCase()}.</p>

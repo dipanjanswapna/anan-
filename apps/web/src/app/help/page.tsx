@@ -2,6 +2,8 @@ import Link from "next/link";
 import { BadgeCheck, ChevronRight, CreditCard, HelpCircle, PackageCheck, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { SiteHeader } from "@/components/site-header";
 import { deliverySummary, getCommercePolicy, paymentSummary } from "@/lib/commerce-policy";
+import { capabilityCopy, WALLET_NOT_SPENDABLE_NOTICE, type CapabilityOverviewLike } from "@/lib/capability-copy";
+import { getPlatformOverview } from "@/lib/platform";
 import { SiteFooter } from "@/components/site-footer";
 
 export const dynamic = "force-dynamic";
@@ -21,22 +23,22 @@ const topics = [
   { id: "contact", title: "Contact", icon: HelpCircle },
 ];
 
-function buildFaqs(paymentText: string, deliveryText: string): { topic: string; question: string; answer: string }[] {
+function buildFaqs(paymentText: string, deliveryText: string, platform: CapabilityOverviewLike): { topic: string; question: string; answer: string }[] {
   return [
   {
     topic: "Shopping on ANAN",
     question: "Do I need an account to order?",
-    answer: "Yes. ANAN accounts are created with a phone number and a one-time code. An account is required to check out, so your cart, addresses, orders and return requests stay in one place.",
+    answer: "Yes. ANAN accounts are created with an email address and password; a mobile number can be added for delivery and, when enabled, one-time-code verification. An account is required to check out, so your cart, addresses, orders and return requests stay in one place.",
   },
   {
     topic: "Shopping on ANAN",
     question: "Who sells the products?",
-    answer: "Independent sellers. Every seller is reviewed and approved by ANAN before selling, and every product is reviewed before it appears in the public catalogue. Your order is split into seller orders so each store can be fulfilled and tracked separately.",
+    answer: `Independent sellers. ${capabilityCopy(platform, "trust.seller_verification", "Seller review status is shown on each store page.")} ${capabilityCopy(platform, "catalogue.product_approval", "Product review status is shown in the catalogue.")} Your order is split into seller orders so each store can be fulfilled and tracked separately.`,
   },
   {
     topic: "Shopping on ANAN",
     question: "Can I buy from several sellers at once?",
-    answer: "Yes. You can add products from different sellers to one cart and check out together. Sellers then accept and prepare their own part of the order. Each seller has 24 hours to accept an order; if they do not, that part is cancelled and the stock is released.",
+    answer: `Yes. You can add products from different sellers to one cart and check out together. Sellers then accept and prepare their own part of the order. ${capabilityCopy(platform, "orders.acceptance_deadline", "Each seller must accept within the deadline shown on your order; if they do not, that part is cancelled and the stock is released.")}`,
   },
   {
     topic: "Delivery & tracking",
@@ -46,7 +48,7 @@ function buildFaqs(paymentText: string, deliveryText: string): { topic: string; 
   {
     topic: "Delivery & tracking",
     question: "How do I track my order?",
-    answer: "Open your account and choose an order to see its seller orders and delivery updates. Sellers add courier details and update shipment status as the parcel moves.",
+    answer: `Open your account and choose an order to see its seller orders and delivery updates. ${capabilityCopy(platform, "fulfilment.tracking_manual", "Tracking is updated by the seller, so it can lag behind the parcel; there is no live courier feed in your account yet.")}`,
   },
   {
     topic: "Payment",
@@ -56,12 +58,17 @@ function buildFaqs(paymentText: string, deliveryText: string): { topic: string; 
   {
     topic: "Payment",
     question: "Is my payment information stored?",
-    answer: "ANAN never stores your card or wallet password. Gateway payments run on the provider's hosted page, and account sessions are secure HTTP-only cookies with only hashed tokens kept on the server.",
+    answer: "ANAN never stores your card or wallet password. Where a gateway payment is offered at checkout, it runs on the provider's hosted page. Account sessions are secure HTTP-only cookies with only hashed tokens kept on the server.",
+  },
+  {
+    topic: "Payment",
+    question: "Can I top up or spend my ANAN wallet?",
+    answer: WALLET_NOT_SPENDABLE_NOTICE,
   },
   {
     topic: "Returns & refunds",
     question: "Can I return an item?",
-    answer: "You can request a return on a delivered order within the return window shown in your account (7 days by default). The seller reviews the request first. If you and the seller disagree, ANAN can review the dispute.",
+    answer: `${capabilityCopy(platform, "returns.foundation", "You can request a return on a delivered order within the return window shown in your account.")} The seller reviews the request first. If you and the seller disagree, ANAN can review the dispute.`,
   },
   {
     topic: "Returns & refunds",
@@ -71,19 +78,19 @@ function buildFaqs(paymentText: string, deliveryText: string): { topic: string; 
   {
     topic: "Privacy & data",
     question: "What information does ANAN collect?",
-    answer: "Account details you provide (phone number, optional email and name), delivery addresses, orders and support history. Sellers only see the information needed to fulfil your order. Passwords and one-time codes are never shown back to you in plain text.",
+    answer: "Account details you provide (email, name and optional phone number), delivery addresses, orders and support history. Sellers only see the information needed to fulfil your order. Passwords and one-time codes are never shown back to you in plain text.",
   },
   {
     topic: "Privacy & data",
     question: "Are ANAN’s legal policies final?",
-    answer: "Terms, the seller agreement and the cookie policy are being prepared for public launch. The current behaviour is described on the Privacy Policy page.",
+    answer: `${capabilityCopy(platform, "legal.documents", "Terms, the seller agreement and the cookie policy are being prepared for public launch.")} The current behaviour is described on the Privacy Policy page.`,
   },
   ];
 }
 
 export default async function HelpPage() {
-  const commerce = await getCommercePolicy();
-  const faqs = buildFaqs(paymentSummary(commerce), deliverySummary(commerce));
+  const [commerce, platform] = await Promise.all([getCommercePolicy(), getPlatformOverview()]);
+  const faqs = buildFaqs(paymentSummary(commerce), deliverySummary(commerce), platform);
   return (
     <main className="min-h-screen bg-[#fcfbfe]">
       <SiteHeader />
@@ -96,7 +103,7 @@ export default async function HelpPage() {
           </nav>
           <p className="mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Here when you need us</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-[-1.2px] text-[#26183c] sm:text-[40px]">Help centre</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f849e]">Straight answers about shopping, delivery, cash on delivery, returns and how ANAN reviews sellers and products.</p>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f849e]">Straight answers about shopping, delivery, payment, returns and how ANAN reviews sellers and products.</p>
         </div>
       </section>
 

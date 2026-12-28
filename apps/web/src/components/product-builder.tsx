@@ -17,10 +17,13 @@ import {
 } from "lucide-react";
 import { formatTaka, paisaToTakaInput, takaToPaisa } from "@/lib/format";
 import {
+  duplicateWarningForName,
   productSlug,
   studioChecks,
   studioReadiness,
   variantRowInputsValid,
+  type DuplicateProductMatch,
+  type DuplicateWarning,
   type StudioReadiness,
   type StudioReadinessInput,
   type StudioStepId,
@@ -389,7 +392,8 @@ function SmartChecks({ checks }: { checks: string[] }) {
 }
 
 export type ProductPayload = Record<string, unknown>;
-export type DuplicateMatch = { id: string; nameEn: string; productCode: string; slug?: string; status: string };
+export type DuplicateMatch = DuplicateProductMatch;
+export type { DuplicateWarning };
 export type MediaSlotContext = { colours: Array<{ name: string; hex: string }>; videoUrl: string; setVideoUrl: (value: string) => void };
 
 export function ProductBuilder({
@@ -405,6 +409,7 @@ export function ProductBuilder({
   mediaSlot,
   previewImageUrl,
   duplicateLookup,
+  duplicateWarning,
   reviewHighlights,
 }: {
   categories: BuilderCategory[];
@@ -423,6 +428,8 @@ export function ProductBuilder({
   previewImageUrl?: string | null;
   /** Optional duplicate-name lookup, run while the seller types the product name. */
   duplicateLookup?: (nameEn: string) => Promise<DuplicateMatch[]>;
+  /** Warning re-checked by the server on the last save/submit; shown by the name field while the name still matches. */
+  duplicateWarning?: DuplicateWarning | null;
   /** Field names flagged by reviewers; matching inputs get a highlight. */
   reviewHighlights?: Set<string>;
 }) {
@@ -532,6 +539,11 @@ export function ProductBuilder({
       window.clearTimeout(timer);
     };
   }, [nameEn]);
+
+  // The server re-check from the last save wins over the typing lookup while
+  // the name is unchanged; editing the name drops it and the lookup takes over.
+  const savedDuplicateWarning = duplicateWarningForName(duplicateWarning ?? null, nameEn);
+  const shownDuplicates = savedDuplicateWarning?.duplicates ?? duplicates;
 
   function addColour(name: string, hex: string) {
     setColourList((current) =>
@@ -973,21 +985,41 @@ export function ProductBuilder({
               {activeStep === "basic" ? (
                 <>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="field-label">
-                      Product name (English) *
-                      <input
-                        value={nameEn}
-                        onChange={(event) => setNameEn(event.target.value)}
-                        maxLength={160}
-                        aria-required="true"
-                        placeholder="e.g. Handwoven cotton panjabi"
-                        className={isFlagged("nameen") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}
-                      />
-                      <span className="field-hint flex justify-between gap-2">
-                        <span>At least 3 characters.</span>
-                        <span>{nameEn.length}/160</span>
-                      </span>
-                    </label>
+                    <div>
+                      <label className="field-label">
+                        Product name (English) *
+                        <input
+                          value={nameEn}
+                          onChange={(event) => setNameEn(event.target.value)}
+                          maxLength={160}
+                          aria-required="true"
+                          aria-describedby={shownDuplicates.length ? "duplicate-product-warning" : undefined}
+                          placeholder="e.g. Handwoven cotton panjabi"
+                          className={isFlagged("nameen") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"}
+                        />
+                        <span className="field-hint flex justify-between gap-2">
+                          <span>At least 3 characters.</span>
+                          <span>{nameEn.length}/160</span>
+                        </span>
+                      </label>
+                      {shownDuplicates.length ? (
+                        <div id="duplicate-product-warning" role="status" className="mt-2 rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11px] leading-5 text-[#8A5A10]">
+                          <p className="font-extrabold">Possible duplicate product in your store</p>
+                          <ul className="mt-1 list-disc pl-4">
+                            {shownDuplicates.map((item) => (
+                              <li key={item.id}>
+                                {item.nameEn} · code {item.productCode} · {item.status.replaceAll("_", " ")}
+                              </li>
+                            ))}
+                          </ul>
+                          <p className="mt-1">
+                            {savedDuplicateWarning
+                              ? "Checked again when you saved. This does not block saving — check the old listing before you continue."
+                              : "Check the old listing before you save this one. This warning does not block saving."}
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
                     <label className="field-label">
                       Product name (বাংলা)
                       <input value={nameBn} onChange={(event) => setNameBn(event.target.value)} maxLength={160} placeholder="ঐচ্ছিক বাংলা নাম" className={isFlagged("namebn") || isFlagged("name") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} />
@@ -1041,19 +1073,6 @@ export function ProductBuilder({
                       <span className="field-hint">{descriptionBn.length}/5000</span>
                     </label>
                   </div>
-                  {duplicates.length ? (
-                    <div role="status" className="rounded-[4px] border border-[#FFD9AE] bg-[#FFF8EC] p-3 text-[11px] leading-5 text-[#8A5A10]">
-                      <p className="font-extrabold">Possible duplicate product in your store</p>
-                      <ul className="mt-1 list-disc pl-4">
-                        {duplicates.map((item) => (
-                          <li key={item.id}>
-                            {item.nameEn} · code {item.productCode} · {item.status.replaceAll("_", " ")}
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="mt-1">Check the old listing before you save this one.</p>
-                    </div>
-                  ) : null}
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="field-label">
                       Tags
@@ -1554,7 +1573,7 @@ export function ProductBuilder({
                     <label className="field-label">Return window (days)<input value={returnDays} onChange={(event) => setReturnDays(event.target.value)} inputMode="numeric" placeholder="7" className={isFlagged("returndays") || isFlagged("returnwindow") ? "field-input ring-2 ring-amber-400 border-amber-400" : "field-input"} /></label>
                     <label className="flex items-end gap-2.5 pb-2 text-[12px] font-semibold text-[var(--color-text-sub)]">
                       <input type="checkbox" checked={returnEligible} onChange={(event) => setReturnEligible(event.target.checked)} className="h-4 w-4 accent-[var(--color-brand-primary)]" />
-                      Returns and exchanges allowed
+                      Returns allowed
                     </label>
                   </div>
 

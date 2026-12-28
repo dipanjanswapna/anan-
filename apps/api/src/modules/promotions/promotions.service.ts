@@ -4,6 +4,12 @@ import { DiscountApplyBasis, Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
 import { parsePlatformDateTime } from "../../database/platform-time";
 import { DigitalAuth } from "../digital/digital-auth";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import {
+  lockAdminSessionForWrite,
+  lockSellerSessionForWrite,
+  lockSessionForWrite,
+} from "../customers/customer-session";
 import { StoreAuth } from "../stores/store-auth.service";
 import {
   type DiscountPhase,
@@ -860,17 +866,23 @@ export class PromotionsService {
         throw new ForbiddenException(`This offer is for ${code.campaign.loyaltyTiers.join(", ")} members.`);
       }
     }
-    await this.prisma.couponCollection.upsert({
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, customer.sessionId);
+      await tx.couponCollection.upsert({
       where: { userId_promoCodeId: { userId: customer.userId, promoCodeId: code.id } },
       create: { userId: customer.userId, promoCodeId: code.id },
       update: {},
+      });
     });
     return { collected: true, code: code.code, message: "Added to your coupon wallet." };
   }
 
   async collectRemove(authorization: string | undefined, codeId: string) {
     const customer = await this.customer(authorization);
-    const result = await this.prisma.couponCollection.deleteMany({ where: { userId: customer.userId, promoCodeId: codeId } });
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, customer.sessionId);
+      return tx.couponCollection.deleteMany({ where: { userId: customer.userId, promoCodeId: codeId } });
+    });
     return { removed: result.count === 1, message: result.count === 1 ? "Removed from your wallet." : "That coupon is not in your wallet." };
   }
 
@@ -1255,6 +1267,7 @@ export class PromotionsService {
     const { startsAt, endsAt } = this.normalizePayload(input);
     const coupon = this.normalizeCouponFields(input);
     const created = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
       const campaign = await tx.discountCampaign.create({
         data: {
           name: input.name.trim(),
@@ -1316,6 +1329,7 @@ export class PromotionsService {
 
     const coupon = this.normalizeCouponFields({ ...input, kind: input.kind ?? existing.kind, value: input.value ?? existing.value });
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
       await tx.discountCampaign.update({
         where: { id },
         data: {
@@ -1379,6 +1393,7 @@ export class PromotionsService {
     if (!existing) throw new NotFoundException("Campaign not found.");
     if (existing.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
       await tx.discountCampaign.update({ where: { id }, data: { status: status as never } });
       await this.audit(tx, {
         campaignId: id,
@@ -1475,7 +1490,10 @@ export class PromotionsService {
     const campaign = await this.prisma.discountCampaign.findUnique({ where: { id: campaignId } });
     if (!campaign) throw new NotFoundException("Campaign not found.");
     if (campaign.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
-    const created = await this.prisma.$transaction((tx) => this.generateCodesInTx(tx, campaign, actor.userId, input));
+    const created = await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
+      return this.generateCodesInTx(tx, campaign, actor.userId, input);
+    });
     return { codes: created, message: `${created.length} code(s) created.` };
   }
 
@@ -1506,6 +1524,7 @@ export class PromotionsService {
     if (!code) throw new NotFoundException("Promo code not found.");
     if (code.campaign.sellerProfileId) throw new ForbiddenException("A seller coupon is managed by the seller in the Seller Centre.");
     await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
       await tx.promoCode.update({ where: { id: codeId }, data: { isActive: false } });
       await this.audit(tx, {
         campaignId: code.campaignId,
@@ -1567,7 +1586,10 @@ export class PromotionsService {
     });
     if (!existing) throw new NotFoundException("Coupon not found.");
     if (existing.sellerProfileId) throw new ForbiddenException("A seller coupon is deleted by the seller in the Seller Centre.");
-    await this.prisma.$transaction((tx) => this.deleteCampaignIfUnused(tx, id, actor.userId, existing.name));
+    await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
+      await this.deleteCampaignIfUnused(tx, id, actor.userId, existing.name);
+    });
     return { id, deleted: true, message: "Coupon deleted." };
   }
 
@@ -1578,7 +1600,10 @@ export class PromotionsService {
       select: { id: true, name: true },
     });
     if (!existing) throw new NotFoundException("Coupon not found in your store.");
-    await this.prisma.$transaction((tx) => this.deleteCampaignIfUnused(tx, id, seller.userId, existing.name));
+    await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
+      await this.deleteCampaignIfUnused(tx, id, seller.userId, existing.name);
+    });
     return { id, deleted: true, message: "Coupon deleted." };
   }
 
@@ -1617,6 +1642,7 @@ export class PromotionsService {
     const categoryIds = Array.isArray(input.categoryIds) ? [...new Set(input.categoryIds.map(String))] : [];
     const productIds = Array.isArray(input.productIds) ? [...new Set(input.productIds.map(String))] : [];
     const created = await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       const eligibility: Array<{ kind: string; targetId: string; mode: string }> = [
         { kind: "SELLER", targetId: seller.id, mode: "INCLUDE" },
       ];
@@ -1704,6 +1730,7 @@ export class PromotionsService {
     const categoryIds = Array.isArray(input.categoryIds) ? [...new Set(input.categoryIds.map(String))] : undefined;
     const productIds = Array.isArray(input.productIds) ? [...new Set(input.productIds.map(String))] : undefined;
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       await tx.discountCampaign.update({
         where: { id },
         data: {
@@ -1767,6 +1794,7 @@ export class PromotionsService {
     if (!existing) throw new NotFoundException("Coupon not found in your store.");
     const status = active ? "ACTIVE" : "DRAFT";
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       await tx.discountCampaign.update({ where: { id }, data: { status: status as never } });
       await this.audit(tx, { campaignId: id, actorUserId: seller.userId, action: "CAMPAIGN_STATUS_CHANGED", detail: { from: existing.status, to: status, name: existing.name } });
     });

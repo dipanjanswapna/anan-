@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Eye, Heart, ImageOff, Plus } from "lucide-react";
+import { Eye, Heart, ImageOff } from "lucide-react";
 import { useState } from "react";
 import { discountPercent, formatTaka } from "@/lib/format";
 import { useProductActions } from "@/lib/product-actions";
@@ -48,7 +48,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
   );
   const preOrderOpen = product.preOrder?.status === "ACTIVE";
   const productHref = `/products/${encodeURIComponent(product.slug)}`;
-  const { busy, saved, status, added, addToCart, toggleWishlist } = useProductActions(product.id, productHref);
+  const { busy, saved, status, toggleWishlist } = useProductActions(product.id, productHref);
 
   return (
     <article className="product-card group relative flex h-full min-w-0 flex-col overflow-hidden rounded-[4px] border border-[#EAEAEC] bg-white transition duration-300 hover:-translate-y-0.5 hover:border-[#D4D5D9] hover:shadow-[0_2px_16px_4px_rgba(40,44,63,0.07)]">
@@ -167,20 +167,7 @@ export function CatalogProductCard({ product, priority = false }: { product: Cat
             >
               View
             </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void addToCart(1)}
-              disabled={outOfStock || busy !== null}
-              aria-label={outOfStock ? `${product.nameEn} is out of stock` : `Add ${product.nameEn} to bag`}
-              className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-[4px] px-2.5 text-[10px] font-bold uppercase tracking-[.04em] text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                added ? "bg-[#03A685]" : "bg-[#D61C4E] hover:bg-[#C21847] hover:bg-[#E6325C]"
-              }`}
-            >
-              <Plus size={12} aria-hidden />
-              {added ? "Added" : busy === "cart" ? "Adding" : "Add"}
-            </button>
-          )}
+          ) : null}
         </div>
 
         <button

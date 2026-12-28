@@ -11,6 +11,7 @@ import { AuthEmailsService } from "../auth/auth-emails.service";
 import { EmailVerificationService } from "../auth/email-verification.service";
 import { POINTS_EXPIRY_MONTHS } from "./loyalty-policy";
 import { PAISA_PER_POINT_VALUE } from "./loyalty.service";
+import { lockSessionForWrite, lockUserSessionsForWrite, revokeSessionsLocked } from "./customer-session";
 
 @Injectable()
 export class CustomersService {
@@ -22,6 +23,10 @@ export class CustomersService {
   ) {}
 
   private async customerId(authorization?: string): Promise<string> {
+    return (await this.customerSession(authorization)).userId;
+  }
+
+  private async customerSession(authorization?: string): Promise<{ sessionId: string; userId: string }> {
     const match = authorization?.match(/^Bearer\s+([A-Za-z0-9_-]{40,})$/i);
     if (!match) throw new UnauthorizedException("A valid customer session is required.");
     const tokenHash = createHash("sha256").update(match[1]).digest("hex");
@@ -39,7 +44,7 @@ export class CustomersService {
       where: { id: session.id, revokedAt: null },
       data: { lastUsedAt: new Date() },
     });
-    return session.userId;
+    return { sessionId: session.id, userId: session.userId };
   }
 
   async profile(authorization?: string) {
@@ -54,7 +59,7 @@ export class CustomersService {
   }
 
   async updateProfile(authorization: string | undefined, input: UpdateCustomerProfileDto) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const current = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { email: true, normalizedEmail: true },
@@ -63,7 +68,9 @@ export class CustomersService {
     const previousEmail = current?.email ?? null;
     const emailChanged = nextEmail !== undefined && nextEmail !== (current?.normalizedEmail ?? previousEmail ?? "");
     try {
-      const user = await this.prisma.user.update({
+      const user = await this.prisma.$transaction(async (tx) => {
+        await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+        return tx.user.update({
         where: { id: userId },
         data: {
           ...(input.name !== undefined ? { name: input.name.trim() } : {}),
@@ -72,6 +79,7 @@ export class CustomersService {
             : {}),
         },
         select: { id: true, name: true, email: true, phone: true, role: true, emailVerifiedAt: true, phoneVerifiedAt: true, createdAt: true },
+        });
       });
       let verificationEmailSent = false;
       if (emailChanged && nextEmail) {
@@ -135,7 +143,7 @@ export class CustomersService {
         lifetimeSpendPaisa: current.lifetimeSpendPaisa.toString(),
         nextTier,
         spendToNextTierPaisa: nextThreshold === null ? "0" : (nextThreshold > current.lifetimeSpendPaisa ? nextThreshold - current.lifetimeSpendPaisa : BigInt(0)).toString(),
-        earnRule: "1 point per ৳100 of delivered merchandise value",
+        earnRule: "1 point for every full ৳100 of delivered merchandise value (after discounts, before delivery; calculated per seller order)",
         redemptionRule: `100 points = ৳${PAISA_PER_POINT_VALUE / 100n} off at checkout, capped at the goods total after discounts`,
         expiryRule: `Points expire ${POINTS_EXPIRY_MONTHS} months after they are earned`,
         pointsExpiryMonths: POINTS_EXPIRY_MONTHS,
@@ -147,10 +155,10 @@ export class CustomersService {
         createdAt: entry.createdAt.toISOString(),
       })),
       tierBenefits: [
-        { tier: "BRONZE", minimumSpendPaisa: "0", benefits: ["Earn 1 point per ৳100 spent on delivered orders"] },
-        { tier: "SILVER", minimumSpendPaisa: "500000", benefits: ["Silver member status", "Earn 1 point per ৳100 spent on delivered orders"] },
-        { tier: "GOLD", minimumSpendPaisa: "1500000", benefits: ["Gold member status", "Earn 1 point per ৳100 spent on delivered orders"] },
-        { tier: "PLATINUM", minimumSpendPaisa: "3000000", benefits: ["Platinum member status", "Earn 1 point per ৳100 spent on delivered orders"] },
+        { tier: "BRONZE", minimumSpendPaisa: "0", benefits: ["Bronze member status", "Earn 1 point per full ৳100 on delivered orders — same rate at every tier"] },
+        { tier: "SILVER", minimumSpendPaisa: "500000", benefits: ["Silver member status", "Earn 1 point per full ৳100 on delivered orders — same rate at every tier"] },
+        { tier: "GOLD", minimumSpendPaisa: "1500000", benefits: ["Gold member status", "Earn 1 point per full ৳100 on delivered orders — same rate at every tier"] },
+        { tier: "PLATINUM", minimumSpendPaisa: "3000000", benefits: ["Platinum member status", "Earn 1 point per full ৳100 on delivered orders — same rate at every tier"] },
       ],
     };
   }
@@ -203,7 +211,7 @@ export class CustomersService {
    * cleared, and the order history stays intact for accounting.
    */
   async deleteAccount(authorization?: string) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const openSellerOrders = await this.prisma.sellerOrder.count({
       where: {
         order: { userId },
@@ -216,7 +224,8 @@ export class CustomersService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
-      await tx.customerSession.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await lockUserSessionsForWrite(tx, sessionId, userId);
+      await revokeSessionsLocked(tx, { userId });
       await tx.cartItem.deleteMany({ where: { userId } });
       await tx.wishlistItem.deleteMany({ where: { userId } });
       await tx.customerAddress.deleteMany({ where: { userId } });
@@ -251,7 +260,7 @@ export class CustomersService {
   }
 
   async createAddress(authorization: string | undefined, input: CreateCustomerAddressDto) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const phone = normalizeBdPhone(input.phone);
     if (!isValidBdMobile(phone)) throw new BadRequestException("Enter a valid Bangladeshi mobile number for the recipient, for example 01700000000.");
     const altPhone = input.altPhone ? normalizeBdPhone(input.altPhone) : "";
@@ -260,6 +269,7 @@ export class CustomersService {
     if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const makeDefault = input.isDefault === true || !(await this.prisma.customerAddress.findFirst({ where: { userId }, select: { id: true } }));
     const address = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       if (makeDefault) await tx.customerAddress.updateMany({ where: { userId }, data: { isDefault: false } });
       const created = await tx.customerAddress.create({
         data: {
@@ -302,7 +312,7 @@ export class CustomersService {
   }
 
   async updateAddress(authorization: string | undefined, id: string, input: UpdateCustomerAddressDto) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const existing = await this.prisma.customerAddress.findFirst({
       where: { id, userId },
       select: { id: true, isDefault: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true },
@@ -319,6 +329,7 @@ export class CustomersService {
     });
     if (!geo.ok) throw new BadRequestException(geo.errors.join(" "));
     const address = await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       if (input.isDefault === true) await tx.customerAddress.updateMany({ where: { userId }, data: { isDefault: false } });
       const updated = await tx.customerAddress.update({
         where: { id },
@@ -374,10 +385,11 @@ export class CustomersService {
   }
 
   async deleteAddress(authorization: string | undefined, id: string) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const existing = await this.prisma.customerAddress.findFirst({ where: { id, userId } });
     if (!existing) throw new NotFoundException("Address not found.");
     await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
       await tx.customerAddressAudit.create({
         data: {
           addressId: existing.id,
@@ -431,23 +443,29 @@ export class CustomersService {
   }
 
   async followStore(authorization: string | undefined, sellerId: string) {
-    const userId = await this.customerId(authorization);
+    const { sessionId, userId } = await this.customerSession(authorization);
     const seller = await this.prisma.sellerProfile.findFirst({
       where: { id: sellerId, status: "APPROVED", isPublished: true },
       select: { id: true, storeName: true },
     });
     if (!seller) throw new NotFoundException("Store not found.");
-    await this.prisma.storeFollower.upsert({
-      where: { sellerId_userId: { sellerId, userId } },
-      create: { sellerId, userId },
-      update: {},
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      await tx.storeFollower.upsert({
+        where: { sellerId_userId: { sellerId, userId } },
+        create: { sellerId, userId },
+        update: {},
+      });
     });
     return { following: true, message: `You are following ${seller.storeName}.` };
   }
 
   async unfollowStore(authorization: string | undefined, sellerId: string) {
-    const userId = await this.customerId(authorization);
-    await this.prisma.storeFollower.deleteMany({ where: { sellerId, userId } });
+    const { sessionId, userId } = await this.customerSession(authorization);
+    await this.prisma.$transaction(async (tx) => {
+      await lockSessionForWrite(tx, sessionId, { role: "CUSTOMER" });
+      await tx.storeFollower.deleteMany({ where: { sellerId, userId } });
+    });
     return { following: false, message: "Store unfollowed." };
   }
 }

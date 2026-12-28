@@ -67,11 +67,14 @@ Run the focused check while you work (one Jest file, `tsc --noEmit`), then the a
 
 ### Browser tests
 
-The Playwright suites need a seeded database, a running API and a running production build of the storefront (`apps/web/e2e/README.md` has the full sequence). Run the suite that covers your change:
+The Playwright smoke suite (`apps/web/e2e/smoke.spec.ts`, the only browser
+suite — the demo-era catalogue/accessibility/account/social suites were
+removed with the demo data) needs a running API and a running production
+build of the storefront (`apps/web/e2e/README.md` has the full sequence,
+including pointing it at the live API):
 
 ```bash
-pnpm --filter @anan/web test:e2e -- e2e/catalog.spec.ts
-pnpm --filter @anan/web test:e2e -- e2e/accessibility.spec.ts   # axe, WCAG 2 AA
+pnpm --filter @anan/web test:e2e
 ```
 
 ### Tests you add

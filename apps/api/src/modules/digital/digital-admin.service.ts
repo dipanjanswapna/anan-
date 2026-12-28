@@ -20,6 +20,8 @@ import { DigitalAuth } from "./digital-auth";
 import { DigitalFulfillmentService } from "./digital-fulfillment.service";
 import { DIGITAL_PRODUCT_INCLUDE, productView, slugify } from "./digital-shared";
 import { providerStatus } from "./digital-provider";
+import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
+import { lockAdminSessionForWrite } from "../customers/customer-session";
 
 @Injectable()
 export class DigitalAdminService {
@@ -29,8 +31,19 @@ export class DigitalAdminService {
     private readonly fulfillment: DigitalFulfillmentService,
   ) {}
 
-  private async audit(actorId: string, action: string, targetType: string, targetId: string, metadata?: Prisma.InputJsonValue) {
-    await this.prisma.adminAuditLog.create({ data: { actorUserId: actorId, action, targetType, targetId, metadata } });
+  private async audit(
+    actorId: string,
+    action: string,
+    targetType: string,
+    targetId: string,
+    metadata?: Prisma.InputJsonValue,
+    client: Prisma.TransactionClient | PrismaService = this.prisma,
+  ) {
+    await client.adminAuditLog.create({ data: { actorUserId: actorId, action, targetType, targetId, metadata } });
+  }
+
+  private async guard(tx: Prisma.TransactionClient, actor: { sessionId: string }) {
+    await lockAdminSessionForWrite(tx, actor.sessionId, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
   }
 
   // ---------------------------------------------------------------- types
@@ -48,7 +61,9 @@ export class DigitalAdminService {
     const actor = await this.auth.admin(authorization);
     const exists = await this.prisma.digitalProductType.findUnique({ where: { code: dto.code }, select: { id: true } });
     if (exists) throw new ConflictException("A product type with this code already exists.");
-    const type = await this.prisma.digitalProductType.create({
+    const type = await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
+      const created = await tx.digitalProductType.create({
       data: {
         code: dto.code,
         nameEn: dto.nameEn,
@@ -59,8 +74,10 @@ export class DigitalAdminService {
         isActive: dto.isActive ?? true,
         sortOrder: dto.sortOrder ?? 0,
       },
+      });
+      await this.audit(actor.userId, "DIGITAL_TYPE_CREATED", "DIGITAL_PRODUCT_TYPE", created.id, { code: created.code }, tx);
+      return created;
     });
-    await this.audit(actor.userId, "DIGITAL_TYPE_CREATED", "DIGITAL_PRODUCT_TYPE", type.id, { code: type.code });
     return { type, message: "Digital product type saved." };
   }
 
@@ -68,7 +85,9 @@ export class DigitalAdminService {
     const actor = await this.auth.admin(authorization);
     const existing = await this.prisma.digitalProductType.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw new NotFoundException("Digital product type not found.");
-    const type = await this.prisma.digitalProductType.update({
+    const type = await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
+      const updated = await tx.digitalProductType.update({
       where: { id },
       data: {
         ...(dto.nameEn !== undefined ? { nameEn: dto.nameEn } : {}),
@@ -79,8 +98,10 @@ export class DigitalAdminService {
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
         ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
       },
+      });
+      await this.audit(actor.userId, "DIGITAL_TYPE_UPDATED", "DIGITAL_PRODUCT_TYPE", updated.id, undefined, tx);
+      return updated;
     });
-    await this.audit(actor.userId, "DIGITAL_TYPE_UPDATED", "DIGITAL_PRODUCT_TYPE", type.id);
     return { type, message: "Digital product type updated." };
   }
 
@@ -176,6 +197,7 @@ export class DigitalAdminService {
     const slug = dto.slug ? await this.uniqueSlug(dto.slug) : await this.uniqueSlug(dto.nameEn);
     const product = await this.prisma.$transaction(
       async (tx) => {
+        await this.guard(tx, actor);
         const created = await tx.digitalProduct.create({
           data: {
             typeId: dto.typeId,
@@ -240,6 +262,7 @@ export class DigitalAdminService {
     await this.validateProductInput(dto, dto.typeId);
     const product = await this.prisma.$transaction(
       async (tx) => {
+        await this.guard(tx, actor);
         await tx.digitalProduct.update({
           where: { id },
           data: {
@@ -356,13 +379,14 @@ export class DigitalAdminService {
     const duplicateHashes = new Set(duplicates.map((code) => code.codeHash));
     const fresh = normalized.filter((row) => !duplicateHashes.has(row.hash));
     if (!fresh.length) throw new ConflictException("All of those codes already exist.");
-    await this.prisma.$transaction(
-      fresh.map((row) =>
-        this.prisma.digitalCode.create({
+    await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
+      for (const row of fresh) {
+        await tx.digitalCode.create({
           data: { productId, planId: dto.planId ?? null, codeEncrypted: encryptCode(row.code), codeHash: row.hash, label: dto.label ?? null },
-        }),
-      ),
-    );
+        });
+      }
+    });
     await this.audit(actor.userId, "DIGITAL_CODES_ADDED", "DIGITAL_PRODUCT", productId, { added: fresh.length, skipped: normalized.length - fresh.length });
     return { added: fresh.length, skipped: normalized.length - fresh.length, message: `${fresh.length} code(s) added to secure stock.` };
   }
@@ -536,7 +560,9 @@ export class DigitalAdminService {
     const actor = await this.auth.admin(authorization);
     const exists = await this.prisma.digitalSupplier.findUnique({ where: { key: dto.key }, select: { id: true } });
     if (exists) throw new ConflictException("A supplier with this key already exists.");
-    const supplier = await this.prisma.digitalSupplier.create({
+    const supplier = await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
+      const created = await tx.digitalSupplier.create({
       data: {
         key: dto.key,
         name: dto.name,
@@ -544,8 +570,10 @@ export class DigitalAdminService {
         contactNote: dto.contactNote,
         isActive: dto.isActive ?? true,
       },
+      });
+      await this.audit(actor.userId, "DIGITAL_SUPPLIER_CREATED", "DIGITAL_SUPPLIER", created.id, { key: created.key }, tx);
+      return created;
     });
-    await this.audit(actor.userId, "DIGITAL_SUPPLIER_CREATED", "DIGITAL_SUPPLIER", supplier.id, { key: supplier.key });
     return { supplier, message: "Supplier saved. Provider credentials stay in deployment environment variables." };
   }
 
@@ -553,7 +581,9 @@ export class DigitalAdminService {
     const actor = await this.auth.admin(authorization);
     const existing = await this.prisma.digitalSupplier.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw new NotFoundException("Supplier not found.");
-    const supplier = await this.prisma.digitalSupplier.update({
+    const supplier = await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
+      const updated = await tx.digitalSupplier.update({
       where: { id },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
@@ -561,8 +591,10 @@ export class DigitalAdminService {
         ...(dto.contactNote !== undefined ? { contactNote: dto.contactNote } : {}),
         ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
       },
+      });
+      await this.audit(actor.userId, "DIGITAL_SUPPLIER_UPDATED", "DIGITAL_SUPPLIER", id, { isActive: updated.isActive }, tx);
+      return updated;
     });
-    await this.audit(actor.userId, "DIGITAL_SUPPLIER_UPDATED", "DIGITAL_SUPPLIER", id, { isActive: supplier.isActive });
     return { supplier, message: "Supplier updated." };
   }
 
@@ -624,6 +656,7 @@ export class DigitalAdminService {
   async renewSubscription(authorization: string | undefined, id: string, dto: RenewDigitalSubscriptionDto) {
     const actor = await this.auth.admin(authorization);
     const result = await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
       const subscription = await tx.digitalSubscription.findUnique({ where: { id } });
       if (!subscription) throw new NotFoundException("Subscription not found.");
       if (subscription.status === "CANCELLED") throw new ConflictException("A cancelled subscription must be restored before renewal.");
@@ -681,6 +714,7 @@ export class DigitalAdminService {
     if (!subscription) throw new NotFoundException("Subscription not found.");
     if (subscription.status === "CANCELLED") throw new ConflictException("This subscription is already cancelled.");
     await this.prisma.$transaction(async (tx) => {
+      await this.guard(tx, actor);
       await tx.digitalSubscription.update({ where: { id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
       await tx.digitalRenewal.updateMany({ where: { subscriptionId: id, status: "PENDING" }, data: { status: "CANCELLED", note: dto.note?.trim() || "Cancelled by ANAN." } });
       await tx.digitalOrderEvent.create({

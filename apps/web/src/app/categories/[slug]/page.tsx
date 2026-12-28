@@ -35,7 +35,7 @@ export async function generateMetadata({ params }: Context): Promise<Metadata> {
   const { slug } = await params;
   const { category } = await getCategoryPage(slug);
   if (!category) return { title: "Category not found", robots: { index: false, follow: false } };
-  const fallback = `Shop ${category.nameEn} from approved ANAN sellers. ${category.productCount} products with cash on delivery across Bangladesh.`;
+  const fallback = `Shop ${category.nameEn} from approved ANAN sellers. ${category.productCount} products from approved sellers.`;
   const description = cleanDescription(category.seoDescription ?? category.descriptionEn, fallback);
   const title = cleanTitle(category.seoTitle, category.nameEn);
   const image = category.imageUrl ?? undefined;
@@ -147,7 +147,7 @@ export default async function CategoryPage({ params }: Context) {
             <p className="mx-auto mt-1.5 max-w-sm text-[12px] text-[#5F636E]">The catalogue service is not reachable right now.</p>
           </div>
         ) : products.items.length ? (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-5">
             {products.items.map((product, index) => (
               <CatalogProductCard key={product.id} product={product} priority={index < 4} />
             ))}

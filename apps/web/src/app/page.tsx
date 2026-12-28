@@ -36,10 +36,10 @@ const apiUrl = (process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1").repl
 // If CMS has no published slide, the hero section stays empty (no fake banners).
 
 const trust: { icon: LucideIcon; title: string; detail: string }[] = [
-  { icon: Truck, title: "Nationwide delivery", detail: "Delivery confirmed at checkout" },
+  { icon: Truck, title: "Delivery by seller", detail: "Delivery confirmed at checkout" },
   { icon: ShieldCheck, title: "Reviewed sellers", detail: "Every store approved by ANAN" },
   { icon: RotateCcw, title: "Fair returns", detail: "Request within the return window" },
-  { icon: Headphones, title: "Real support", detail: "Clear answers in the help centre" },
+  { icon: Headphones, title: "Help centre", detail: "Clear answers about orders and returns" },
 ];
 
 async function getJson<T>(path: string): Promise<T | null> {
@@ -92,7 +92,7 @@ export default async function HomePage() {
     getCommercePolicy(),
   ]);
   const trustItems = trust.map((item) =>
-    item.title === "Nationwide delivery"
+    item.title === "Delivery by seller"
       ? { ...item, detail: deliverySummary(commerce) }
       : item,
   );
@@ -101,8 +101,8 @@ export default async function HomePage() {
   // menu, the tile subtitles, category pages and filters.
   const activeCategories = categories ?? [];
   const newestItems = newest?.items ?? [];
-  const featured = newestItems.slice(0, 4);
-  const moreToExplore = newestItems.slice(4, 14);
+  const featured = newestItems.slice(0, 5);
+  const moreToExplore = newestItems.slice(5, 15);
   const dealItems = deals?.items ?? [];
   const storeItems = (stores?.stores ?? []).slice(0, 4);
   const catalogueReady = newestItems.length > 0;
@@ -127,7 +127,7 @@ export default async function HomePage() {
 
       <section className="container-shell pt-6 sm:pt-8">
         <div className="grid grid-cols-2 gap-x-4 gap-y-4 border-y border-[#EAEAEC] py-4 sm:grid-cols-4 sm:gap-3">
-          {trust.map((item) => (
+          {trustItems.map((item) => (
             <div key={item.title} className="flex items-start gap-2.5">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[4px] bg-[#FFF0F4] text-[#C21847]">
                 <item.icon size={17} aria-hidden />
@@ -174,7 +174,7 @@ export default async function HomePage() {
                 detail="Fresh arrivals from approved ANAN sellers."
                 href="/products?sort=newest"
               />
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
                 {featured.map((product, index) => (
                   <CatalogProductCard key={product.id} product={product} priority={index < 2} />
                 ))}
@@ -204,7 +204,7 @@ export default async function HomePage() {
                 <div className="absolute -right-10 -top-16 h-52 w-52 rounded-full border border-white/10" aria-hidden />
                 <p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#FF905A]">Grow with ANAN</p>
                 <h2 className="mt-2 max-w-[280px] text-[20px] font-bold leading-tight sm:text-[22px]">
-                  Turn your products into a nationwide shop.
+                  Turn your products into an online shop.
                 </h2>
                 <Link
                   href="/sell"

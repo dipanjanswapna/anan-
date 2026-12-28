@@ -5,7 +5,12 @@ import { PrismaService } from "../../database/prisma.service";
 import { auditAuth } from "./auth-audit";
 import { ADMIN_PERMISSIONS, type AdminActor } from "./admin-permissions";
 import { AdminAccessService } from "./admin-access.service";
-import { lockSessionKey } from "../customers/customer-session";
+import {
+  lockAdminSessionForWrite,
+  lockSessionKey,
+  lockSessionsForRevoke,
+  lockUserSessionsForWrite,
+} from "../customers/customer-session";
 
 type SessionMeta = { ip: string | null; userAgent: string | null };
 
@@ -176,11 +181,18 @@ export class SessionService {
     const tokenHash = this.hashToken(token);
     const own = await this.prisma.customerSession.findFirst({
       where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() } },
-      select: { userId: true },
+      select: { id: true, userId: true },
     });
     if (!own) throw new UnauthorizedException("Your session has expired. Please sign in again.");
     const result = await this.prisma.$transaction(async (tx) => {
-      await lockSessionKey(tx, sessionId);
+      // Sorted locks (own + target), then re-check the caller's session is
+      // still live before ending the other device.
+      await lockSessionsForRevoke(tx, [own.id, sessionId]);
+      const live = await tx.customerSession.findFirst({
+        where: { id: own.id, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!live) throw new UnauthorizedException("Your session has expired. Please sign in again.");
       return tx.customerSession.updateMany({
         where: { id: sessionId, userId: own.userId, revokedAt: null },
         data: { revokedAt: new Date() },
@@ -199,12 +211,16 @@ export class SessionService {
       select: { id: true, userId: true },
     });
     if (!own) throw new UnauthorizedException("Your session has expired. Please sign in again.");
-    const result = await this.prisma.customerSession.updateMany({
-      where: { userId: own.userId, id: { not: own.id }, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const count = await this.prisma.$transaction(async (tx) => {
+      await lockUserSessionsForWrite(tx, own.id, own.userId);
+      const result = await tx.customerSession.updateMany({
+        where: { userId: own.userId, id: { not: own.id }, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return result.count;
     });
-    auditAuth(this.logger, "session.revoke_others", "success", { count: result.count });
-    return { revoked: result.count, message: `${result.count} other session(s) signed out.` };
+    auditAuth(this.logger, "session.revoke_others", "success", { count });
+    return { revoked: count, message: `${count} other session(s) signed out.` };
   }
 
   /**
@@ -267,16 +283,20 @@ export class SessionService {
     const admin = await this.adminContext(authorization);
     if (sessionId === admin.id) throw new ForbiddenException("Sign out your own session from the account menu.");
     const result = await this.prisma.$transaction(async (tx) => {
-      await lockSessionKey(tx, sessionId);
-      return tx.customerSession.updateMany({
+      await lockSessionsForRevoke(tx, [admin.id, sessionId]);
+      await lockAdminSessionForWrite(tx, admin.id, ADMIN_PERMISSIONS.SESSIONS_MANAGE);
+      const revoked = await tx.customerSession.updateMany({
         where: { id: sessionId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      if (revoked.count) {
+        await tx.adminAuditLog.create({
+          data: { actorUserId: admin.userId, action: "SESSION_REVOKE", targetType: "CUSTOMER_SESSION", targetId: sessionId },
+        });
+      }
+      return revoked;
     });
     if (!result.count) throw new NotFoundException("That session is not active.");
-    await this.prisma.adminAuditLog.create({
-      data: { actorUserId: admin.userId, action: "SESSION_REVOKE", targetType: "CUSTOMER_SESSION", targetId: sessionId },
-    });
     auditAuth(this.logger, "session.admin_revoke", "success", { sessionId, adminUserId: admin.userId });
     return { revoked: true, message: "Session signed out." };
   }

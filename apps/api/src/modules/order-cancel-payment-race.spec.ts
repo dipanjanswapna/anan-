@@ -87,6 +87,9 @@ function cancelHarness({
     sellerOrders: storeSellerOrders.map((row) => ({ ...row })),
   };
   const tx = {
+    // Session-revocation guard: lock + live-session re-check inside the tx.
+    $executeRaw: jest.fn(async () => [{ locked: true }]),
+    customerSession: { findFirst: jest.fn(async () => ({ id: "s1", userId: "u1" })) },
     order: {
       findFirst: jest.fn(async () => snapshot),
       updateMany: jest.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {

@@ -126,24 +126,6 @@ async function upsertNavigation() {
   else await prisma.cmsNavigation.create({ data });
 }
 
-async function upsertAnnouncement() {
-  const data = {
-    title: "Free delivery weekend",
-    message: "Free delivery on orders over ৳1000 this weekend.",
-    kind: "BAR",
-    audience: "ALL",
-    frequency: "SESSION",
-    dismissible: true,
-    isVisible: true,
-    status: "PUBLISHED" as const,
-    publishedAt: now,
-    sortOrder: 1,
-  };
-  const existing = await prisma.cmsAnnouncement.findFirst({ where: { title: data.title } });
-  if (existing) await prisma.cmsAnnouncement.update({ where: { id: existing.id }, data });
-  else await prisma.cmsAnnouncement.create({ data });
-}
-
 async function main() {
   await upsertHero();
   await upsertBanner();
@@ -152,17 +134,15 @@ async function main() {
   await upsertTopCategoriesSection();
   await upsertBlog();
   await upsertNavigation();
-  await upsertAnnouncement();
-  const [hero, banner, page, section, blog, nav, ann] = await Promise.all([
+  const [hero, banner, page, section, blog, nav] = await Promise.all([
     prisma.cmsHeroSlide.count({ where: { status: "PUBLISHED" } }),
     prisma.cmsBanner.count({ where: { status: "PUBLISHED" } }),
     prisma.cmsPage.count({ where: { status: "PUBLISHED" } }),
     prisma.cmsPageSection.count({ where: { status: "PUBLISHED" } }),
     prisma.cmsBlogPost.count({ where: { status: "PUBLISHED" } }),
     prisma.cmsNavigation.count({ where: { status: "PUBLISHED" } }),
-    prisma.cmsAnnouncement.count({ where: { status: "PUBLISHED" } }),
   ]);
-  console.log(`Seeded CMS: hero ${hero}, banners ${banner}, pages ${page}, sections ${section}, blog ${blog}, nav ${nav}, announcements ${ann}.`);
+  console.log(`Seeded CMS: hero ${hero}, banners ${banner}, pages ${page}, sections ${section}, blog ${blog}, nav ${nav}.`);
 }
 
 main()

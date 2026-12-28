@@ -31,12 +31,12 @@ export class DigitalAuth {
 
   async customer(authorization?: string) {
     const session = await this.session(authorization);
-    return { userId: session.userId, role: session.user.role, name: session.user.name, phone: session.user.phone, email: session.user.email };
+    return { userId: session.userId, sessionId: session.id, role: session.user.role, name: session.user.name, phone: session.user.phone, email: session.user.email };
   }
 
   async admin(authorization?: string) {
     const actor = await this.adminAccess().require(authorization, ADMIN_PERMISSIONS.DIGITAL_MANAGE);
-    return { userId: actor.id, role: actor.role };
+    return { userId: actor.id, role: actor.role, sessionId: actor.sessionId };
   }
 
   optionalTokenPresent(authorization?: string): boolean {

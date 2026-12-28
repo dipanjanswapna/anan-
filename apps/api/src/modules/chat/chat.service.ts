@@ -38,6 +38,7 @@ import {
   UpdateConversationDto,
   UploadAttachmentDto,
 } from "./dto/chat.dto";
+import { revokeSessionsLocked } from "../customers/customer-session";
 
 const MAX_ATTACHMENTS = 5;
 const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024;
@@ -1199,10 +1200,7 @@ export class ChatService {
       }
       if (input.action === "SUSPEND") {
         await tx.user.update({ where: { id: report.reportedUserId }, data: { isActive: false } });
-        await tx.customerSession.updateMany({
-          where: { userId: report.reportedUserId, revokedAt: null },
-          data: { revokedAt: now },
-        });
+        await revokeSessionsLocked(tx, { userId: report.reportedUserId }, now);
       }
       await tx.chatAuditLog.create({
         data: {

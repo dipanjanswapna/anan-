@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteHeader } from "@/components/site-header";
 import { formatTaka } from "@/lib/format";
+import { capabilityCopy, digitalDeliveryLabel, digitalSlaText, DIGITAL_PAYMENT_NOTICE } from "@/lib/capability-copy";
+import { getPlatformOverview } from "@/lib/platform";
 
 export const metadata: Metadata = {
   title: "ANAN Digital — gift cards, top-ups, downloads",
-  description: "Buy digital codes, game top-ups and downloads from ANAN with verified, server-side delivery.", alternates: { canonical: "/digital" } };
+  description: "Digital codes, game top-ups and downloads on ANAN. Payment is verified manually by staff before delivery to your order page.", alternates: { canonical: "/digital" } };
 
 type DigitalPlan = { id: string; name: string; pricePaisa: number; stockLabel: string | null };
 type DigitalProduct = {
@@ -26,13 +28,6 @@ type DigitalProduct = {
 type DigitalType = { id: string; code: string; nameEn: string; description: string | null; count: number };
 
 const API = process.env.ANAN_API_URL ?? "http://localhost:4000/api/v1";
-
-const deliveryLabel: Record<DigitalProduct["deliveryMode"], string> = {
-  CODE_POOL: "Instant code",
-  MANUAL: "Manual delivery",
-  PROVIDER_API: "Provider top-up",
-  INSTANT_DOWNLOAD: "Instant download",
-};
 
 const typeIcon: Record<string, string> = {
   GIFT_CARD: "🎁",
@@ -55,7 +50,20 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
   const query = await searchParams;
   const rawType = Array.isArray(query.type) ? query.type[0] : query.type;
   const type = rawType && /^[A-Z_]{3,40}$/.test(rawType) ? rawType : "";
-  const { products, total, types } = await load(type ? `type=${type}` : "");
+  const [{ products, total, types }, platform] = await Promise.all([
+    load(type ? `type=${type}` : ""),
+    getPlatformOverview(),
+  ]);
+  const fulfilmentText = capabilityCopy(
+    platform,
+    "digital.fulfilment",
+    "Delivery is recorded on your order page after staff verify payment.",
+  );
+  const supplierText = capabilityCopy(
+    platform,
+    "digital.supplier_api",
+    "Supplier top-ups are confirmed by an ANAN operator; no automatic supplier delivery is promised.",
+  );
   const activeType = types.find((row) => row.code === type);
 
   return (
@@ -68,14 +76,13 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
               ANAN Digital
             </span>
             <h1 className="mt-3 text-[32px] font-extrabold leading-[1.05] tracking-[-.03em] text-[#282C3F] sm:text-[42px]">
-              Codes, top-ups and downloads, delivered by ANAN.
+              Codes, top-ups and downloads, delivered after payment verification.
             </h1>
             <p className="mt-3 max-w-[620px] text-sm leading-6 text-[#535766]">
-              Buy gift cards, game credits and digital downloads with BDT. Every order is verified server-side and delivered from
-              encrypted stock or by an ANAN operator — never from a browser success message.
+              Gift cards, game credits and digital downloads priced in BDT. {fulfilmentText} {DIGITAL_PAYMENT_NOTICE}
             </p>
             <div className="mt-5 flex flex-wrap gap-2 text-[11.5px] font-bold text-[#535766]">
-              {["Verified digital stock", "BDT pricing", "Order tracking", "Refund review"].map((item) => (
+              {["Order-page delivery", "BDT pricing", "Manual payment verification", "Refund review"].map((item) => (
                 <span key={item} className="rounded-full border border-[#EAEAEC] bg-white px-3 py-1.5">✓ {item}</span>
               ))}
             </div>
@@ -85,8 +92,8 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
             <ol className="mt-3 space-y-3 text-sm text-[#535766]">
               {[
                 "Choose a plan and fill the fields the product needs, such as Player ID or region.",
-                "ANAN verifies the payment reference — no card details are collected by this store.",
-                "The fulfilment engine issues a code, download link or operator delivery in your order page.",
+                "ANAN staff verify the payment reference manually — no card details are collected by this store.",
+                "A code, download link or operator delivery is then recorded in your order page.",
               ].map((step, index) => (
                 <li key={step} className="flex gap-3">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FFF0F4] text-[11px] font-extrabold text-[#C21847]">{index + 1}</span>
@@ -146,9 +153,9 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
                         <p className="text-sm font-extrabold text-[#282C3F]">{formatTaka(from)}</p>
                         {product.compareAtPricePaisa && <p className="text-[11px] text-[#5F636E] line-through">{formatTaka(product.compareAtPricePaisa)}</p>}
                       </div>
-                      <span className="rounded-[3px] bg-[#F5F5F6] px-2 py-1 text-[10px] font-extrabold text-[#535766]">{deliveryLabel[product.deliveryMode]}</span>
+                      <span className="rounded-[3px] bg-[#F5F5F6] px-2 py-1 text-[10px] font-extrabold text-[#535766]">{digitalDeliveryLabel(product.deliveryMode)}</span>
                     </div>
-                    <p className="mt-2.5 text-[10.5px] font-bold text-[#03A685]">● Within {product.slaMinutes} min after payment verification</p>
+                    <p className="mt-2.5 text-[10.5px] font-bold text-[#5F636E]">{digitalSlaText(product.slaMinutes)}</p>
                   </div>
                 </Link>
               );
@@ -164,9 +171,9 @@ export default async function DigitalStorePage({ searchParams }: { searchParams:
 
         <div className="mt-10 grid gap-4 rounded-[6px] border border-[#EAEAEC] bg-white p-5 sm:grid-cols-3">
           {[
-            { title: "Authorised inventory only", body: "Gift-card and licence codes live encrypted in ANAN stock. Subscriptions are sold only through an authorised provisioning channel." },
-            { title: "One code, one order", body: "Stock allocation uses row-level locking, so the same code can never be issued to two customers." },
-            { title: "Visible after review", body: "Draft products and unapproved delivery routes never reach search or the public catalogue." },
+            { title: "ANAN-held stock", body: "Gift-card and licence codes are issued from stock ANAN holds, after payment verification." },
+            { title: "Supplier routes", body: supplierText },
+            { title: "Visible after review", body: "Only approved digital products are listed here; availability is confirmed on each product page." },
           ].map((item) => (
             <div key={item.title}>
               <p className="text-xs font-extrabold text-[#282C3F]">{item.title}</p>

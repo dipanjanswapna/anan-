@@ -1068,16 +1068,16 @@ export class CmsService {
       ...(config.onSale === true || section.sectionType === "FLASH_SALE" ? { onSale: "true" as const } : {}),
     });
     if (section.sectionType === "TOP_CATEGORIES") {
-      const categories = await this.prisma.category.findMany({
-        where: { isActive: true, archivedAt: null, parentId: null },
-        orderBy: { sortOrder: "asc" }, take: limit,
-        select: {
-          id: true, nameEn: true, nameBn: true, slug: true, imageUrl: true, bannerUrl: true, icon: true,
-          descriptionEn: true, descriptionBn: true,
-          _count: { select: { products: { where: { status: "APPROVED", visibility: "PUBLIC" } } } },
-        },
-      });
-      return { ...section, categories: categories.map((category) => ({ ...category, productCount: category._count.products })) };
+      // Reuse the catalogue aggregation so mother categories include products
+      // attached to child categories; a direct _count here reported
+      // "0 items" for mothers whose leaves hold all the stock.
+      const categories = await this.catalog
+        .getCategories()
+        .catch((): Awaited<ReturnType<CatalogService["getCategories"]>> => []);
+      return {
+        ...section,
+        categories: categories.filter((category) => category.parentId === null).slice(0, limit),
+      };
     }
     if (["PRODUCT_GRID", "PRODUCT_RAIL", "FLASH_SALE"].includes(String(section.sectionType))) {
       const products = await this.catalog.getProducts(query).catch(() => ({ items: [] }));

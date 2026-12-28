@@ -12,6 +12,11 @@ import { RecoveryService } from "../recovery/recovery.service";
 import { FailureCategory, FailureSeverity, RecoveryPolicy } from "../../common/failure-classification";
 import { BkashClient, BkashError } from "./bkash.client";
 import { SslCommerzClient, SslCommerzError } from "./sslcommerz.client";
+import {
+  lockAdminSessionForWrite,
+  recheckAdminSessionForWrite,
+  type AdminSessionGuard,
+} from "../customers/customer-session";
 
 /**
  * Central refund ledger for the two gateway providers.
@@ -140,12 +145,12 @@ export class GatewayRefundService {
     };
   }
 
-  async verifyStuckRefundForAdmin(refundId: string) {
-    return this.verifyStuckRefund(refundId);
+  async verifyStuckRefundForAdmin(refundId: string, guard?: AdminSessionGuard) {
+    return this.verifyStuckRefund(refundId, guard);
   }
 
-  async markVerifiedCompletedForAdmin(refundId: string, note: string) {
-    return this.markVerifiedCompleted(refundId, note);
+  async markVerifiedCompletedForAdmin(refundId: string, note: string, guard?: AdminSessionGuard) {
+    return this.markVerifiedCompleted(refundId, note, guard);
   }
 
   /** Money left to refund on one paid attempt (completed + accepted rows). */
@@ -216,6 +221,7 @@ export class GatewayRefundService {
     amountPaisa: bigint;
     clientReference: string;
     requestedByUserId: string;
+    guard?: AdminSessionGuard;
   }): Promise<GatewayRefundRow> {
     const existing = await this.prisma.gatewayRefund.findUnique({
       where: { clientReference: input.clientReference },
@@ -230,7 +236,7 @@ export class GatewayRefundService {
       return existing as GatewayRefundRow;
     }
     try {
-      const row = await this.prisma.gatewayRefund.create({
+      const create = (client: typeof this.prisma) => client.gatewayRefund.create({
         data: {
           orderId: input.orderId,
           reservationId: input.reservationId ?? null,
@@ -242,6 +248,12 @@ export class GatewayRefundService {
           requestedByUserId: input.requestedByUserId,
         },
       });
+      const row = input.guard
+        ? await this.prisma.$transaction(async (tx) => {
+            await lockAdminSessionForWrite(tx, input.guard!.sessionId, ...(input.guard!.permissions ?? []));
+            return create(tx as never);
+          })
+        : await create(this.prisma);
       return row as GatewayRefundRow;
     } catch (error) {
       // A concurrent retry created the row first; reuse it, never double-send.
@@ -253,8 +265,13 @@ export class GatewayRefundService {
     }
   }
 
-  private async setStatus(id: string, status: string, extra: { providerRefundId?: string | null; failureReason?: string | null; verified?: boolean } = {}) {
-    await this.prisma.gatewayRefund.updateMany({
+  private async setStatus(
+    id: string,
+    status: string,
+    extra: { providerRefundId?: string | null; failureReason?: string | null; verified?: boolean } = {},
+    guard?: AdminSessionGuard,
+  ) {
+    const write = (client: typeof this.prisma) => client.gatewayRefund.updateMany({
       where: { id },
       data: {
         status: status as never,
@@ -262,6 +279,17 @@ export class GatewayRefundService {
         ...(extra.failureReason !== undefined ? { failureReason: extra.failureReason } : {}),
         ...(extra.verified ? { verifiedAt: new Date() } : {}),
       },
+    });
+    if (!guard) {
+      await write(this.prisma);
+      return;
+    }
+    // The status write and the actor re-check commit together: a session
+    // revoked (or permission removed) after the upfront check cannot move
+    // the refund ledger. System/recovery callers pass no guard.
+    await this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, guard.sessionId, ...(guard.permissions ?? []));
+      await write(tx as never);
     });
   }
 
@@ -276,6 +304,7 @@ export class GatewayRefundService {
     returnRequestId: string;
     amountPaisa: bigint;
     requestedByUserId: string;
+    guard?: AdminSessionGuard;
   }): Promise<GatewayRefundOutcome> {
     if (input.amountPaisa <= 0n) throw new BadRequestException("A refund needs a positive amount.");
     const attempt = await this.attemptForOrder(input.orderId);
@@ -291,6 +320,7 @@ export class GatewayRefundService {
       amountPaisa: input.amountPaisa,
       clientReference,
       requestedByUserId: input.requestedByUserId,
+      guard: input.guard,
     });
     if (refund.status === "COMPLETED") {
       return { status: "COMPLETED", refund, providerRefundId: refund.providerRefundId };
@@ -319,7 +349,7 @@ export class GatewayRefundService {
 
     const reserved = await this.reservedPaisa(attempt.id, refund.id);
     if (reserved + input.amountPaisa > attempt.amountPaisa) {
-      await this.setStatus(refund.id, "FAILED", { failureReason: "Refund exceeds what this payment can still return." });
+      await this.setStatus(refund.id, "FAILED", { failureReason: "Refund exceeds what this payment can still return." }, input.guard);
       await this.recordIncidentBestEffort({
         code: "REFUND_FAILED",
         title: "Gateway refund exceeded available amount",
@@ -338,9 +368,12 @@ export class GatewayRefundService {
       return { status: "FAILED", refund, message: "Refund exceeds what this payment can still return." };
     }
 
+    // The provider send cannot share the database transaction, so re-check
+    // the actor immediately before it; the ledger writes stay guarded.
+    if (input.guard) await recheckAdminSessionForWrite(this.prisma, input.guard.sessionId, ...(input.guard.permissions ?? []));
     const outcome = attempt.provider === "BKASH"
-      ? await this.sendBkashRefund(attempt, refund, input.returnRequestId)
-      : await this.sendSslRefund(attempt, refund, `Return ${input.returnRequestId.slice(-8)}`);
+      ? await this.sendBkashRefund(attempt, refund, input.returnRequestId, input.guard)
+      : await this.sendSslRefund(attempt, refund, `Return ${input.returnRequestId.slice(-8)}`, input.guard);
     if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED") {
       await this.recordIncidentBestEffort({
         code: "REFUND_FAILED",
@@ -362,14 +395,14 @@ export class GatewayRefundService {
     return outcome;
   }
 
-  private async sendBkashRefund(attempt: AttemptRow, refund: GatewayRefundRow, skuSource: string): Promise<GatewayRefundOutcome> {
+  private async sendBkashRefund(attempt: AttemptRow, refund: GatewayRefundRow, skuSource: string, guard?: AdminSessionGuard): Promise<GatewayRefundOutcome> {
     if (!attempt.bkashPaymentId || !attempt.bkashTrxId) {
-      await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "bKash proof is missing on the paid attempt." });
+      await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "bKash proof is missing on the paid attempt." }, guard);
       return { status: "REVIEW_REQUIRED", refund, message: "bKash proof is missing on the paid attempt." };
     }
     // A previous send already landed (timeout after accept): ask bKash first.
     if (refund.status === "ACCEPTED" && refund.providerRefundId) {
-      const verified = await this.verifyBkashRefund(attempt, refund).catch(() => null);
+      const verified = await this.verifyBkashRefund(attempt, refund, guard).catch(() => null);
       if (verified) return verified;
     }
     let result: Awaited<ReturnType<BkashClient["refundTransaction"]>>;
@@ -384,22 +417,22 @@ export class GatewayRefundService {
       const retryable = error instanceof BkashError && error.retryable;
       if (retryable) {
         // The refund may have landed. Read it back instead of sending twice.
-        const verified = await this.verifyBkashRefund(attempt, refund).catch(() => null);
+        const verified = await this.verifyBkashRefund(attempt, refund, guard).catch(() => null);
         if (verified) return verified;
-        await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "bKash refund timed out; ask bKash for the status before retrying." });
+        await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "bKash refund timed out; ask bKash for the status before retrying." }, guard);
         return { status: "REVIEW_REQUIRED", refund, message: "bKash did not answer. Check the refund status before retrying." };
       }
       const message = error instanceof Error ? error.message.slice(0, 300) : "bKash refund failed.";
-      await this.setStatus(refund.id, "FAILED", { failureReason: message });
+      await this.setStatus(refund.id, "FAILED", { failureReason: message }, guard);
       return { status: "FAILED", refund, message };
     }
     if (result.ok) {
-      const verified = await this.verifyBkashRefund(attempt, { ...refund, providerRefundId: result.refundTrxId ?? refund.providerRefundId }).catch(() => null);
+      const verified = await this.verifyBkashRefund(attempt, { ...refund, providerRefundId: result.refundTrxId ?? refund.providerRefundId }, guard).catch(() => null);
       if (verified) return verified;
-      await this.setStatus(refund.id, "ACCEPTED", { providerRefundId: result.refundTrxId, failureReason: null });
+      await this.setStatus(refund.id, "ACCEPTED", { providerRefundId: result.refundTrxId, failureReason: null }, guard);
       return { status: "ACCEPTED", refund: { ...refund, status: "ACCEPTED", providerRefundId: result.refundTrxId }, providerRefundId: result.refundTrxId };
     }
-    await this.setStatus(refund.id, "FAILED", { providerRefundId: result.refundTrxId, failureReason: result.message.slice(0, 300) });
+    await this.setStatus(refund.id, "FAILED", { providerRefundId: result.refundTrxId, failureReason: result.message.slice(0, 300) }, guard);
     return { status: "FAILED", refund, message: result.message };
   }
 
@@ -409,30 +442,30 @@ export class GatewayRefundService {
    * refundStatus(trxId, paymentId) takes the REFUND trx first in its own
    * docs usage; the original trx is the fallback that always exists.
    */
-  private async verifyBkashRefund(attempt: AttemptRow, refund: GatewayRefundRow): Promise<GatewayRefundOutcome | null> {
+  private async verifyBkashRefund(attempt: AttemptRow, refund: GatewayRefundRow, guard?: AdminSessionGuard): Promise<GatewayRefundOutcome | null> {
     if (!attempt.bkashPaymentId || !attempt.bkashTrxId) return null;
     const queried = await this.bkash.refundStatus(refund.providerRefundId ?? attempt.bkashTrxId, attempt.bkashPaymentId);
     const done = ["COMPLETED", "SUCCESS"].includes(queried.transactionStatus);
     const amountOk = queried.amountPaisa === null || queried.amountPaisa === refund.amountPaisa;
     if (done && amountOk && queried.currency === "BDT") {
-      await this.setStatus(refund.id, "COMPLETED", { providerRefundId: queried.refundTrxId ?? refund.providerRefundId, failureReason: null, verified: true });
+      await this.setStatus(refund.id, "COMPLETED", { providerRefundId: queried.refundTrxId ?? refund.providerRefundId, failureReason: null, verified: true }, guard);
       return { status: "COMPLETED", refund: { ...refund, status: "COMPLETED", providerRefundId: queried.refundTrxId ?? refund.providerRefundId }, providerRefundId: queried.refundTrxId ?? refund.providerRefundId };
     }
     if (done || queried.amountPaisa !== null) {
-      await this.setStatus(refund.id, "VERIFY_FAILED", { failureReason: `bKash refund status ${queried.transactionStatus || "unknown"} needs review.` });
+      await this.setStatus(refund.id, "VERIFY_FAILED", { failureReason: `bKash refund status ${queried.transactionStatus || "unknown"} needs review.` }, guard);
       return { status: "REVIEW_REQUIRED", refund: { ...refund, status: "VERIFY_FAILED" }, message: "bKash refund could not be verified. It is in the review queue." };
     }
     return null;
   }
 
-  private async sendSslRefund(attempt: AttemptRow, refund: GatewayRefundRow, remarks: string): Promise<GatewayRefundOutcome> {
+  private async sendSslRefund(attempt: AttemptRow, refund: GatewayRefundRow, remarks: string, guard?: AdminSessionGuard): Promise<GatewayRefundOutcome> {
     if (!attempt.bankTranId) {
-      await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "SSLCommerz bank transaction is missing on the paid attempt." });
+      await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "SSLCommerz bank transaction is missing on the paid attempt." }, guard);
       return { status: "REVIEW_REQUIRED", refund, message: "SSLCommerz bank transaction is missing on the paid attempt." };
     }
     // A previous send already landed (timeout after accept): ask first.
     if (refund.providerRefundId) {
-      const verified = await this.verifySslRefund(refund).catch(() => null);
+      const verified = await this.verifySslRefund(refund, guard).catch(() => null);
       if (verified) return verified;
     }
     let result: Awaited<ReturnType<SslCommerzClient["refund"]>>;
@@ -446,41 +479,41 @@ export class GatewayRefundService {
     } catch (error) {
       const retryable = error instanceof SslCommerzError && error.retryable;
       if (retryable) {
-        const verified = await this.verifySslRefund(refund).catch(() => null);
+        const verified = await this.verifySslRefund(refund, guard).catch(() => null);
         if (verified) return verified;
-        await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "SSLCommerz refund timed out; check refundQuery before retrying." });
+        await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "SSLCommerz refund timed out; check refundQuery before retrying." }, guard);
         return { status: "REVIEW_REQUIRED", refund, message: "SSLCommerz did not answer. Check the refund status before retrying." };
       }
       if (error instanceof SslCommerzError && error.configuration) {
-        await this.setStatus(refund.id, "FAILED", { failureReason: error.message.slice(0, 300) });
+        await this.setStatus(refund.id, "FAILED", { failureReason: error.message.slice(0, 300) }, guard);
         return { status: "FAILED", refund, message: error.message };
       }
       const message = error instanceof Error ? error.message.slice(0, 300) : "SSLCommerz refund failed.";
-      await this.setStatus(refund.id, "FAILED", { failureReason: message });
+      await this.setStatus(refund.id, "FAILED", { failureReason: message }, guard);
       return { status: "FAILED", refund, message };
     }
     if (result.ok) {
-      await this.setStatus(refund.id, "ACCEPTED", { providerRefundId: result.reference ?? refund.providerRefundId, failureReason: null });
-      const verified = await this.verifySslRefund({ ...refund, providerRefundId: result.reference ?? refund.providerRefundId }).catch(() => null);
+      await this.setStatus(refund.id, "ACCEPTED", { providerRefundId: result.reference ?? refund.providerRefundId, failureReason: null }, guard);
+      const verified = await this.verifySslRefund({ ...refund, providerRefundId: result.reference ?? refund.providerRefundId }, guard).catch(() => null);
       if (verified) return verified;
       return { status: "ACCEPTED", refund: { ...refund, status: "ACCEPTED", providerRefundId: result.reference ?? refund.providerRefundId }, providerRefundId: result.reference ?? refund.providerRefundId };
     }
-    await this.setStatus(refund.id, "FAILED", { providerRefundId: result.reference, failureReason: result.message.slice(0, 300) });
+    await this.setStatus(refund.id, "FAILED", { providerRefundId: result.reference, failureReason: result.message.slice(0, 300) }, guard);
     return { status: "FAILED", refund, message: result.message };
   }
 
-  private async verifySslRefund(refund: GatewayRefundRow): Promise<GatewayRefundOutcome | null> {
+  private async verifySslRefund(refund: GatewayRefundRow, guard?: AdminSessionGuard): Promise<GatewayRefundOutcome | null> {
     const refId = refund.providerRefundId || refund.clientReference;
     const queried = await this.sslcommerz.refundQuery(refId);
     const word = queried.refundStatus || queried.status;
     if (["SUCCESS", "SUCCEEDED", "COMPLETED", "PROCESSING"].includes(word)) {
       const amountOk = queried.amountPaisa === null || queried.amountPaisa === refund.amountPaisa;
       if (!amountOk) {
-        await this.setStatus(refund.id, "VERIFY_FAILED", { failureReason: "SSLCommerz refund amount did not match." });
+        await this.setStatus(refund.id, "VERIFY_FAILED", { failureReason: "SSLCommerz refund amount did not match." }, guard);
         return { status: "REVIEW_REQUIRED", refund: { ...refund, status: "VERIFY_FAILED" }, message: "SSLCommerz refund amount did not match." };
       }
       const status = word === "PROCESSING" ? "ACCEPTED" : "COMPLETED";
-      await this.setStatus(refund.id, status, { providerRefundId: queried.refundRefId, failureReason: null, verified: status === "COMPLETED" });
+      await this.setStatus(refund.id, status, { providerRefundId: queried.refundRefId, failureReason: null, verified: status === "COMPLETED" }, guard);
       return {
         status: status as "ACCEPTED" | "COMPLETED",
         refund: { ...refund, status, providerRefundId: queried.refundRefId },
@@ -488,7 +521,7 @@ export class GatewayRefundService {
       };
     }
     if (["FAILED", "FAILURE", "REJECTED"].includes(word)) {
-      await this.setStatus(refund.id, "FAILED", { failureReason: `SSLCommerz refund ${word.toLowerCase()}.` });
+      await this.setStatus(refund.id, "FAILED", { failureReason: `SSLCommerz refund ${word.toLowerCase()}.` }, guard);
       return { status: "FAILED", refund, message: `SSLCommerz refund ${word.toLowerCase()}.` };
     }
     return null;
@@ -507,12 +540,14 @@ export class GatewayRefundService {
     bankTranId: string;
     attemptId: string | null;
     requestedByUserId: string;
+    guard?: AdminSessionGuard;
   }): Promise<GatewayRefundOutcome> {
     if (input.amountPaisa <= 0n) throw new BadRequestException("A refund needs a positive amount.");
     const clientReference = this.clientRef("preorder", input.refundId);
     if (!input.attemptId) {
       // Advance predates the ledger: send via SSLCommerz with the stable
       // refe_id and let the caller keep its existing bookkeeping.
+      if (input.guard) await recheckAdminSessionForWrite(this.prisma, input.guard.sessionId, ...(input.guard.permissions ?? []));
       try {
         const result = await this.sslcommerz.refund({
           bankTranId: input.bankTranId,
@@ -554,6 +589,7 @@ export class GatewayRefundService {
       amountPaisa: input.amountPaisa,
       clientReference,
       requestedByUserId: input.requestedByUserId,
+      guard: input.guard,
     });
     if (refund.status === "COMPLETED" || refund.status === "ACCEPTED") {
       return { status: refund.status === "COMPLETED" ? "COMPLETED" : "ACCEPTED", refund, providerRefundId: refund.providerRefundId };
@@ -564,13 +600,14 @@ export class GatewayRefundService {
     }
     const reserved = await this.reservedPaisa(attempt.id, refund.id);
     if (reserved + input.amountPaisa > attempt.amountPaisa) {
-      await this.setStatus(refund.id, "FAILED", { failureReason: "Refund exceeds what this payment can still return." });
+      await this.setStatus(refund.id, "FAILED", { failureReason: "Refund exceeds what this payment can still return." }, input.guard);
       return { status: "FAILED", refund, message: "Refund exceeds what this payment can still return." };
     }
     const row = attempt as AttemptRow;
+    if (input.guard) await recheckAdminSessionForWrite(this.prisma, input.guard.sessionId, ...(input.guard.permissions ?? []));
     const outcome = row.provider === "BKASH"
-      ? await this.sendBkashRefund(row, refund, input.refundId)
-      : await this.sendSslRefund(row, refund, `Pre-order ${input.reservationCode}`);
+      ? await this.sendBkashRefund(row, refund, input.refundId, input.guard)
+      : await this.sendSslRefund(row, refund, `Pre-order ${input.reservationCode}`, input.guard);
     if (outcome.status === "FAILED" || outcome.status === "REVIEW_REQUIRED") {
       await this.recordIncidentBestEffort({
         code: "REFUND_FAILED",
@@ -609,7 +646,7 @@ export class GatewayRefundService {
   }
 
   /** Provider answer for one stuck refund. Never sends a second refund. */
-  async verifyStuckRefund(refundId: string) {
+  async verifyStuckRefund(refundId: string, guard?: AdminSessionGuard) {
     const refund = await this.prisma.gatewayRefund.findUnique({ where: { id: refundId } });
     if (!refund) throw new BadRequestException("Gateway refund not found.");
     if (refund.status !== "REVIEW_REQUIRED" && refund.status !== "VERIFY_FAILED" && refund.status !== "INITIATED") {
@@ -619,10 +656,10 @@ export class GatewayRefundService {
     if (!attempt) throw new BadRequestException("The paid payment for this refund was not found.");
     const row = attempt as unknown as AttemptRow;
     const outcome = refund.provider === "BKASH"
-      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow)
-      : await this.verifySslRefund(refund as unknown as GatewayRefundRow);
+      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow, guard)
+      : await this.verifySslRefund(refund as unknown as GatewayRefundRow, guard);
     if (outcome) return outcome;
-    await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "Provider has not confirmed this refund yet. Check again later." });
+    await this.setStatus(refund.id, "REVIEW_REQUIRED", { failureReason: "Provider has not confirmed this refund yet. Check again later." }, guard);
     return { status: "REVIEW_REQUIRED" as const, refund: refund as unknown as GatewayRefundRow, message: "Provider has not confirmed this refund yet." };
   }
 
@@ -643,7 +680,7 @@ export class GatewayRefundService {
   }
 
   /** Mark a stuck refund completed only after provider proof confirms it. */
-  async markVerifiedCompleted(refundId: string, note: string) {
+  async markVerifiedCompleted(refundId: string, note: string, guard?: AdminSessionGuard) {
     const refund = await this.prisma.gatewayRefund.findUnique({ where: { id: refundId } });
     if (!refund) throw new BadRequestException("Gateway refund not found.");
     if (refund.status === "COMPLETED") return refund;
@@ -656,8 +693,8 @@ export class GatewayRefundService {
     if (!attempt) throw new BadRequestException("The paid payment for this refund was not found.");
     const row = attempt as unknown as AttemptRow;
     const verified = refund.provider === "BKASH"
-      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow)
-      : await this.verifySslRefund(refund as unknown as GatewayRefundRow);
+      ? await this.verifyBkashRefund(row, refund as unknown as GatewayRefundRow, guard)
+      : await this.verifySslRefund(refund as unknown as GatewayRefundRow, guard);
     if (!verified || verified.status !== "COMPLETED") {
       throw new ConflictException("Provider has not confirmed this refund as completed.");
     }

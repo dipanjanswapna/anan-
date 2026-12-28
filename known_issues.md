@@ -1,3 +1,21 @@
+## KI-116 — Bug-fix batch 3 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-1` (local, not pushed/deployed): session-revocation in-transaction guard extended from checkout/cancel/return to money/credential writes (payment initiate, MFS, payout, seller orders, digital, preorder, profile/password/TOTP, admin permission-sensitive writes, promotions, seller store) with sessionId exposed through resolvers; duplicate-product warning now re-checked server-side on save/submit (additive non-blocking `duplicateWarning`) and shown beside the name field; help/sell/digital capability keys wired to the registry with honest wallet/payout notices (no wallet/payout capability row exists yet); mocked-auth signed-in smoke test added (UI rendering only).
+- Still open: upfront-only session checks in delivery (70 write routes), social-studio (54), meta-ads (22), cms (15), categories (12), admin-tools (12), chat (11), media assets (7), incidents/analytics/outbox/platform/reviews/recovery, seller product CRUD/media and admin product review, cart/wishlist; external provider sends keep a provider-call-duration revocation race (pre-send re-check only); true signed-in browser proof needs a disposable local stack with seeded test account; CI proof of smoke suite; production deploy of batches 1–3; owner/provider blockers (Steadfast/Google secret rotation, admin 2FA enrolment, live payment/SMS/email/courier proof, wallet top-up/spend, payout disbursement).
+- State: Open until merged and deployed.
+
+## KI-115 — Bug-fix batch 2 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-1` (local, not pushed/deployed): missing Playwright suite (fresh smoke suite added; PDP test skips on empty catalogue, so CI does not prove the PDP flow), bulk session revokes bypassing the per-session lock, order cancel/return writes without in-transaction session re-check, hardcoded payment/delivery/support/originality claims, exact-name-only duplicate warning, loyalty tiers shown without their (status-only) benefits.
+- Still open: session-revocation guard on the remaining ~370 state-changing routes (only checkout/cancel/return are guarded writers; sessionId is stripped by most resolvers — see batch-2 audit in the branch handoff), in-transaction actor re-check for admin permission/seller-approved changes, CI proof of the smoke suite, production deploy of batches 1+2, signed-in browser proof, and the owner/provider blockers (Steadfast/Google secret rotation, admin 2FA enrolment, live payment/SMS/email/courier proof, wallet top-up/spend, payout disbursement).
+- State: Open until merged and deployed.
+
+## KI-114 — Bug-fix batch 1 residuals (2026-12-28)
+
+- Fixed in code on branch `fix/incomplete-bugs-batch-1` (local, not pushed/deployed): CMS TOP_CATEGORIES direct-only counts, `/social` hydration mismatch from the theme script, seller finance page not showing `codSettledPaisa` (KI-068 residual), unauthenticated `GET /seller/permissions/me`, `/search` 404, stale README seed/e2e claims and broken `prisma:seed`/`admin:seed` script references, demo-rider copy pointing at a removed flow.
+- Still open after this batch: production deploy of the branch (live counts remain wrong until then); signed-in browser proof for seller finance; the larger incomplete areas remain as registered (live payment/SMS/email/courier proof, wallet top-up/spend, payout disbursement, media durability for CMS/chat/social paths, social attribution and Trust & Safety operations, capability-registry copy wiring, fresh Playwright smoke suite replacing the removed demo suite).
+- State: Open until merged and deployed.
+
 ## KI-105 — Steadfast integration gap and leaked keys (2026-12-26)
 
 - Evidence: `docs/shipping/steadfast-integration-audit-2026-12-26.md`.
@@ -1091,7 +1109,7 @@ seed, the built NestJS API and the Next.js dev server. Results:
 - **ID:** KI-068.
 - **Fix commit:** this branch (COD collected vs settlement reconciliation follow-up).
 - **Proof:** new `apps/api/src/modules/finance/cod-payout-recon.spec.ts` (3 tests; all 3 fail without the fix), full Jest 63 suites / 550 tests PASS, `tsc --noEmit` 0, `nest build` 0.
-- **Verified:** Local (unit, fake-Prisma where evaluator). Not verified: real PostgreSQL, Staging, Production, and the seller finance page does not show `codSettledPaisa` yet.
+- **Verified:** Local (unit, fake-Prisma where evaluator). Not verified: real PostgreSQL, Staging, Production. The seller finance page now shows `codSettledPaisa` in the balance breakdown (2026-12-28, branch `fix/incomplete-bugs-batch-1`, not yet deployed; signed-in browser proof pending, KI-114).
 - **Proof (updated 2026-12-18):** fix is on main and the deleted regression spec was restored; it passes on 2026-12-18 (9 restored race/idempotency specs, 32/32 tests), and CI is green on main `261f97a`.
 - **State:** Resolved — fix is on main, restored regression test passes and runs in CI. Production PostgreSQL concurrency soak remains tracked in KI-002/KI-010.
 

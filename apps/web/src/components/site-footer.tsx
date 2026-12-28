@@ -22,9 +22,9 @@ const keepInTouchLinks = [
 ];
 
 const trust = [
-  { icon: ShieldCheck, title: "100% original", detail: "Every seller is reviewed and approved by ANAN." },
+  { icon: ShieldCheck, title: "Reviewed sellers", detail: "Every seller is reviewed and approved by ANAN before selling." },
   { icon: RotateCcw, title: "Easy returns", detail: "Request a return from your order after delivery." },
-  { icon: BadgeCheck, title: "Secure payments", detail: null },
+  { icon: BadgeCheck, title: "Payments", detail: null },
 ];
 
 export async function SiteFooter() {
@@ -77,7 +77,7 @@ export async function SiteFooter() {
           </Link>
           <p className="mt-4 max-w-[260px] text-[12px] leading-5 text-[#535766]">
             {footerSettings.aboutText ||
-              "A happier way to shop. Thoughtful finds from approved sellers, honest prices and delivery across Bangladesh."}
+              "A happier way to shop. Honest prices and seller-arranged delivery."}
           </p>
           <p className="mt-3 max-w-[260px] text-[11.5px] leading-5 text-[#5F636E]">{paymentSummary(commerce)}</p>
           <p className="mt-1.5 max-w-[260px] text-[11.5px] leading-5 text-[#5F636E]">{deliverySummary(commerce)}</p>
@@ -129,7 +129,7 @@ export async function SiteFooter() {
           </div>
           <div className="mt-4 space-y-2.5">
             {trust.map((item) => {
-              const detail = item.title === "Secure payments" ? paymentSummary(commerce) : item.detail;
+              const detail = item.title === "Payments" ? paymentSummary(commerce) : item.detail;
               return (
                 <p key={item.title} className="flex items-start gap-2">
                   <item.icon size={15} className="mt-0.5 shrink-0 text-[#03A685]" aria-hidden />

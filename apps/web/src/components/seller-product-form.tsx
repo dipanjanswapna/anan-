@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, Clock3, ImageIcon, RotateCcw, Send } from "lucide-react";
 import { formatDateTime, prettyStatus } from "@/lib/format";
-import { ProductBuilder, type BuilderCategory, type BuilderProduct, type DuplicateMatch, type ProductPayload } from "@/components/product-builder";
+import { ProductBuilder, type BuilderCategory, type BuilderProduct, type DuplicateMatch, type DuplicateWarning, type ProductPayload } from "@/components/product-builder";
+import { duplicateWarningText, parseDuplicateWarning } from "@/lib/product-studio";
 import { emptyPreOrderDraft, PreOrderQuickSetup, preOrderSettingsPayload, type PreOrderDraft } from "@/components/preorder-quick-setup";
 import { MediaStudio, type StudioImage } from "@/components/media-studio";
 import { ProductVersions } from "@/components/product-versions";
@@ -94,6 +95,8 @@ export function SellerProductCreateForm({ categories }: { categories: BuilderCat
         }
       }
       toast("Product saved as draft");
+      const duplicateWarning = parseDuplicateWarning(data);
+      if (duplicateWarning) toast(duplicateWarningText(duplicateWarning), "info");
       router.push(`/seller/products/${data.product.id as string}`);
       router.refresh();
     } catch (reason) {
@@ -150,6 +153,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
   const [suspensionBusy, setSuspensionBusy] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [reviewHighlights, setReviewHighlights] = useState<Set<string>>(new Set());
+  const [duplicateWarning, setDuplicateWarning] = useState<DuplicateWarning | null>(null);
 
   const loadHistory = async () => {
     const data = await api(`/api/seller/products/${productId}/changelog`);
@@ -189,7 +193,10 @@ export function SellerProductEditor({ productId, categories, created = false }: 
         body: JSON.stringify(payload),
       });
       setProduct(data.product as SellerProduct);
+      const warning = parseDuplicateWarning(data);
+      setDuplicateWarning(warning);
       toast(data.message || "Product saved");
+      if (warning) toast(duplicateWarningText(warning), "info");
       setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
@@ -208,6 +215,11 @@ export function SellerProductEditor({ productId, categories, created = false }: 
       const data = await api(`/api/seller/products/${product.id}/${action}`, { method: "POST" });
       setProduct(data.product as SellerProduct);
       toast(data.message || "Product updated");
+      if (action === "submit") {
+        const warning = parseDuplicateWarning(data);
+        setDuplicateWarning(warning);
+        if (warning) toast(duplicateWarningText(warning), "info");
+      }
       setVersionKey((key) => key + 1);
       await loadHistory().catch(() => undefined);
       router.refresh();
@@ -295,6 +307,7 @@ export function SellerProductEditor({ productId, categories, created = false }: 
               />
             )}
             duplicateLookup={(name) => lookupDuplicates(`/api/seller/products/duplicates?name=${encodeURIComponent(name)}&excludeId=${product.id}`)}
+            duplicateWarning={duplicateWarning}
           />
         )}
         {locked && error && <p role="alert" className="mt-4 rounded-[4px] bg-red-50 p-3 text-xs text-red-700">{error}</p>}

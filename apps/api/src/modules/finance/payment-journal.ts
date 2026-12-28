@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../../database/prisma.service";
+import { lockAdminSessionForWrite, type AdminSessionGuard } from "../customers/customer-session";
 
 /**
  * The payment proof journal. Every order money movement is posted here once,
@@ -493,7 +494,7 @@ export function solveRefund(netDebitPaisa: bigint, salePaisa: bigint, commission
  * Post the proof for delivered orders that have none yet, including refunds
  * recorded before the journal existed. Bounded and safe to repeat.
  */
-export async function ensureDeliveryProofs(client: PrismaService, sellerOrderIds: string[]): Promise<number> {
+export async function ensureDeliveryProofs(client: PrismaService, sellerOrderIds: string[], guard?: AdminSessionGuard): Promise<number> {
   const existing = await client.paymentJournalEntry.findMany({
     where: { sellerOrderId: { in: sellerOrderIds }, kind: "CUSTOMER_PAYMENT" },
     select: { sellerOrderId: true },
@@ -503,18 +504,21 @@ export async function ensureDeliveryProofs(client: PrismaService, sellerOrderIds
   for (const id of sellerOrderIds) {
     if (!done.has(id)) {
       const wrote = await client.$transaction(
-        (tx) => postDeliveryProof(tx, id),
+        async (tx) => {
+          if (guard) await lockAdminSessionForWrite(tx, guard.sessionId, ...(guard.permissions ?? []));
+          return postDeliveryProof(tx, id);
+        },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
       if (wrote) posted += 1;
     }
-    await ensureRefundProofs(client, id);
+    await ensureRefundProofs(client, id, guard);
   }
   return posted;
 }
 
 /** Rebuild refund proof rows for one seller order from its ledger. */
-export async function ensureRefundProofs(client: PrismaService, sellerOrderId: string): Promise<number> {
+export async function ensureRefundProofs(client: PrismaService, sellerOrderId: string, guard?: AdminSessionGuard): Promise<number> {
   const [order, ledger, existing] = await Promise.all([
     client.sellerOrder.findUnique({ where: { id: sellerOrderId }, select: { orderId: true } }),
     client.sellerLedgerEntry.findMany({
@@ -542,14 +546,20 @@ export async function ensureRefundProofs(client: PrismaService, sellerOrderId: s
     // row. postJournal skips duplicates by entryKey, so reposting is safe.
     void done;
     const solved = solveRefund(debit, sale.amountPaisa, commission);
-    const count = await postJournal(client, refundEntries({
+    const entries = refundEntries({
       sellerOrderId,
       orderId: order.orderId,
       reference,
       refundPaisa: solved.refundPaisa,
       sellerDebitPaisa: debit,
       commissionReversedPaisa: solved.commissionReversedPaisa,
-    }));
+    });
+    const count = guard
+      ? await client.$transaction(async (tx) => {
+          await lockAdminSessionForWrite(tx, guard.sessionId, ...(guard.permissions ?? []));
+          return postJournal(tx, entries);
+        })
+      : await postJournal(client, entries);
     posted += count;
   }
   return posted;

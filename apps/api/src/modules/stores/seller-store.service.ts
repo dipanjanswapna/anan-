@@ -17,6 +17,7 @@ import {
   UpdateStoreDto,
 } from "./dto/store.dto";
 import { StoreAuth, SellerContext } from "./store-auth.service";
+import { lockSellerSessionForWrite, recheckSessionForWrite } from "../customers/customer-session";
 import { MediaAssetService } from "../media/media-asset.service";
 import { MediaSweepService } from "../media/media-sweep.service";
 import type { Request } from "express";
@@ -120,6 +121,18 @@ export class SellerStoreService {
 
   private async sellerId(authorization?: string) {
     return (await this.auth.seller(authorization)).id;
+  }
+
+  /** Seller write behind the in-transaction session + approved re-check. */
+  private async sellerWrite<T>(
+    authorization: string | undefined,
+    write: (tx: Prisma.TransactionClient, sellerId: string) => Promise<T>,
+  ): Promise<T> {
+    const seller = await this.auth.seller(authorization);
+    return this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
+      return write(tx, seller.id);
+    });
   }
 
   private async rating(sellerId: string) {
@@ -276,6 +289,7 @@ export class SellerStoreService {
     if (input.isPublished !== undefined) data.isPublished = input.isPublished;
 
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       if (input.storeSlug !== undefined && input.storeSlug !== seller.storeSlug) {
         const slug = input.storeSlug;
         if (RESERVED_SLUGS.has(slug)) throw new ConflictException("That store URL is reserved.");
@@ -314,6 +328,7 @@ export class SellerStoreService {
     const storageKey = `stores/${seller.id}/${input.kind}-${randomUUID()}.${extension}`;
     // The shared storage service writes to local disk, Supabase Storage or
     // S3/R2. Store logo and banner uploads no longer fail in R2 mode.
+    await recheckSessionForWrite(this.prisma, seller.sessionId, { role: "SELLER" });
     await this.mediaSweep.putObject(storageKey, buffer, input.contentType);
     return { url: publicMediaUrl(storageKey), kind: input.kind };
   }
@@ -324,20 +339,22 @@ export class SellerStoreService {
   }
 
   async upsertPolicies(authorization: string | undefined, input: StorePoliciesDto) {
-    const sellerId = await this.sellerId(authorization);
+    const seller = await this.auth.seller(authorization);
+    const sellerId = seller.id;
     for (const policy of input.policies) {
       if (!STORE_POLICY_TYPES.includes(policy.type)) throw new ConflictException("Unknown policy type.");
       if (!policy.content.trim()) throw new ConflictException(`Write the ${policy.type.toLowerCase().replaceAll("_", " ")} policy before saving.`);
     }
-    await this.prisma.$transaction(
-      input.policies.map((policy) =>
-        this.prisma.storePolicy.upsert({
+    await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
+      for (const policy of input.policies) {
+        await tx.storePolicy.upsert({
           where: { sellerId_type: { sellerId, type: policy.type as StorePolicyType } },
           create: { sellerId, type: policy.type as StorePolicyType, content: policy.content.trim(), isActive: policy.isActive ?? true },
           update: { content: policy.content.trim(), isActive: policy.isActive ?? true },
-        }),
-      ),
-    );
+        });
+      }
+    });
     return this.policies(authorization);
   }
 
@@ -354,15 +371,17 @@ export class SellerStoreService {
     const sellerId = await this.sellerId(authorization);
     const pending = await this.prisma.storeVerification.findFirst({ where: { sellerId, status: "PENDING" }, select: { id: true } });
     if (pending) throw new ConflictException("A verification request is already waiting for Admin review.");
-    const verification = await this.prisma.storeVerification.create({
-      data: {
-        sellerId,
-        businessName: input.businessName.trim(),
-        businessType: input.businessType.trim(),
-        documentUrl: cleanText(input.documentUrl),
-        note: cleanText(input.note),
-      },
-    });
+    const verification = await this.sellerWrite(authorization, (tx, id) =>
+      tx.storeVerification.create({
+        data: {
+          sellerId: id,
+          businessName: input.businessName.trim(),
+          businessType: input.businessType.trim(),
+          documentUrl: cleanText(input.documentUrl),
+          note: cleanText(input.note),
+        },
+      }),
+    );
     return { verification, message: "Verification submitted. Admin review usually takes 1–3 business days." };
   }
 
@@ -421,24 +440,28 @@ export class SellerStoreService {
     const sellerId = await this.sellerId(authorization);
     const productIds = await this.ownedProductIds(sellerId, input.productIds);
     const slug = await this.uniqueCollectionSlug(sellerId, input.slug || input.title);
-    await this.prisma.storeCollection.create({
-      data: {
-        sellerId, title: input.title.trim(), slug,
-        description: cleanText(input.description),
-        isActive: input.isActive ?? true,
-        sortOrder: input.sortOrder ?? 0,
-        items: { create: productIds.map((productId, index) => ({ productId, sortOrder: index })) },
-      },
-    });
+    await this.sellerWrite(authorization, (tx, id) =>
+      tx.storeCollection.create({
+        data: {
+          sellerId: id, title: input.title.trim(), slug,
+          description: cleanText(input.description),
+          isActive: input.isActive ?? true,
+          sortOrder: input.sortOrder ?? 0,
+          items: { create: productIds.map((productId, index) => ({ productId, sortOrder: index })) },
+        },
+      }),
+    );
     return this.collections(authorization);
   }
 
   async updateCollection(authorization: string | undefined, id: string, input: StoreCollectionDto) {
-    const sellerId = await this.sellerId(authorization);
+    const seller = await this.auth.seller(authorization);
+    const sellerId = seller.id;
     const existing = await this.prisma.storeCollection.findFirst({ where: { id, sellerId } });
     if (!existing) throw new NotFoundException("Collection not found.");
     const productIds = input.productIds === undefined ? undefined : await this.ownedProductIds(sellerId, input.productIds);
     await this.prisma.$transaction(async (tx) => {
+      await lockSellerSessionForWrite(tx, seller.sessionId);
       await tx.storeCollection.update({
         where: { id: existing.id },
         data: {
@@ -462,7 +485,7 @@ export class SellerStoreService {
 
   async deleteCollection(authorization: string | undefined, id: string) {
     const sellerId = await this.sellerId(authorization);
-    const deleted = await this.prisma.storeCollection.deleteMany({ where: { id, sellerId } });
+    const deleted = await this.sellerWrite(authorization, (tx, sid) => tx.storeCollection.deleteMany({ where: { id, sellerId: sid } }));
     if (!deleted.count) throw new NotFoundException("Collection not found.");
     return { message: "Collection deleted." };
   }
@@ -487,9 +510,11 @@ export class SellerStoreService {
 
   async createAnnouncement(authorization: string | undefined, input: StoreAnnouncementDto) {
     const sellerId = await this.sellerId(authorization);
-    const announcement = await this.prisma.storeAnnouncement.create({
-      data: { sellerId, title: input.title.trim(), body: input.body.trim(), ...this.announcementStatus(input) },
-    });
+    const announcement = await this.sellerWrite(authorization, (tx, id) =>
+      tx.storeAnnouncement.create({
+        data: { sellerId: id, title: input.title.trim(), body: input.body.trim(), ...this.announcementStatus(input) },
+      }),
+    );
     return announcement;
   }
 
@@ -497,15 +522,17 @@ export class SellerStoreService {
     const sellerId = await this.sellerId(authorization);
     const existing = await this.prisma.storeAnnouncement.findFirst({ where: { id, sellerId }, select: { id: true } });
     if (!existing) throw new NotFoundException("Announcement not found.");
-    return this.prisma.storeAnnouncement.update({
-      where: { id },
-      data: { title: input.title.trim(), body: input.body.trim(), ...this.announcementStatus(input) },
-    });
+    return this.sellerWrite(authorization, (tx) =>
+      tx.storeAnnouncement.update({
+        where: { id },
+        data: { title: input.title.trim(), body: input.body.trim(), ...this.announcementStatus(input) },
+      }),
+    );
   }
 
   async deleteAnnouncement(authorization: string | undefined, id: string) {
     const sellerId = await this.sellerId(authorization);
-    const deleted = await this.prisma.storeAnnouncement.deleteMany({ where: { id, sellerId } });
+    const deleted = await this.sellerWrite(authorization, (tx, sid) => tx.storeAnnouncement.deleteMany({ where: { id, sellerId: sid } }));
     if (!deleted.count) throw new NotFoundException("Announcement not found.");
     return { message: "Announcement deleted." };
   }
@@ -544,17 +571,19 @@ export class SellerStoreService {
       select: { id: true },
     });
     if (!review) throw new NotFoundException("Review not found in your store.");
-    const reply = await this.prisma.storeReviewReply.upsert({
-      where: { reviewId },
-      create: { reviewId, sellerId, body: input.body.trim() },
-      update: { body: input.body.trim() },
-    });
+    const reply = await this.sellerWrite(authorization, (tx, id) =>
+      tx.storeReviewReply.upsert({
+        where: { reviewId },
+        create: { reviewId, sellerId: id, body: input.body.trim() },
+        update: { body: input.body.trim() },
+      }),
+    );
     return { reply, message: "Reply published." };
   }
 
   async deleteReply(authorization: string | undefined, reviewId: string) {
     const sellerId = await this.sellerId(authorization);
-    const deleted = await this.prisma.storeReviewReply.deleteMany({ where: { reviewId, sellerId } });
+    const deleted = await this.sellerWrite(authorization, (tx, sid) => tx.storeReviewReply.deleteMany({ where: { reviewId, sellerId: sid } }));
     if (!deleted.count) throw new NotFoundException("Reply not found.");
     return { message: "Reply removed." };
   }

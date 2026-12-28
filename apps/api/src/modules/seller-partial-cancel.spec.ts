@@ -6,7 +6,7 @@ const AUTH = "Bearer " + "x".repeat(40);
 const SESSION = {
   id: "s1",
   userId: "u1",
-  user: { role: "SELLER", isActive: true, sellerProfile: { id: "sp1", storeName: "Store", storeSlug: "store" } },
+  user: { role: "SELLER", isActive: true, sellerProfile: { id: "sp1", storeName: "Store", storeSlug: "store", status: "APPROVED", verifiedAt: new Date() } },
 };
 
 function harness() {
@@ -22,6 +22,8 @@ function harness() {
   };
   const state = { sellerOrder: item, siblings: [{ status: "CANCELLED" }] };
   const tx = {
+    $executeRaw: jest.fn(async () => 1),
+    customerSession: { findFirst: jest.fn(async () => SESSION) },
     sellerOrder: {
       findFirst: jest.fn(async () => item),
       updateMany: jest.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {

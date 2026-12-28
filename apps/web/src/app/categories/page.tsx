@@ -26,7 +26,7 @@ async function getCategories(): Promise<Category[] | null> {
 
 export const metadata = {
   title: "Shop by category",
-  description: "Browse every ANAN category — electronics, fashion, beauty, home, grocery and books — from approved sellers across Bangladesh.",
+  description: "Browse every ANAN category — electronics, fashion, beauty, home, grocery and books — from approved sellers.",
   alternates: { canonical: "/categories" },
 };
 

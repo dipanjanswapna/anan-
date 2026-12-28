@@ -237,13 +237,6 @@ export function SiteHeaderShell({ categories, headerLinks = [] }: { categories: 
 
   return (
     <>
-      <div className="bg-[linear-gradient(90deg,#FF3F6C_0%,#FF905A_100%)] text-white">
-        <div className="container-shell flex min-h-8 items-center justify-center gap-2 text-center text-[10px] font-bold uppercase tracking-[.12em] sm:text-[11px]">
-          <Sparkles size={12} className="shrink-0" aria-hidden />
-          <span>Thoughtful finds from approved sellers</span>
-        </div>
-      </div>
-
       <header className="sticky top-0 z-40 border-b border-[#EAEAEC] bg-white shadow-[0_4px_12px_0_rgba(0,0,0,0.05)]">
         <div className="container-shell">
           <div className="flex h-14 items-center gap-2 sm:gap-3 lg:h-20 lg:gap-6">

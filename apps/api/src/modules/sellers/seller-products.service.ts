@@ -16,6 +16,7 @@ import {
 import { isValidGtin } from "../catalog/gtin";
 import { seoBlockers } from "../catalog/seo-validation";
 import { productSnapshotDiff, readProductSnapshot, sanitizeProductSnapshot, type ProductSnapshot } from "./product-versions";
+import { DUPLICATE_WARNING_THRESHOLD, duplicateNameScore } from "./duplicate-name";
 
 const productSelect = {
   id: true,
@@ -84,6 +85,7 @@ type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
 
 const UPDATE_EXISTING_SELECT = {
   id: true,
+  sellerId: true,
   status: true,
   productCode: true,
   pricePaisa: true,
@@ -530,12 +532,17 @@ export class SellerProductsService {
       return created;
     });
 
+    // Server re-check at save time: the typing-time lookup can be stale or
+    // skipped, so warn again here. Non-blocking — the draft is already saved.
+    const duplicateWarning = await this.duplicateWarningForSeller(seller.id, product.nameEn, product.id);
+
     if (publishNow) {
       const images = await this.prisma.productImage.count({ where: { productId: product.id } });
       if (images < 1) {
         return {
           product: this.serialize(product),
           message: "Draft saved. Add at least one picture before publishing.",
+          duplicateWarning,
         };
       }
       const published = await this.prisma.$transaction(async (tx) => {
@@ -550,12 +557,13 @@ export class SellerProductsService {
         await this.recordVersion(tx, product.id, "PUBLISHED", actorUserId, options.role);
         return saved;
       });
-      return { product: this.serialize(published), message: `Published with product code ${productCode}.` };
+      return { product: this.serialize(published), message: `Published with product code ${productCode}.`, duplicateWarning };
     }
 
     return {
       product: this.serialize(product),
       message: `Draft created with product code ${productCode}. Add at least one image, then submit it for review.`,
+      duplicateWarning,
     };
   }
 
@@ -741,6 +749,9 @@ export class SellerProductsService {
 
     return {
       product: this.serialize(updated),
+      // Additive, non-blocking: re-checked against the saved name so a
+      // rename into a near-duplicate warns even if the lookup was skipped.
+      duplicateWarning: await this.duplicateWarningForSeller(existing.sellerId, updated.nameEn, productId),
       message:
         role === "ADMIN"
           ? "Listing updated by ANAN Admin."
@@ -769,18 +780,47 @@ export class SellerProductsService {
     const name = typeof query.name === "string" ? query.name.trim() : "";
     if (name.length < 3) return { duplicates: [] };
     const excludeId = typeof query.excludeId === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(query.excludeId) ? query.excludeId : "";
+    // Near-duplicate warning, not just exact names: score the seller's
+    // recent non-archived listings by token overlap (see duplicate-name.ts).
+    // Bounded scan; this only drives a non-blocking warning in the builder.
     const rows = await this.prisma.product.findMany({
       where: {
         sellerId,
         status: { not: "ARCHIVED" },
         ...(excludeId ? { id: { not: excludeId } } : {}),
-        nameEn: { equals: name, mode: "insensitive" },
       },
       select: { id: true, nameEn: true, productCode: true, slug: true, status: true },
       orderBy: { createdAt: "desc" },
-      take: 5,
+      take: 500,
     });
-    return { duplicates: rows };
+    const duplicates = rows
+      .map((row) => ({ row, score: duplicateNameScore(name, row.nameEn) }))
+      .filter((item) => item.score >= DUPLICATE_WARNING_THRESHOLD)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((item) => item.row);
+    return { duplicates };
+  }
+
+  /**
+   * Non-blocking duplicate warning for save/submit responses. Additive field:
+   * `duplicateWarning: null` when clear, otherwise the same duplicate rows
+   * the lookup endpoint returns plus the name that was checked, so clients
+   * can drop a stale warning once the seller edits the name. A failed check
+   * must never fail a save that already succeeded, so it degrades to null.
+   */
+  private async duplicateWarningForSeller(sellerId: string, nameEn: string, excludeId: string) {
+    try {
+      const { duplicates } = await this.findDuplicatesForSeller(sellerId, { name: nameEn, excludeId });
+      if (!duplicates.length) return null;
+      return {
+        message: "Possible duplicate product in your store. Check the old listing before you continue.",
+        nameEn,
+        duplicates,
+      };
+    } catch {
+      return null;
+    }
   }
 
   /** Moves Media Studio staging rows onto a newly created product. */
@@ -885,7 +925,11 @@ export class SellerProductsService {
       await this.recordVersion(tx, productId, "SUBMITTED", userId, "SELLER");
       return saved;
     });
-    return { product: this.serialize(updated), message: "Submitted for Admin review. It becomes public after approval." };
+    return {
+      product: this.serialize(updated),
+      message: "Submitted for Admin review. It becomes public after approval.",
+      duplicateWarning: await this.duplicateWarningForSeller(seller.id, product.nameEn, productId),
+    };
   }
 
   async archive(authorization: string | undefined, productId: string) {
