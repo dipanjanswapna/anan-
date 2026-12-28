@@ -97,6 +97,41 @@ function shipmentCodStatus(row: { codSettlement?: unknown } | null | undefined):
   return Boolean((row as { codSettlement?: unknown } | null | undefined)?.codSettlement);
 }
 
+/**
+ * Booking claim (batch-7 courier hardening). Before any provider call the
+ * shipment row is claimed by writing this sentinel into `lastBookingError`
+ * in a conditional transaction; a second concurrent booking sees the fresh
+ * claim and is refused instead of booking a duplicate parcel (and duplicate
+ * COD) at the courier. A recorded failure overwrites the sentinel with the
+ * real error and a success clears it, so the sentinel only ever means "a
+ * booking call is in flight". The lease is longer than the provider timeout
+ * (`COURIER_PROVIDER_TIMEOUT_MS`, max 120s); if the process dies mid-call
+ * the claim expires after the lease and the seller may retry — the message
+ * tells them to check the courier panel first, because that parcel may
+ * already exist there.
+ */
+const BOOKING_CLAIM_PREFIX = "BOOKING_IN_PROGRESS:";
+const BOOKING_CLAIM_LEASE_MS = 5 * 60_000;
+
+function bookingClaimSentinel(now = Date.now()): string {
+  return `${BOOKING_CLAIM_PREFIX}${now} Booking in progress. If this stays, check the courier panel for this order before retrying.`;
+}
+
+function bookingClaimFresh(lastBookingError: string | null | undefined, now = Date.now()): boolean {
+  if (!lastBookingError?.startsWith(BOOKING_CLAIM_PREFIX)) return false;
+  const startedAt = Number(lastBookingError.slice(BOOKING_CLAIM_PREFIX.length).split(" ")[0]);
+  return Number.isFinite(startedAt) && now - startedAt < BOOKING_CLAIM_LEASE_MS;
+}
+
+/** Webhook processing claim lease; see handleWebhook. */
+const WEBHOOK_CLAIM_LEASE_MS = 120_000;
+const webhookClaimSentinel = (now = Date.now()) => `processing:${now}`;
+function webhookClaimFresh(error: string | null | undefined, now = Date.now()): boolean {
+  if (!error?.startsWith("processing:")) return false;
+  const startedAt = Number(error.slice("processing:".length));
+  return Number.isFinite(startedAt) && now - startedAt < WEBHOOK_CLAIM_LEASE_MS;
+}
+
 type StoredIdentifiers = {
   pathaoStoreId?: string;
   pathaoCityId?: number;
@@ -2079,6 +2114,72 @@ export class DeliveryService {
   }
 
   /**
+   * Claim the shipment row before the provider call so two concurrent
+   * bookings cannot both reach the courier. Returns the live parcel when
+   * one already exists (replay), throws Conflict when another booking is
+   * in flight, and returns null when this caller holds the claim. The
+   * seller session is re-checked inside the claim transaction.
+   */
+  private async claimBooking(input: {
+    sellerOrderId: string;
+    provider: CourierProvider;
+    sellerCourierAccountId: string | null;
+    idempotencyKey: string;
+    sessionId: string;
+  }): Promise<{ replayed: Prisma.CourierShipmentGetPayload<Record<string, never>> } | null> {
+    return withSerializableRetry(this.prisma, async (tx) => {
+      await lockSellerSessionForWrite(tx, input.sessionId);
+      const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId: input.sellerOrderId } });
+      if (existing?.provider && existing.trackingNumber?.trim() && !existing.cancelledAt) {
+        return { replayed: existing };
+      }
+      if (existing && bookingClaimFresh(existing.lastBookingError)) {
+        throw new ConflictException("This parcel is already being booked. Wait a moment, then refresh — booking it twice would create two courier parcels.");
+      }
+      const sentinel = bookingClaimSentinel();
+      if (!existing) {
+        try {
+          await tx.courierShipment.create({
+            data: {
+              sellerOrderId: input.sellerOrderId,
+              courierName: COURIER_LABELS[input.provider],
+              trackingNumber: "",
+              status: "LABEL_CREATED",
+              provider: input.provider,
+              sellerCourierAccountId: input.sellerCourierAccountId,
+              bookingReference: `ANAN-${input.sellerOrderId.slice(-10).toUpperCase()}`,
+              idempotencyKey: input.idempotencyKey,
+              bookingAttempts: 0,
+              lastBookingError: sentinel,
+            },
+          });
+        } catch (error) {
+          if (isUniqueViolation(error)) {
+            throw new ConflictException("This parcel is already being booked. Wait a moment, then refresh — booking it twice would create two courier parcels.");
+          }
+          throw error;
+        }
+      } else {
+        // Conditional claim: only the caller that still sees the exact
+        // error value it read may take the row over.
+        const claimed = await tx.courierShipment.updateMany({
+          where: { id: existing.id, lastBookingError: existing.lastBookingError ?? null },
+          data: {
+            provider: input.provider,
+            sellerCourierAccountId: input.sellerCourierAccountId,
+            idempotencyKey: input.idempotencyKey,
+            lastBookingError: sentinel,
+          },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException("This parcel is already being booked. Wait a moment, then refresh — booking it twice would create two courier parcels.");
+        }
+      }
+      return null;
+    });
+  }
+
+  /**
    * Book a parcel with an enabled courier for one accepted seller order.
    * Re-booking the same seller order returns the parcel already booked.
    */
@@ -2114,9 +2215,14 @@ export class DeliveryService {
       // Booking never falls silently to another courier: if the seller
       // picked a different provider, say so in the answer.
       const priorProvider = sellerOrder.shipment.provider;
-      const hasRealBooking = Boolean(sellerOrder.shipment.trackingNumber?.trim());
+      // A cancelled booking keeps its old tracking number for history, but
+      // it is not a live parcel: the seller may book again.
+      const hasRealBooking = Boolean(sellerOrder.shipment.trackingNumber?.trim()) && !sellerOrder.shipment.cancelledAt;
       if (hasRealBooking) {
         return { shipment: sellerOrder.shipment, message: "This parcel is already booked with " + COURIER_LABELS[priorProvider] + ".", replayed: true };
+      }
+      if (bookingClaimFresh(sellerOrder.shipment.lastBookingError)) {
+        throw new ConflictException("This parcel is already being booked. Wait a moment, then refresh — booking it twice would create two courier parcels.");
       }
       // Retry cooldown: after repeated failures the seller must wait before
       // the next try. This stops unlimited retries against one courier.
@@ -2133,7 +2239,7 @@ export class DeliveryService {
           }
         }
       }
-      if (priorProvider !== provider) {
+      if (priorProvider !== provider && !sellerOrder.shipment.cancelledAt) {
         await this.recordBookingFailure(sellerOrderId, provider, null, this.sellerCouriers.bookingKey(sellerOrderId), `Seller chose ${COURIER_LABELS[provider]} after a failed ${COURIER_LABELS[priorProvider]} attempt.`, sessionId).catch(() => undefined);
       }
     }
@@ -2301,6 +2407,19 @@ export class DeliveryService {
       location,
       capturedAt: quoteCapturedAt,
     });
+    // Claim first, then call the provider: a concurrent duplicate is
+    // refused here and never reaches the courier.
+    const claim = await this.claimBooking({
+      sellerOrderId,
+      provider,
+      sellerCourierAccountId: sellerAccount?.id ?? null,
+      idempotencyKey,
+      sessionId,
+    });
+    if (claim?.replayed) {
+      const existing = claim.replayed as { provider: CourierProvider };
+      return { shipment: claim.replayed, message: "This parcel is already booked with " + COURIER_LABELS[existing.provider] + ".", replayed: true };
+    }
     let booking;
     // External provider call: re-check the seller session immediately before
     // sending, so a revoke/suspension mid-request cannot book a new parcel.
@@ -2384,7 +2503,13 @@ export class DeliveryService {
     const shipment = await withSerializableRetry(this.prisma, async (tx) => {
       await lockSellerSessionForWrite(tx, sessionId);
       const existing = await tx.courierShipment.findUnique({ where: { sellerOrderId } });
-      if (existing?.provider) return existing;
+      // Only a different LIVE parcel wins. A failure/claim row (provider
+      // set, no tracking) or a cancelled row must be overwritten by this
+      // success — returning it untouched used to discard the retry's
+      // tracking number while telling the seller it was booked.
+      if (existing?.provider && existing.trackingNumber?.trim() && !existing.cancelledAt && existing.trackingNumber !== booking.trackingNumber) {
+        return existing;
+      }
       const created = await tx.courierShipment.upsert({
         where: { sellerOrderId },
         create: {
@@ -2455,6 +2580,10 @@ export class DeliveryService {
           bookedAt: new Date(),
           cancelledAt: null,
           lastBookingError: null,
+          status: "LABEL_CREATED",
+          failureReason: null,
+          deliveredAt: null,
+          shippedAt: null,
         },
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
@@ -2472,23 +2601,32 @@ export class DeliveryService {
       // Open the COD record at the amount the courier was told to collect.
       // Delivery alone never settles it; collection and remittance are
       // separate verified steps (see CodSettlement in the schema).
-      await tx.codSettlement.upsert({
-        where: { sellerOrderId },
-        create: {
-          shipmentId: created.id,
-          sellerOrderId,
-          sellerId: seller.id,
-          status: codAmountPaisa > 0n ? "EXPECTED" : "NOT_APPLICABLE",
-          accountType: resolved.choice.accountType,
-          expectedAmountPaisa: codAmountPaisa,
-        },
-        update: {
-          shipmentId: created.id,
-          accountType: resolved.choice.accountType,
-          expectedAmountPaisa: codAmountPaisa,
-          ...(codAmountPaisa > 0n && !shipmentCodStatus(created as never) ? { status: "EXPECTED" as const } : {}),
-        },
-      });
+      // A COD record that already carries money movement (collected,
+      // remitted, settled, disputed) is never rewritten by a rebooking:
+      // overwriting its expected amount would corrupt the reconciliation.
+      // Admin resolves that record; the new parcel still books.
+      const existingCod = await tx.codSettlement.findUnique({ where: { sellerOrderId } });
+      if (!existingCod || existingCod.status === "EXPECTED" || existingCod.status === "NOT_APPLICABLE") {
+        await tx.codSettlement.upsert({
+          where: { sellerOrderId },
+          create: {
+            shipmentId: created.id,
+            sellerOrderId,
+            sellerId: seller.id,
+            status: codAmountPaisa > 0n ? "EXPECTED" : "NOT_APPLICABLE",
+            accountType: resolved.choice.accountType,
+            expectedAmountPaisa: codAmountPaisa,
+          },
+          update: {
+            shipmentId: created.id,
+            accountType: resolved.choice.accountType,
+            expectedAmountPaisa: codAmountPaisa,
+            ...(codAmountPaisa > 0n && !shipmentCodStatus(created as never) ? { status: "EXPECTED" as const } : {}),
+          },
+        });
+      } else {
+        this.logger.warn(`Rebooking seller order ${sellerOrderId} left COD settlement ${existingCod.id} (${existingCod.status}) untouched for Admin reconciliation.`);
+      }
       await tx.courierBookingAttempt.create({
         data: {
           shipmentId: created.id,
@@ -2503,6 +2641,26 @@ export class DeliveryService {
       });
       return created;
     });
+    if (shipment.trackingNumber !== booking.trackingNumber) {
+      // A duplicate slipped past the claim (for example the claim lease
+      // expired during a hung provider call) and the stored parcel won.
+      // The courier may now hold two parcels: surface it, never hide it.
+      await this.recordIncidentBestEffort({
+        code: "COURIER_BOOKING_TIMEOUT",
+        title: "Duplicate courier booking needs review",
+        message: `${COURIER_LABELS[provider]} returned tracking ${booking.trackingNumber} for seller order ${sellerOrderId}, but tracking ${shipment.trackingNumber} was already stored. Cancel the extra parcel in the courier panel.`,
+        category: FailureCategory.EXTERNAL_PROVIDER,
+        severity: FailureSeverity.HIGH,
+        subsystem: "delivery",
+        relatedEntityType: "SELLER_ORDER",
+        relatedEntityId: sellerOrderId,
+        orderId: sellerOrder.order.id,
+        provider: String(provider),
+        financialExposure: false,
+        recoveryPolicy: RecoveryPolicy.VERIFY_BEFORE_RETRY,
+      });
+      return { shipment, message: `This parcel is already booked. Tracking number ${shipment.trackingNumber}.`, replayed: true };
+    }
     this.logger.log(`Booked ${provider} parcel ${booking.trackingNumber} for seller order ${sellerOrderId}.`);
     return { shipment, message: `${COURIER_LABELS[provider]} parcel booked. Tracking number ${booking.trackingNumber}.` };
   }
@@ -2753,22 +2911,33 @@ export class DeliveryService {
       bodyHash,
     );
     const eventName = String(record.event ?? record.notification_type ?? "").trim().slice(0, 80) || null;
+    // The claim row carries a processing lease in its `error` field
+    // (`processing:<epoch ms>`, batch-7 courier hardening). A concurrent
+    // duplicate for ANY provider sees the fresh lease and is answered as a
+    // duplicate instead of applying the same update twice; a retry after a
+    // real failure (error holds the failure note) or after the lease
+    // expires (the first attempt died mid-apply) takes the claim over with
+    // a conditional update, so exactly one caller applies it.
     let claimed: { id: string; processed?: boolean } | null = null;
     try {
       claimed = await this.prisma.courierWebhookEvent.create({
-        data: { provider, dedupeKey, consignment: parsed.consignment, eventName, status: parsed.update.providerStatus, rawBody: sanitizeWebhookPayload(record) as never, processed: false },
+        data: { provider, dedupeKey, consignment: parsed.consignment, eventName, status: parsed.update.providerStatus, rawBody: sanitizeWebhookPayload(record) as never, processed: false, error: webhookClaimSentinel() },
       });
     } catch (error) {
       if (isUniqueViolation(error)) {
-        // The claim exists already. A claim made moments ago may still be
-        // processing in the background; do not process it twice. An older
-        // unprocessed claim failed earlier, so this courier retry applies it.
         const existing = await this.prisma.courierWebhookEvent.findFirst({
           where: { provider, dedupeKey },
-          select: { id: true, processed: true, createdAt: true },
+          select: { id: true, processed: true, createdAt: true, error: true },
         });
         if (existing && !existing.processed) {
-          if (provider === "PAPERFLY" && existing.createdAt && Date.now() - existing.createdAt.getTime() < 120_000) {
+          if (webhookClaimFresh(existing.error)) {
+            return { received: true, matched: false, duplicate: true, message: "This courier update is already being processed." };
+          }
+          const takeover = await this.prisma.courierWebhookEvent.updateMany({
+            where: { id: existing.id, processed: false, error: existing.error ?? null },
+            data: { error: webhookClaimSentinel() },
+          });
+          if (takeover.count !== 1) {
             return { received: true, matched: false, duplicate: true, message: "This courier update is already being processed." };
           }
           claimed = existing;
@@ -2865,34 +3034,45 @@ export class DeliveryService {
       // through delivery again: a late DELIVERED event for it must not set
       // deliveredAt, mark the seller order delivered or post the earnings.
       const alreadyDelivered = shipment.status === "DELIVERED" || shipment.status === "RETURNED";
-      // Out-of-order protection: a late courier event must never move a
-      // shipment backwards (for example DELIVERED -> IN_TRANSIT). The raw
-      // provider status is still recorded for audit, but the normalized
-      // status only moves forward. DELIVERY_FAILED also never overrides a
-      // confirmed delivery.
+      // Out-of-order protection (batch-7 courier hardening): the normalized
+      // status only moves forward, and every forward step — including the
+      // intermediate PICKED_UP / IN_TRANSIT / OUT_FOR_DELIVERY steps, which
+      // used to leave the row at LABEL_CREATED — is persisted, so a stale
+      // event can be recognised as stale. DELIVERED and RETURNED are both
+      // terminal: neither flips to the other and a late DELIVERY_FAILED
+      // against a terminal parcel records nothing but the raw provider
+      // word. A repeated failure poll (same word, already DELIVERY_FAILED)
+      // is one attempt, not a new one; a failure after a reattempt
+      // (DELIVERY_FAILED -> OUT_FOR_DELIVERY -> DELIVERY_FAILED) counts.
       const rank: Record<string, number> = {
-        LABEL_CREATED: 1, PICKUP_REQUESTED: 2, PICKED_UP: 3, IN_TRANSIT: 4, OUT_FOR_DELIVERY: 5, DELIVERED: 6, RETURNED: 6,
+        LABEL_CREATED: 1, PICKUP_REQUESTED: 2, PICKED_UP: 3, IN_TRANSIT: 4, OUT_FOR_DELIVERY: 5, DELIVERY_FAILED: 5, DELIVERED: 6, RETURNED: 6,
       };
       const currentRank = rank[shipment.status] ?? 0;
       const incomingRank = rank[mapped] ?? 0;
-      const isRegression = incomingRank > 0 && (shipment.status === "DELIVERED" || shipment.status === "RETURNED") && mapped !== "RETURNED";
-      const isStaleStep = incomingRank > 0 && incomingRank < currentRank;
-      const effectiveMapped = isRegression || isStaleStep ? shipment.status : mapped;
+      const isTerminalRepeat = alreadyDelivered && mapped === shipment.status;
+      const isRegression = alreadyDelivered && mapped !== shipment.status && mapped !== "UNKNOWN";
+      const isReattempt = shipment.status === "DELIVERY_FAILED" && (mapped === "OUT_FOR_DELIVERY" || mapped === "IN_TRANSIT");
+      const isStaleStep = !isReattempt && incomingRank > 0 && incomingRank < currentRank;
+      const isDuplicateFailure =
+        mapped === "DELIVERY_FAILED" && shipment.status === "DELIVERY_FAILED" && shipment.providerStatus === update.providerStatus;
+      const isStaleEvent = isTerminalRepeat || isRegression || isStaleStep || isDuplicateFailure;
+      const effectiveMapped = isStaleEvent ? shipment.status : mapped;
       const appliesDelivery = mapped === "DELIVERED" && effectiveMapped === "DELIVERED" && !alreadyDelivered;
       const data: Record<string, unknown> = { providerStatus: update.providerStatus.slice(0, 120) || null };
       if (appliesDelivery) data.deliveredAt = now;
-      if (mapped === "PICKED_UP" && !shipment.shippedAt) data.shippedAt = now;
-      if ((effectiveMapped === "DELIVERED" || effectiveMapped === "RETURNED") && effectiveMapped !== shipment.status) data.status = effectiveMapped;
-      if (mapped === "DELIVERY_FAILED" && shipment.status !== "DELIVERED" && shipment.status !== "RETURNED") {
+      if (!isStaleEvent && mapped === "PICKED_UP" && !shipment.shippedAt) data.shippedAt = now;
+      if (!isStaleEvent && mapped !== "UNKNOWN" && effectiveMapped !== shipment.status) data.status = effectiveMapped;
+      if (isReattempt) data.failureReason = null;
+      if (mapped === "DELIVERY_FAILED" && !isStaleEvent) {
         data.status = "DELIVERY_FAILED";
         data.failureReason = this.failureReasonFromProviderStatus(update.providerStatus);
         data.lastFailedAttemptAt = now;
         data.failedAttemptCount = { increment: 1 };
       }
 
-      const isStaleEvent = isRegression || isStaleStep;
       const shouldRecordEvent =
         !isStaleEvent &&
+        mapped !== "UNKNOWN" &&
         (shipment.providerStatus !== update.providerStatus || ["DELIVERED", "RETURNED", "DELIVERY_FAILED"].includes(mapped));
       if (shouldRecordEvent && mapped !== "UNKNOWN") {
         data.events = {
@@ -2909,9 +3089,10 @@ export class DeliveryService {
         data: data as never,
         include: { events: { orderBy: { occurredAt: "asc" } } },
       });
-      // A courier-reported failure always leaves a reason row, even when
-      // the status text alone did not change. The row is append-only.
-      if (mapped === "DELIVERY_FAILED" && !alreadyDelivered && shipment.status !== "RETURNED") {
+      // A courier-reported failure leaves one append-only reason row per
+      // attempt. A duplicate poll or a failure against a terminal parcel
+      // leaves none.
+      if (mapped === "DELIVERY_FAILED" && !isStaleEvent) {
         await tx.deliveryFailureAttempt.create({
           data: {
             shipmentId,
@@ -2925,7 +3106,7 @@ export class DeliveryService {
       }
 
       const sellerOrderId = shipment.sellerOrder.id;
-      if (mapped === "PICKED_UP" || mapped === "IN_TRANSIT" || mapped === "OUT_FOR_DELIVERY") {
+      if (!isStaleEvent && (mapped === "PICKED_UP" || mapped === "IN_TRANSIT" || mapped === "OUT_FOR_DELIVERY")) {
         await tx.sellerOrder.updateMany({ where: { id: sellerOrderId, status: { in: ["ACCEPTED", "PROCESSING"] } }, data: { status: "SHIPPED" } });
       } else if (appliesDelivery) {
         await tx.sellerOrder.update({ where: { id: sellerOrderId }, data: { status: "DELIVERED" } });
@@ -2956,7 +3137,7 @@ export class DeliveryService {
       // Seller notification for a real status change on a final outcome or a
       // key movement. A duplicate webhook or tracking poll with the same word
       // never notifies twice.
-      const changed = shipment.providerStatus !== update.providerStatus || effectiveMapped !== shipment.status;
+      const changed = !isStaleEvent && (shipment.providerStatus !== update.providerStatus || effectiveMapped !== shipment.status);
       if (shouldRecordEvent && changed && ["PICKED_UP", "OUT_FOR_DELIVERY", "DELIVERED", "DELIVERY_FAILED", "RETURNED"].includes(mapped)) {
         const label = shipment.courierName || "Courier";
         await tx.sellerNotification.create({

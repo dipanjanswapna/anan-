@@ -52,6 +52,7 @@ type Post = {
   createdAt: string;
   archivedAt?: string | null;
   deletedAt?: string | null;
+  moderationNotes?: string | null;
   media?: MediaItem[];
   products?: Array<{ product: { id: string; nameEn: string; slug: string; pricePaisa: string } }>;
 };
@@ -91,6 +92,8 @@ export default function SocialProfilePage() {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [appealPostId, setAppealPostId] = useState("");
+  const [appealText, setAppealText] = useState("");
 
   const [handle, setHandle] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -194,12 +197,28 @@ export default function SocialProfilePage() {
     setBusy(false);
   }
 
+  async function submitAppeal(postId: string) {
+    if (!appealText.trim()) { setMessage("Explain why this decision should be reviewed."); return; }
+    setBusy(true);
+    const response = await fetch("/api/social/appeals", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ targetType: "POST", targetId: postId, message: appealText.trim() }),
+    });
+    const data = await response.json().catch(() => ({}));
+    setMessage(response.ok ? "Appeal sent. A moderator will review the decision; the outcome will appear in your notifications." : data?.message ?? "Could not send the appeal.");
+    if (response.ok) { setAppealPostId(""); setAppealText(""); }
+    setBusy(false);
+  }
+
   const visible = posts.filter((post) => {
     if (post.deletedAt) return false;
     if (tab === "ARCHIVED") return Boolean(post.archivedAt);
     if (post.archivedAt) return false;
     if (tab === "PUBLISHED") return post.status === "PUBLISHED";
-    return post.status === "DRAFT" || post.status === "PENDING_REVIEW" || post.status === "REJECTED";
+    // Hidden posts stay visible to their creator here, with the moderation
+    // reason and an appeal path, instead of silently vanishing.
+    return post.status === "DRAFT" || post.status === "PENDING_REVIEW" || post.status === "REJECTED" || post.status === "HIDDEN";
   });
 
   const clicks = analytics?.commerce?.productClicks30d ?? analytics?.engagement.productClicks ?? 0;
@@ -470,6 +489,22 @@ export default function SocialProfilePage() {
                     ) : (
                       <p className="mt-1 text-[10px] font-semibold text-[#5F636E]">No product tagged</p>
                     )}
+                    {(post.status === "HIDDEN" || post.status === "REJECTED") && post.moderationNotes ? (
+                      <p className="mt-1 rounded-[3px] bg-red-50 px-1.5 py-1 text-[10px] font-semibold leading-4 text-red-700">Moderation: {post.moderationNotes}</p>
+                    ) : null}
+                    {post.status === "HIDDEN" || post.status === "REJECTED" ? (
+                      appealPostId === post.id ? (
+                        <div className="mt-2 space-y-1.5">
+                          <textarea value={appealText} onChange={(event) => setAppealText(event.target.value)} rows={3} placeholder="Why should this decision be reviewed?" className="w-full rounded-[4px] border border-[#EAEAEC] px-2 py-1.5 text-[11px]" />
+                          <div className="flex gap-1.5">
+                            <button type="button" disabled={busy || !appealText.trim()} onClick={() => void submitAppeal(post.id)} className="inline-flex min-h-[30px] items-center rounded-[4px] bg-brand-600 px-2.5 py-1 text-[10px] font-extrabold text-white disabled:opacity-50">Send appeal</button>
+                            <button type="button" disabled={busy} onClick={() => { setAppealPostId(""); setAppealText(""); }} className="inline-flex min-h-[30px] items-center rounded-[4px] border border-[#EAEAEC] px-2.5 py-1 text-[10px] font-bold text-[#5F636E]">Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" disabled={busy} onClick={() => setAppealPostId(post.id)} className="mt-2 inline-flex min-h-[30px] items-center rounded-[4px] border border-[#EAEAEC] px-2.5 py-1 text-[10px] font-extrabold text-brand-700 disabled:opacity-50">Appeal decision</button>
+                      )
+                    ) : null}
                     {post.status === "DRAFT" || post.status === "REJECTED" ? (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         <button

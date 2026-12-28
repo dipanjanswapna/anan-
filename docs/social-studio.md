@@ -372,3 +372,52 @@ not a feature. One endpoint is now wired end to end.
   creator earning is promised: commission rate and eligibility rules
   (returns/cancellations, self-purchase already excluded, attribution
   window), and the payout route.
+
+## Trust & Safety ops code (2026-12-28, batch-7 slice 3, local only)
+
+- **Queue triage:** post/comment/user report queues and the appeals queue
+  accept `status` (and `reason` for reports) filters, are sorted by a
+  deterministic priority (reason severity, waiting time, open reports on the
+  same target — `social-moderation-queue.ts`), and each row carries
+  `queue: { ageHours, priorityLevel, priorityScore, slaTargetHours,
+  slaBreached, openReportsForTarget }`. Internal first-review targets are
+  4h (violence/sexual content), 12h (hate/harassment) and 48h (everything
+  else); they are staffing goals, never a response-time promise to
+  reporters. `GET /admin/social/overview` adds `queueHealth`
+  (reports past target, oldest open report age) and `moderationAssistant`
+  (`MANUAL` when `SOCIAL_AI_URL` is unset — reports wait for a human and
+  nothing is auto-hidden/approved; `ADVISORY` when configured, scores only).
+  The admin page no longer fires a doomed score request per post when the
+  assistant is unconfigured.
+- **Reason required:** dismiss, hide post/comment, warn, suspend, post
+  reject, comment hide/remove and appeal reject all require a non-empty
+  moderation reason, enforced in the service inside the session-guarded
+  transaction (approve/reinstate stay optional). The admin UI disables
+  those actions until a reason is written and now has the reason field on
+  every tab.
+- **Audit trail:** every moderation decision writes both a
+  `SocialModerationAction` and an `AdminAuditLog` row in the same
+  transaction (previously some paths wrote only one of the two). Action
+  names are explicit (`REPORT_HIDE_POST`, `COMMENT_REPORT_DISMISS`,
+  `USER_REPORT_WARN`, `APPEAL_REJECT`, …).
+- **Notifications:** the reporter is told the outcome (dismiss vs action
+  taken, without naming the enforcement), and the creator/author/reported
+  user is told about a hide, warning, suspension, rejection or appeal
+  outcome with the reason, as an in-app `MODERATION` notification written
+  in the decision transaction. No email/SMS is sent by this flow; a
+  suspended account cannot sign in to read its notice.
+- **Suspend safety:** social moderation can only suspend CUSTOMER/SELLER
+  accounts (ADMIN/STAFF targets are refused), and suspension now revokes
+  the account's sessions behind the per-session locks.
+- **Appeals:** intake only accepts the owner's own adverse decisions
+  (REJECTED/HIDDEN post, HIDDEN/REMOVED comment, own account id), requires
+  a non-empty explanation, is rate-limited (5/min) and serialises the
+  one-open-appeal check under a per-target advisory lock. Appeal approval
+  only restores adverse state. Hidden/rejected posts are now visible to
+  their creator in `/social/me` Drafts with the moderation reason and an
+  appeal form (previously hidden posts vanished from the profile).
+- **Still operational, not code:** age assurance (18+ stays disabled),
+  evidence-retention policy, escalation/staffing rota and SLA ownership,
+  suspended-account appeal channel (a suspended user cannot sign in to
+  appeal), and any external AI moderation provider (`SOCIAL_AI_URL` /
+  `SOCIAL_AI_TOKEN` unset = manual queue). No schema change in this slice.

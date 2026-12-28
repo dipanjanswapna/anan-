@@ -49,6 +49,8 @@ Per product (server-generated, never trusted from the client):
 |---|---|---|
 | `GET` | `/sellers/me/products?status=&search=&page=&limit=` | List own products with status counts and pagination |
 | `POST` | `/sellers/me/products` | Create a `DRAFT` product with variants, specs, size chart, SEO |
+| `GET` | `/sellers/me/products/export` | Bulk CSV export of own products (bounded, see "Bulk CSV") |
+| `POST` | `/sellers/me/products/import` | Bulk CSV import `{ csv }` creating `DRAFT`s only, per-row results |
 | `GET` | `/sellers/me/products/:productId` | Read own product with images and variants |
 | `GET` | `/sellers/me/products/:productId/changelog` | Price/stock/content change history |
 | `PATCH` | `/sellers/me/products/:productId` | Update own product (content edit re-enters review) |
@@ -88,7 +90,7 @@ Per product (server-generated, never trusted from the client):
 - **07 Shipping & policies** — weight, dimensions, shipping class, manufacturer, country of origin, warranty, return window + eligibility, size chart editor and manual specification rows.
 - **08 SEO & publishing** — SEO title (70 chars), meta description (320 chars), search snippet preview, visibility, product code and URL slug.
 
-The progress header shows section completion and product code. `apps/web/src/lib/product-studio.ts` holds pure helpers for slug generation, variant-row validation, readiness scoring and smart checks; `product-studio.test.ts` covers them (10 tests). Readiness is advisory only — the existing server validation and approval workflow remain the source of truth. Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`. Bundle/grouped are metadata only; there is no bundle pricing engine or grouped parent/child resolution yet. Schedule publication is not implemented (no schema field). AI content generation, background removal, duplicate-image detection and bulk import are not part of this pass (KI-095).
+The progress header shows section completion and product code. `apps/web/src/lib/product-studio.ts` holds pure helpers for slug generation, variant-row validation, readiness scoring and smart checks; `product-studio.test.ts` covers them (10 tests). Readiness is advisory only — the existing server validation and approval workflow remain the source of truth. Product types: `SIMPLE`, `VARIABLE`, `DIGITAL`, `PHYSICAL`, `BUNDLE`, `GROUPED`. Bundle/grouped are metadata only; there is no bundle pricing engine or grouped parent/child resolution yet. Schedule publication is not implemented (no schema field). AI content generation, background removal and duplicate-image detection are not built (KI-095); bulk CSV import/export was added later (see "Bulk CSV import/export").
 
 ## Version history
 
@@ -106,6 +108,16 @@ Restore rules (`apps/api/src/modules/sellers/product-versions.ts` validates the 
 - A corrupted snapshot (wrong types, oversized text, invalid price/variant) is refused without touching the listing.
 
 UI: `apps/web/src/components/product-versions.tsx` renders the "Saved versions" panel in the Seller Centre editor (`/api/seller/products/:id/versions`) and the Admin editor (`/api/admin/products/:id/versions`). Each row shows version, action, time, actor, changed fields and a Restore button with a confirm prompt. The older `ProductChangeLog` timeline stays as "Revision history". Tests: `apps/api/src/modules/sellers/product-version.spec.ts` (8 tests).
+
+## Bulk CSV import/export (batch 7, KI-095)
+
+Seller-only, credential-free, no schema change. Pure parsing/validation/serialisation lives in `apps/api/src/modules/sellers/product-bulk-csv.ts`; the service methods are `SellerProductsService.exportCsv` / `importCsv`; the UI panel is `apps/web/src/components/seller-products-bulk.tsx` on `/seller/products` (export, template download, import, per-row results), proxied through the seller catch-all allowlist (`products/export` GET, `products/import` POST).
+
+- **Export** returns the session seller's own products only (never another store's), most recently updated first, capped at 1,000 rows with `count`/`total`/`truncated` stated. Columns: `productCode,status,slug,nameEn,nameBn,brand,categoryId,categorySlug,pricePaisa,compareAtPricePaisa,costPricePaisa,stockOnHand,shortDescriptionEn,shortDescriptionBn,descriptionEn,descriptionBn,tags,searchKeywords,weightGrams,warehouse,manufacturer,countryOfOrigin,warrantyDays,returnDays`. Money is integer paisa; tags are semicolon-separated; cells starting with `= + - @` are apostrophe-escaped so a spreadsheet opens them as text, not formulas (and the import un-escapes them, so export → import round-trips).
+- **Import** accepts the same columns in any order, at most 100 rows and 256 KB per file (whole-file refusal above that, unknown/duplicate/missing-required headers, or an unterminated quote). Required per row: `nameEn` (3–160), `pricePaisa` (integer, 100–1,000,000,000), and `categorySlug` (resolved to an active category, then the normal subcategory-chain check) or `categoryId`. Optional fields mirror the create DTO bounds; compare-at must exceed price. `sellerId`, `status`, `productCode`, `slug` and `id` columns are read and **ignored** with a per-row warning — the seller always comes from the session and every created row is a private `DRAFT`.
+- Each valid row is created through the existing `createOnBehalfOf` path, so category, pricing, duplicate-warning, change-log, version-history and the in-transaction `lockSellerSessionForWrite` guard are identical to a single Product Studio save. Rows are independent: a bad row fails itself with its errors, earlier drafts stay, and the response reports `created`/`failed` plus one result per row (row number counting the header as row 1, draft product code, warnings, duplicate warning). Duplicate names inside the file warn but still import. A session revoked mid-import aborts before any further write with 401 carrying the results so far.
+- Nothing is submitted, approved or published by import: the seller still adds pictures and submits each draft for Admin review. Variants, pictures, category attribute values, specs and size charts are **not** in the CSV; they are added per product in Product Studio. There is no bulk price/stock edit of existing listings yet (price is content that re-enters review, stock is operational — that split needs its own slice), and no AI description/SEO generation (no provider is configured; see KI-095).
+- Tests: `product-bulk-csv.spec.ts` (13) — parser/serialiser round-trip, formula escaping, per-row errors, header/bounds refusals, ignored server-owned columns, draft-only creation for the session seller, oversize refusal, revoked-session abort, export ownership scoping, missing-session refusal.
 
 ## Customer product experience
 
@@ -155,7 +167,7 @@ The migration is append-only and was applied locally (`prisma migrate deploy`, 2
 ## Known limitations
 
 - Hard delete is available only for listings with no customer orders and no review in progress; everything else is archived.
-- No bulk upload/CSV import.
+- Bulk CSV covers simple draft creation and own-product export only: no variants/pictures/attributes in CSV, no bulk edit of existing listings, no scheduled or async import job (100 rows per request).
 - Cart still keys on product, not variant; variant-level checkout is outstanding.
 - Bundle/grouped product pricing/fulfilment logic and scheduled publication are not implemented.
 - Admin cannot edit an existing seller listing in place from the console (review/suspend/restore + Admin-created listings only).

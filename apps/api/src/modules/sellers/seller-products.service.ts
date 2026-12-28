@@ -17,6 +17,12 @@ import { isValidGtin } from "../catalog/gtin";
 import { seoBlockers } from "../catalog/seo-validation";
 import { productSnapshotDiff, readProductSnapshot, sanitizeProductSnapshot, type ProductSnapshot } from "./product-versions";
 import { DUPLICATE_WARNING_THRESHOLD, duplicateNameScore } from "./duplicate-name";
+import {
+  BULK_CSV_EXPORT_MAX,
+  parseBulkProductCsv,
+  serializeBulkProductCsv,
+  type BulkCsvExportRow,
+} from "./product-bulk-csv";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../customers/customer-session";
 
@@ -448,6 +454,164 @@ export class SellerProductsService {
   async create(authorization: string | undefined, input: CreateProductDto) {
     const { seller, userId, sessionId } = await this.sellerContext(authorization);
     return this.createOnBehalfOf(seller.id, userId, input, { role: "SELLER", sessionId });
+  }
+
+  /**
+   * Bulk CSV export (KI-095): the session seller's own products only,
+   * bounded, in the same column shape the import accepts so a seller can
+   * export, edit prices/stock in a spreadsheet and re-import as new drafts.
+   * Read-only; cost price is the seller's own private field.
+   */
+  async exportCsv(authorization: string | undefined) {
+    const { seller } = await this.sellerContext(authorization);
+    const [rows, total] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { sellerId: seller.id },
+        orderBy: { updatedAt: "desc" },
+        take: BULK_CSV_EXPORT_MAX,
+        select: {
+          productCode: true,
+          status: true,
+          slug: true,
+          nameEn: true,
+          nameBn: true,
+          brand: true,
+          categoryId: true,
+          category: { select: { slug: true } },
+          pricePaisa: true,
+          compareAtPricePaisa: true,
+          costPricePaisa: true,
+          stockOnHand: true,
+          shortDescriptionEn: true,
+          shortDescriptionBn: true,
+          descriptionEn: true,
+          descriptionBn: true,
+          tags: true,
+          searchKeywords: true,
+          weightGrams: true,
+          warehouse: true,
+          manufacturer: true,
+          countryOfOrigin: true,
+          warrantyDays: true,
+          returnDays: true,
+        },
+      }),
+      this.prisma.product.count({ where: { sellerId: seller.id } }),
+    ]);
+    const exportRows: BulkCsvExportRow[] = rows.map((row) => ({
+      ...row,
+      categorySlug: row.category.slug,
+      tags: row.tags ?? [],
+    }));
+    return {
+      filename: `anan-products-${seller.storeSlug}.csv`,
+      csv: serializeBulkProductCsv(exportRows),
+      count: rows.length,
+      total,
+      truncated: total > rows.length,
+      message:
+        total > rows.length
+          ? `Exported the ${rows.length} most recently updated of ${total} products.`
+          : `Exported ${rows.length} product${rows.length === 1 ? "" : "s"}.`,
+    };
+  }
+
+  /**
+   * Bulk CSV import (KI-095): each valid row becomes a private DRAFT in the
+   * session seller's store through createOnBehalfOf — the same category,
+   * pricing, duplicate-warning, version-history and in-transaction session
+   * guard as a single Product Studio save. Nothing is submitted, approved
+   * or published; the seller still adds pictures and submits each draft.
+   * Rows are independent: one bad row fails itself, earlier drafts stay.
+   * A session revoked mid-import aborts the rest with 401 and the results
+   * so far, so the seller can see exactly what was created.
+   */
+  async importCsv(authorization: string | undefined, csv: string) {
+    const { seller, userId, sessionId } = await this.sellerContext(authorization);
+    const parsed = parseBulkProductCsv(csv);
+    if (parsed.fileErrors.length) throw new ConflictException(parsed.fileErrors.join(" "));
+
+    type RowResult = {
+      row: number;
+      ok: boolean;
+      nameEn?: string;
+      productId?: string;
+      productCode?: string | null;
+      status?: string;
+      errors: string[];
+      warnings: string[];
+      duplicateWarning?: unknown;
+    };
+    const results: RowResult[] = [];
+    for (const entry of parsed.entries) {
+      if (!entry.input) {
+        results.push({ row: entry.row, ok: false, errors: entry.errors, warnings: entry.warnings });
+        continue;
+      }
+      const { categorySlug, ...rest } = entry.input;
+      try {
+        let categoryId = rest.categoryId;
+        if (!categoryId && categorySlug) {
+          const category = await this.prisma.category.findFirst({
+            where: { slug: categorySlug, isActive: true, archivedAt: null },
+            select: { id: true },
+          });
+          if (!category) {
+            results.push({
+              row: entry.row,
+              ok: false,
+              nameEn: rest.nameEn,
+              errors: [`Unknown categorySlug "${categorySlug}". Export your products to see valid subcategory slugs.`],
+              warnings: entry.warnings,
+            });
+            continue;
+          }
+          categoryId = category.id;
+        }
+        const created = await this.createOnBehalfOf(
+          seller.id,
+          userId,
+          { ...rest, categoryId: categoryId as string } as CreateProductDto,
+          { role: "SELLER", sessionId },
+        );
+        results.push({
+          row: entry.row,
+          ok: true,
+          nameEn: created.product.nameEn,
+          productId: created.product.id,
+          productCode: created.product.productCode,
+          status: created.product.status,
+          errors: [],
+          warnings: entry.warnings,
+          duplicateWarning: created.duplicateWarning,
+        });
+      } catch (error) {
+        if (error instanceof UnauthorizedException) {
+          // Revoked/suspended mid-import: stop before any further write and
+          // report what already landed instead of pretending nothing did.
+          throw new UnauthorizedException({
+            message: "Your seller session ended during the import, so the remaining rows were not imported.",
+            created: results.filter((result) => result.ok).length,
+            failed: results.filter((result) => !result.ok).length,
+            results,
+          });
+        }
+        results.push({
+          row: entry.row,
+          ok: false,
+          nameEn: rest.nameEn,
+          errors: [error instanceof Error ? error.message : "This row could not be imported."],
+          warnings: entry.warnings,
+        });
+      }
+    }
+    const createdCount = results.filter((result) => result.ok).length;
+    return {
+      created: createdCount,
+      failed: results.length - createdCount,
+      results,
+      message: `Imported ${createdCount} draft${createdCount === 1 ? "" : "s"}. Add pictures to each draft, then submit it for Admin review — nothing was published.`,
+    };
   }
 
   /** Shared authoring path for the Seller Centre and the Admin console. Admin

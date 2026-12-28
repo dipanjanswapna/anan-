@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, CheckCircle2, ImageIcon, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Trash2 } from "lucide-react";
 import { confirmAction } from "@/components/confirm-dialog";
+import { SellerProductsBulk } from "@/components/seller-products-bulk";
 import { formatTaka, prettyStatus } from "@/lib/format";
 import { toast } from "@/components/toast";
 
@@ -154,6 +155,8 @@ export function SellerProducts() {
           </div>
         ))}
       </section>
+
+      <SellerProductsBulk onImported={() => void load(filter, search)} />
 
       <div className="mt-7 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <nav aria-label="Filter products" className="flex gap-2 overflow-x-auto soft-scrollbar">

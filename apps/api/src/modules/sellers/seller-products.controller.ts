@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Query } from "@nestjs/common";
-import { CreateProductDto, SellerProductQueryDto, UpdateProductDto } from "./dto/product.dto";
+import { BulkImportProductsDto, CreateProductDto, SellerProductQueryDto, UpdateProductDto } from "./dto/product.dto";
 import { SellerProductsService } from "./seller-products.service";
 
 @Controller("sellers/me/products")
@@ -24,6 +24,18 @@ export class SellerProductsController {
     @Query("excludeId") excludeId?: string,
   ) {
     return this.products.findDuplicates(authorization, { name, excludeId });
+  }
+
+  /** Bulk CSV export of the session seller's own products (bounded). */
+  @Get("export")
+  exportCsv(@Headers("authorization") authorization?: string) {
+    return this.products.exportCsv(authorization);
+  }
+
+  /** Bulk CSV import: valid rows become private DRAFTs, never published. */
+  @Post("import")
+  importCsv(@Headers("authorization") authorization: string | undefined, @Body() input: BulkImportProductsDto) {
+    return this.products.importCsv(authorization, input?.csv ?? "");
   }
 
   @Get(":productId")
