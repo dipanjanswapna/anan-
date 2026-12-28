@@ -598,9 +598,10 @@ export class CustomerCommerceService {
     const priced = new Map(quote.price.lines.map((line) => [line.key, line]));
     let deliveryFeePaisa = 0n;
     const pricedGroups: PricedGroup[] = [];
-    const sellerSettingRows = await tx.sellerDeliverySetting.findMany({
-      where: { sellerId: { in: [...groups.keys()] } },
-    }).catch(() => []);
+    const sellerSettingRows: Array<{ sellerId: string; mode: string; insideDhakaFeePaisa: bigint | null; outsideDhakaFeePaisa: bigint | null; freeAbovePaisa: bigint | null }> =
+      await tx.sellerDeliverySetting.findMany({
+        where: { sellerId: { in: [...groups.keys()] } },
+      }).catch(() => []);
     const sellerSettingOf = (sellerId: string): SellerDeliverySetting =>
       effectiveSellerSetting(
         sellerSettingRows.find((row) => row.sellerId === sellerId) as SellerDeliverySetting | undefined,
