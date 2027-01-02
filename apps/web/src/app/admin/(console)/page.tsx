@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminLiveQueues } from "@/components/admin-live-queues";
+import { AdminDashboardPanel } from "@/components/panel/admin-pages";
 import { AdminQuickActions } from "@/components/admin-quick-actions";
 import {
   AlertTriangle, ArrowRight, BadgePercent, Bell, Crown, LayoutTemplate, PackageCheck, RotateCcw, ShieldCheck,
@@ -61,6 +62,8 @@ export default function AdminHomePage() {
           <Link href="/admin/orders" className="compact-btn">Orders</Link>
         </div>
       </section>
+
+      <AdminDashboardPanel />
 
       <AdminLiveQueues />
 

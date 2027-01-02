@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import {
   ArrowLeft,
   ArrowRight,
@@ -183,7 +184,7 @@ export function MediaStudio({
   }
 
   async function removeImage(imageId: string) {
-    if (!window.confirm("Remove this picture from the product?")) return;
+    if (!(await confirmAction({ title: "Remove this picture?", message: "It will be removed from the product.", confirmLabel: "Remove picture", danger: true }))) return;
     setBusyImage(imageId);
     setError("");
     try {

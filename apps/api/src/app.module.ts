@@ -28,6 +28,7 @@ import { CommissionModule } from "./modules/commission/commission.module";
 import { MetaAdsModule } from "./modules/meta-ads/meta.module";
 import { MediaModule } from "./modules/media/media.module";
 import { AnalyticsModule } from "./modules/analytics/analytics.module";
+import { PanelModule } from "./modules/panel/panel.module";
 
 @Module({
   imports: [
@@ -263,6 +264,7 @@ import { AnalyticsModule } from "./modules/analytics/analytics.module";
     MetaAdsModule,
     MediaModule,
     AnalyticsModule,
+    PanelModule,
   ],
 })
 export class AppModule {}

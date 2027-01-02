@@ -907,3 +907,32 @@ textarea.compact-input { min-height: 72px; resize: vertical; }
   .drawer-header, .drawer-body { padding-inline: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .drawer-panel { animation: none; } }
+
+/* ── Panel overhaul: scoped dark mode, density, print ─────────────────── */
+.panel-table-compact td { height: 32px; padding-block: 3px; font-size: 12px; }
+.panel-dark { background: #141826 !important; color: #E6E9F2; }
+.panel-dark main, .panel-dark footer { color: #E6E9F2; }
+.panel-dark .compact-card, .panel-dark .panel-surface { background: #1E2233; border-color: #333A52; box-shadow: none; }
+.panel-dark .compact-title, .panel-dark .compact-section-title, .panel-dark .panel-ink,
+.panel-dark .compact-row-title, .panel-dark .compact-value { color: #F2F4FA; }
+.panel-dark .compact-sub, .panel-dark .compact-muted, .panel-dark .compact-row-sub { color: #A7AEC4; }
+.panel-dark .compact-input { background: #171B2A; border-color: #333A52; color: #F2F4FA; }
+.panel-dark .compact-btn { background: #232842; border-color: #3A4160; color: #E6E9F2; }
+.panel-dark .compact-btn-primary { background: #D61C4E; border-color: #D61C4E; color: #fff; }
+.panel-dark .compact-tab { background: #232842; border-color: #3A4160; color: #C6CCDE; }
+.panel-dark .compact-tab[aria-selected="true"] { background: #D61C4E; border-color: #D61C4E; color: #fff; }
+.panel-dark .compact-table th { background: #232842; border-color: #333A52; color: #A7AEC4; }
+.panel-dark .compact-table td { border-color: #2A3049; color: #E6E9F2; }
+.panel-dark .compact-table tbody tr[data-clickable]:hover td { background: #232842; }
+.panel-dark .bg-white { background-color: #1E2233 !important; }
+.panel-dark .text-\[\#282C3F\] { color: #F2F4FA !important; }
+.panel-dark .text-\[\#535766\], .panel-dark .text-\[\#5F636E\] { color: #A7AEC4 !important; }
+.panel-dark .border-\[\#EAEAEC\] { border-color: #333A52 !important; }
+.panel-dark .bg-\[\#F5F5F6\], .panel-dark .bg-\[\#FAFAFB\] { background-color: #232842 !important; }
+.panel-dark header { background: #1A1E2E !important; border-color: #333A52 !important; }
+@media print {
+  .panel-no-print, aside, header, footer { display: none !important; }
+  main { padding: 0 !important; }
+  .compact-card { box-shadow: none !important; break-inside: avoid; }
+  body { background: #fff !important; }
+}

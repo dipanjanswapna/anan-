@@ -1,5 +1,3 @@
-import { AdminAuditLog } from "@/components/admin-audit-log";
-export const metadata = { title: "Server audit log — ANAN Admin" };
-export default function AdminAuditPage() {
-  return <AdminAuditLog />;
-}
+import { AdminAuditPanel } from "@/components/panel/admin-ops";
+export const metadata = { title: "Server audit log — ANAN Admin", robots: { index: false, follow: false } };
+export default function AdminAuditPage() { return <AdminAuditPanel />; }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import { Check, LoaderCircle, Megaphone, PlugZap, Trash2 } from "lucide-react";
 import { toast } from "@/components/toast";
 
@@ -241,7 +242,7 @@ export function SellerMetaAds() {
   }
 
   async function disconnectAccount(id: string) {
-    if (!window.confirm("Disconnect this Meta ad account? Its saved token will be removed.")) return;
+    if (!(await confirmAction({ title: "Disconnect this Meta ad account?", message: "Its saved token will be removed.", confirmLabel: "Disconnect", danger: true }))) return;
     setBusy(true);
     try {
       await fetch(`/api/seller/meta-ads/accounts/${id}`, { method: "DELETE" }).then(readPayload);

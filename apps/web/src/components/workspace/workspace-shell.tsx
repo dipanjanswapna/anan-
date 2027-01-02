@@ -1,20 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  Activity, AlertTriangle, BadgePercent, Bell, CalendarClock, ChevronRight, CreditCard, Crown, FolderTree, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
-  LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, ShieldCheck, ShoppingBag, Sparkles,
-  Star, Store, Ticket, Truck, Wallet, X, ShieldAlert, Megaphone, KeyRound,
+  Activity, AlertTriangle, BadgePercent, Bell, Boxes, CalendarClock, ChevronDown, ChevronRight, CreditCard, Crown,
+  FolderTree, Home, Keyboard, Languages, LayoutDashboard, LogOut, Menu, MonitorSmartphone, Moon, Pin,
+  LayoutTemplate, MessageSquare, Package, PackageCheck, Plus, RotateCcw, Search, ShieldCheck, ShoppingBag, Sparkles,
+  Star, Store, Sun, Ticket, Truck, Users, Wallet, X, ShieldAlert, Megaphone, KeyRound,
 } from "lucide-react";
 import { canAccessWorkspace } from "./workspace-access";
+import { CommandPalette, ShortcutsHelp } from "@/components/panel/command-palette";
 
 export type WorkspaceApp = "admin" | "seller";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 type NavGroup = { label: string; items: NavItem[] };
+
+/** Bangla labels for shell chrome + navigation (BN/EN toggle). */
+const BN: Record<string, string> = {
+  Overview: "সারসংক্ষেপ", Marketplace: "মার্কেটপ্লেস", Operations: "অপারেশনস", Orders: "অর্ডার",
+  Customers: "গ্রাহক", Inventory: "মজুদ", Products: "পণ্য", "Product review": "পণ্য যাচাই",
+  "Returns & disputes": "রিটার্ন ও বিরোধ", "Return requests": "রিটার্ন অনুরোধ",
+  Notifications: "নোটিফিকেশন", "Staff & permissions": "স্টাফ ও অনুমতি", "System health": "সিস্টেম হেলথ",
+  "Seller applications": "বিক্রেতা আবেদন", "Store management": "স্টোর ব্যবস্থাপনা",
+  "Seller settlements": "বিক্রেতা সেটেলমেন্ট", "Finance & payouts": "অর্থ ও পেআউট",
+  Messages: "বার্তা", "Store profile": "স্টোর প্রোফাইল", Coupons: "কুপন", Security: "নিরাপত্তা",
+  "ANAN Delivery (Admin)": "ANAN ডেলিভারি (অ্যাডমিন)", "My Courier Partners": "আমার কুরিয়ার পার্টনার",
+  Workspace: "ওয়ার্কস্পেস", Catalogue: "ক্যাটালগ", "Add a product": "পণ্য যোগ করুন",
+  "Pre-orders": "প্রি-অর্ডার", Storefront: "স্টোরফ্রন্ট", Marketing: "মার্কেটিং",
+  Communication: "যোগাযোগ", Money: "টাকা", Delivery: "ডেলিভারি", Account: "অ্যাকাউন্ট",
+  "Category management": "ক্যাটাগরি ব্যবস্থাপনা", "Chat moderation": "চ্যাট মডারেশন",
+  "Review moderation": "রিভিউ মডারেশন", "Performance & analytics": "পারফরম্যান্স ও অ্যানালিটিক্স",
+  "Server audit log": "সার্ভার অডিট লগ", Favourites: "প্রিয়", Recent: "সাম্প্রতিক",
+  Search: "খুঁজুন", "Sign out": "সাইন আউট",
+};
+const t = (lang: string, label: string) => (lang === "bn" ? BN[label] ?? label : label);
 
 const navigation: Record<WorkspaceApp, NavGroup[]> = {
   admin: [
@@ -29,6 +51,8 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/chat", label: "Chat moderation", icon: MessageSquare },
         { href: "/admin/reviews", label: "Review moderation", icon: Star },
         { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+        { href: "/admin/customers", label: "Customers", icon: Users },
+        { href: "/admin/inventory", label: "Inventory", icon: Boxes },
         { href: "/admin/returns", label: "Returns & disputes", icon: RotateCcw },
       ],
     },
@@ -50,6 +74,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/commission", label: "Commission", icon: BadgePercent },
         { href: "/admin/membership", label: "Membership", icon: Crown },
         { href: "/admin/notifications", label: "Notifications", icon: Bell },
+        { href: "/admin/staff", label: "Staff & permissions", icon: ShieldCheck },
         { href: "/admin/incidents", label: "Incidents", icon: AlertTriangle },
         { href: "/admin/recovery-jobs", label: "Recovery jobs", icon: RotateCcw },
         { href: "/admin/sessions", label: "Active sessions", icon: MonitorSmartphone },
@@ -70,6 +95,7 @@ const navigation: Record<WorkspaceApp, NavGroup[]> = {
         { href: "/admin/analytics", label: "Performance & analytics", icon: Activity },
         { href: "/admin/platform", label: "Readiness & policies", icon: ShieldCheck },
         { href: "/admin/audit", label: "Server audit log", icon: ShieldCheck },
+        { href: "/admin/health", label: "System health", icon: Activity },
         { href: "/admin/assistant", label: "UI assistant", icon: Sparkles },
       ],
     },
@@ -136,21 +162,100 @@ function isActive(item: NavItem, pathname: string) {
 }
 
 type SessionRole = { role: string; email: string | null; isSuperAdmin?: boolean };
+type Notice = { id: string; title: string; message: string; readAt: string | null; createdAt: string };
+
+function load<T>(key: string, fallback: T): T {
+  try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback; }
+  catch { return fallback; }
+}
+function save(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
+}
 
 export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // The server decides the role. This only shows what the session already says,
-  // so a wrong label can never grant access.
   const [session, setSession] = useState<SessionRole | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+  const [ownIntegrationEnabled, setOwnIntegrationEnabled] = useState<boolean | null>(null);
+  const [badges, setBadges] = useState<Record<string, number>>({});
+  const [collapsed, setCollapsed] = useState<string[]>([]);
+  const [favourites, setFavourites] = useState<string[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [dark, setDark] = useState(false);
+  const [lang, setLang] = useState<"en" | "bn">("en");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [noticesOpen, setNoticesOpen] = useState(false);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const [unread, setUnread] = useState(0);
   const config = apps[app];
   const admin = app === "admin";
+  const scope = admin ? "admin" : "seller";
 
-  const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
-  // My Courier Partners disappears entirely when Admin disables seller
-  // own delivery integration (backend enforces it too).
-  const [ownIntegrationEnabled, setOwnIntegrationEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    setCollapsed(load(`anan-panel-collapsed-${app}`, []));
+    setFavourites(load(`anan-panel-favourites-${app}`, []));
+    setRecent(load(`anan-panel-recent-${app}`, []));
+    setDark(load("anan-panel-dark", false));
+    setLang(load("anan-panel-lang", "en"));
+  }, [app]);
+
+  const groups = useMemo(() => navigation[app]
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.href !== "/seller/delivery/my-couriers" || ownIntegrationEnabled !== false),
+    }))
+    .filter((group) => group.items.length > 0), [app, ownIntegrationEnabled]);
+  const allItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  const current = allItems.filter((item) => isActive(item, pathname))
+    .sort((a, b) => b.href.length - a.href.length)[0];
+  const currentGroup = groups.find((g) => g.items.some((i) => i.href === current?.href));
+
+  useEffect(() => {
+    if (!current) return;
+    setRecent((prev) => {
+      const next = [current.href, ...prev.filter((h) => h !== current.href)].slice(0, 5);
+      save(`anan-panel-recent-${app}`, next);
+      return next;
+    });
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    void fetch(`/api/panel/${scope}/badges`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && d?.badges) setBadges(d.badges); })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [session, scope, pathname]);
+
+  useEffect(() => {
+    let pendingG = false;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault(); setPaletteOpen((v) => !v); return;
+      }
+      if (typing) return;
+      if (event.key === "?") { setShortcutsOpen(true); return; }
+      if (pendingG) {
+        pendingG = false;
+        if (event.key === "d") router.push(config.home);
+        if (event.key === "o") router.push(admin ? "/admin/orders" : "/seller/orders");
+        if (event.key === "p") router.push(admin ? "/admin/products" : "/seller/products");
+        return;
+      }
+      if (event.key === "g") { pendingG = true; setTimeout(() => { pendingG = false; }, 900); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [admin, config.home, router]);
+
   useEffect(() => {
     if (app !== "seller") return;
     let alive = true;
@@ -167,9 +272,6 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
 
   useEffect(() => {
     let alive = true;
-    // Only a definite 401/403 means "signed out". A 429 (rate limit, common
-    // behind shared IPs) or a 5xx must not bounce a signed-in seller/admin to
-    // the login page: retry briefly, then say the check failed.
     const check = async (attempt: number): Promise<void> => {
       try {
         const response = await fetch("/api/auth/otp/session", { cache: "no-store" });
@@ -178,10 +280,6 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
           const payload = await response.json();
           if (!alive) return;
           if (payload?.user) {
-            // A signed-in account with the wrong role (e.g. a CUSTOMER
-            // opening /admin) must not see the workspace shell at all.
-            // The server already refuses its data; send it to the
-            // storefront instead of rendering the console around it.
             if (!canAccessWorkspace(app, payload.user.role)) {
               window.location.assign("/");
               return;
@@ -209,20 +307,13 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
       }
     };
     void check(0);
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, []);
 
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
-
+  useEffect(() => { setDrawerOpen(false); setNoticesOpen(false); }, [pathname]);
   useEffect(() => {
     if (!drawerOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDrawerOpen(false);
-    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setDrawerOpen(false); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
@@ -232,16 +323,106 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     window.location.assign(config.login);
   }
 
-  const groups = navigation[app]
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => item.href !== "/seller/delivery/my-couriers" || ownIntegrationEnabled !== false),
-    }))
-    .filter((group) => group.items.length > 0);
+  async function openNotices() {
+    setNoticesOpen((v) => !v);
+    try {
+      const url = admin ? "/api/admin/notifications" : "/api/panel/seller/notifications";
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      const items = (data.notifications ?? data.items ?? []) as Notice[];
+      setNotices(items.slice(0, 8));
+      setUnread(data.unreadCount ?? data.unread ?? items.filter((i) => !i.readAt).length);
+    } catch { /* dropdown stays empty */ }
+  }
+  async function markAllNotices() {
+    await fetch(`/api/panel/${scope}/notifications/mark-all`, { method: "POST" }).catch(() => undefined);
+    setNotices((prev) => prev.map((n) => ({ ...n, readAt: new Date().toISOString() })));
+    setUnread(0);
+    setBadges((prev) => ({ ...prev, "/admin/notifications": 0, notifications: 0 }));
+  }
+
+  function toggleFavourite(href: string) {
+    setFavourites((prev) => {
+      const next = prev.includes(href) ? prev.filter((h) => h !== href) : [...prev, href].slice(0, 8);
+      save(`anan-panel-favourites-${app}`, next);
+      return next;
+    });
+  }
+  function toggleGroup(label: string) {
+    setCollapsed((prev) => {
+      const next = prev.includes(label) ? prev.filter((l) => l !== label) : [...prev, label];
+      save(`anan-panel-collapsed-${app}`, next);
+      return next;
+    });
+  }
+
+  const badgeFor = (href: string) => badges[href] ?? 0;
+  const noticeBadge = admin ? badgeFor("/admin/notifications") : (badges.notifications ?? 0);
+
+  const navLink = (item: NavItem, mobile = false) => {
+    const active = isActive(item, pathname);
+    const badge = badgeFor(item.href);
+    const pinned = favourites.includes(item.href);
+    return (
+      <span key={item.href} className="group relative flex items-center">
+        <Link href={item.href} aria-current={active ? "page" : undefined}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded-[4px] px-2.5 font-semibold transition ${
+            mobile ? "min-h-[42px] text-[13px]" : "min-h-[32px] py-1 text-[12px]"
+          } ${admin
+            ? active ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]" : "text-white/65 hover:bg-white/5 hover:text-white"
+            : active ? "bg-white text-[#1F6B4A] shadow-[inset_3px_0_0_#2F8A5B]" : "text-[#535766] hover:bg-white/70 hover:text-[#22303F]"}`}>
+          <item.icon size={mobile ? 16 : 14} aria-hidden className={active ? (admin ? "text-[#FF8FA6]" : "text-[#2F8A5B]") : undefined} />
+          <span className="truncate">{t(lang, item.label)}</span>
+          {badge > 0 ? (
+            <span className="ml-auto shrink-0 rounded-full bg-[#D61C4E] px-1.5 py-px text-[10px] font-extrabold text-white"
+              aria-label={`${badge} waiting`}>{badge > 99 ? "99+" : badge}</span>
+          ) : active ? <ChevronRight size={13} className={`ml-auto ${admin ? "text-[#FF8FA6]" : "text-[#2F8A5B]"}`} aria-hidden /> : null}
+        </Link>
+        <button type="button" onClick={() => toggleFavourite(item.href)}
+          aria-label={pinned ? `Unpin ${item.label}` : `Pin ${item.label} to favourites`} aria-pressed={pinned}
+          className={`absolute right-1 grid h-6 w-6 place-items-center rounded ${pinned ? "text-[#FFB020]" : "opacity-0 group-hover:opacity-70 focus:opacity-100"} ${admin ? "text-white/70" : "text-[#535766]"}`}>
+          <Pin size={11} aria-hidden fill={pinned ? "currentColor" : "none"} />
+        </button>
+      </span>
+    );
+  };
+
+  const sidebarNav = (mobile = false) => (
+    <nav aria-label={`${config.suffix} sections`} className={`flex-1 overflow-y-auto px-3 ${mobile ? "py-4" : "pb-4 soft-scrollbar"}`}>
+      {favourites.length ? (
+        <div className="mb-3">
+          <p className={`px-2.5 pb-1 text-[9px] font-bold uppercase tracking-[.16em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>{t(lang, "Favourites")}</p>
+          <div className="grid gap-0.5">{allItems.filter((i) => favourites.includes(i.href)).map((i) => navLink(i, mobile))}</div>
+        </div>
+      ) : null}
+      {groups.map((group) => {
+        const isCollapsed = collapsed.includes(group.label) && !group.items.some((i) => isActive(i, pathname));
+        return (
+          <div key={group.label} className="mb-3">
+            <button type="button" onClick={() => toggleGroup(group.label)} aria-expanded={!isCollapsed}
+              className={`flex w-full items-center justify-between px-2.5 pb-1 text-[9px] font-bold uppercase tracking-[.16em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>
+              {t(lang, group.label)}
+              <ChevronDown size={11} aria-hidden className={isCollapsed ? "-rotate-90 transition" : "transition"} />
+            </button>
+            {!isCollapsed ? <div className="grid gap-0.5">{group.items.map((item) => navLink(item, mobile))}</div> : null}
+          </div>
+        );
+      })}
+      {recent.length > 1 ? (
+        <div className="mb-3">
+          <p className={`px-2.5 pb-1 text-[9px] font-bold uppercase tracking-[.16em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>{t(lang, "Recent")}</p>
+          <div className="grid gap-0.5">
+            {allItems.filter((i) => recent.includes(i.href) && i.href !== current?.href).slice(0, 4).map((i) => navLink(i, mobile))}
+          </div>
+        </div>
+      ) : null}
+    </nav>
+  );
 
   if (!authChecked) {
     return (
-      <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)]"}`}>
+      <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[#F6FCF8]"}`}>
         <p className="text-[12px] text-[#5F636E]">Checking your session…</p>
       </div>
     );
@@ -249,7 +430,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   if (!session) {
     if (sessionCheckFailed) {
       return (
-        <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)]"}`}>
+        <div className={`min-h-screen grid place-items-center ${admin ? "bg-[#F5F5F6]" : "bg-[#F6FCF8]"}`}>
           <div className="text-center">
             <p className="text-[13px] font-semibold text-[#282C3F]">We could not check your session.</p>
             <p className="mt-1 text-[12px] text-[#5F636E]">You are not signed out — the check was rate-limited or the server hiccuped.</p>
@@ -261,140 +442,123 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
     return null;
   }
 
+  const mobileTabs = admin
+    ? [{ href: "/admin", label: "Home", icon: Home }, { href: "/admin/orders", label: "Orders", icon: ShoppingBag },
+       { href: "/admin/products", label: "Review", icon: PackageCheck }, { href: "/admin/customers", label: "Customers", icon: Users }]
+    : [{ href: "/seller/dashboard", label: "Home", icon: Home }, { href: "/seller/orders", label: "Orders", icon: ShoppingBag },
+       { href: "/seller/products", label: "Products", icon: Package }, { href: "/seller/chat", label: "Messages", icon: MessageSquare }];
+
   return (
-    <div className={`min-h-screen ${admin ? "bg-[#F5F5F6]" : "bg-[linear-gradient(160deg,#F6FCF8_0%,#FAFDFF_45%,#FBF9FF_100%)] bg-fixed"}`}>
+    <div className={`min-h-screen ${dark ? "panel-dark" : ""} ${admin ? "bg-[#F5F5F6]" : "bg-[#F7FBF8]"}`}>
       <div className="lg:flex">
-        <aside
-          className={`sticky top-0 hidden h-screen w-[216px] shrink-0 flex-col lg:flex ${
-            admin ? "bg-[#282C3F] text-white" : "border-r border-[#E1EFE6] bg-[linear-gradient(180deg,#F2FBF5_0%,#F1F9FF_55%,#F7F4FF_100%)]"
-          }`}
-        >
+        <aside className={`sticky top-0 hidden h-screen w-[228px] shrink-0 flex-col lg:flex ${
+          admin ? "bg-[#282C3F] text-white" : "border-r border-[#E1EFE6] bg-[#F2FBF5]"}`}>
           <Link href={config.home} className="flex items-center gap-2 px-4 pb-3 pt-4" aria-label={`${config.name} ${config.suffix} home`}>
             <span className={`grid h-8 w-8 place-items-center rounded-[4px] text-[14px] font-black leading-none text-white ${config.mark}`}>A</span>
             <span className="min-w-0">
-              <span className={`block text-[15px] font-extrabold uppercase leading-none tracking-[.02em] ${admin ? "text-white" : "text-[#282C3F]"}`}>
-                {config.name}
-              </span>
-              <span className={`mt-1 block text-[9px] font-bold uppercase leading-none tracking-[.18em] ${admin ? "text-white/45" : "text-[#2F8A5B]"}`}>
-                {config.suffix}
-              </span>
+              <span className={`block text-[15px] font-extrabold uppercase leading-none tracking-[.02em] ${admin ? "text-white" : "text-[#282C3F]"}`}>{config.name}</span>
+              <span className={`mt-1 block text-[9px] font-bold uppercase leading-none tracking-[.18em] ${admin ? "text-white/45" : "text-[#2F8A5B]"}`}>{config.suffix}</span>
             </span>
           </Link>
-
-          <nav aria-label={`${config.suffix} sections`} className="flex-1 overflow-y-auto px-3 pb-4 soft-scrollbar">
-            {groups.map((group) => (
-              <div key={group.label} className="mb-3">
-                <p className={`px-2.5 pb-1 text-[9px] font-bold uppercase tracking-[.16em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>
-                  {group.label}
-                </p>
-                <ul className="grid gap-0.5">
-                  {group.items.map((item) => {
-                    const active = isActive(item, pathname);
-                    return (
-                      <li key={item.href}>
-                        <Link
-                          href={item.href}
-                          aria-current={active ? "page" : undefined}
-                          className={`flex min-h-[32px] items-center gap-2 rounded-[4px] px-2.5 py-1 text-[12px] font-semibold transition ${
-                            admin
-                              ? active
-                                ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]"
-                                : "text-white/65 hover:bg-white/5 hover:text-white"
-                              : active
-                                ? "bg-white text-[#1F6B4A] shadow-[inset_3px_0_0_#2F8A5B]"
-                                : "text-[#535766] hover:bg-white/70 hover:text-[#22303F]"
-                          }`}
-                        >
-                          <item.icon size={14} aria-hidden className={active ? (admin ? "text-[#C21847]" : "text-[#2F8A5B]") : undefined} />
-                          <span className="truncate">{item.label}</span>
-                          {active ? <ChevronRight size={13} className={`ml-auto ${admin ? "text-[#C21847]" : "text-[#2F8A5B]"}`} aria-hidden /> : null}
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </nav>
-
-                      <div className={`m-2.5 rounded-[4px] p-3 ${admin ? "border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white/80"}`}>
+          {sidebarNav()}
+          <div className={`m-2.5 rounded-[4px] p-3 ${admin ? "border border-white/10 bg-white/5" : "border border-[#D9EEE1] bg-white"}`}>
             <span className={`grid h-7 w-7 place-items-center rounded-[4px] ${admin ? "bg-white/10 text-[#FF8FA6]" : "bg-[#E8F8EE] text-[#2F8A5B]"}`}>
               <ShieldCheck size={14} aria-hidden />
             </span>
-            <p className={`mt-2 text-[11px] font-bold ${admin ? "text-white" : "text-[#22303F]"}`}>
-              {admin ? "Trust & safety" : "You run your store"}
-            </p>
+            <p className={`mt-2 text-[11px] font-bold ${admin ? "text-white" : "text-[#22303F]"}`}>{admin ? "Trust & safety" : "You run your store"}</p>
             <p className={`mt-1 text-[10.5px] leading-[1.15rem] ${admin ? "text-white/55" : "text-[#5C6875]"}`}>
-              {admin
-                ? "Every listing is reviewed before it reaches shoppers."
+              {admin ? "Every listing is reviewed before it reaches shoppers."
                 : "You accept and cancel your own orders. Admin reviews each listing once before it goes live."}
             </p>
           </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header
-            className={`sticky top-0 z-30 flex min-h-[48px] items-center justify-between gap-3 border-b px-3 backdrop-blur sm:px-5 lg:px-6 ${
-              admin ? "border-[#EAEAEC] bg-white/95" : "border-[#EAEAEC] bg-white/95"
-            }`}
-          >
-            <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setDrawerOpen(true)}
-                aria-label={`Open ${config.suffix} menu`}
+          <header className="sticky top-0 z-30 flex min-h-[48px] items-center justify-between gap-2 border-b border-[#EAEAEC] bg-white px-3 sm:px-5 lg:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <button type="button" onClick={() => setDrawerOpen(true)} aria-label={`Open ${config.suffix} menu`}
                 aria-expanded={drawerOpen}
-                className={`grid h-9 w-9 place-items-center rounded-[4px] border lg:hidden ${
-                  admin ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#EAEAEC] text-[#282C3F]"
-                }`}
-              >
+                className={`grid h-9 w-9 shrink-0 place-items-center rounded-[4px] border lg:hidden ${
+                  admin ? "border-[#282C3F] bg-[#282C3F] text-white" : "border-[#EAEAEC] text-[#282C3F]"}`}>
                 <Menu size={16} aria-hidden />
               </button>
-              <div className="min-w-0">
-                <p className="truncate text-[9px] font-bold uppercase tracking-[.18em] text-[#5F636E]">{config.eyebrow}</p>
-                <p className="truncate text-[13px] font-bold text-[#282C3F]">{config.name} · {config.suffix}</p>
-              </div>
+              <nav aria-label="Breadcrumb" className="min-w-0">
+                <ol className="flex items-center gap-1 text-[11px] text-[#5F636E]">
+                  <li className="hidden md:block"><Link href={config.home} className="font-bold hover:text-[#C21847]">{config.suffix}</Link></li>
+                  {currentGroup ? <li className="hidden items-center gap-1 md:flex"><ChevronRight size={11} aria-hidden /><span className="hidden sm:inline">{t(lang, currentGroup.label)}</span></li> : null}
+                  {current ? <li className="flex items-center gap-1"><ChevronRight size={11} aria-hidden className="hidden md:block" /><span aria-current="page" className="truncate font-extrabold text-[#282C3F]">{t(lang, current.label)}</span></li> : null}
+                </ol>
+              </nav>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {admin ? (
-                <Link href="/admin/notifications" aria-label="Notifications" className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#535766] transition hover:border-[#D4D5D9] hover:text-[#282C3F]">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button type="button" onClick={() => setPaletteOpen(true)}
+                className="flex h-9 items-center gap-2 rounded-[4px] border border-[#EAEAEC] px-2.5 text-[11px] font-semibold text-[#5F636E] hover:border-[#D4D5D9]"
+                aria-label="Global search (Ctrl K)">
+                <Search size={14} aria-hidden />
+                <span className="hidden md:inline">{t(lang, "Search")}…</span>
+                <kbd className="hidden rounded border border-[#EAEAEC] px-1 text-[9px] font-bold md:inline">Ctrl K</kbd>
+              </button>
+              <span className="relative">
+                <button type="button" onClick={() => void openNotices()} aria-label="Notification centre" aria-expanded={noticesOpen}
+                  className="relative grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#535766] hover:text-[#282C3F]">
                   <Bell size={15} aria-hidden />
-                </Link>
-              ) : null}
-              <Link href="/" className="hidden h-9 items-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] transition hover:border-[#282C3F] sm:inline-flex">
+                  {noticeBadge > 0 ? <span className="absolute -right-1 -top-1 rounded-full bg-[#D61C4E] px-1 text-[9px] font-extrabold text-white">{noticeBadge > 99 ? "99+" : noticeBadge}</span> : null}
+                </button>
+                {noticesOpen ? (
+                  <span className="absolute right-0 z-40 mt-1 block w-[320px] max-w-[86vw] rounded-[6px] border border-[#EAEAEC] bg-white shadow-xl panel-surface">
+                    <span className="flex items-center justify-between border-b border-[#EAEAEC] px-3 py-2">
+                      <span className="text-[12px] font-extrabold text-[#282C3F]">Notifications{unread ? ` · ${unread} unread` : ""}</span>
+                      <button type="button" className="text-[11px] font-bold text-[#C21847]" onClick={() => void markAllNotices()}>Mark all read</button>
+                    </span>
+                    {notices.length ? notices.map((n) => (
+                      <span key={n.id} className={`block border-b border-[#F1F1F3] px-3 py-2 ${n.readAt ? "opacity-60" : ""}`}>
+                        <span className="block text-[12px] font-bold text-[#282C3F]">{n.title}</span>
+                        <span className="block truncate text-[11px] text-[#535766]">{n.message}</span>
+                        <span className="block text-[10px] text-[#5F636E]">{new Date(n.createdAt).toLocaleString("en-BD")}</span>
+                      </span>
+                    )) : <span className="block px-3 py-6 text-center text-[12px] text-[#535766]">No notifications yet.</span>}
+                    {admin ? <Link href="/admin/notifications" className="block px-3 py-2 text-center text-[11px] font-bold text-[#C21847]">Open notification centre</Link> : null}
+                  </span>
+                ) : null}
+              </span>
+              <button type="button" aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+                onClick={() => { setDark((v) => { save("anan-panel-dark", !v); return !v; }); }}
+                className="grid h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#535766] hover:text-[#282C3F]">
+                {dark ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
+              </button>
+              <button type="button" aria-label="Toggle Bangla / English labels"
+                onClick={() => { const next = lang === "en" ? "bn" : "en"; setLang(next); save("anan-panel-lang", next); }}
+                className="flex h-9 items-center gap-1 rounded-[4px] border border-[#EAEAEC] px-2 text-[11px] font-extrabold text-[#535766] hover:text-[#282C3F]">
+                <Languages size={14} aria-hidden /> {lang === "en" ? "বাংলা" : "EN"}
+              </button>
+              <button type="button" aria-label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}
+                className="hidden h-9 w-9 place-items-center rounded-[4px] border border-[#EAEAEC] text-[#535766] hover:text-[#282C3F] sm:grid">
+                <Keyboard size={15} aria-hidden />
+              </button>
+              <Link href="/" className="hidden h-9 items-center gap-1.5 rounded-[4px] border border-[#D4D5D9] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-[#282C3F] hover:border-[#282C3F] sm:inline-flex">
                 <Store size={13} aria-hidden /> Storefront
               </Link>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className={`hidden h-9 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold uppercase tracking-[.06em] text-white transition sm:inline-flex ${admin ? "bg-[#282C3F] hover:bg-[#3A3F55]" : "bg-[#2F8A5B] hover:bg-[#277A50]"}`}
-              >
-                <LogOut size={13} aria-hidden /> Sign out
+              <button type="button" onClick={() => void signOut()}
+                className={`hidden h-9 items-center gap-1.5 rounded-[4px] px-3 text-[11px] font-bold uppercase tracking-[.06em] text-white sm:inline-flex ${admin ? "bg-[#282C3F] hover:bg-[#3A3F55]" : "bg-[#2F8A5B] hover:bg-[#277A50]"}`}>
+                <LogOut size={13} aria-hidden /> {t(lang, "Sign out")}
               </button>
-              {session ? (
-                <span className="hidden text-right sm:block" title={session.email ?? undefined}>
-                  <span className="block text-[10px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
-                    {session.isSuperAdmin ? "SUPER ADMIN" : session.role}
-                  </span>
-                  <span className="block max-w-[180px] truncate text-[10px] text-[#5F636E]">{session.email ?? "Signed in"}</span>
+              <span className="hidden text-right xl:block" title={session.email ?? undefined}>
+                <span className="block text-[10px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
+                  {session.isSuperAdmin ? "SUPER ADMIN" : session.role}
                 </span>
-              ) : null}
-              <span
-                className={`grid h-9 w-9 place-items-center rounded-[4px] text-[11px] font-extrabold ${
-                  admin ? "bg-[#D61C4E] hover:bg-[#C21847] text-white" : "bg-[#E8F8EE] text-[#1F7A46]"
-                }`}
-                aria-hidden
-              >
+                <span className="block max-w-[160px] truncate text-[10px] text-[#5F636E]">{session.email ?? "Signed in"}</span>
+              </span>
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-[4px] text-[11px] font-extrabold ${admin ? "bg-[#D61C4E] text-white" : "bg-[#E8F8EE] text-[#1F7A46]"}`} aria-hidden>
                 {admin ? "AD" : "SE"}
               </span>
             </div>
           </header>
 
-          <main className="min-w-0 flex-1 px-3 py-4 sm:px-5 lg:px-6 lg:py-5">
+          <main className="min-w-0 flex-1 px-3 pb-20 pt-4 sm:px-5 lg:px-6 lg:pb-5 lg:pt-5">
             <div className="mx-auto w-full max-w-[1400px]">{children}</div>
           </main>
 
-          <footer className={`border-t px-3 py-2 text-[10px] sm:px-5 lg:px-6 ${admin ? "border-[#EAEAEC] text-[#5F636E]" : "border-[#EAEAEC] text-[#5F636E]"}`}>
+          <footer className="hidden border-t border-[#EAEAEC] px-3 py-2 text-[10px] text-[#5F636E] sm:px-5 lg:block lg:px-6">
             <div className="mx-auto flex w-full max-w-[1400px] flex-wrap items-center justify-between gap-2">
               <span>{config.name} {config.suffix} · Bangladesh</span>
               <span>{admin ? "Only approved sellers and listings are shown to shoppers." : "Questions about review? Contact ANAN seller support."}</span>
@@ -403,20 +567,30 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
         </div>
       </div>
 
+      <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[#EAEAEC] bg-white pb-[env(safe-area-inset-bottom)] panel-surface lg:hidden">
+        {mobileTabs.map((tab) => {
+          const active = pathname === tab.href || (tab.href !== "/admin" && tab.href !== "/seller/dashboard" && pathname.startsWith(tab.href));
+          const badge = badgeFor(tab.href);
+          return (
+            <Link key={tab.href} href={tab.href} aria-current={active ? "page" : undefined}
+              className={`relative flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold ${active ? "text-[#C21847]" : "text-[#535766]"}`}>
+              <tab.icon size={18} aria-hidden />
+              {tab.label}
+              {badge > 0 ? <span className="absolute right-[18%] top-1 rounded-full bg-[#D61C4E] px-1 text-[9px] font-extrabold text-white">{badge > 99 ? "99+" : badge}</span> : null}
+            </Link>
+          );
+        })}
+        <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Open full menu"
+          className="flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[10px] font-bold text-[#535766]">
+          <Menu size={18} aria-hidden /> Menu
+        </button>
+      </nav>
+
       {drawerOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <button
-            type="button"
-            aria-label="Close menu"
-            onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-[#282C3F]/60"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${config.suffix} menu`}
-            className={`absolute inset-y-0 left-0 flex w-[86%] max-w-[320px] flex-col shadow-2xl ${admin ? "bg-[#282C3F] text-white" : "bg-[linear-gradient(180deg,#F2FBF5_0%,#F1F9FF_60%,#F7F4FF_100%)]"}`}
-          >
+          <button type="button" aria-label="Close menu" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-[#282C3F]/60" />
+          <div role="dialog" aria-modal="true" aria-label={`${config.suffix} menu`}
+            className={`absolute inset-y-0 left-0 flex w-[86%] max-w-[320px] flex-col shadow-2xl ${admin ? "bg-[#282C3F] text-white" : "bg-[#F2FBF5]"}`}>
             <div className={`flex items-center justify-between border-b px-4 py-4 ${admin ? "border-white/10" : "border-[#EAEAEC]"}`}>
               <Link href={config.home} className="flex items-center gap-2">
                 <span className={`grid h-8 w-8 place-items-center rounded-[4px] text-xs font-black text-white ${config.mark}`}>A</span>
@@ -426,45 +600,22 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
                 <X size={16} aria-hidden />
               </button>
             </div>
-            <nav aria-label={`${config.suffix} sections`} className="flex-1 overflow-y-auto px-3 py-4">
-              {groups.map((group) => (
-                <div key={group.label} className="mb-4">
-                  <p className={`px-2 pb-1.5 text-[9px] font-bold uppercase tracking-[.18em] ${admin ? "text-white/35" : "text-[#5F636E]"}`}>{group.label}</p>
-                  <ul className="grid gap-0.5">
-                    {group.items.map((item) => {
-                      const active = isActive(item, pathname);
-                      return (
-                        <li key={item.href}>
-                          <Link
-                            href={item.href}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex min-h-[42px] items-center gap-2.5 rounded-[4px] px-3 text-[13px] font-semibold ${
-                              admin
-                                ? active ? "bg-white/10 text-white shadow-[inset_3px_0_0_#FF3F6C]" : "text-white/70"
-                                : active ? "bg-white text-[#1F6B4A] shadow-[inset_3px_0_0_#2F8A5B]" : "text-[#535766]"
-                            }`}
-                          >
-                            <item.icon size={16} aria-hidden className={active ? (admin ? "text-[#C21847]" : "text-[#2F8A5B]") : undefined} />
-                            {item.label}
-                          </Link>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ))}
-            </nav>
+            {sidebarNav(true)}
             <div className={`grid gap-2 border-t p-4 ${admin ? "border-white/10" : "border-[#EAEAEC]"}`}>
               <Link href="/" className={`flex min-h-[42px] items-center justify-center gap-2 rounded-[4px] border text-[11px] font-bold uppercase tracking-[.06em] ${admin ? "border-white/20 text-white" : "border-[#D4D5D9] text-[#282C3F]"}`}>
                 <Store size={14} aria-hidden /> Storefront
               </Link>
-              <button type="button" onClick={() => void signOut()} className="flex min-h-[42px] items-center justify-center gap-2 rounded-[4px] bg-[#D61C4E] hover:bg-[#C21847] text-[11px] font-bold uppercase tracking-[.06em] text-white">
-                <LogOut size={14} aria-hidden /> Sign out
+              <button type="button" onClick={() => void signOut()} className="flex min-h-[42px] items-center justify-center gap-2 rounded-[4px] bg-[#D61C4E] text-[11px] font-bold uppercase tracking-[.06em] text-white">
+                <LogOut size={14} aria-hidden /> {t(lang, "Sign out")}
               </button>
             </div>
           </div>
         </div>
       ) : null}
+
+      <CommandPalette scope={scope} open={paletteOpen} onClose={() => setPaletteOpen(false)}
+        pages={allItems.map((i) => ({ title: i.label, href: i.href, kind: "page" }))} />
+      <ShortcutsHelp open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

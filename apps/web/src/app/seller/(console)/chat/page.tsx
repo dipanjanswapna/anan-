@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { MarketplaceChat } from "@/components/chat/marketplace-chat";
+import { SellerCannedReplies } from "@/components/panel/seller-panels";
 
 export const metadata: Metadata = {
   title: "Customer messages — ANAN Seller Centre",
@@ -20,6 +21,7 @@ export default function SellerChatPage() {
           Seller-only inbox · approved store
         </span>
       </div>
+      <SellerCannedReplies />
       <MarketplaceChat mode="seller" />
     </div>
   );

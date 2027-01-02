@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
 export type ToastTone = "success" | "error" | "info";
 
-type ToastItem = { id: number; message: string; tone: ToastTone };
+type ToastItem = { id: number; message: string; tone: ToastTone; actionLabel?: string; onAction?: () => void };
 
 const TOAST_EVENT = "anan:toast";
 const DISMISS_MS = 3200;
@@ -18,12 +18,13 @@ let seed = 0;
  * added to cart, order accepted, address saved — so the page does not jump.
  * Errors that the user must fix stay inline on the form instead.
  */
-export function toast(message: string, tone: ToastTone = "success") {
+export function toast(message: string, tone: ToastTone = "success",
+  action?: { label: string; onAction: () => void }) {
   if (typeof window === "undefined") return;
   const text = message.trim();
   if (!text) return;
   seed += 1;
-  window.dispatchEvent(new CustomEvent<ToastItem>(TOAST_EVENT, { detail: { id: seed, message: text, tone } }));
+  window.dispatchEvent(new CustomEvent<ToastItem>(TOAST_EVENT, { detail: { id: seed, message: text, tone, actionLabel: action?.label, onAction: action?.onAction } }));
 }
 
 const toneStyles: Record<ToastTone, { box: string; icon: typeof CheckCircle2; label: string }> = {
@@ -59,7 +60,7 @@ export function ToastHost() {
       if (!item?.message) return;
       const text = item.message.trim();
       if (!text) return;
-      const next: ToastItem = { id: item.id, message: text, tone: toneStyles[item.tone] ? item.tone : "success" };
+      const next: ToastItem = { id: item.id, message: text, tone: toneStyles[item.tone] ? item.tone : "success", actionLabel: item.actionLabel, onAction: item.onAction };
 
       const duplicate = itemsRef.current.find((row) => row.message === text);
       let rest = itemsRef.current.filter((row) => row.id !== duplicate?.id);
@@ -120,6 +121,12 @@ export function ToastHost() {
               <span className="sr-only">{tone.label}: </span>
               {item.message}
             </p>
+            {item.actionLabel && item.onAction ? (
+              <button type="button" onClick={() => { item.onAction?.(); dismiss(item.id); }}
+                className="mt-0.5 shrink-0 rounded-[4px] border border-current px-2 py-0.5 text-[11px] font-extrabold">
+                {item.actionLabel}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label="Dismiss message"

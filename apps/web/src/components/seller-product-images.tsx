@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import { ImagePlus, RefreshCw, Trash2, Upload } from "lucide-react";
 import { prepareImageBlob } from "@/lib/prepare-image";
 import { toast } from "@/components/toast";
@@ -117,7 +118,7 @@ export function SellerProductImages({ productId, embedded = false }: { productId
   }
 
   async function remove(imageId: string) {
-    if (!window.confirm("Remove this picture from the product?")) return;
+    if (!(await confirmAction({ title: "Remove this picture?", message: "It will be removed from the product.", confirmLabel: "Remove picture", danger: true }))) return;
     setBusyImage(imageId);
     setError("");
     try {

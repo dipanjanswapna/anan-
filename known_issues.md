@@ -1,3 +1,11 @@
+## KI-127 - Panel overhaul residuals (2026-12-29)
+
+- Notes/tags/priority/assignee/stock movements/canned replies persist as AdminAuditLog rows (no new tables); queries are bounded but a dedicated table may be cleaner at scale.
+- Duplicate product copies fields only (no photos/variants) and starts as hidden draft with zero stock, stated in UI.
+- Broadcast is in-app only (seller notifications / admin inbox); no email/SMS. BN/EN toggle covers shell + navigation labels, not every page body. Dark mode is panel-scoped CSS overrides; some legacy page colours may stay light.
+- Saved table views/density/columns/favourites/recents are per-browser localStorage, not synced per account.
+- Next action: after merge + deploy, signed-in live check of admin dashboard/customers/staff/inventory and seller dashboard/products/finance/store with real accounts; then close.
+
 ## KI-126 - Delivery management system residuals (2026-12-28)
 
 - No live courier booking proof: merchant credentials are not in this VM env; RedX/courier paths are mock-tested (RedX HTTP mocked, payload matrix, governance/fee/money specs). Live sandbox proof only if existing Render env credentials work after deploy.

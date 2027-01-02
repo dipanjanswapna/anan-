@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import { formatDateTime } from "@/lib/format";
 import { InFormImageUpload } from "@/components/in-form-image-upload";
 
@@ -251,7 +252,7 @@ export function AdminCmsWorkspace() {
   }
 
   async function remove(row: Row) {
-    if (!window.confirm(`Delete or archive this ${entity.slice(0, -1)}? Published items are archived, drafts are deleted.`)) return;
+    if (!(await confirmAction({ title: `Delete or archive this ${entity.slice(0, -1)}?`, message: "Published items are archived, drafts are deleted.", confirmLabel: "Delete / archive", danger: true }))) return;
     setBusy(row.id); setError(""); setMessage("");
     try {
       const result = (await api(`/api/cms/admin/content/${entity}/${row.id}`, { method: "DELETE" })) as { archived?: boolean; deleted?: boolean };
