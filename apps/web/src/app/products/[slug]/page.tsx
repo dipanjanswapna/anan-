@@ -223,7 +223,7 @@ export default async function ProductDetailsPage({
       price: schemaPrice,
       availability: outOfStock ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
       itemCondition: "https://schema.org/NewCondition",
-      seller: { "@type": "Organization", name: product.seller.storeName, url: absolute(`/stores/${encodeURIComponent(product.seller.storeSlug)}`) },
+      seller: { "@type": "Organization", name: product.seller.storeName, url: absolute(`/shop/${encodeURIComponent(product.seller.storeSlug)}`) },
     },
   };
   const breadcrumbStructuredData = breadcrumbJsonLd([
@@ -395,7 +395,7 @@ export default async function ProductDetailsPage({
             </div>
 
             <Link
-              href={`/stores/${encodeURIComponent(product.seller.storeSlug)}`}
+              href={`/shop/${encodeURIComponent(product.seller.storeSlug)}`}
               className="mt-3 flex items-center justify-between gap-3 rounded-[4px] border border-[#EAEAEC] p-3 transition hover:border-[#D4D5D9]"
             >
               <span className="flex min-w-0 items-center gap-3">

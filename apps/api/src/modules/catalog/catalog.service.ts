@@ -1,3 +1,4 @@
+import { presenceLabel } from "../stores/presence-rules";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { acceptsReservations, preOrderBlocksSale } from "../preorder/preorder-policy";
@@ -404,7 +405,7 @@ export class CatalogService {
         id: true, storeName: true, storeSlug: true, tagline: true, description: true,
         logoUrl: true, bannerUrl: true, businessCategory: true, contactEmail: true,
         contactPhone: true, address: true, city: true, division: true, district: true, upazila: true, postalCode: true, divisionId: true, districtId: true, upazilaId: true, postcodeId: true, socialLinks: true, themeColor: true,
-        productLayout: true, sections: true, featured: true, verifiedAt: true, createdAt: true,
+        productLayout: true, sections: true, featured: true, verifiedAt: true, createdAt: true, vacationMode: true, vacationEndsAt: true, vacationMessage: true, lastSeenAt: true,
         products: {
           where: { status: "APPROVED", visibility: "PUBLIC", category: { isActive: true } },
           orderBy: { createdAt: "desc" },
@@ -525,6 +526,9 @@ export class CatalogService {
         sections: store.sections,
         featured: store.featured,
         verified: Boolean(store.verifiedAt),
+        vacation: { active: Boolean(store.vacationMode && (!store.vacationEndsAt || store.vacationEndsAt > new Date())),
+          endsAt: store.vacationEndsAt?.toISOString() ?? null, message: store.vacationMessage },
+        presence: presenceLabel(store.lastSeenAt, new Date(), Boolean(store.vacationMode && (!store.vacationEndsAt || store.vacationEndsAt > new Date()))),
         verifiedAt: store.verifiedAt,
         joinedAt: store.createdAt,
       },

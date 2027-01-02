@@ -35,6 +35,19 @@ const homeFor = (role: string, nextPath: string) => {
   if (role === "ADMIN" || role === "STAFF") return "/admin";
   return "/account";
 };
+/** One ANAN login for everyone: shop staff land in their shop panel. */
+async function staffHome(role: string): Promise<string | null> {
+  if (role !== "CUSTOMER") return null;
+  try {
+    const res = await fetch("/api/seller/shop/my-shops", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const shops = Array.isArray(data.staffShops) ? data.staffShops : [];
+    if (shops.length > 1) return "/seller/shop-switcher";
+    if (shops.length === 1) return "/seller/dashboard";
+  } catch { /* customer home */ }
+  return null;
+}
 
 function passwordChecks(value: string) {
   return [
@@ -121,7 +134,7 @@ export function PasswordAuthForm({
         }
         const user = data.user as { role?: string } | undefined;
         window.dispatchEvent(new Event("anan:auth-changed"));
-        router.push(homeFor(user?.role ?? "", nextPath));
+        router.push((await staffHome(user?.role ?? "")) ?? homeFor(user?.role ?? "", nextPath));
         router.refresh();
         return;
       }

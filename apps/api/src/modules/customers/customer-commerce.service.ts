@@ -1,3 +1,4 @@
+import { returnDeadline, returnWindowDays, withinReturnWindow } from "./return-window-rules";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import { Prisma, type OrderStatus } from "@prisma/client";
 import { createHash } from "node:crypto";
@@ -508,6 +509,10 @@ export class CustomerCommerceService {
     const groups = new Map<string, PricedGroup>();
     for (const item of cart) {
       const product = item.product;
+      const sellerVacation = product.seller as { vacationMode?: boolean; vacationEndsAt?: Date | null; vacationMessage?: string | null; storeName: string };
+      if (sellerVacation.vacationMode && (!sellerVacation.vacationEndsAt || sellerVacation.vacationEndsAt > new Date())) {
+        throw new BadRequestException(`"${sellerVacation.storeName}" এখন ছুটিতে আছে${sellerVacation.vacationMessage ? `: ${sellerVacation.vacationMessage}` : ""}। দোকান খুললে আবার অর্ডার করা যাবে।`);
+      }
       if (product.status !== "APPROVED" || product.seller.status !== "APPROVED" || !product.category.isActive) {
         throw new BadRequestException(`"${product.nameEn}" is no longer available. Remove it from your cart and try again.`);
       }
@@ -1330,11 +1335,12 @@ export class CustomerCommerceService {
       if (sellerOrder.status !== "DELIVERED") throw new BadRequestException("Returns can only be requested for delivered seller orders.");
       if (sellerOrder.order.paymentStatus !== "PAID") throw new BadRequestException("Returns can only be requested for paid orders.");
       if (sellerOrder.returnRequest) return { returnRequest: sellerOrder.returnRequest, replayed: true };
-      const windowDays = Number(process.env.RETURN_REQUEST_WINDOW_DAYS ?? 7);
+      const windowDays = returnWindowDays(process.env.RETURN_REQUEST_WINDOW_DAYS);
       const shipment = await tx.courierShipment.findUnique({ where: { sellerOrderId }, select: { deliveredAt: true } });
       const deliveredOn = shipment?.deliveredAt ?? sellerOrder.updatedAt;
-      const deadline = new Date(deliveredOn.getTime() + windowDays * 24 * 60 * 60 * 1000);
-      if (new Date() > deadline) throw new BadRequestException("The return request window has expired.");
+      const deadline = returnDeadline(deliveredOn, windowDays);
+      if (!withinReturnWindow(deliveredOn, windowDays, new Date()))
+        throw new BadRequestException(`রিটার্নের সময় শেষ (${deadline.toLocaleDateString("bn-BD")} পর্যন্ত ছিল)। / The return window ended on ${deadline.toISOString().slice(0, 10)}.`);
       const alreadyReturned: Record<string, number> = {};
       const validation = validateReturnItems(
         sellerOrder.items.map((item) => ({ id: item.id, quantity: item.quantity })),

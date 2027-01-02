@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { PrismaService } from "../../database/prisma.service";
 import { AdminAccessService } from "../auth/admin-access.service";
 
-export type SellerContext = { id: string; userId: string; sessionId: string; storeName: string; storeSlug: string };
+export type SellerContext = { id: string; userId: string; sessionId: string; storeName: string; storeSlug: string;
+  isOwner: boolean; staffRolePreset?: string; staffPermissionSet?: Record<string, { view?: boolean; edit?: boolean }> | null; staffStatus?: string };
 
 @Injectable()
 export class StoreAuth {
@@ -38,12 +39,42 @@ export class StoreAuth {
       },
     });
     const seller = session?.user.sellerProfile;
-    if (!seller) throw new UnauthorizedException("An approved seller session is required.");
+    if (!seller) {
+      // Shop staff: own account, scoped to exactly one shop membership.
+      // Revoked/suspended membership fails here immediately.
+      const anySession = await this.prisma.customerSession.findFirst({
+        where: { tokenHash, revokedAt: null, expiresAt: { gt: new Date() }, user: { isActive: true } },
+        select: { id: true, userId: true },
+      });
+      if (anySession) {
+        const membership = await (this.prisma as { sellerStaff?: { findFirst?: unknown } }).sellerStaff?.findFirst
+          ? await this.prisma.sellerStaff.findFirst({
+              where: { userId: anySession.userId, status: "ACTIVE" },
+              orderBy: { updatedAt: "desc" },
+              select: { storeId: true, rolePreset: true, permissionSet: true, status: true },
+            }).catch(() => null)
+          : null;
+        if (membership) {
+          const shop = await this.prisma.sellerProfile.findFirst({
+            where: { id: membership.storeId, status: "APPROVED" },
+            select: { id: true, storeName: true, storeSlug: true },
+          });
+          if (shop) {
+            await this.prisma.customerSession.updateMany({ where: { id: anySession.id, revokedAt: null }, data: { lastUsedAt: new Date() } });
+            await this.prisma.sellerStaff.updateMany({ where: { userId: anySession.userId, storeId: shop.id }, data: { lastLoginAt: new Date() } }).catch(() => undefined);
+            return { id: shop.id, userId: anySession.userId, sessionId: anySession.id, storeName: shop.storeName, storeSlug: shop.storeSlug,
+              isOwner: false, staffRolePreset: membership.rolePreset,
+              staffPermissionSet: membership.permissionSet as SellerContext["staffPermissionSet"], staffStatus: membership.status };
+          }
+        }
+      }
+      throw new UnauthorizedException("An approved seller session is required.");
+    }
     await this.prisma.customerSession.updateMany({
       where: { id: session.id, revokedAt: null },
       data: { lastUsedAt: new Date() },
     });
-    return { id: seller.id, userId: session.userId, sessionId: session.id, storeName: seller.storeName, storeSlug: seller.storeSlug };
+    return { id: seller.id, userId: session.userId, sessionId: session.id, storeName: seller.storeName, storeSlug: seller.storeSlug, isOwner: true };
   }
 
   async admin(authorization?: string): Promise<{ userId: string; role: string; sessionId: string }> {
