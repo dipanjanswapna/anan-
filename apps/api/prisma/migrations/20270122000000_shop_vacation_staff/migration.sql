@@ -21,3 +21,4 @@ CREATE TABLE IF NOT EXISTS "ChatCannedReply" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "ChatCannedReply_pkey" PRIMARY KEY ("id"));
 CREATE INDEX IF NOT EXISTS "ChatCannedReply_sellerId_idx" ON "ChatCannedReply"("sellerId");
+ALTER TABLE "SellerProfile" ADD COLUMN IF NOT EXISTS "lastSeenAt" TIMESTAMP(3);
