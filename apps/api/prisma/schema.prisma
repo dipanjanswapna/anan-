@@ -743,6 +743,13 @@ model SellerProfile {
   /// [{ key, enabled }] preset storefront sections in display order.
   sections            Json?
   isPublished         Boolean                   @default(true)
+  /// Vacation mode: closed banner, products unorderable, auto-reopen at end.
+  vacationMode        Boolean                   @default(false)
+  vacationStartsAt    DateTime?
+  vacationEndsAt      DateTime?
+  vacationMessage     String?
+  /// Seller-set chat auto-reply (vacation/off-hours), null = off.
+  chatAutoReply       String?
   featured            Boolean                   @default(false)
   verifiedAt          DateTime?
   commissionRateBps   Int                       @default(0)
@@ -5716,10 +5723,15 @@ model SellerStaff {
   id              String                  @id @default(cuid())
   storeId         String
   userId          String
-  roleId          String
+  roleId          String?
+  /// Role preset key: MANAGER | ORDER | PRODUCT | CHAT | FINANCE | CUSTOM
+  rolePreset      String                  @default("ORDER")
+  /// Per-module {orders:{view,edit},products:{},chat:{},finance:{view}} toggles.
+  permissionSet   Json?
   status          String                  @default("ACTIVE")
   invitedByUserId String?
-  role            SellerRole              @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  lastLoginAt     DateTime?
+  role            SellerRole?             @relation(fields: [roleId], references: [id], onDelete: Restrict)
   permissions     SellerStaffPermission[]
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
@@ -5931,4 +5943,31 @@ model DeliveryConfirmation {
   sellerOrder      SellerOrder                @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
 
   @@index([status, courierDeliveredAt])
+}
+
+/// Shop staff invite: hashed token + expiry, owner-only creation.
+model ShopStaffInvite {
+  id            String    @id @default(cuid())
+  storeId       String
+  email         String?
+  phone         String?
+  rolePreset    String    @default("ORDER")
+  permissionSet Json?
+  tokenHash     String    @unique
+  status        String    @default("PENDING")
+  expiresAt     DateTime
+  invitedByUserId String
+  acceptedByUserId String?
+  createdAt     DateTime  @default(now())
+  @@index([storeId, status])
+}
+
+/// Seller canned chat replies.
+model ChatCannedReply {
+  id        String   @id @default(cuid())
+  sellerId  String
+  title     String
+  body      String
+  createdAt DateTime @default(now())
+  @@index([sellerId])
 }

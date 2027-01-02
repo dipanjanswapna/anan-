@@ -1,3 +1,4 @@
+import { chatSafetyWarning } from "./chat-safety";
 import { AdminAccessService } from "../auth/admin-access.service";
 import { ADMIN_PERMISSIONS } from "../auth/admin-permissions";
 import {
@@ -836,9 +837,21 @@ export class ChatService {
       return tx.chatMessage.findUniqueOrThrow({ where: { id: message.id }, include: messageInclude });
     });
     const receipt = conversation.participants.find((item) => item.userId !== actor.userId);
+    // Vacation/off-hours auto-reply from the shop (seller-set), once per hour per conversation.
+    let autoReply: string | null = null;
+    if (actor.role !== UserRole.SELLER) {
+      const shop = await this.prisma.sellerProfile.findUnique({
+        where: { id: conversation.sellerId },
+        select: { chatAutoReply: true, vacationMode: true, vacationEndsAt: true },
+      }).catch(() => null);
+      const onVacation = shop?.vacationMode && (!shop.vacationEndsAt || shop.vacationEndsAt > new Date());
+      if (shop?.chatAutoReply && onVacation) autoReply = shop.chatAutoReply;
+    }
     return {
       message: this.serializeMessage(created, actor, receipt?.lastReadAt, receipt?.lastSeenAt),
       duplicate: false,
+      safetyWarning: chatSafetyWarning(body),
+      autoReply,
     };
   }
 

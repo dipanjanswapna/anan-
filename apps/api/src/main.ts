@@ -56,6 +56,15 @@ async function bootstrap(): Promise<void> {
     maxConcurrentUploads: Number(config.get<string | number>("API_UPLOAD_MAX_CONCURRENCY", 4)),
   });
   app.use(helmet());
+  // Structured request id on every response for log correlation / incidents.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const incoming = req.headers["x-request-id"];
+    const requestId = typeof incoming === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(incoming)
+      ? incoming : `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    res.setHeader("x-request-id", requestId);
+    (req as Request & { requestId?: string }).requestId = requestId;
+    next();
+  });
   app.setGlobalPrefix("api/v1");
   // Money is BigInt in the database. Serialize it as a string instead of
   // letting JSON.stringify throw a 500 for any endpoint that returns a raw

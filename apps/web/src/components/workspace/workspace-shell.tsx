@@ -184,6 +184,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
   const [noticesOpen, setNoticesOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [unread, setUnread] = useState(0);
+  const [staffLabel, setStaffLabel] = useState("");
   const config = apps[app];
   const admin = app === "admin";
   const scope = admin ? "admin" : "seller";
@@ -251,6 +252,14 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
 
   useEffect(() => {
     if (app !== "seller") return;
+    const beat = () => { void fetch("/api/seller/shop/heartbeat", { method: "POST" }).catch(() => undefined); };
+    beat();
+    const timer = setInterval(beat, 120_000);
+    return () => clearInterval(timer);
+  }, [app]);
+
+  useEffect(() => {
+    if (app !== "seller") return;
     let alive = true;
     void (async () => {
       try {
@@ -274,6 +283,20 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
           if (!alive) return;
           if (payload?.user) {
             if (!canAccessWorkspace(app, payload.user.role)) {
+              // Shop staff (own CUSTOMER account) may enter the seller shell
+              // for their shop only — never /admin. Server guards data.
+              if (app === "seller" && payload.user.role === "CUSTOMER") {
+                const shopsRes = await fetch("/api/seller/shop/my-shops", { cache: "no-store" }).catch(() => null);
+                const shops = shopsRes?.ok ? await shopsRes.json().catch(() => ({})) : {};
+                if (Array.isArray(shops.staffShops) && shops.staffShops.length) {
+                  const shop = shops.staffShops[0];
+                  const roleBn: Record<string, string> = { MANAGER: "ম্যানেজার", ORDER: "অর্ডার কর্মী", PRODUCT: "পণ্য কর্মী", CHAT: "চ্যাট কর্মী", FINANCE: "হিসাব কর্মী", CUSTOM: "কাস্টম" };
+                  setStaffLabel(`${shop.storeName} · কর্মচারী: ${payload.user.name ?? payload.user.email ?? ""} (${roleBn[shop.rolePreset] ?? shop.rolePreset})`);
+                  setSession({ role: payload.user.role, email: payload.user.email ?? null, isSuperAdmin: false });
+                  setAuthChecked(true);
+                  return;
+                }
+              }
               window.location.assign("/");
               return;
             }
@@ -537,7 +560,7 @@ export function WorkspaceShell({ app, children }: { app: WorkspaceApp; children:
               </button>
               <span className="hidden text-right xl:block" title={session.email ?? undefined}>
                 <span className="block text-[10px] font-bold uppercase tracking-[.08em] text-[#282C3F]">
-                  {session.isSuperAdmin ? "SUPER ADMIN" : session.role}
+                  {staffLabel || (session.isSuperAdmin ? "SUPER ADMIN" : session.role)}
                 </span>
                 <span className="block max-w-[160px] truncate text-[10px] text-[#5F636E]">{session.email ?? "Signed in"}</span>
               </span>

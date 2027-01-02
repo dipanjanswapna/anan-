@@ -24,6 +24,26 @@ export class HealthController {
     };
   }
 
+  /** Deep health: DB latency + queue/incident counts (no secrets). */
+  @Get("deep")
+  async deep() {
+    const started = Date.now();
+    let database: string = "ok";
+    try { await this.prisma.$queryRaw`SELECT 1`; } catch { database = "unavailable"; }
+    const [openIncidents, pendingRecovery] = await Promise.all([
+      this.prisma.systemIncident.count({ where: { status: { not: "RESOLVED" } } }).catch(() => -1),
+      this.prisma.recoveryJob.count({ where: { status: { in: ["PENDING", "RUNNING"] } } }).catch(() => -1),
+    ]);
+    return {
+      status: database === "ok" ? "ok" : "degraded",
+      service: "anan-api",
+      database, dbLatencyMs: Date.now() - started,
+      queues: { openIncidents, pendingRecoveryJobs: pendingRecovery },
+      mediaStorage: evaluateMediaStorage(process.env).driver,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   @Get("ready")
   async readiness() {
     // KI-091 plan item 8: production with local-only media storage is

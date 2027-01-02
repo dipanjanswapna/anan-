@@ -6,6 +6,8 @@ import { StoreAuth } from "../stores/store-auth.service";
 import { effectiveCommissionRate } from "./commission-rate";
 import { deliveryPoolSettlement, carryForward } from "./money-invariants";
 import { reconcileOrder, type ReconMismatch } from "./reconciliation";
+import { staffCan } from "../stores/staff-rules";
+import { ForbiddenException } from "@nestjs/common";
 import { lockSellerBalance, payoutCoveragePaisa, payoutEligibleEntryWhere } from "./seller-balance";
 import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
 import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../customers/customer-session";
@@ -368,6 +370,7 @@ export class SellerFinanceService {
 
   async summary(authorization?: string) {
     const seller = await this.auth.seller(authorization);
+    if (!staffCan(seller, "finance", "view")) throw new ForbiddenException("Finance is hidden for your staff role. / আপনার ভূমিকায় হিসাব দেখা যাবে না।");
     await this.backfill(seller.id);
     const now = new Date();
     const [entries, payouts, deliveredCount, byKind, pending, available, inReview, paid, codSettled, monthlyRows] = await Promise.all([
@@ -514,6 +517,7 @@ export class SellerFinanceService {
    */
   async splits(authorization?: string) {
     const seller = await this.auth.seller(authorization);
+    if (!staffCan(seller, "finance", "view")) throw new ForbiddenException("Finance is hidden for your staff role. / আপনার ভূমিকায় হিসাব দেখা যাবে না।");
     await this.backfill(seller.id);
     const orders = await this.prisma.sellerOrder.findMany({
       where: { sellerId: seller.id, status: "DELIVERED" },
@@ -590,6 +594,7 @@ export class SellerFinanceService {
     input: { method: string; accountReference: string; note?: string },
   ) {
     const seller = await this.auth.seller(authorization);
+    if (!seller.isOwner) throw new ForbiddenException("Only the shop owner can request payout or change payout account. / শুধু দোকানের মালিক পেআউট করতে পারবেন।");
     const method = String(input.method ?? "").toUpperCase();
     if (!PAYOUT_METHODS.includes(method as typeof PAYOUT_METHODS[number])) {
       throw new BadRequestException("Choose bKash, Nagad, Rocket or bank transfer.");

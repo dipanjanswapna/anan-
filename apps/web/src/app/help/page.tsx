@@ -103,7 +103,7 @@ export default async function HelpPage() {
           </nav>
           <p className="mt-4 text-[10px] font-bold uppercase tracking-[.2em] text-brand-600">Here when you need us</p>
           <h1 className="mt-2 text-3xl font-extrabold tracking-[-1.2px] text-[#26183c] sm:text-[40px]">Help centre</h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f849e]">Straight answers about shopping, delivery, payment, returns and how ANAN reviews sellers and products.</p>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-[#8f849e]">Straight answers about shopping, delivery, payment, returns and how ANAN reviews sellers and products. সাহায্য কেন্দ্র — ডেলিভারি ফি ও সময় পোস্টকোড অনুযায়ী চেকআউটে নিশ্চিত হয়; রিটার্নের সময়সীমা ডেলিভারির পর থেকে গণনা হয় (বর্তমান নিয়ম অ্যাকাউন্টে দেখুন)। Last updated: 3 January 2027.</p>
         </div>
       </section>
 
