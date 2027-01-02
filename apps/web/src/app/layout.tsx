@@ -9,6 +9,7 @@ import { ConfirmDialogHost } from "@/components/confirm-dialog";
 import { CookieConsentBanner } from "@/components/cookie-consent-banner";
 import { AppProviders } from "@/components/providers/app-providers";
 import { ToastHost } from "@/components/toast";
+import { OfflineBanner } from "@/components/offline-banner";
 import "@openuidev/react-ui/styles/index.css";
 import "./globals.css";
 
@@ -60,6 +61,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#content" className="skip-link">Skip to main content</a>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(organizationStructuredData) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(websiteStructuredData) }} />
+        <OfflineBanner />
         <CmsAnnouncementBar />
         <MetaPixel />
         <AnalyticsTracker />

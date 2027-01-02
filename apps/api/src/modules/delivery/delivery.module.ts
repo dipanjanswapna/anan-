@@ -33,6 +33,8 @@ import { AdminLocationMappingController } from "./location-mapping.controller";
 import { AdminPickupService } from "./admin-pickup.service";
 import { AdminPickupController } from "./admin-pickup.controller";
 import { SundarbanService } from "./sundarban/sundarban.service";
+import { DeliveryConfirmationService } from "./delivery-confirmation.service";
+import { AdminDeliveryConfirmationController, DeliveryConfirmationController } from "./delivery-confirmation.controller";
 import { SellerSundarbanController, AdminSundarbanController } from "./sundarban/sundarban.controller";
 
 @Module({
@@ -47,6 +49,8 @@ import { SellerSundarbanController, AdminSundarbanController } from "./sundarban
     AdminPickupController,
     SellerSundarbanController,
     AdminSundarbanController,
+    DeliveryConfirmationController,
+    AdminDeliveryConfirmationController,
     DeliveryController,
     SellerDeliveryController,
     BuyerDeliveryController,
@@ -74,7 +78,8 @@ import { SellerSundarbanController, AdminSundarbanController } from "./sundarban
     LocationMappingService,
     AdminPickupService,
     SundarbanService,
+    DeliveryConfirmationService,
   ],
-  exports: [DeliveryService, DeliverySystemService, SellerCouriersService, CourierPermissionsService],
+  exports: [DeliveryService, DeliverySystemService, SellerCouriersService, CourierPermissionsService, DeliveryConfirmationService],
 })
 export class DeliveryModule {}

@@ -1457,6 +1457,7 @@ model SellerOrder {
   returnRequest               ReturnRequest?
   codSettlement               CodSettlement?
   ledgerEntries               SellerLedgerEntry[]
+  deliveryConfirmation        DeliveryConfirmation?
 
   @@unique([orderId, sellerId])
   @@index([sellerId, status, createdAt])
@@ -5892,4 +5893,42 @@ model RecoveryJob {
   @@index([status, availableAt])
   @@index([operation, createdAt])
   @@index([relatedEntityType, relatedEntityId])
+}
+
+enum DeliveryConfirmationStatus {
+  PENDING
+  COURIER_DELIVERED
+  PIN_CONFIRMED
+  CUSTOMER_CONFIRMED
+  AUTO_CONFIRMED
+  ADMIN_CONFIRMED
+  DISPUTED
+}
+
+/// Delivery confirmation: PIN to customer at out-for-delivery, customer
+/// confirm/dispute, auto-confirm after admin hours. Payable + points release
+/// only from a confirmed state; DISPUTED freezes both.
+model DeliveryConfirmation {
+  id               String                     @id @default(cuid())
+  sellerOrderId    String                     @unique
+  status           DeliveryConfirmationStatus @default(PENDING)
+  pinHash          String?
+  /// Plain PIN shown only to the order owner in-app; cleared on confirm/dispute.
+  customerPin      String?
+  pinExpiresAt     DateTime?
+  pinAttempts      Int                        @default(0)
+  pinIssuedAt      DateTime?
+  courierDeliveredAt DateTime?
+  confirmedAt      DateTime?
+  confirmedBy      String?
+  disputeReason    String?
+  disputedAt       DateTime?
+  codCollectedPaisa BigInt?
+  photoUrl         String?
+  adminReason      String?
+  createdAt        DateTime                   @default(now())
+  updatedAt        DateTime                   @updatedAt
+  sellerOrder      SellerOrder                @relation(fields: [sellerOrderId], references: [id], onDelete: Restrict)
+
+  @@index([status, courierDeliveredAt])
 }
