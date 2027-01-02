@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import Image from "next/image";
 import { FileText, Upload } from "lucide-react";
 
@@ -90,7 +91,7 @@ export function AdminMediaManagement() {
   }
 
   async function permanentDelete(id: string) {
-    if (!window.confirm("Permanently delete this file? This cannot be undone.")) return;
+    if (!(await confirmAction({ title: "Permanently delete this file?", message: "This cannot be undone.", confirmLabel: "Delete file", danger: true, typeToConfirm: "DELETE" }))) return;
     setBusy(id); setError(""); setMessage("");
     try {
       await api(`/api/media/assets/${id}`, { method: "DELETE" });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { confirmAction } from "@/components/confirm-dialog";
 import { History, RotateCcw } from "lucide-react";
 import { formatDateTime, prettyStatus } from "@/lib/format";
 
@@ -95,7 +96,7 @@ export function ProductVersions({
   }, [load, refreshKey]);
 
   async function restore(version: number) {
-    if (!window.confirm(`Restore this listing to version V${version}? The current details will be replaced.`)) return;
+    if (!(await confirmAction({ title: `Restore version V${version}?`, message: "The current details will be replaced.", confirmLabel: "Restore version" }))) return;
     setBusyVersion(version);
     setError("");
     try {

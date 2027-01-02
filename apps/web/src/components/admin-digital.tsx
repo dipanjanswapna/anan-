@@ -644,7 +644,7 @@ export function AdminDigital() {
                     // same product twice, so the API refuses until the operator
                     // confirms they asked the supplier.
                     const unsafe = detail.items?.some((item) => String(item.lastError ?? "").startsWith("SUPPLIER_MAY_HAVE_DELIVERED:"));
-                    if (unsafe && !window.confirm("A supplier call may already have delivered this item. Did you check with the supplier that nothing was delivered?")) return;
+                    if (unsafe && !(await confirmAction({ title: "Supplier may have delivered", message: "Did you check with the supplier that nothing was delivered?", confirmLabel: "Yes, checked — retry", danger: true }))) return;
                     await api(`orders/${detail.id}/retry`, { method: "POST", body: JSON.stringify({ confirmSupplierChecked: Boolean(unsafe) }) });
                     await openOrder(detail.id);
                   }, "Fulfilment retried.")}
