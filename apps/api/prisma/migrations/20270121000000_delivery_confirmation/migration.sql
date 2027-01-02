@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS "DeliveryConfirmation" (
   "confirmedAt" TIMESTAMP(3), "confirmedBy" TEXT, "disputeReason" TEXT, "disputedAt" TIMESTAMP(3),
   "codCollectedPaisa" BIGINT, "photoUrl" TEXT, "adminReason" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL,
   CONSTRAINT "DeliveryConfirmation_pkey" PRIMARY KEY ("id"));
 CREATE UNIQUE INDEX IF NOT EXISTS "DeliveryConfirmation_sellerOrderId_key" ON "DeliveryConfirmation"("sellerOrderId");
 CREATE INDEX IF NOT EXISTS "DeliveryConfirmation_status_courierDeliveredAt_idx" ON "DeliveryConfirmation"("status","courierDeliveredAt");
