@@ -29,6 +29,12 @@ export const PAISA_PER_POINT_VALUE = 1n;
 export class LoyaltyService {
   /** Credit points for a delivered seller order, exactly once. */
   async creditDelivered(tx: Prisma.TransactionClient, sellerOrderId: string, userId: string, spendPaisa: bigint) {
+    // Points earn only after delivery confirmation (dispute freezes points).
+    const confirmation = await (tx as { deliveryConfirmation?: { findUnique?: unknown } }).deliveryConfirmation?.findUnique
+      ? await tx.deliveryConfirmation.findUnique({ where: { sellerOrderId }, select: { status: true } }).catch(() => null)
+      : null;
+    if (confirmation && !["PIN_CONFIRMED", "CUSTOMER_CONFIRMED", "AUTO_CONFIRMED", "ADMIN_CONFIRMED"].includes(confirmation.status))
+      return { credited: false, points: 0 };
     const marked = await tx.sellerOrder.updateMany({
       where: { id: sellerOrderId, loyaltyCreditedAt: null },
       data: { loyaltyCreditedAt: new Date() },

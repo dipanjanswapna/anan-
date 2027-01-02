@@ -89,6 +89,14 @@ export class SellerFinanceService {
       select: { sellerId: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, loyaltySellerBornePaisa: true, deliveryFeePaisa: true, commissionRateBps: true, status: true },
     });
     if (!order || order.status !== "DELIVERED") return { posted: false, reason: "not-delivered" };
+    // Delivery-confirmation gate: payable releases only after PIN/customer/
+    // auto/admin confirmation. Legacy orders without a confirmation row keep
+    // the old behaviour; DISPUTED freezes payout.
+    const confirmation = await (tx as { deliveryConfirmation?: { findUnique?: unknown } }).deliveryConfirmation?.findUnique
+      ? await tx.deliveryConfirmation.findUnique({ where: { sellerOrderId }, select: { status: true } }).catch(() => null)
+      : null;
+    if (confirmation && !["PIN_CONFIRMED", "CUSTOMER_CONFIRMED", "AUTO_CONFIRMED", "ADMIN_CONFIRMED"].includes(confirmation.status))
+      return { posted: false, reason: `awaiting-delivery-confirmation:${confirmation.status}` };
     const existing = await tx.sellerLedgerEntry.findFirst({
       where: { sellerOrderId, kind: "SALE" },
       select: { id: true },
