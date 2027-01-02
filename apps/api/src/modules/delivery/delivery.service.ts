@@ -940,8 +940,8 @@ export class DeliveryService {
         name: input.name,
         kind: input.kind,
         scope: input.scope ?? (input.kind === "MIN_ORDER" ? "WHOLE_SHIPMENT" : "ELIGIBLE_SHARE"),
-        funding: (input.funding as "PLATFORM" | "SELLER" | "SHARED") ?? "PLATFORM",
-        sellerSharePercent: input.sellerSharePercent ?? null,
+        funding: "SELLER", // commission-only rule: free delivery is seller-borne
+        sellerSharePercent: 100,
         allowCouponsOnTop: input.allowCouponsOnTop ?? true,
         thresholdPaisa: input.thresholdPaisa ? BigInt(input.thresholdPaisa) : null,
         minQuantity: input.minQuantity ?? 1,
@@ -985,7 +985,7 @@ export class DeliveryService {
     if (typeof input.thresholdPaisa === "string") data.thresholdPaisa = BigInt(input.thresholdPaisa);
     if (input.maxSubsidyPaisa === null) data.maxSubsidyPaisa = null;
     else if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
-    if (typeof input.funding === "string") data.funding = input.funding;
+    data.funding = "SELLER"; data.sellerSharePercent = 100; // shared/platform funding removed
     if (typeof input.allowCouponsOnTop === "boolean") data.allowCouponsOnTop = input.allowCouponsOnTop;
     if (input.sellerSharePercent === null) data.sellerSharePercent = null;
     else if (typeof input.sellerSharePercent === "number") data.sellerSharePercent = input.sellerSharePercent;
@@ -1038,20 +1038,17 @@ export class DeliveryService {
     };
   }
 
-  /** Seller: create an offer for own products; funding must be seller/shared. */
+  /** Seller: create an offer for own products; funding is always the seller. */
   async createSellerFreeRule(authorization: string | undefined, input: CreateFreeRuleDto) {
     const { seller, userId, sessionId } = await this.sellerContext(authorization);
     if (input.kind !== "PRODUCT") throw new BadRequestException("Sellers can only create product free-delivery offers.");
-    if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
+    if (input.funding === "PLATFORM" || input.funding === "SHARED") throw new BadRequestException({ message: "Free delivery is funded by the seller. ANAN takes commission only.", field: "funding", fieldErrors: [{ field: "funding", messageEn: "Free delivery is seller-funded; shared/platform funding is not available.", messageBn: "ফ্রি ডেলিভারির খরচ সেলার বহন করবেন; shared/platform funding নেই।" }] });
     const productIds = [...new Set((input.targets ?? []).filter((t) => t.kind === "PRODUCT").map((t) => t.targetId))];
     // Validation runs inside the session-guarded write transaction so a
     // session revoked after the upfront check is refused before anything else.
     const rule = await sellerWriteTx(this.prisma, sessionId, async (tx) => {
       if (!productIds.length) {
         throw new BadRequestException({ message: "Pick at least one of your products for free delivery.", field: "products", fieldErrors: [{ field: "products", messageEn: "Pick at least one of your products.", messageBn: "আপনার অন্তত একটি পণ্য বেছে নিন।" }] });
-      }
-      if (input.funding === "SHARED" && (input.sellerSharePercent === undefined || input.sellerSharePercent < 1 || input.sellerSharePercent > 99)) {
-        throw new BadRequestException({ message: "Shared funding needs your share between 1% and 99%.", field: "sellerSharePercent", fieldErrors: [{ field: "sellerSharePercent", messageEn: "Enter your share between 1% and 99%.", messageBn: "আপনার অংশ ১%–৯৯% লিখুন।" }] });
       }
       const owned = await tx.product.count({ where: { id: { in: productIds }, sellerId: seller.id } });
       if (owned !== productIds.length) throw new ForbiddenException("A seller offer may only target the seller's own products.");
@@ -1060,8 +1057,8 @@ export class DeliveryService {
         name: input.name,
         kind: "PRODUCT",
         scope: input.scope ?? "ELIGIBLE_SHARE",
-        funding: (input.funding as "SELLER" | "SHARED") ?? "SELLER",
-        sellerSharePercent: input.sellerSharePercent ?? null,
+        funding: "SELLER",
+        sellerSharePercent: 100,
         minQuantity: input.minQuantity ?? 1,
         minOrderPaisa: input.minOrderPaisa ? BigInt(input.minOrderPaisa) : null,
         maxSubsidyPaisa: input.maxSubsidyPaisa ? BigInt(input.maxSubsidyPaisa) : null,
@@ -1091,7 +1088,7 @@ export class DeliveryService {
     if (typeof input.name === "string") data.name = input.name;
     if (typeof input.maxSubsidyPaisa === "string") data.maxSubsidyPaisa = BigInt(input.maxSubsidyPaisa);
     if (typeof input.funding === "string" && input.funding !== current.funding) {
-      if (input.funding === "PLATFORM") throw new BadRequestException("A seller offer cannot be funded entirely by ANAN. Choose Seller or Shared funding.");
+      if (input.funding === "PLATFORM" || input.funding === "SHARED") throw new BadRequestException({ message: "Free delivery is funded by the seller. ANAN takes commission only.", field: "funding", fieldErrors: [{ field: "funding", messageEn: "Free delivery is seller-funded; shared/platform funding is not available.", messageBn: "ফ্রি ডেলিভারির খরচ সেলার বহন করবেন; shared/platform funding নেই।" }] });
       data.funding = input.funding;
       data.status = "PENDING_APPROVAL";
     }

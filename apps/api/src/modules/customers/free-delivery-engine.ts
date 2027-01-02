@@ -185,14 +185,10 @@ export function eligibleMinimumOrderShare(
   return total;
 }
 
-function splitFunding(amount: bigint, funding: "PLATFORM" | "SELLER" | "SHARED", sellerSharePercent: number | null) {
-  if (funding === "SELLER") return { sellerSharePaisa: amount, platformSharePaisa: 0n, funding: "SELLER" as SubsidyFunding };
-  if (funding === "SHARED") {
-    const percent = sellerSharePercent ?? 50;
-    const sellerShare = (amount * BigInt(Math.min(100, Math.max(0, percent)))) / 100n;
-    return { sellerSharePaisa: sellerShare, platformSharePaisa: amount - sellerShare, funding: "SHARED" as const };
-  }
-  return { sellerSharePaisa: 0n, platformSharePaisa: amount, funding: "PLATFORM" as SubsidyFunding };
+function splitFunding(amount: bigint, _funding: "PLATFORM" | "SELLER" | "SHARED", _sellerSharePercent: number | null) {
+  // OWNER MONEY RULE: free-delivery subsidy is always seller-borne, including
+  // legacy PLATFORM/SHARED rules. Admin takes commission only.
+  return { sellerSharePaisa: amount, platformSharePaisa: 0n, funding: "SELLER" as SubsidyFunding };
 }
 
 function cap(amount: bigint, max: bigint | null) {
@@ -285,7 +281,7 @@ export function priceShipmentDelivery(input: {
       campaignId: null,
       weightSharePaisa: grossFee,
       amountPaisa: amount,
-      funding: split.funding === "SHARED" ? "PLATFORM" : split.funding,
+      funding: split.funding,
       sellerId: input.lines[0]?.sellerId ?? "",
       sellerSharePaisa: split.sellerSharePaisa,
       platformSharePaisa: split.platformSharePaisa,
@@ -310,7 +306,7 @@ export function priceShipmentDelivery(input: {
       campaignId: null,
       weightSharePaisa: weightShare,
       amountPaisa: amount,
-      funding: split.funding === "SHARED" ? (split.sellerSharePaisa > 0n ? "SELLER" : "PLATFORM") : split.funding,
+      funding: split.funding,
       sellerId: input.lines[0]?.sellerId ?? "",
       sellerSharePaisa: split.sellerSharePaisa,
       platformSharePaisa: split.platformSharePaisa,
@@ -359,7 +355,7 @@ export function priceShipmentDelivery(input: {
       campaignId,
       weightSharePaisa: grossFee,
       amountPaisa: amount,
-      funding: split.funding === "SHARED" ? "PLATFORM" : split.funding,
+      funding: split.funding,
       sellerId: input.lines[0]?.sellerId ?? "",
       sellerSharePaisa: split.sellerSharePaisa,
       platformSharePaisa: split.platformSharePaisa,

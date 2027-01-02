@@ -61,7 +61,7 @@ export function toMinOrderRuleInput(rule: PublicDeliveryRuleRow): MinOrderRuleIn
     maxSubsidyPaisa: rule.maxSubsidyPaisa,
     eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
     allowCouponsOnTop: rule.allowCouponsOnTop,
-    funding: (rule.funding === "SELLER" ? "SELLER" : "PLATFORM") as SubsidyFunding,
+    funding: "SELLER" as SubsidyFunding,
   };
 }
 
@@ -120,7 +120,7 @@ export function quotePublicDelivery(input: {
           categoryIds: [],
           maxSubsidyPaisa: null,
           eligibility: [],
-          funding: "PLATFORM",
+          funding: "SELLER",
         }
       : null;
   const policyRule: MinOrderRuleInput | null = input.policyFreeAbovePaisa != null
@@ -156,7 +156,7 @@ export function quotePublicDelivery(input: {
     productRules,
     couponShippingPercent: 0,
     couponCampaignId: null,
-    couponFunding: "PLATFORM",
+    couponFunding: "SELLER",
     weightFeePerStepPaisa: stepFee,
     includedWeightGrams: input.includedWeightGrams ?? 1000,
     maxGrossFeePaisa: input.maxGrossFeePaisa ?? null,

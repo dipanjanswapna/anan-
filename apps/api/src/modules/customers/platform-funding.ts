@@ -1,12 +1,11 @@
 /**
- * Split a cart discount into "seller funded" and "platform funded" parts.
- *
- * The pricing engine returns one aggregated discount per line and one
- * application per applied campaign. A campaign owned by a seller
- * (`sellerProfileId` set) is paid by that seller, so the line value the seller
- * earns already excludes it. A campaign owned by the platform, and any loyalty
- * point redemption, is paid by ANAN: the seller must still earn the full price,
- * so that part is added back to the seller's commission base.
+ * OWNER MONEY RULE (2027-01-03): Admin/ANAN takes COMMISSION ONLY and has no
+ * other money relationship. Every discount — seller coupon, admin/platform
+ * coupon allocated to the order's sellers, and loyalty redemption — is borne
+ * by the seller(s). Nothing is added back to the seller's commission base;
+ * the base is the net merchandise value after those seller-borne discounts.
+ * `platformFundedShare` therefore always returns 0n (kept so existing callers
+ * and the immutable order snapshot column stay readable for old orders).
  */
 export type FundingApplication = {
   campaignId: string;
@@ -50,25 +49,14 @@ function allocate(amountPaisa: bigint, weights: Array<{ key: string; weight: big
  * discount so the seller base can never exceed the catalogue price.
  */
 export function platformFundedShare(
-  applications: FundingApplication[],
-  platformCampaignIds: ReadonlySet<string>,
-  lines: FundingLine[],
+  _applications: FundingApplication[],
+  _platformCampaignIds: ReadonlySet<string>,
+  _lines: FundingLine[],
 ): bigint {
-  if (!lines.length) return 0n;
-  const byKey = new Map(lines.map((line) => [line.key, line]));
-  let total = 0n;
-  for (const application of applications) {
-    if (!platformCampaignIds.has(application.campaignId) || application.amountPaisa <= 0n) continue;
-    const targets = application.lineKeys
-      .map((key) => byKey.get(key))
-      .filter((line): line is FundingLine => Boolean(line) && (line as FundingLine).lineTotalPaisa > 0n);
-    if (!targets.length) continue;
-    const share = allocate(application.amountPaisa, targets.map((line) => ({ key: line.key, weight: line.lineTotalPaisa })));
-    for (const line of targets) {
-      const part = share.get(line.key) ?? 0n;
-      if (part > 0n) total += part;
-    }
-  }
-  const groupDiscount = lines.reduce((sum, line) => sum + line.discountPaisa, 0n);
-  return total > groupDiscount ? groupDiscount : total;
+  return 0n;
+}
+
+/** Largest-remainder allocation; paisa remainder goes to the earliest sellers deterministically. */
+export function allocateSellerBorne(amountPaisa: bigint, weights: Array<{ key: string; weight: bigint }>): Map<string, bigint> {
+  return allocate(amountPaisa, weights);
 }

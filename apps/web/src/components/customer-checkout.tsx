@@ -973,13 +973,14 @@ export function CustomerCheckout() {
                   ))}
                 </div>
                 <div className="mt-4 border-t border-[#EAEAEC] pt-3">
-                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Coupon code</label>
+                  <label htmlFor="checkout-promo" className="text-[10px] font-bold uppercase tracking-[.1em] text-[#5F636E]">Coupon code · কুপন কোড</label>
+                  <p className="mt-0.5 text-[10px] text-[#94969F]">Coupon discount is borne by the seller(s) of your order. · কুপনের ছাড় অর্ডারের সেলার বহন করেন।</p>
                   <div className="mt-1.5 flex gap-1.5">
                     <input
                       id="checkout-promo"
                       value={promoInput}
                       onChange={(event) => setPromoInput(event.target.value.toUpperCase())}
-                      placeholder="e.g. AIWELCOME"
+                      placeholder="কুপন কোড লিখুন"
                       maxLength={40}
                       className="h-10 min-w-0 flex-1 rounded-[8px] border border-[#E4E4E9] bg-white px-3 font-mono text-[12px] text-[#282C3F] outline-none transition placeholder:text-[#94969F] focus:border-[#FF89A9] focus:ring-4 focus:ring-[#FFF0F4]"
                     />
@@ -1081,11 +1082,7 @@ export function CustomerCheckout() {
                               {seller.subsidy && seller.subsidy.amountPaisa !== "0" ? (
                                 <span className="block text-[9.5px] font-bold text-[#0b6b56]">
                                   Waived {formatTaka(seller.subsidy.amountPaisa)} — funded by{" "}
-                                  {seller.subsidy.funding === "SELLER"
-                                    ? "the seller"
-                                    : seller.subsidy.funding === "SHARED"
-                                      ? `seller ${formatTaka(seller.subsidy.sellerSharePaisa ?? "0")} + ANAN ${formatTaka(seller.subsidy.platformSharePaisa ?? "0")}`
-                                      : "ANAN"}
+the seller (সেলার বহন করছেন)
                                 </span>
                               ) : null}
                             </dt>

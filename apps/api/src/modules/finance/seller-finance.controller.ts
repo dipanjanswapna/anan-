@@ -88,6 +88,20 @@ export class AdminFinanceController {
     return this.finance.courierPayable(authorization, limit ? Number(limit) : undefined);
   }
 
+  @Get("reconciliation")
+  reconciliation(@Headers("authorization") authorization?: string, @Query("limit") limit?: string) {
+    return this.finance.reconciliation(authorization, limit ? Number(limit) : undefined);
+  }
+
+  @Post("adjustment")
+  @UseGuards(AdminStepUpGuard)
+  adjustment(
+    @Headers("authorization") authorization: string | undefined,
+    @Body() input: { sellerId: string; sellerOrderId?: string; amountPaisa: string; reason: string; confirm: string; reference?: string },
+  ) {
+    return this.finance.postAdjustment(authorization, input);
+  }
+
   @Post("ledger-repair")
   repairLedger(
     @Headers("authorization") authorization: string | undefined,

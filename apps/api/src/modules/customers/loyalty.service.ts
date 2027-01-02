@@ -23,7 +23,7 @@ import { pointsForDeliveredSpend, loyaltyTierForSpend } from "./loyalty-policy";
 export const POINTS_PER_TAKA = 1;
 
 /** Paisa value of one loyalty point. 100 points = ৳1. */
-export const PAISA_PER_POINT_VALUE = 100n;
+export const PAISA_PER_POINT_VALUE = 1n;
 
 @Injectable()
 export class LoyaltyService {
