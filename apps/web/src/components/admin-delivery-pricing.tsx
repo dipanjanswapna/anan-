@@ -62,8 +62,7 @@ export function AdminDeliveryPricing() {
   const [name, setName] = useState("");
   const [threshold, setThreshold] = useState("");
   const [maxSubsidy, setMaxSubsidy] = useState("");
-  const [funding, setFunding] = useState<"PLATFORM" | "SELLER" | "SHARED">("PLATFORM");
-  const [sellerShare, setSellerShare] = useState("50");
+  const funding = "SELLER" as const; // commission-only: free delivery is seller-borne
   const [scope, setScope] = useState<"WHOLE_SHIPMENT" | "ELIGIBLE_SHARE">("ELIGIBLE_SHARE");
   const [minQuantity, setMinQuantity] = useState("1");
   const [productIds, setProductIds] = useState("");
@@ -138,7 +137,7 @@ export function AdminDeliveryPricing() {
         kind,
         scope: kind === "MIN_ORDER" ? "WHOLE_SHIPMENT" : scope,
         funding,
-        sellerSharePercent: funding === "SHARED" ? Number(sellerShare) || 50 : undefined,
+        sellerSharePercent: 100,
         maxSubsidyPaisa: maxSubsidy.trim() ? takaToPaisa(maxSubsidy) : undefined,
         divisions: divisions.split(/[,\s]+/).map((v) => v.trim()).filter(Boolean),
         targets,
@@ -285,14 +284,7 @@ export function AdminDeliveryPricing() {
                 <label className={labelClass}>Category IDs (comma separated)<input value={categoryIds} onChange={(e) => setCategoryIds(e.target.value)} className={field} /></label>
               </>
             )}
-            <label className={labelClass}>Funding
-              <select value={funding} onChange={(e) => setFunding(e.target.value as "PLATFORM" | "SELLER" | "SHARED")} className={field}>
-                <option value="PLATFORM">ANAN pays</option>
-                <option value="SELLER">Seller pays</option>
-                <option value="SHARED">Shared</option>
-              </select>
-            </label>
-            {funding === "SHARED" && <label className={labelClass}>Seller share %<input value={sellerShare} onChange={(e) => setSellerShare(e.target.value)} className={field} inputMode="numeric" /></label>}
+            <p className="rounded-lg bg-[#FFF7ED] px-3 py-2 text-[11.5px] font-semibold text-[#9A3412]">Funding: seller pays 100% · ফ্রি ডেলিভারির খরচ সেলার বহন করবেন (ANAN শুধু commission নেয়)</p>
             <label className={labelClass}>Max subsidy per shipment (৳, blank = fee)<input value={maxSubsidy} onChange={(e) => setMaxSubsidy(e.target.value)} className={field} inputMode="decimal" /></label>
             <label className={labelClass}>Divisions (comma separated, blank = all)<input value={divisions} onChange={(e) => setDivisions(e.target.value)} className={field} placeholder="Dhaka, Chattogram" /></label>
           </div>
@@ -308,7 +300,7 @@ export function AdminDeliveryPricing() {
                   <p className="text-[13px] font-bold text-[#282C3F]">{rule.name} <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${rule.isActive && (rule.status ?? "ACTIVE") === "ACTIVE" ? "bg-emerald-100 text-emerald-700" : (rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "bg-amber-100 text-amber-800" : "bg-[#F5F5F6] text-[#535766]"}`}>{(rule.status ?? "ACTIVE") === "PENDING_APPROVAL" ? "Pending approval" : (rule.status ?? "ACTIVE") === "REJECTED" ? "Rejected" : rule.isActive ? "Active" : "Paused"}</span></p>
                   <p className="text-[11.5px] text-[#535766]">
                     {rule.kind === "MIN_ORDER" ? `Free over ${formatTaka(rule.thresholdPaisa ?? "0")}` : `${rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment" : "Eligible share"} · qty ${rule.minQuantity}`}
-                    {" · "}{rule.funding}{rule.funding === "SHARED" && rule.sellerSharePercent !== null ? ` (${rule.sellerSharePercent}% seller)` : ""}
+                    {" · Seller-funded (সেলার বহন করেন)"}
                     {rule.maxSubsidyPaisa ? ` · max ${formatTaka(rule.maxSubsidyPaisa)}` : ""}
                     {rule.divisions.length ? ` · ${rule.divisions.join(", ")}` : ""}
                   </p>

@@ -40,8 +40,7 @@ export function SellerFreeDelivery() {
   const [results, setResults] = useState<PickedProduct[]>([]);
   const [picked, setPicked] = useState<PickedProduct[]>([]);
   const [scope, setScope] = useState<"WHOLE_SHIPMENT" | "ELIGIBLE_SHARE">("ELIGIBLE_SHARE");
-  const [funding, setFunding] = useState<"SELLER" | "SHARED">("SELLER");
-  const [sellerShare, setSellerShare] = useState("50");
+  const funding = "SELLER" as const;
   const [minQuantity, setMinQuantity] = useState("1");
   const [maxSubsidy, setMaxSubsidy] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -78,10 +77,6 @@ export function SellerFreeDelivery() {
     if (!picked.length) next.products = "Pick at least one product below. / অন্তত একটি পণ্য বেছে নিন।";
     const qty = Number.parseInt(minQuantity, 10);
     if (!Number.isInteger(qty) || qty < 1) next.minQuantity = "Minimum quantity must be 1 or more.";
-    if (funding === "SHARED") {
-      const share = Number.parseInt(sellerShare, 10);
-      if (!Number.isInteger(share) || share < 1 || share > 99) next.sellerSharePercent = "Your share must be between 1% and 99%.";
-    }
     if (maxSubsidy.trim() && !(Number.parseFloat(maxSubsidy) > 0)) next.maxSubsidyPaisa = "Enter a cap in taka, or leave blank for no cap.";
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -91,7 +86,7 @@ export function SellerFreeDelivery() {
       body: JSON.stringify({
         name: name.trim() || `Free delivery — ${picked[0].nameEn}`,
         kind: "PRODUCT", scope, funding,
-        sellerSharePercent: funding === "SHARED" ? Number.parseInt(sellerShare, 10) : undefined,
+        sellerSharePercent: 100,
         minQuantity: qty,
         maxSubsidyPaisa: maxSubsidy.trim() ? toPaisa(maxSubsidy) : undefined,
         targets: picked.map((p) => ({ kind: "PRODUCT", targetId: p.id, mode: "INCLUDE" })),
@@ -177,19 +172,7 @@ export function SellerFreeDelivery() {
           </select>
           <span className="mt-1 block text-[11px] font-normal text-[#5F636E]">{scope === "ELIGIBLE_SHARE" ? "Only this product's share of the parcel fee is waived." : "The whole parcel fee is waived when this product is in the cart."}</span>
         </label>
-        <label className={labelClass}>Who funds it / কে বহন করবে
-          <select value={funding} onChange={(e) => setFunding(e.target.value as typeof funding)} className={fieldClass()}>
-            <option value="SELLER">I fund it (deducted from my payable)</option>
-            <option value="SHARED">Shared with ANAN (Admin approves the split)</option>
-          </select>
-        </label>
-        {funding === "SHARED" ? (
-          <label className={labelClass}>My share %
-            <input value={sellerShare} onChange={(e) => setSellerShare(e.target.value)} inputMode="numeric"
-              aria-invalid={Boolean(errors.sellerSharePercent)} className={fieldClass(Boolean(errors.sellerSharePercent))} />
-            <FieldError message={errors.sellerSharePercent} />
-          </label>
-        ) : null}
+        <p className="rounded-lg bg-[#FFF7ED] px-3 py-2 text-[11.5px] font-semibold text-[#9A3412]">আপনি ১০০% বহন করবেন — payable থেকে কাটা হবে। ANAN শুধু commission নেয়, shared funding নেই।</p>
         <label className={labelClass}>Minimum quantity / সর্বনিম্ন পরিমাণ
           <input value={minQuantity} onChange={(e) => setMinQuantity(e.target.value)} inputMode="numeric"
             aria-invalid={Boolean(errors.minQuantity)} className={fieldClass(Boolean(errors.minQuantity))} />
@@ -221,7 +204,7 @@ export function SellerFreeDelivery() {
                   </p>
                   <p className="mt-1 text-[11.5px] text-[#535766]">
                     {rule.scope === "WHOLE_SHIPMENT" ? "Whole shipment free" : "Eligible share only"} ·{" "}
-                    {rule.funding === "SHARED" ? `Shared — you fund ${rule.sellerSharePercent ?? 50}%` : "You fund it"} ·{" "}
+                    {"You fund it 100%"} ·{" "}
                     min qty {rule.minQuantity}
                     {rule.maxSubsidyPaisa ? ` · cap ${taka(rule.maxSubsidyPaisa)}/shipment` : " · no cap"}
                   </p>

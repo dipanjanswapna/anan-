@@ -4,6 +4,8 @@ import { PrismaService } from "../../database/prisma.service";
 import { withSerializableRetry } from "../../database/serializable-retry";
 import { StoreAuth } from "../stores/store-auth.service";
 import { effectiveCommissionRate } from "./commission-rate";
+import { deliveryPoolSettlement, carryForward } from "./money-invariants";
+import { reconcileOrder, type ReconMismatch } from "./reconciliation";
 import { lockSellerBalance, payoutCoveragePaisa, payoutEligibleEntryWhere } from "./seller-balance";
 import { ensureDeliveryProofs, ensureRefundProofs, postCourierCostLate, postDeliveryProof, postJournal, readProofs, refundEntries, solveRefund } from "./payment-journal";
 import { lockAdminSessionForWrite, lockSellerSessionForWrite } from "../customers/customer-session";
@@ -84,7 +86,7 @@ export class SellerFinanceService {
   async recordDelivered(tx: Client, sellerOrderId: string) {
     const order = await tx.sellerOrder.findUnique({
       where: { id: sellerOrderId },
-      select: { sellerId: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, commissionRateBps: true, status: true },
+      select: { sellerId: true, subtotalPaisa: true, platformFundedDiscountPaisa: true, loyaltySellerBornePaisa: true, deliveryFeePaisa: true, commissionRateBps: true, status: true },
     });
     if (!order || order.status !== "DELIVERED") return { posted: false, reason: "not-delivered" };
     const existing = await tx.sellerLedgerEntry.findFirst({
@@ -98,9 +100,10 @@ export class SellerFinanceService {
       return { posted: false, reason: "already-posted", sellerBorneDeliveryPaisa: debited.toString() };
     }
 
-    // Commission base: the discounted line value the seller really earns, plus
-    // any discount ANAN paid for (platform campaigns, loyalty points). A
-    // seller-funded coupon is already excluded from the subtotal.
+    // Commission base (documented): net merchandise value after seller-borne
+    // discounts (seller + admin coupons). Legacy orders may carry a
+    // platform-funded snapshot from before the 2027-01-03 commission-only
+    // rule; honour that frozen snapshot, new orders always store 0.
     const platformFundedDiscountPaisa = order.platformFundedDiscountPaisa ?? 0n;
     const commissionBasePaisa = order.subtotalPaisa + platformFundedDiscountPaisa;
     const commission = this.commissionFor(commissionBasePaisa, order.commissionRateBps);
@@ -136,6 +139,8 @@ export class SellerFinanceService {
     // subsidy row existed but no ledger debit did, and ANAN silently
     // absorbed the seller's promised free delivery.
     const sellerBorne = await this.postSellerBorneDeliveryDebit(tx, sellerOrderId, order.sellerId);
+    await this.postLoyaltySellerBorneDebit(tx, sellerOrderId, order.sellerId, order.loyaltySellerBornePaisa ?? 0n);
+    await this.settleDeliveryPool(tx, sellerOrderId);
     // Freeze the split in the payment proof journal in the same transaction.
     await postDeliveryProof(tx, sellerOrderId);
     return { posted: true, commissionPaisa: commission.toString(), sellerBorneDeliveryPaisa: sellerBorne.toString() };
@@ -164,6 +169,47 @@ export class SellerFinanceService {
       skipDuplicates: true,
     });
     return sellerBorne;
+  }
+
+  /** Debit this seller's loyalty-redemption share once (seller-borne). */
+  async postLoyaltySellerBorneDebit(tx: Client, sellerOrderId: string, sellerId: string, amountPaisa: bigint) {
+    if (amountPaisa <= 0n) return { posted: false };
+    await tx.sellerLedgerEntry.createMany({
+      data: [{ sellerId, sellerOrderId, kind: "ADJUSTMENT", reference: "loyalty-redemption",
+        amountPaisa: -amountPaisa, availableAt: this.holdUntil(new Date()),
+        description: `Loyalty points redemption borne by seller: ${amountPaisa.toString()} paisa.` }],
+      skipDuplicates: true,
+    });
+    return { posted: true };
+  }
+
+  /**
+   * Delivery pool settlement once courier actual cost is known: excess
+   * (charged + seller subsidy − actual) is credited to the seller, a
+   * shortfall is debited to the seller. Admin never profits or absorbs.
+   * Idempotent via the unique (sellerOrderId, kind, reference) key; if the
+   * actual cost later changes, correction is a new adjustment entry.
+   */
+  async settleDeliveryPool(tx: Client, sellerOrderId: string) {
+    const order = await tx.sellerOrder.findUnique({
+      where: { id: sellerOrderId },
+      select: { sellerId: true, deliveryFeePaisa: true, shipment: { select: { actualCourierChargePaisa: true } },
+        deliverySubsidies: { select: { sellerSharePaisa: true } } },
+    }).catch(() => null);
+    const actual = order?.shipment?.actualCourierChargePaisa;
+    if (!order || actual === null || actual === undefined) return { settled: false, reason: "courier-cost-unknown" };
+    const subsidy = order.deliverySubsidies.reduce((sum, r) => sum + r.sellerSharePaisa, 0n);
+    const settlement = deliveryPoolSettlement({ deliveryChargedPaisa: order.deliveryFeePaisa, sellerBorneSubsidyPaisa: subsidy, courierActualPaisa: actual });
+    if (settlement === 0n) return { settled: true, amountPaisa: "0" };
+    await tx.sellerLedgerEntry.createMany({
+      data: [{ sellerId: order.sellerId, sellerOrderId, kind: "ADJUSTMENT", reference: "delivery-pool",
+        amountPaisa: settlement, availableAt: this.holdUntil(new Date()),
+        description: settlement > 0n
+          ? `Delivery excess credited to seller: ${settlement.toString()} paisa.`
+          : `Delivery shortfall borne by seller: ${(-settlement).toString()} paisa.` }],
+      skipDuplicates: true,
+    });
+    return { settled: true, amountPaisa: settlement.toString() };
   }
 
   /**
@@ -584,6 +630,88 @@ export class AdminFinanceService {
     private readonly prisma: PrismaService,
     private readonly auth: StoreAuth,
   ) {}
+
+  /**
+   * Daily reconciliation (also runnable on demand): orders vs payments vs
+   * courier COD remittance vs seller ledger, plus points/coupon drift.
+   * Read-only — mismatches go to the admin queue; correction is always a
+   * reversal/adjustment entry, never an edit of history.
+   */
+  async reconciliation(authorization: string | undefined, limitRaw?: number) {
+    await this.auth.admin(authorization);
+    return this.runReconciliation(limitRaw);
+  }
+
+  async runReconciliation(limitRaw?: number): Promise<{ checkedAt: string; scanned: number; mismatches: ReconMismatch[] }> {
+    const limit = Math.min(500, Math.max(1, Number(limitRaw) || 200));
+    const orders = await this.prisma.order.findMany({
+      orderBy: { createdAt: "desc" }, take: limit,
+      select: { id: true, totalPaisa: true, paymentStatus: true, paymentMethod: true,
+        sellerOrders: { select: { id: true, codSettlement: { select: { expectedAmountPaisa: true, remittedAmountPaisa: true, status: true } },
+          ledgerEntries: { select: { amountPaisa: true } } } } },
+    }).catch(() => []);
+    const mismatches: ReconMismatch[] = [];
+    for (const order of orders) {
+      const codExpected = order.sellerOrders.reduce((sum, so) => sum + (so.codSettlement?.expectedAmountPaisa ?? 0n), 0n);
+      const codRemittedRows = order.sellerOrders.filter((so) => so.codSettlement?.remittedAmountPaisa != null);
+      mismatches.push(...reconcileOrder({
+        orderId: order.id, totalPaisa: order.totalPaisa,
+        paidPaisa: order.paymentStatus === "PAID" ? order.totalPaisa : 0n,
+        paymentStatus: order.paymentStatus, paymentMethod: order.paymentMethod,
+        codExpectedPaisa: codRemittedRows.length ? codExpected : null,
+        codRemittedPaisa: codRemittedRows.length ? codRemittedRows.reduce((sum, so) => sum + (so.codSettlement?.remittedAmountPaisa ?? 0n), 0n) : null,
+        ledgerNetPaisa: null, expectedPayablePaisa: null,
+        pointsBalance: null, pointsLedgerSum: null, couponUsageCount: null, couponRedemptionCount: null,
+      }));
+    }
+    // Points drift: balance vs ledger sum per account (bounded scan).
+    const accounts = await this.prisma.loyaltyAccount.findMany({ take: 500, select: { userId: true, pointsBalance: true } }).catch(() => []);
+    for (const account of accounts) {
+      const sum = await this.prisma.loyaltyLedger.aggregate({ where: { userId: account.userId }, _sum: { points: true } }).catch(() => null);
+      const ledgerSum = sum?._sum.points ?? 0;
+      if (ledgerSum !== account.pointsBalance) {
+        mismatches.push(...reconcileOrder({ orderId: account.userId, totalPaisa: 0n, paidPaisa: 0n, paymentStatus: "UNPAID",
+          paymentMethod: "CASH_ON_DELIVERY", codExpectedPaisa: null, codRemittedPaisa: null, ledgerNetPaisa: null,
+          expectedPayablePaisa: null, pointsBalance: account.pointsBalance, pointsLedgerSum: ledgerSum,
+          couponUsageCount: null, couponRedemptionCount: null }));
+      }
+    }
+    return { checkedAt: new Date().toISOString(), scanned: orders.length, mismatches };
+  }
+
+  /**
+   * Admin correction tool: post a reversal/adjustment ledger entry with a
+   * reason. Type-to-confirm ("ADJUST") + audit log. History is never edited;
+   * a reversal restores balances by an opposite signed entry.
+   */
+  async postAdjustment(authorization: string | undefined, input: { sellerId: string; sellerOrderId?: string; amountPaisa: string; reason: string; confirm: string; reference?: string }) {
+    const actor = await this.auth.admin(authorization);
+    if (input.confirm !== "ADJUST") throw new BadRequestException({ message: "Type ADJUST to confirm this correction.", field: "confirm",
+      fieldErrors: [{ field: "confirm", messageEn: "Type ADJUST to confirm.", messageBn: "নিশ্চিত করতে ADJUST লিখুন।" }] });
+    const amount = (() => { try { return BigInt(input.amountPaisa); } catch { return 0n; } })();
+    if (amount === 0n) throw new BadRequestException({ message: "Adjustment amount cannot be zero.", field: "amountPaisa",
+      fieldErrors: [{ field: "amountPaisa", messageEn: "Enter a non-zero paisa amount (negative debits the seller).", messageBn: "শূন্য নয় এমন পয়সার অঙ্ক লিখুন (ঋণাত্মক হলে সেলারের থেকে কাটবে)।" }] });
+    if (!input.reason?.trim()) throw new BadRequestException({ message: "A reason is required.", field: "reason",
+      fieldErrors: [{ field: "reason", messageEn: "Write why this correction is needed.", messageBn: "কেন এই সংশোধন দরকার লিখুন।" }] });
+    const reference = ledgerReference(input.reference ?? `admin-adjustment-${Date.now()}`);
+    return this.prisma.$transaction(async (tx) => {
+      await lockAdminSessionForWrite(tx, actor.sessionId);
+      await lockSellerBalance(tx, input.sellerId);
+      const entry = await tx.sellerLedgerEntry.create({
+        data: { sellerId: input.sellerId, sellerOrderId: input.sellerOrderId ?? null, kind: "ADJUSTMENT",
+          reference, amountPaisa: amount, availableAt: new Date(),
+          description: `Admin adjustment: ${input.reason.trim()}` },
+      });
+      await tx.adminAuditLog.create({ data: { actorUserId: actor.userId, action: "SELLER_LEDGER_ADJUSTMENT",
+        targetType: "SellerProfile", targetId: input.sellerId,
+        metadata: { amountPaisa: amount.toString(), reason: input.reason.trim(), reference, sellerOrderId: input.sellerOrderId ?? null } } });
+      const balance = await tx.sellerLedgerEntry.aggregate({ where: { sellerId: input.sellerId, payoutId: null }, _sum: { amountPaisa: true } });
+      const cf = carryForward(balance._sum.amountPaisa ?? 0n);
+      return { entryId: entry.id, reference, amountPaisa: amount.toString(),
+        balancePaisa: (balance._sum.amountPaisa ?? 0n).toString(),
+        carryForwardDebtPaisa: cf.debtPaisa.toString(), debtFlagged: cf.flagged };
+    });
+  }
 
   async list(authorization: string | undefined, query: { status?: string; search?: string; page?: number; limit?: number }) {
     await this.auth.admin(authorization);

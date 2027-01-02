@@ -144,7 +144,7 @@ export class CustomersService {
         nextTier,
         spendToNextTierPaisa: nextThreshold === null ? "0" : (nextThreshold > current.lifetimeSpendPaisa ? nextThreshold - current.lifetimeSpendPaisa : BigInt(0)).toString(),
         earnRule: "1 point for every full ৳100 of delivered merchandise value (after discounts, before delivery; calculated per seller order)",
-        redemptionRule: `100 points = ৳${PAISA_PER_POINT_VALUE / 100n} off at checkout, capped at the goods total after discounts`,
+        redemptionRule: `100 points = ৳${(PAISA_PER_POINT_VALUE * 100n) / 100n} off at checkout, capped at the goods total after discounts. The redemption value is borne by the seller(s) of the order, never by ANAN.`,
         expiryRule: `Points expire ${POINTS_EXPIRY_MONTHS} months after they are earned`,
         pointsExpiryMonths: POINTS_EXPIRY_MONTHS,
         updatedAt: current.updatedAt?.toISOString() ?? null,

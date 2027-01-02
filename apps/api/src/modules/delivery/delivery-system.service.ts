@@ -811,8 +811,8 @@ export class DeliverySystemService {
     const sellerFlat = setting.mode === "OWN_FLAT"
       ? (zone === "INSIDE_DHAKA" ? setting.insideDhakaFeePaisa : setting.outsideDhakaFeePaisa) : null;
     const minOrderRules = [
-      ...(rate.freeAboveSubtotalPaisa !== null ? [{ id: `legacy:${zone}`, thresholdPaisa: rate.freeAboveSubtotalPaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "PLATFORM" as const }] : []),
-      ...(policy.freeAboveSubtotalPaisa !== null ? [{ id: "policy:free-above", thresholdPaisa: policy.freeAboveSubtotalPaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "PLATFORM" as const }] : []),
+      ...(rate.freeAboveSubtotalPaisa !== null ? [{ id: `legacy:${zone}`, thresholdPaisa: rate.freeAboveSubtotalPaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" as const }] : []),
+      ...(policy.freeAboveSubtotalPaisa !== null ? [{ id: "policy:free-above", thresholdPaisa: policy.freeAboveSubtotalPaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" as const }] : []),
       ...(setting.mode === "FREE" ? [{ id: "seller-mode:preview", thresholdPaisa: 0n, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" as const }] : []),
       ...(setting.mode === "FREE_ABOVE" && setting.freeAbovePaisa !== null ? [{ id: "seller-mode:preview", thresholdPaisa: setting.freeAbovePaisa, divisions: [], sellerIds: [], categoryIds: [], maxSubsidyPaisa: null, eligibility: [], funding: "SELLER" as const }] : []),
     ];
@@ -821,7 +821,7 @@ export class DeliverySystemService {
       division: zone,
       feePaisa: sellerFlat ?? rate.feePaisa,
       minOrderRules, productRules: [],
-      couponShippingPercent: 0, couponCampaignId: null, couponFunding: "PLATFORM",
+      couponShippingPercent: 0, couponCampaignId: null, couponFunding: "SELLER",
       weightFeePerStepPaisa: sellerFlat !== null ? 0n : rate.weightFeePerStepPaisa,
       includedWeightGrams: policy.includedWeightGrams,
       maxGrossFeePaisa: policy.maxDeliveryFeePaisa,

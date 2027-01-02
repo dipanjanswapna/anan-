@@ -10,14 +10,14 @@
  *     (`cashCollectionAmountPaisa`) and later remits it; ANAN never calls
  *     that "paid" until collection + remittance are recorded.
  *
- *   Seller payable = product (+ platform-funded discount)
- *                    − commission
- *                    − seller-borne delivery (free/flat shortfall, PR140)
- *                    ± other ledger adjustments (refunds etc.)
- *   Delivery pool  = delivery charged to customer + seller-borne delivery
- *                    − courier actual cost   (platform-borne waiver is the
- *                    part of the gross fee nobody was charged; it shows up
- *                    as a smaller pool, not as a second cash payment)
+ *   OWNER MONEY RULE: Admin takes COMMISSION ONLY.
+ *   Seller payable = product (net of seller-borne coupon/loyalty discounts)
+ *                    − commission − seller-borne delivery − loyalty share
+ *                    ± delivery excess/shortfall ± other adjustments.
+ *   Delivery pool  = delivery charged to customer + seller-borne subsidy
+ *                    − courier actual cost. Excess goes to the seller,
+ *                    shortfall is debited to the seller; Admin never
+ *                    profits from or absorbs delivery.
  *
  * Payout itself is a manual record (SellerPayout / COD settle). States are
  * labelled honestly: pending collection → collected by courier → remitted
@@ -201,8 +201,8 @@ export function computeDeliveryMoney(input: DeliveryMoneyInput): DeliveryMoneyBr
   if (poolNet !== null && poolNet < 0n) {
     flags.push({
       code: "DELIVERY_POOL_NEGATIVE", severity: "info",
-      messageEn: "Courier cost is higher than delivery charged plus seller-borne share; ANAN absorbs the difference.",
-      messageBn: "কুরিয়ার খরচ ডেলিভারি চার্জ ও সেলারের অংশের চেয়ে বেশি; পার্থক্য ANAN বহন করছে।",
+      messageEn: "Courier cost is higher than delivery charged plus seller-borne share; the shortfall is debited to the seller.",
+      messageBn: "কুরিয়ার খরচ ডেলিভারি চার্জ ও সেলারের অংশের চেয়ে বেশি; ঘাটতি সেলারের হিসাব থেকে কাটা হবে।",
     });
   }
   if (input.sellerBornePaisa > 0n && input.delivered && input.sellerBorneDebited === false) {

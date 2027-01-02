@@ -30,6 +30,7 @@ import {
 import { serializePrice } from "../promotions/pricing-engine";
 import { LoyaltyService, PAISA_PER_POINT_VALUE } from "./loyalty.service";
 import { platformFundedShare } from "./platform-funding";
+import { assertOrderMoneyInvariant } from "../finance/money-invariants";
 import { ADDRESS_SNAPSHOT_VERSION, buildAddressSnapshot } from "./address-snapshot";
 import { readProofs } from "../finance/payment-journal";
 import { effectiveCommissionRate } from "../finance/commission-rate";
@@ -481,8 +482,9 @@ export class CustomerCommerceService {
       storeName: string;
       commissionRateBps: number;
       subtotalPaisa: bigint;
-      /// Discount paid by ANAN (platform campaigns, loyalty points).
+      /// Always 0 under the commission-only money rule (legacy snapshot).
       platformFundedDiscountPaisa: bigint;
+      loyaltySellerBornePaisa: bigint;
       deliveryFeePaisa: bigint;
       baseFeePaisa: bigint;
       shippingDiscountPaisa: bigint;
@@ -554,6 +556,7 @@ export class CustomerCommerceService {
         commissionRateBps: effectiveRate(product.seller.commissionRateBps),
         subtotalPaisa: 0n,
         platformFundedDiscountPaisa: 0n,
+        loyaltySellerBornePaisa: 0n,
         deliveryFeePaisa: 0n,
         baseFeePaisa: deliveryRate.feePaisa,
         shippingDiscountPaisa: 0n,
@@ -633,9 +636,9 @@ export class CustomerCommerceService {
         // Seller payouts follow the discounted line value, never the gross.
         group.subtotalPaisa += line.lineTotalPaisa - discountPaisa;
       }
-      // A platform-owned campaign is funded by ANAN, so the seller still
-      // earns it. The share is snapshotted on the seller order and added back
-      // to the commission base at delivery; seller coupons are not included.
+      // Commission-only money rule: admin/platform coupon discounts are
+      // allocated to the order's sellers (subtotal is already net of them)
+      // and nothing is added back. platformFundedShare() returns 0n.
       group.platformFundedDiscountPaisa = platformFundedShare(
         quote.price.applications.map((application) => ({
           campaignId: application.campaignId,
@@ -676,7 +679,7 @@ export class CustomerCommerceService {
         maxSubsidyPaisa: rule.maxSubsidyPaisa,
         eligibility: rule.targets.map((t) => ({ kind: t.kind, targetId: t.targetId, mode: t.mode })),
         allowCouponsOnTop: (rule as { allowCouponsOnTop?: boolean }).allowCouponsOnTop ?? true,
-        funding: rule.funding === "SELLER" ? "SELLER" : "PLATFORM",
+        funding: "SELLER",
       });
       const toProductRule = (rule: (typeof freeRules)[number]): ProductDeliveryRuleInput => ({
         id: rule.id,
@@ -707,7 +710,7 @@ export class CustomerCommerceService {
             categoryIds: [],
             maxSubsidyPaisa: null,
             eligibility: [],
-            funding: "PLATFORM",
+            funding: "SELLER",
           }
         : null;
       const sellerSetting = sellerSettingOf(group.sellerId);
@@ -746,7 +749,7 @@ export class CustomerCommerceService {
       const couponSellerScoped = (() => {
         type CampaignSellerScope = { sellerProfileId?: string | null };
         const campaign = (quote as { campaign?: CampaignSellerScope }).campaign;
-        return campaign?.sellerProfileId ? "SELLER" : "PLATFORM";
+        return "SELLER"; // admin coupon shipping discount is allocated to order sellers
       })() as "PLATFORM" | "SELLER";
       const sellerFlatPaisa = sellerSetting.mode === "OWN_FLAT"
         ? (deliveryZone === "INSIDE_DHAKA" ? sellerSetting.insideDhakaFeePaisa : sellerSetting.outsideDhakaFeePaisa)
@@ -768,7 +771,7 @@ export class CustomerCommerceService {
             campaignId: campaign.campaignId,
             shippingDiscountPercent: campaign.shippingDiscountPercent,
             maxShippingDiscountPaisa: campaign.maxShippingDiscountPaisa,
-            funding: (campaign.sellerProfileId ? "SELLER" : "PLATFORM") as "PLATFORM" | "SELLER",
+            funding: "SELLER" as const,
             combineWithShippingDiscounts: campaign.combineWithShippingDiscounts ?? true,
           })),
         weightFeePerStepPaisa: sellerFlatPaisa !== null ? 0n : weightFeePerStep,
@@ -834,8 +837,9 @@ export class CustomerCommerceService {
       loyaltyDiscountPaisa = goodsAfterPromo > 0n ? BigInt(loyaltyPointsApplied) * PAISA_PER_POINT_VALUE : 0n;
       if (loyaltyDiscountPaisa > goodsAfterPromo) loyaltyDiscountPaisa = goodsAfterPromo;
       if (loyaltyPointsApplied > 0 && loyaltyDiscountPaisa === 0n) loyaltyPointsApplied = 0;
-      // Loyalty points are paid by ANAN, like a platform campaign: split the
-      // redemption across sellers so each one still earns the full item value.
+      // Loyalty redemption is seller-borne: split it across sellers by goods
+      // value (floor shares, paisa remainder to the last seller — never Admin) and
+      // snapshot each share for the delivery-time ledger debit.
       const goodsTotal = pricedGroups.reduce((sum, group) => sum + group.subtotalPaisa, 0n);
       if (loyaltyDiscountPaisa > 0n && goodsTotal > 0n) {
         let assigned = 0n;
@@ -843,7 +847,7 @@ export class CustomerCommerceService {
           const part = index === pricedGroups.length - 1
             ? loyaltyDiscountPaisa - assigned
             : (loyaltyDiscountPaisa * group.subtotalPaisa) / goodsTotal;
-          group.platformFundedDiscountPaisa += part > group.subtotalPaisa ? group.subtotalPaisa : part;
+          group.loyaltySellerBornePaisa += part > group.subtotalPaisa ? group.subtotalPaisa : part;
           assigned += part;
         });
       }
@@ -855,8 +859,13 @@ export class CustomerCommerceService {
     // delivery fee) and never below zero. If a future pricing rule ever
     // breaks this, checkout fails loudly instead of charging a wrong total.
     const goodsAfterDiscounts = quote.price.totalPaisa - loyaltyDiscountPaisa;
-    if (goodsAfterDiscounts < 0n || totalPaisa !== goodsAfterDiscounts + deliveryFeePaisa) {
-      throw new BadRequestException("Order total could not be verified. Please review your cart.");
+    try {
+      assertOrderMoneyInvariant({
+        goodsAfterDiscountsPaisa: goodsAfterDiscounts, deliveryFeePaisa, totalPaisa,
+        sellerSubtotalsPaisa: pricedGroups.map((g) => g.subtotalPaisa), loyaltyDiscountPaisa,
+      });
+    } catch {
+      throw new BadRequestException("Order total could not be verified. Please review your cart. / অর্ডারের মোট যাচাই করা যায়নি। কার্ট আবার দেখুন।");
     }
 
     return {
@@ -1028,6 +1037,7 @@ export class CustomerCommerceService {
               commissionRateBps: group.commissionRateBps,
               subtotalPaisa: group.subtotalPaisa,
               platformFundedDiscountPaisa: group.platformFundedDiscountPaisa,
+              loyaltySellerBornePaisa: group.loyaltySellerBornePaisa,
               deliveryFeePaisa: group.deliveryFeePaisa,
               deliveryBaseFeePaisa: group.baseFeePaisa,
               deliverySubsidyPaisa: group.shippingDiscountPaisa,
