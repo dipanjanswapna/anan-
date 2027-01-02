@@ -51,6 +51,10 @@ try:
 except Exception:  # pragma: no cover
     HAS_REDIS = False
 
+from engines import (address_normalize, courier_selection, customer_segments,
+    delivery_eta, fraud_risk, notification_timing, promotion_combo,
+    reconciliation_anomaly, search_rank, shop_health)
+
 app = FastAPI(title="ANAN Internal Admin Tools", docs_url=None, redoc_url=None)
 
 TOKEN = os.environ.get("ANAN_ADMIN_TOOLS_TOKEN", "")
@@ -1269,3 +1273,57 @@ def _moderate_image_result(image_url: str | None, image_b64: str | None) -> dict
     else:
         text = _openai_vision_text(image_url, image_b64)
     return evidence({"moderation": _parse_moderation_text(text), "provider": VISION_PROVIDER, "visionModel": VISION_MODEL})
+
+
+# --- Rule-based engines (labelled rule-based, advisory, explainable) ---
+class EngineRequest(BaseModel):
+    payload: dict[str, Any] = {}
+    config: dict[str, Any] | None = None
+
+def _engine(name: str, fn, req: EngineRequest, x_anan_token: str | None):
+    if not authorized(x_anan_token):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if os.environ.get(f"ENGINE_{name.upper()}_ENABLED", "true") == "false":
+        return evidence({"engine": name, "enabled": False, "label": "rule-based"})
+    return evidence({"engine": name, "enabled": True, "label": "rule-based",
+                     "result": fn(req.payload, req.config)})
+
+@app.get("/engines/status")
+def engines_status(x_anan_token: str | None = Header(default=None)):
+    if not authorized(x_anan_token):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    names = ["search-rank","fraud-risk","delivery-eta","courier-selection","address-normalize",
+             "promotion-combo","shop-health","reconciliation-anomaly","customer-segments","notification-timing"]
+    return evidence({"engines": [{"name": n, "label": "rule-based",
+        "enabled": os.environ.get(f"ENGINE_{n.upper().replace('-','_')}_ENABLED", "true") != "false"} for n in names]})
+
+@app.post("/engines/search-rank")
+def e_search(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("search-rank", lambda p, c: search_rank(p.get("query",""), p.get("items",[]), c), req, x_anan_token)
+@app.post("/engines/fraud-risk")
+def e_fraud(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("fraud-risk", lambda p, c: fraud_risk(p, c), req, x_anan_token)
+@app.post("/engines/delivery-eta")
+def e_eta(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("delivery-eta", lambda p, c: delivery_eta(p.get("historyDays",[]), p.get("zone","")), req, x_anan_token)
+@app.post("/engines/courier-selection")
+def e_courier(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("courier-selection", lambda p, c: courier_selection(p.get("parcel",{}), p.get("couriers",[]), c), req, x_anan_token)
+@app.post("/engines/address-normalize")
+def e_addr(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("address-normalize", lambda p, c: address_normalize(p), req, x_anan_token)
+@app.post("/engines/promotion-combo")
+def e_promo(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("promotion-combo", lambda p, c: promotion_combo(p.get("cartPaisa",0), p.get("options",[]), p.get("sellerBudgetPaisa",0)), req, x_anan_token)
+@app.post("/engines/shop-health")
+def e_health(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("shop-health", lambda p, c: shop_health(p), req, x_anan_token)
+@app.post("/engines/reconciliation-anomaly")
+def e_recon(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("reconciliation-anomaly", lambda p, c: reconciliation_anomaly(p), req, x_anan_token)
+@app.post("/engines/customer-segments")
+def e_seg(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("customer-segments", lambda p, c: customer_segments(p.get("customers",[])), req, x_anan_token)
+@app.post("/engines/notification-timing")
+def e_notif(req: EngineRequest, x_anan_token: str | None = Header(default=None)):
+    return _engine("notification-timing", lambda p, c: notification_timing(p.get("user",{}), p.get("nowHour",12)), req, x_anan_token)
