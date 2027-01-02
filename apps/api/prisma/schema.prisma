@@ -750,6 +750,8 @@ model SellerProfile {
   vacationMessage     String?
   /// Seller-set chat auto-reply (vacation/off-hours), null = off.
   chatAutoReply       String?
+  /// Shop presence heartbeat (owner/staff panel), throttled writes.
+  lastSeenAt          DateTime?
   featured            Boolean                   @default(false)
   verifiedAt          DateTime?
   commissionRateBps   Int                       @default(0)

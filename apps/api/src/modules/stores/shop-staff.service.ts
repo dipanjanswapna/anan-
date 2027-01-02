@@ -134,10 +134,10 @@ export class ShopStaffService {
   /** Panel heartbeat: owner or any authorised staff; throttled write. */
   async heartbeat(authorization: string | undefined) {
     const seller = await this.auth.seller(authorization);
-    const profile = await this.prisma.sellerProfile.findUnique({ where: { id: seller.sellerProfileId }, select: { lastSeenAt: true } });
+    const profile = await this.prisma.sellerProfile.findUnique({ where: { id: seller.id }, select: { lastSeenAt: true } });
     const now = new Date();
     if (shouldWriteHeartbeat(profile?.lastSeenAt ?? null, now)) {
-      await this.prisma.sellerProfile.update({ where: { id: seller.sellerProfileId }, data: { lastSeenAt: now } });
+      await this.prisma.sellerProfile.update({ where: { id: seller.id }, data: { lastSeenAt: now } });
     }
     return { ok: true, presence: presenceLabel(now, now) };
   }

@@ -23,11 +23,14 @@ export function permissionsFor(rolePreset: string, custom?: PermissionSet | null
   if (rolePreset === "CUSTOM") return custom ?? {};
   return ROLE_PRESETS[rolePreset]?.permissions ?? {};
 }
-export function staffCan(input: { isOwner: boolean; rolePreset?: string; permissionSet?: PermissionSet | null; status?: string },
+export function staffCan(input: { isOwner: boolean; rolePreset?: string; permissionSet?: PermissionSet | null; status?: string;
+    staffRolePreset?: string; staffPermissionSet?: PermissionSet | null; staffStatus?: string },
   module: StaffModule, action: "view" | "edit"): boolean {
   if (input.isOwner) return true;
-  if (input.status && input.status !== "ACTIVE") return false;
-  const perms = permissionsFor(input.rolePreset ?? "ORDER", input.permissionSet);
+  const status = input.status ?? input.staffStatus;
+  if (status && status !== "ACTIVE") return false;
+  const perms = permissionsFor(input.rolePreset ?? input.staffRolePreset ?? "ORDER",
+    input.permissionSet ?? input.staffPermissionSet);
   return Boolean(perms[module]?.[action]);
 }
 export function staffCanDoOwnerAction(isOwner: boolean, _action: string): boolean { return isOwner; }
